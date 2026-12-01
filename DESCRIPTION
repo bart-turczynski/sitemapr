@@ -32,8 +32,9 @@ Depends:
     R (>= 4.1.0)
 Suggests:
     cucumber (>= 2.0.0),
+    curl,
+    jsonlite,
     knitr,
-    oysteR,
     parallel,
     rmarkdown,
     robotstxtr (>= 0.3.0),

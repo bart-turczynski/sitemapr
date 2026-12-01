@@ -49,9 +49,10 @@ variables:
 #   R >= 4.1 or lower, and their own dependencies are already installed from
 #   the snapshot by then.
 # - Only what the check needs is installed: the Imports, the test and vignette
-#   Suggests, and rcmdcheck. oysteR and rosv serve only the audits, whose
-#   tests skip without them, so _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran
-#   report them as a NOTE instead of stopping.
+#   Suggests, and rcmdcheck. rosv serves only the OSV audit, whose test
+#   skips without it, so _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran report
+#   it as a NOTE instead of stopping. The OSS Index audit's client needs curl
+#   and jsonlite, both hard dependencies through httr2.
 # - Vignettes are neither built nor checked: no pandoc in this image, and the
 #   vignette exercises the same functions the tests do. The check is --as-cran
 #   with CRAN incoming off (_R_CHECK_CRAN_INCOMING_ below; the two R_CRAN_*
