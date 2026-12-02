@@ -1,6 +1,7 @@
 # ADR-011: The robots safety level, and an engine's documented meaning for a ceiling-cut robots.txt
 
-- Status: Accepted (2026-11-09)
+- Status: Accepted (2026-11-09); first revisit condition answered by ADR-013
+  §7 (2026-11-19): the robots layer stays strict
 - Date: 2026-11-08
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-009-per-engine-validation-profiles.md` (§2 state
@@ -11,7 +12,9 @@
   robotstxtr `design/adr/0001-safety-level-vs-engine-ruleset.md` (accepted
   2026-11-05, robotstxtr MR !83, ROBO-xdlzicrq; slice 6 is this ADR),
   robotstxtr `design/engine-profiles.md` (governed by ADR-009),
-  SITE-senkdjer (this ADR).
+  SITE-senkdjer (this ADR),
+  `docs/decisions/ADR-013-ssrfr-fetch-path.md` (sitemapr's own fetches move to
+  ssrfr and gain `safety_level`; answers the first revisit condition).
 
 ---
 
@@ -272,7 +275,11 @@ Applied on acceptance, 2026-11-09:
 
 - sitemapr exposes `safety_level` to its own callers. The `ROBOTS_INDETERMINATE`
   excerpt then needs to say which level produced the row, for example by quoting
-  `evidence_status` instead of the legacy `fetch_outcome`.
+  `evidence_status` instead of the legacy `fetch_outcome`. **Answered (ADR-013
+  §7, 2026-11-19):** sitemapr exposes `safety_level` for its own fetches only.
+  The robots layer keeps calling `robots_evaluate_url_v1()` without it, so its
+  rows stay `"strict"` and the excerpt needs no change. This applies again if
+  sitemapr ever passes `safety_level` to robotstxtr.
 - An engine documents a different size rule, or a reading for an unreachable
   robots.txt that resolves to an allow or a deny.
 - robotstxtr adds a safety level beyond `"strict"` and `"crawler"`; ADR 0001 §6
