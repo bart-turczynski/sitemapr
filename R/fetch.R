@@ -261,8 +261,9 @@ request_policy_check_header <- function(name, value) {
   lower <- ascii_lower(name)
   if (!grepl(http_token_re, name)) {
     request_policy_reject(sprintf(
-      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 \u00a75.1).",
-      name
+      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 %s).",
+      name,
+      "\u00a75.1"
     ))
   }
   if (lower %in% transport_owned_headers) {
