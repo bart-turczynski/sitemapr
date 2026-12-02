@@ -261,7 +261,7 @@ request_policy_check_header <- function(name, value) {
   lower <- ascii_lower(name)
   if (!grepl(http_token_re, name)) {
     request_policy_reject(sprintf(
-      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 §5.1).",
+      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 \u00a75.1).",
       name
     ))
   }
@@ -1394,7 +1394,7 @@ fetch_http_error_message <- function(status, final_url, credentials_dropped) {
   paste(
     msg,
     "The request policy's credentials were not sent with it: a redirect",
-    "chain that leaves its first origin drops them for good (ADR-013 §6)."
+    "chain that leaves its first origin drops them for good (ADR-013 \u00a76)."
   )
 }
 
