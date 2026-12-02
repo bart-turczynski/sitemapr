@@ -4,12 +4,14 @@
   by intent: intentional page-cap truncation → `partial`, no-usable-body → `incomplete`;
   amended 2026-11-09 by ADR-011 — §3 safety precedence holds under robotstxtr
   `safety_level = "strict"`; a ruleset may give a ceiling-cut robots.txt its documented
-  meaning)
+  meaning; amended 2026-11-19 by ADR-013 — §3's downgrade refusal holds for sitemapr's own
+  fetches under sitemapr `safety_level = "strict"` only)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
   amends §3 below), `docs/decisions/ADR-011-robots-safety-level-and-cut-file-meaning.md`
   (robots safety level, ceiling-cut robots.txt — amends §2 and §3 below),
+  `docs/decisions/ADR-013-ssrfr-fetch-path.md` (sitemapr's `safety_level` — amends §3 below),
   `docs/decisions/ADR-003-network-safety-policy.md` (safety precedence),
   `docs/decisions/ADR-006-robots-sitemap-discovery.md`, `docs/findings-contract.md` +
   `docs/findings-registry.csv` (the cross-repo findings contract this mirrors),
@@ -152,7 +154,8 @@ reinterpreted as an engine allow/deny:
   resource-ceiling discard is **not** `safety_refused` (ADR-010 §3). This holds under robotstxtr
   `safety_level = "strict"` and for every fetch sitemapr makes itself. Under `"crawler"`, a
   downgrade is followed and an address-class refusal is `unreachable_local` (amended 2026-11-09 by
-  ADR-011 §1).
+  ADR-011 §1). For sitemapr's own fetches this holds under sitemapr `safety_level = "strict"`
+  only; under sitemapr's `"crawler"`, a downgrade is followed (amended 2026-11-19 by ADR-013 §3).
 - Fetch budget / deadline / body ceiling reached → `evidence_status` splits **by intent** (amended
   2026-07-19 by ADR-010 §2):
   - an **intentional per-page truncate-and-retain cap** (ADR-010's page path) → `partial` — the body

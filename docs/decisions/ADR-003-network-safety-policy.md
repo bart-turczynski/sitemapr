@@ -1,6 +1,6 @@
 # ADR-003: v1 network safety policy
 
-- Status: Superseded in part by ADR-013 (2026-11-19) — §1-4; §5 stands.
+- Status: Superseded in part by ADR-013 (2026-11-19) — §1-4 in part; §5 stands.
   Earlier history: Accepted (amended 2026-06-28 — two-axis body-limit model, §3;
   amended 2026-07-19 by ADR-010 — per-page truncate-and-retain cap, §3;
   amended 2026-07-25 — two corrections, see Consequences and Revisit
@@ -23,12 +23,13 @@
   servers fetching attacker-supplied URLs — has a different threat model);
   `docs/decisions/ADR-013-ssrfr-fetch-path.md` (supersedes §1-4 in part)
 
-> **Update (ADR-013, 2026-11-19):** every sitemapr fetch goes through `ssrfr`
-> before the first release. The guard and per-hop revalidation are ssrfr's,
-> `ssrf_guard = FALSE`, `proxy`, `tls` and `prepare` are removed, the request
-> timeout covers the whole redirect chain, and a hop back on the first origin
-> no longer gets its credentials back. ADR-013's "What ADR-003 keeps" says what
-> of §1-4 still holds. The text below records the pre-switch policy.
+> **Update (ADR-013, 2026-11-19):** sitemapr is to fetch only through `ssrfr`
+> before the first release. Once the switch lands (SITE-xxfycdgc), the guard
+> and per-hop revalidation are ssrfr's; `ssrf_guard = FALSE`, `proxy`, `tls`,
+> `prepare` and `request_proxy()` are removed; the request timeout covers the
+> whole redirect chain; and a hop back on the first origin no longer gets its
+> credentials back. ADR-013's "What ADR-003 keeps" says what of §1-4 still
+> holds. Until SITE-xxfycdgc lands, the text below describes the shipped code.
 
 ---
 
@@ -404,5 +405,5 @@ contact URL is assembled at runtime from `utils::packageDescription()`.
   demonstrate that the structural guard is insufficient.
 - A dependency on `ssrfr` becomes viable, at which point the vendored matcher
   in `R/ssrf.R` is replaced rather than kept in sync by hand
-  (**SITE-yeozymry**). **Met (ADR-013, 2026-11-19):** sitemapr fetches through
-  `ssrfr` and `R/ssrf.R` is removed.
+  (**SITE-yeozymry**). **Met by decision (ADR-013, 2026-11-19);**
+  SITE-xxfycdgc removes `R/ssrf.R` and switches the fetch path.
