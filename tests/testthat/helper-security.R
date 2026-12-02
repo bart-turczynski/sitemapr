@@ -17,6 +17,10 @@
 # reach it), and argues only sitemapr's own route to curl: the per-hop request
 # fetch_build_request() builds in R/fetch.R.
 #
+# Sonatype reports CVE-2026-87863 on curl 8.2.0 but not on 8.1.0, so a
+# credentialed audit of a library still on curl 8.1.0 fails rule B on that
+# row (SEOR-evkkeznp); T2 installs current CRAN curl.
+#
 # Three rules keep the list honest. test-security.R enforces them. Each matches
 # a row to a reported advisory on the pair (`package`, `id`), never on the id
 # alone, so a row covers its CVE in its own package and nowhere else:
