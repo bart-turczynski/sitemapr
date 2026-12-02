@@ -6,9 +6,8 @@
   except §1's condition-class mapping, §3's ssrfr pin facts and §4's timeout
   rounding, which come from the spec and the fit study. On 2026-11-19 the owner
   accepted §6 and §1's one-merge rule, walked through with Claude, with Codex
-  consulted independently and agreeing. §7 comes from the 2026-11-17 scout
-  recommendation, carried into SITE-xkwgnwar's scope; owner confirmation
-  pending.
+  consulted independently and agreeing. The owner decided §7 on 2026-12-02,
+  confirming the 2026-11-17 scout recommendation.
 - Supersedes (in part): ADR-003 §1-4 (see "What ADR-003 keeps")
 - Amends: ADR-009 §3, ADR-010 §3, and ADR-011 §1, Context and Consequences
   (once SITE-oxymkxdw lands, the downgrade refusal holds under sitemapr
@@ -269,11 +268,10 @@ own callers". §3 will do so, for sitemapr's own fetches only. The robots layer
 keeps calling `robots_evaluate_url_v1()` without `safety_level`, so its rows
 are always `"strict"` and never `unreachable_local`, and the
 `ROBOTS_INDETERMINATE` excerpt does not need to say which level produced a row.
-This comes from the 2026-11-17 scout recommendation on SITE-nqjznbyx (item (a):
-"answers ADR-011's revisit condition: robots layer stays strict"), carried into
-SITE-xkwgnwar's scope when that issue was created on the owner's 2026-11-19
-approval. The approval's text names only the credential rule and the three
-merges, so owner confirmation is pending.
+The owner decided this on 2026-12-02 ("always strict"), confirming the
+2026-11-17 scout recommendation on SITE-nqjznbyx (item (a): "answers ADR-011's
+revisit condition: robots layer stays strict"). Aligning these safety settings
+across sitemapr, robotstxtr and ssrfr is seor's SEOR-rqwlrldt.
 
 ADR-011 §1, its Context and its Consequences said sitemapr's own fetches have
 no safety level. That changes under §3, and each statement carries a dated
