@@ -40,8 +40,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-18924",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-18924.",
       "sitemapr does share connection handles, through",
@@ -55,8 +55,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-3783",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-3783.",
       "The leak is in libcurl's own redirect following, which sitemapr",
@@ -72,8 +72,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-86410",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86410.",
       "The flaw is in the curl command-line tool. sitemapr drives libcurl",
@@ -85,8 +85,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87865",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87865.",
       "R/ sets no SSH option, and the per-hop SSRF guard (ssrf_check(),",
@@ -99,8 +99,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-86414",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86414.",
       "sitemapr's own auth does not reach it: request_auth_basic() and",
@@ -108,7 +108,7 @@ oss_index_allowlist <- list(
       "req_auth_bearer_token() (request_apply_auth(), R/fetch.R), which set",
       "a plain Authorization header. fetch_build_request() sets no auth",
       "option, but passes the URL's userinfo through and leaves netrc at",
-      "curl's default, which curl 8.1.0 turns on when the caller sets",
+      "curl's default, which curl 8.2.0 turns on when the caller sets",
       "options(netrc = <path>). So the path needs a caller who supplies",
       "libcurl-level credentials (userpwd/username/password or",
       "netrc/netrc_file in `tls`, userinfo in the URL, or options(netrc)",
@@ -121,8 +121,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87864",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87864.",
       "sitemapr neither uploads nor sets crlf (fetch_build_request(),",
@@ -133,6 +133,29 @@ oss_index_allowlist <- list(
       "imap:// URL reaches it. Re-check that the guard still rejects every",
       "non-http(s) scheme, and that R/ adds no upload or crlf option, before",
       "renewing this row."
+    )
+  ),
+  list(
+    id = "CVE-2026-87863",
+    package = "curl",
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
+    reason = paste(
+      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87863.",
+      "The flaw needs an HSTS cache file (CURLOPT_HSTS), which libcurl",
+      "never writes by default. sitemapr's one route to curl is httr2, which",
+      "sets no HSTS option, and fetch_build_request() (R/fetch.R) sets none",
+      "either. But it lets its caller set one: a request_policy() `tls` list",
+      "goes through httr2::req_options() to curl::handle_setopt() unfiltered,",
+      "and a prepare hook can add any option, so a caller can pass",
+      "hsts = <file>. The timeout and redirect options re-asserted after",
+      "them leave it alone, and a cross-origin hop keeps it. So the path",
+      "needs a caller who sets hsts AND fetches from a hostile or compromised",
+      "HTTPS origin; what is lost is that caller's own HSTS file. The",
+      "callback route is closed: curl 8.2.0 rejects hstswritefunction.",
+      "Re-check that rejection, and fetch_build_request() and",
+      "request_policy_check_tls() for hsts/hsts_ctrl, before renewing this",
+      "row."
     )
   )
 )
