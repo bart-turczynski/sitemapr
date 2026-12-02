@@ -405,15 +405,11 @@ completion_order <- function(n) {
 # `local_inflight_probe()` test seam), recording the running peak so a test can
 # assert the global worker cap is never exceeded. A no-op when no probe is set.
 #
-# `n` is the number of requests handed to `httr2::req_perform_parallel()` in
-# one round, already clamped to `max_active`; the pool keeps itself saturated,
-# so that is the count simultaneously in flight. This is an upper bound the
-# scheduler asserts, NOT an observation made from outside the process -- it
-# cannot by itself prove that requests overlap. Before the concurrent
-# dispatcher landed this same probe reported the intended WINDOW size while
-# nothing overlapped at all, which made an overlap assertion pass on a fully
-# sequential path; real overlap is evidenced by wall-clock benchmarking against
-# a server that counts its own concurrency (SITE-hxzmvlkn).
+# `n` is the number of requests in flight at once. Until ssrfr fetches
+# concurrently, `fetch_batch_follow()` runs one child at a time and reports 1
+# (ADR-013 §5). This is an upper bound the scheduler asserts, NOT an
+# observation made from outside the process -- it cannot by itself prove that
+# requests overlap (SITE-hxzmvlkn).
 inflight_probe_note <- function(n) {
   probe <- getOption("sitemapr.inflight_probe", NULL)
   if (is.null(probe)) {
@@ -449,12 +445,11 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
 }
 
 # Fetch a batch of child URLs into `acc$fetch_cache`, bounded by the worker cap.
-# The batch is handed to `fetch_batch_follow()`, which dispatches the children
-# through `httr2::req_perform_parallel()` under the global `max_active` cap, so
-# up to `max_active` requests are genuinely in flight at once. Each hop still
-# rides the shared throttle and the full per-hop SSRF/redirect-safe path; a
-# child that aborts is cached as a NULL record (unfetchable), exactly as the
-# sequential path's caught abort was.
+# The batch is handed to `fetch_batch_follow()`, which fetches the children one
+# at a time through ssrfr until ssrfr fetches concurrently (ADR-013 §5). Each
+# hop rides the shared throttle and the ssrfr guard; a child that aborts is
+# cached as a NULL record (unfetchable), exactly as the sequential path's
+# caught abort was.
 #
 # `urls` is reordered by the completion-order seam before dispatch, so a test
 # can force children to be requested (and therefore to complete) in a permuted
@@ -477,7 +472,6 @@ fetch_batch_into_cache <- function(
     urls = ordered,
     limits = net_limits,
     user_agent = user_agent,
-    ssrf_guard = TRUE,
     policy = policy,
     throttle_state = acc$throttle_state,
     max_active = max_active

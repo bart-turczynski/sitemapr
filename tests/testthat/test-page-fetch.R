@@ -297,16 +297,16 @@ test_that("an http->http hop is not a downgrade", {
   expect_identical(art$outcome, "usable_body")
 })
 
-test_that("page_hop_is_downgrade keys on scheme only, case-insensitively", {
-  expect_true(page_hop_is_downgrade(
+test_that("fetch_is_downgrade keys on scheme only, case-insensitively", {
+  expect_true(fetch_is_downgrade(
     "HTTPS://example.com/a",
     "HTTP://example.com/b"
   ))
-  expect_false(page_hop_is_downgrade(
+  expect_false(fetch_is_downgrade(
     "https://example.com/a",
     "https://example.com/b"
   ))
-  expect_false(page_hop_is_downgrade(
+  expect_false(fetch_is_downgrade(
     "http://example.com/a",
     "https://example.com/b"
   ))

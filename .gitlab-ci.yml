@@ -39,20 +39,32 @@ variables:
 #   robots tests need) requires, while its curl is still 6.4.0, which builds
 #   against libcurl 7.68 (every curl since 7.0.0 wants libcurl >= 7.73), and
 #   its bit64 predates 4.8.0, which gcc 9 rejects.
-# - The fleet packages postdate that snapshot, so they come after it: rurl
-#   (DESCRIPTION wants >= 3.0.1), punycoder and pslr from current CRAN,
-#   and robotstxtr 0.3.1 from ROBOTSTXTR_SNAPSHOT. Not newer: robotstxtr's main
-#   needs ssrfr, which needs curl >= 7.0.0, and this image's libcurl stops at
-#   curl 6.4.0, so the next robotstxtr release cannot install here. Dated, so
-#   that release cannot turn this blocking leg red; x-robotstxtr-head covers
-#   main. Lift the pin when the floor image can build curl 7. All declare
-#   R >= 4.1 or lower, and their own dependencies are already installed from
-#   the snapshot by then.
+# - The fleet packages postdate that snapshot, so they come after it from
+#   current CRAN: punycoder, pslr, raddr and rurl (DESCRIPTION wants >=
+#   3.0.1, ssrfr >= 3.1.0). raddr needs rlang >= 1.1.7 and vctrs >= 0.7.0,
+#   newer than the snapshot's, so those two come from CRAN in the same call,
+#   as in robotstxtr's x-floor. robotstxtr 0.3.1 comes from
+#   ROBOTSTXTR_SNAPSHOT, dated, so its next release cannot turn this blocking
+#   leg red; x-robotstxtr-head covers main. All declare R >= 4.1 or lower.
+# - curl and webfakes come from CRAN without dependencies, as in robotstxtr's
+#   and ssrfr's x-floor: ssrfr needs curl >= 7.0.0 (the snapshot has 6.4.0),
+#   and every R curl since 7.0.0 wants libcurl >= 7.73 while focal has
+#   7.68.0, so the curl binary is in the apt line: curl's configure then
+#   fetches a static libcurl with it. webfakes serves the loopback fetch tests
+#   (test-ssrfr-loopback.R).
+# - TEMPORARY ssrfr pin. ssrfr is not on CRAN yet, so it comes from GitLab at
+#   the commit DESCRIPTION's Remotes names, read from DESCRIPTION at run time
+#   so the two cannot drift, without dependencies (they are installed above).
+#   Only the `gitlab::bart-turczynski/ssrfr@<sha>` form is accepted. The
+#   installed version must meet the `ssrfr (>= x)` floor in DESCRIPTION's
+#   Imports, so a pin below it stops here with that message instead of in
+#   R CMD check. Once CRAN serves ssrfr, move it into the CRAN list and drop
+#   this step and item (SITE-xxfycdgc).
 # - Only what the check needs is installed: the Imports, the test and vignette
 #   Suggests, and rcmdcheck. rosv serves only the OSV audit, whose test
 #   skips without it, so _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran report
 #   it as a NOTE instead of stopping. The OSS Index audit's client needs curl
-#   and jsonlite, both hard dependencies through httr2.
+#   (a hard dependency through ssrfr) and jsonlite, both installed above.
 # - Vignettes are neither built nor checked: no pandoc in this image, and the
 #   vignette exercises the same functions the tests do. The check is --as-cran
 #   with CRAN incoming off (_R_CHECK_CRAN_INCOMING_ below; the two R_CRAN_*
@@ -79,19 +91,33 @@ x-floor:
     # runs the incoming checks, on R release.
     _R_CHECK_CRAN_INCOMING_: "false"
   script:
-    - apt-get update -qq && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev libxml2-dev zlib1g-dev pkg-config
+    - apt-get update -qq && apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev libxml2-dev zlib1g-dev pkg-config curl
     - >
-      Rscript -e 'install.packages(c("htmltools", "httr2", "rlang", "tibble", "xml2",
-      "stringi", "digest", "cpp11", "Rcpp",
+      Rscript -e 'install.packages(c("htmltools", "httr2", "tibble", "xml2",
+      "stringi", "digest", "cpp11", "Rcpp", "webfakes", "jsonlite",
       "cucumber", "testthat", "withr", "knitr", "rmarkdown", "rcmdcheck"),
       repos = Sys.getenv("FLOOR_SNAPSHOT"), Ncpus = 4L);
-      install.packages(c("punycoder", "pslr", "rurl"),
+      install.packages(c("rlang", "vctrs", "punycoder", "pslr", "raddr", "rurl"),
       repos = "https://cloud.r-project.org", Ncpus = 4L);
+      install.packages(c("curl", "webfakes"), repos = "https://cloud.r-project.org",
+      dependencies = FALSE, Ncpus = 4L);
       install.packages("robotstxtr", repos = Sys.getenv("ROBOTSTXTR_SNAPSHOT"),
       dependencies = FALSE);
-      stopifnot(all(vapply(c("httr2", "xml2", "rurl", "robotstxtr", "cucumber", "testthat", "rcmdcheck"),
+      rem <- trimws(strsplit(read.dcf("DESCRIPTION", "Remotes")[1, 1], ",")[[1]]);
+      rem <- rem[grepl("^gitlab::bart-turczynski/ssrfr@", rem)];
+      if (length(rem) != 1L) stop("DESCRIPTION Remotes must pin ssrfr once", call. = FALSE);
+      sha <- sub("^.*@", "", rem); tgz <- file.path(tempdir(), "ssrfr.tar.gz");
+      imp <- trimws(strsplit(read.dcf("DESCRIPTION", "Imports")[1, 1], ",")[[1]]);
+      imp <- imp[grepl("^ssrfr[[:space:](]", imp)];
+      flo <- gsub("^ssrfr[[:space:]]*[(]>=[[:space:]]*|[[:space:]]*[)]$", "", imp);
+      if (length(flo) != 1L || !grepl("^[0-9.-]+$", flo)) stop("DESCRIPTION Imports must give ssrfr one (>= x) floor", call. = FALSE);
+      download.file(paste0("https://gitlab.com/bart-turczynski/ssrfr/-/archive/", sha, "/ssrfr-", sha, ".tar.gz"), tgz, mode = "wb");
+      install.packages(tgz, repos = NULL, type = "source");
+      stopifnot(all(vapply(c("httr2", "xml2", "rurl", "ssrfr", "robotstxtr", "webfakes", "cucumber", "testthat", "rcmdcheck"),
       requireNamespace, NA, quietly = TRUE)));
-      print(R.version.string)'
+      if (packageVersion("ssrfr") < flo) stop("ssrfr ", packageVersion("ssrfr"), " at Remotes ", sha, " is below the DESCRIPTION Imports floor ", flo, call. = FALSE);
+      stopifnot(packageVersion("curl") >= "7.0.0");
+      print(R.version.string); print(curl::curl_version()$version)'
     - >
       Rscript -e 'res <- rcmdcheck::rcmdcheck(args = c("--no-manual", "--as-cran", "--ignore-vignettes"),
       build_args = c("--no-manual", "--no-build-vignettes"),

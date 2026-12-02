@@ -1,208 +1,147 @@
-# Bounded, SSRF-safe HTTP fetch engine (Layer A; ADR-003).
+# Bounded HTTP fetch engine, every request through ssrfr (Layer A; ADR-003,
+# ADR-013).
 #
-# Internal only. `fetch_source()` performs a single bounded HTTP request for one
-# source, following redirects MANUALLY (httr2 auto-redirect disabled) so the
-# structural SSRF guard (R/ssrf.R) can re-evaluate every hop before any network
-# call. The per-resource safety-ceiling check is factored into
-# `read_capped_body()`, a connection/chunk consumer that is unit-tested directly
-# with synthetic oversized input (httr2 mocked responses are not real streams).
-# Fetch is BUFFERED for v1 (ADR-003): req_perform() downloads the body, then the
-# ceiling is applied to the buffered bytes. The 50 MB sitemap-protocol limit is
-# NOT a fetch abort — it is a downstream validation finding; fetch only records
-# the body size (`bytes`).
+# Internal only. `fetch_source()` fetches one source and returns its 13-column
+# fetch-metadata record. Each hop of a redirect chain is prepared with
+# `ssrfr::ssrf_prepare_hop()` and fetched with `ssrfr::ssrf_fetch()`, which own
+# the SSRF guard (resolve once, pin the address, refuse private and metadata
+# targets), the per-hop revalidation, the credential stripping across origins
+# and the transport limits (ADR-013 §1). sitemapr keeps the loop: it counts
+# redirects, records the chain, applies the request policy's retry and
+# throttle, and re-raises ssrfr's refusals and failures as the classed
+# conditions its callers already handle. There is no other network path
+# (ADR-013 §2).
 #
-# Reused internals (do NOT reimplement here):
-#   parse_url_adapter()  R/url.R         rurl parse -> components data.frame
-#   ssrf_check_parsed()  R/ssrf.R        per-hop structural SSRF check
-#   sniff_format()       R/sniff.R       raw bytes -> format string
-#   fetch_limits(), default_user_agent(), source_metadata()  R/fetch-config.R
+# The two ssrfr calls go through `fetch_prepare_hop()` and `fetch_hop()`, and
+# the ssrfr policy through `fetch_ssrf_policy()`, so a test can replace them
+# (tests/testthat/helper-fake-ssrfr.R).
+#
+# The 50 MB sitemap-protocol limit is not a fetch abort: it is a downstream
+# validation finding, and the record only carries the body size (`bytes`).
 #
 # Classed conditions raised (all carry structured data fields):
-#   sitemapr_ssrf_blocked   abort  reason, url
-#   sitemapr_redirect_limit abort  url, max_redirects, redirect_chain
-#   sitemapr_body_ceiling   abort  max_bytes, bytes_read
-#   sitemapr_timeout        abort  url, timeout
-#   sitemapr_http_error     warn   status, url, error_class (non-abort)
+#   sitemapr_ssrf_blocked     abort  reason, url, hop
+#   sitemapr_scheme_downgrade abort  url, from_url, to_url (also
+#                                    sitemapr_ssrf_blocked, reason "downgrade")
+#   sitemapr_redirect_limit   abort  url, max_redirects, redirect_chain
+#   sitemapr_body_ceiling     abort  max_bytes, bytes_read
+#   sitemapr_timeout          abort  url, timeout, cause
+#   sitemapr_transport_error  abort  url, cause
+#   sitemapr_http_error       warn   status, url, error_class (non-abort)
 
-# ---- per-resource safety ceiling ---------------------------------------------
+# ---- the ssrfr boundary ------------------------------------------------------
 
-# Consume a body source and enforce the per-resource safety ceiling, discarding
-# the body the moment the running count EXCEEDS `max_bytes`. Factored out of the
-# network path so the cap is testable offline with synthetic input. This is the
-# memory backstop (ADR-003 §3), NOT the 50 MB protocol limit (a downstream
-# validation finding).
-#
-# `source` is either:
-#   * a `connection` opened in binary mode (read in fixed-size chunks), or
-#   * a list of raw vectors (synthetic "chunks", used by unit tests), or
-#   * a single raw vector (treated as one chunk).
-#
-# Returns the assembled raw vector when the total stays within the ceiling.
-# Raises a `sitemapr_body_ceiling` abort (NEVER returning the partial bytes)
-# once the running total exceeds the ceiling.
-read_capped_body <- function(source, max_bytes, chunk_size = 65536L) {
-  max_bytes <- as.numeric(max_bytes)
-  state <- new.env(parent = emptyenv())
-  state$total <- 0
-  state$acc <- list()
-
-  consume <- function(chunk) {
-    if (length(chunk) == 0L) {
-      return(invisible())
-    }
-    state$total <- state$total + length(chunk)
-    if (state$total > max_bytes) {
-      # Discard everything read so far; an over-ceiling body is never returned.
-      state$acc <- list()
-      rlang::abort(
-        sprintf(
-          "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
-          max_bytes
-        ),
-        class = "sitemapr_body_ceiling",
-        max_bytes = max_bytes,
-        bytes_read = state$total
-      )
-    }
-    state$acc[[length(state$acc) + 1L]] <- chunk
-    invisible()
-  }
-
-  read_capped_drain(source, chunk_size, consume)
-
-  if (length(state$acc) == 0L) {
-    return(raw())
-  }
-  do.call(c, state$acc)
+# The two ssrfr calls every hop makes. Kept as sitemapr functions so a test can
+# replace them with a scripted server (helper-fake-ssrfr.R); production code
+# calls nothing else of ssrfr's on the network path.
+fetch_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
+  ssrfr::ssrf_prepare_hop(url, policy, request = request, from = from)
 }
 
-# Drive one body source through `consume`, one chunk at a time. The source is a
-# binary connection (read in fixed-size chunks), a list of raw vectors, or a
-# single raw vector. `consume` (supplied by read_capped_body) enforces the
-# ceiling and accumulates; this helper only handles the source-shape dispatch.
-read_capped_drain <- function(source, chunk_size, consume) {
-  if (inherits(source, "connection")) {
-    repeat {
-      chunk <- readBin(source, what = "raw", n = chunk_size)
-      if (length(chunk) == 0L) {
-        break
-      }
-      consume(chunk)
-    }
-  } else if (is.list(source)) {
-    for (chunk in source) {
-      consume(if (is.raw(chunk)) chunk else as.raw(chunk))
-    }
-  } else {
-    consume(if (is.raw(source)) source else as.raw(source))
-  }
-  invisible()
+fetch_hop <- function(binding) {
+  ssrfr::ssrf_fetch(binding)
 }
 
-# ---- condition / error classification helpers --------------------------------
+# ssrfr policies already built, by their settings. ssrf_policy() validates
+# `allow_ports = 1:65535` entry by entry, which costs tens of milliseconds, and
+# an index expansion builds the same policy for every child.
+fetch_ssrf_cache <- new.env(parent = emptyenv())
 
-# Distinguish a timeout from a generic transport failure. httr2's real timeout
-# carries class `httr2_timeout`; otherwise fall back to a message probe so a
-# mocked curl-style failure ("Timeout was reached") is also recognized.
-fetch_is_timeout <- function(cnd) {
-  if (inherits(cnd, "httr2_timeout")) {
-    return(TRUE)
+# The ssrfr policy for a fetch under `limits` (SITE-nqjznbyx, Mapping). ssrfr
+# counts redirects as sitemapr's limit plus one, so the over-budget 3xx still
+# arrives as a response with its Location and sitemapr raises
+# `sitemapr_redirect_limit` with the chain intact. Every port is allowed, as
+# sitemaps.org's `http://www.example.com:100/` needs (ADR-013 §2).
+fetch_ssrf_policy <- function(limits, user_agent) {
+  redirects <- as.integer(limits$max_redirects) + 1L
+  total <- fetch_total_timeout(limits$timeout)
+  size <- max(1, as.numeric(limits$max_bytes))
+  key <- paste(
+    user_agent,
+    redirects,
+    total,
+    format(size, scientific = FALSE),
+    sep = "\r"
+  )
+  hit <- fetch_ssrf_cache[[key]]
+  if (!is.null(hit)) {
+    return(hit)
   }
-  msg <- tryCatch(conditionMessage(cnd), error = function(e) "")
-  grepl("tim\\s*e?d?\\s*out|timeout", msg, ignore.case = TRUE)
+  policy <- ssrfr::ssrf_policy(
+    allow_ports = 1:65535,
+    max_redirects = redirects,
+    total_timeout = total,
+    max_response_size = size,
+    user_agent = user_agent
+  )
+  assign(key, policy, envir = fetch_ssrf_cache)
+  policy
+}
+
+# `fetch_limits(timeout)` covers the whole redirect chain, and ssrfr takes a
+# whole number of seconds of at least 1 (ADR-013 §4).
+fetch_total_timeout <- function(timeout) {
+  max(1, ceiling(as.numeric(timeout)))
 }
 
 # ---- request policy (fetch-boundary extension seam) --------------------------
 
 #' Construct a request-policy for the fetch boundary
 #'
-#' A request-policy is the single, constrained extension seam for customizing
-#' the httr2 requests sitemapr issues for every hop (root, redirect, discovery,
-#' robots, and index-child requests). It carries typed fields for custom HTTP
-#' headers, authentication, a proxy, and TLS/curl options, plus a generic
-#' `prepare` hook for anything not covered by the typed fields. Every field
-#' defaults to `NULL`, so the default policy is a byte-identical no-op and
-#' existing callers behave exactly as before.
+#' A request-policy customizes the requests sitemapr makes for one call: root,
+#' redirect, discovery, robots, index-child and inspected-page requests. It
+#' carries custom HTTP headers, authentication, retry, throttling and the
+#' concurrency cap. Every field defaults to `NULL`, so the default policy
+#' changes nothing.
 #'
-#' **What callers may set.** `headers`, `auth`, `proxy`, `tls`, and `prepare`
-#' are all applied to each hop's request AFTER the per-hop SSRF guard and
-#' BEFORE sitemapr asserts its own transport controls.
+#' Every request goes through the `ssrfr` guard (ADR-013): the URL of each hop
+#' is checked, resolved once and pinned before sitemapr connects, so a policy
+#' cannot reach a private or cloud-metadata address. There is no proxy, no TLS
+#' option and no request hook.
 #'
-#' **Credentials stay on the first origin.** A redirect hop whose origin
-#' (scheme, host and port) differs from the first request's gets no `auth`, and
-#' none of the `Authorization`, `Proxy-Authorization` or `Cookie` headers or
-#' the credential curl options in `tls` (`userpwd`, `username`, `password`,
-#' `cookie`, `xoauth2_bearer`, the client-certificate and TLS-SRP options, and
-#' the cookie and `.netrc` sources `cookielist`, `cookiefile`, `netrc` and
-#' `netrc_file`). A
-#' same-host move from `http` to `https`, or to another port, counts as another
-#' origin, and so does the `http` retry of a URL given without a scheme. A hop
-#' back on the first origin carries them again. Other custom headers, such as
-#' `X-Api-Key`, travel to every hop; pass proxy credentials through `proxy`,
-#' which every hop keeps. The `prepare` hook still runs on every hop: it is told
-#' whether the hop is cross-origin and must drop any credential it adds itself.
+#' **Credentials stay on the first origin.** A redirect hop on another origin
+#' (scheme, host or port) than the hop before it gets no `auth`, no custom
+#' header, and in particular no `Authorization`, `Proxy-Authorization` or
+#' `Cookie` header. A same-host move from `http` to `https`, or to another
+#' port, counts as another origin. Once a redirect chain has left the first
+#' origin, its credentials are gone for the rest of the chain, even when it
+#' returns (ADR-013 §6): a login flow that bounces through another origin loses
+#' its auth. A `401` or `407` response at the end of such a chain says so in
+#' its `sitemapr_http_error` warning.
 #'
 #' The same holds across every fetch chain one call starts: a child of a
 #' sitemap index, or a robots.txt `Sitemap:` URL, on another origin than the
-#' URL you passed gets no credentials either, and neither does anything it
-#' leads to. The origin is the URL you passed, not where its redirects end. To
-#' send credentials to another host you trust, such as `www` next to the apex,
-#' add them in `prepare`. A page fetched for page inspection
-#' (`inspect_pages = TRUE`) carries them only when it shares an origin with
-#' the URL you passed whose sitemap, or one of its index children, lists it. A
+#' URL you passed gets no credentials either, and neither does the `http`
+#' retry of a URL given without a scheme. The origin is the URL you passed, not
+#' where its redirects end. A page fetched for page inspection
+#' (`inspect_pages = TRUE`) carries them only when it shares an origin with the
+#' URL you passed whose sitemap, or one of its index children, lists it. A
 #' local sitemap file vouches for every page it lists.
 #'
-#' **What sitemapr always owns (callers cannot override).** Redirect control
-#' (`followlocation = 0`, `maxredirs = 0`) and the non-2xx error policy are
-#' re-applied *after* all caller customization, and the
-#' structural SSRF guard re-runs on every redirect hop before any network call.
-#' A policy therefore cannot re-enable automatic redirect following, defeat the
-#' per-hop SSRF re-check, or turn a non-2xx status into a transport error — even
-#' via `tls`/`prepare` — because sitemapr's controls win last.
-#'
-#' @param prepare Optional `function(req, ctx)` receiving the built httr2
-#'   request plus a hop-context list (the resolved hop `url`, and
-#'   `cross_origin`, `TRUE` when the hop is on another origin than the URL the
-#'   call was given or than its chain's first request) and
-#'   returning the possibly-modified request. Applied last of the caller-facing
-#'   steps, so it composes on top of the typed fields.
-#' @param headers Optional named list or named character vector of HTTP headers
-#'   to add via `httr2::req_headers()`.
+#' @param headers Optional named list or named character vector of HTTP
+#'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
+#'   Fields the transport owns (`Host`, `Connection`, `Content-Length`,
+#'   `Accept-Encoding`, `Transfer-Encoding` and the like) are refused.
 #' @param auth Optional authentication object from [request_auth_basic()] or
-#'   [request_auth_bearer()], applied via `httr2::req_auth_basic()` /
-#'   `httr2::req_auth_bearer_token()`.
-#' @param proxy Optional proxy: either a proxy URL string or a
-#'   [request_proxy()] object, applied via `httr2::req_proxy()`.
-#' @param tls Optional named list of curl/TLS options (e.g.
-#'   `list(ssl_verifypeer = 0L)`) passed through `httr2::req_options()`. Cannot
-#'   override sitemapr's redirect controls, which are re-asserted afterwards.
+#'   [request_auth_bearer()], sent as an `Authorization` header.
 #' @param throttle Optional [request_throttle()] object enabling host-aware
-#'   request pacing. `NULL` (the default) means no pacing, byte-identical to
-#'   the pre-throttle behavior. When set, requests are keyed by canonical
-#'   host:port, so different origins pace independently and a redirect onto
-#'   another host pays that host's pace, not the origin's. Pacing runs around
-#'   each request (after the per-hop SSRF guard and sitemapr's re-asserted
-#'   transport controls), so it never weakens those safety semantics.
+#'   request pacing. `NULL` (the default) means no pacing. When set, requests
+#'   are keyed by canonical host:port, so different origins pace independently
+#'   and a redirect onto another host pays that host's pace, not the origin's.
 #' @param retry Optional [request_retry()] object enabling bounded retry with
-#'   exponential backoff. `NULL` (the default) means a single attempt per hop —
-#'   byte-identical to the pre-retry behavior. When set, only TRANSIENT failures
-#'   retry: the retryable HTTP status set (default `429, 500, 502, 503, 504`)
-#'   and, when `retry_on_failure = TRUE`, transient transport errors. Retries
-#'   happen inside a single hop's `req_perform()`, so they never inflate the
-#'   redirect/hop count or consume the redirect budget. Deterministic failures
-#'   are NEVER retried: SSRF rejections (raised before the request), malformed
-#'   input (classified downstream), and resource-ceiling aborts (raised after
-#'   the response is buffered) all sit outside the retried code path. Any
-#'   `Retry-After` header is honored but BOUNDED by the configured max backoff.
-#' @param max_active Optional worker cap enabling opt-in bounded-concurrency
-#'   expansion of a sitemap index (ADR-008). `NULL` (the default) keeps child
-#'   fetches sequential — byte-identical to the pre-concurrency path — and
-#'   `max_active = 1` is observably identical to that default. A larger value
-#'   (a small, polite bound such as `4`–`6` is typical) fetches up to that many
-#'   independent child sitemaps at once while the per-host `throttle` still
-#'   paces each origin. Concurrency changes only *when* a child's bytes arrive,
-#'   never the row/finding/tree order or the budget-truncation point: the output
-#'   is byte-identical to sequential mode.
+#'   exponential backoff. `NULL` (the default) means a single attempt per hop.
+#'   When set, only TRANSIENT failures retry: the retryable HTTP status set
+#'   (default `429, 500, 502, 503, 504`) and, when `retry_on_failure = TRUE`,
+#'   transient transport errors. Each retry prepares the hop again, so its
+#'   name is resolved and checked again, and it never consumes the redirect
+#'   budget. Refused URLs and resource-ceiling failures are never retried. Any
+#'   `Retry-After` header is honored but bounded by the configured max
+#'   backoff.
+#' @param max_active Optional worker cap for the expansion of a sitemap index
+#'   (ADR-008). `NULL` (the default) and `1` fetch children one at a time.
+#'   Values above 1 are accepted and also run one at a time, until the
+#'   `ssrfr` transport fetches concurrently (ADR-013 §5). The output does not
+#'   depend on it.
 #' @return An object of class `sitemapr_request_policy`.
 #' @examples
 #' # (1) A custom header (e.g. to satisfy a staging gateway).
@@ -212,33 +151,25 @@ fetch_is_timeout <- function(cnd) {
 #' request_policy(auth = request_auth_basic("user", "secret"))
 #' request_policy(auth = request_auth_bearer("a-token"))
 #'
-#' # (3) A corporate proxy.
-#' request_policy(proxy = "http://proxy.internal:3128")
-#' request_policy(proxy = request_proxy("proxy.internal", port = 3128))
-#'
-#' # (4) Bounded-concurrency index expansion (opt-in; sequential by default).
-#' request_policy(max_active = 6)
+#' # (3) Polite pacing and retry.
+#' request_policy(
+#'   throttle = request_throttle(min_interval = 1),
+#'   retry = request_retry(max_tries = 3L)
+#' )
 #' @family request-policy
 #' @export
 request_policy <- function(
-  prepare = NULL,
   headers = NULL,
   auth = NULL,
-  proxy = NULL,
-  tls = NULL,
   retry = NULL,
   throttle = NULL,
   max_active = NULL
 ) {
-  request_policy_check_prepare(prepare)
   request_policy_check_auth(auth)
   structure(
     list(
-      prepare = prepare,
       headers = request_policy_check_headers(headers),
       auth = auth,
-      proxy = request_policy_check_proxy(proxy),
-      tls = request_policy_check_tls(tls),
       retry = request_policy_check_retry(retry),
       throttle = request_policy_check_throttle(throttle),
       max_active = policy_check_max_active(max_active)
@@ -253,14 +184,22 @@ request_policy_reject <- function(message) {
   rlang::abort(message, class = "sitemapr_invalid_request_policy")
 }
 
-request_policy_check_prepare <- function(prepare) {
-  if (!is.null(prepare) && !is.function(prepare)) {
-    request_policy_reject(
-      "`prepare` must be NULL or a function(req, ctx) returning a request."
-    )
-  }
-  invisible(prepare)
-}
+# Header fields the transport owns: ssrfr refuses them in a request plan
+# (`ssrf_prepare_hop()`), so the policy refuses them when it is built.
+# `User-Agent` is not here: it becomes ssrfr's `user_agent`.
+transport_owned_headers <- c(
+  "host",
+  "connection",
+  "proxy-connection",
+  "keep-alive",
+  "transfer-encoding",
+  "te",
+  "trailer",
+  "upgrade",
+  "content-length",
+  "accept-encoding",
+  "expect"
+)
 
 request_policy_check_headers <- function(headers) {
   if (is.null(headers)) {
@@ -276,6 +215,13 @@ request_policy_check_headers <- function(headers) {
       "`headers` must be a named list or character vector of header values."
     )
   }
+  owned <- nms[ascii_lower(nms) %in% transport_owned_headers]
+  if (length(owned)) {
+    request_policy_reject(sprintf(
+      "`headers` may not set `%s`: the transport owns that field.",
+      owned[[1L]]
+    ))
+  }
   headers
 }
 
@@ -286,38 +232,6 @@ request_policy_check_auth <- function(auth) {
     )
   }
   invisible(auth)
-}
-
-request_policy_check_proxy <- function(proxy) {
-  if (is.null(proxy)) {
-    return(NULL)
-  }
-  if (is.character(proxy) && length(proxy) == 1L) {
-    return(request_proxy(url = proxy))
-  }
-  if (!inherits(proxy, "sitemapr_request_proxy")) {
-    request_policy_reject(
-      "`proxy` must be NULL, a proxy URL string, or request_proxy()."
-    )
-  }
-  proxy
-}
-
-request_policy_check_tls <- function(tls) {
-  if (is.null(tls)) {
-    return(NULL)
-  }
-  tls <- as.list(tls)
-  if (length(tls) == 0L) {
-    return(NULL)
-  }
-  nms <- names(tls)
-  if (is.null(nms) || !all(nzchar(nms))) {
-    request_policy_reject(
-      "`tls` must be a named list of curl/TLS options for req_options()."
-    )
-  }
-  tls
 }
 
 request_policy_check_retry <- function(retry) {
@@ -342,10 +256,9 @@ request_policy_check_throttle <- function(throttle) {
   throttle
 }
 
-# `max_active` is the ADR-008 global worker cap for opt-in bounded-concurrency
-# child fetches. NULL (default) means sequential expansion, byte-identical to
-# the pre-concurrency path. When set it must be a single positive whole number;
-# it is normalized to an integer so `expand_index()` gets a clean worker cap.
+# `max_active` is the ADR-008 global worker cap. NULL (default) means
+# sequential expansion. When set it must be a single positive whole number; it
+# is normalized to an integer so `expand_index()` gets a clean worker cap.
 policy_check_max_active <- function(max_active) {
   if (is.null(max_active)) {
     return(NULL)
@@ -388,8 +301,8 @@ policy_set_max_active <- function(policy, max_active) {
 
 #' Basic-authentication credentials for a request-policy
 #'
-#' @param username,password Credential strings, applied via
-#'   `httr2::req_auth_basic()`.
+#' @param username,password Credential strings, sent as an
+#'   `Authorization: Basic` header.
 #' @return A `sitemapr_request_auth` object for `request_policy(auth = )`.
 #' @family request-policy
 #' @export
@@ -404,8 +317,8 @@ request_auth_basic <- function(username, password) {
 
 #' Bearer-token authentication for a request-policy
 #'
-#' @param token Bearer token string, applied via
-#'   `httr2::req_auth_bearer_token()`.
+#' @param token Bearer token string, sent as an `Authorization: Bearer`
+#'   header.
 #' @return A `sitemapr_request_auth` object for `request_policy(auth = )`.
 #' @family request-policy
 #' @export
@@ -418,45 +331,15 @@ request_auth_bearer <- function(token) {
   )
 }
 
-#' Proxy settings for a request-policy
-#'
-#' @param url Proxy host or URL.
-#' @param port Optional proxy port.
-#' @param username,password Optional proxy credentials.
-#' @param auth Proxy authentication scheme (`httr2::req_proxy()` default
-#'   `"basic"`).
-#' @return A `sitemapr_request_proxy` object for `request_policy(proxy = )`.
-#' @family request-policy
-#' @export
-#' @examples
-#' request_policy(proxy = request_proxy("proxy.internal", port = 3128))
-request_proxy <- function(
-  url,
-  port = NULL,
-  username = NULL,
-  password = NULL,
-  auth = "basic"
-) {
-  structure(
-    list(
-      url = url,
-      port = port,
-      username = username,
-      password = password,
-      auth = auth
-    ),
-    class = "sitemapr_request_proxy"
-  )
-}
-
 #' Retry-and-backoff settings for a request-policy
 #'
 #' Configures bounded retry with exponential backoff for a request-policy. Pass
 #' the result as `request_policy(retry = )`. Only TRANSIENT failures retry: the
-#' retryable HTTP `statuses` set, plus transient transport errors when
-#' `retry_on_failure = TRUE`. Deterministic failures (SSRF, malformed input,
-#' resource-ceiling aborts) are never retried because they surface outside the
-#' single-hop `req_perform()` that retry wraps.
+#' retryable HTTP `statuses` set, plus transient transport errors (a refused or
+#' timed-out connection, a name that did not resolve) when
+#' `retry_on_failure = TRUE`. Deterministic failures (a refused URL, malformed
+#' input, resource-ceiling aborts) are never retried. Each retry prepares the
+#' hop again, so its name is resolved and checked again.
 #'
 #' @param max_tries Total attempts per hop (>= 1). `1` means no retry.
 #' @param statuses Integer vector of retryable HTTP statuses. Defaults to the
@@ -465,8 +348,8 @@ request_proxy <- function(
 #'   exponential backoff between attempts. The delay for attempt `i` is
 #'   `backoff_min * 2^(i - 1)`, clamped to `backoff_max`. A `Retry-After` header
 #'   is honored but likewise bounded by `backoff_max`, so no unbounded sleep.
-#' @param retry_on_failure When `TRUE`, transient transport errors (curl
-#'   failures) are also retried. Defaults to `FALSE` (status-driven retry only).
+#' @param retry_on_failure When `TRUE`, transient transport errors are also
+#'   retried. Defaults to `FALSE` (status-driven retry only).
 #' @return A `sitemapr_request_retry` object for `request_policy(retry = )`.
 #' @family request-policy
 #' @export
@@ -569,6 +452,8 @@ request_throttle_positive <- function(value, name) {
   as.numeric(value)
 }
 
+# ---- retry (a consumer re-prepare loop) --------------------------------------
+
 # Exponential backoff for retry attempt `i` (1-based), clamped to the policy's
 # [backoff_min, backoff_max] window so a runaway multiplier can never sleep past
 # the configured ceiling. Deterministic given `i`, so it is unit-testable.
@@ -578,29 +463,69 @@ retry_backoff_seconds <- function(i, backoff_min, backoff_max) {
 }
 
 # Honor a response's `Retry-After`, but BOUND it by `backoff_max` so a hostile
-# or misconfigured server cannot force an unbounded sleep. Returns `NA_real_`
-# when the header is absent or non-numeric (e.g. an HTTP-date form), which tells
-# httr2 to fall back to `retry_backoff_seconds()` — itself bounded.
+# or misconfigured server cannot force an unbounded sleep. `resp` is an ssrfr
+# response, whose header names are lowercase. Returns `NA_real_` when the
+# header is absent or non-numeric (e.g. an HTTP-date form), which falls back to
+# `retry_backoff_seconds()`, itself bounded.
 retry_after_bounded <- function(resp, backoff_max) {
-  if (!httr2::resp_header_exists(resp, "Retry-After")) {
+  value <- fetch_response_header(resp, "retry-after")
+  if (is.na(value)) {
     return(NA_real_)
   }
-  after <- suppressWarnings(as.numeric(httr2::resp_header(resp, "Retry-After")))
+  after <- suppressWarnings(as.numeric(value))
   if (is.na(after)) {
     return(NA_real_)
   }
   min(after, backoff_max)
 }
 
+# The transport causes a retry may repeat: the connection, its deadline and
+# the name lookup. A size limit, a pin mismatch, a TLS or protocol failure is
+# deterministic for the same server and is not retried.
+retry_transient_causes <- c("connect-failed", "timeout", "unresolvable")
+
+# Whether one hop's `result` (an ssrfr response, refusal or failure) is retried
+# on attempt `attempt` under `retry`.
+retry_wanted <- function(retry, result, attempt) {
+  if (is.null(retry) || attempt >= retry$max_tries) {
+    return(FALSE)
+  }
+  if (inherits(result, "ssrfr_response")) {
+    return(result$status %in% retry$statuses)
+  }
+  inherits(result, "ssrfr_failure") &&
+    isTRUE(retry$retry_on_failure) &&
+    result$cause %in% retry_transient_causes
+}
+
+# Seconds to wait before attempt `attempt + 1`: a bounded `Retry-After`, else
+# the bounded exponential backoff.
+retry_delay <- function(retry, result, attempt) {
+  after <- if (inherits(result, "ssrfr_response")) {
+    retry_after_bounded(result, retry$backoff_max)
+  } else {
+    NA_real_
+  }
+  if (!is.na(after)) {
+    return(after)
+  }
+  retry_backoff_seconds(attempt, retry$backoff_min, retry$backoff_max)
+}
+
+# The wait between retry attempts. A function of its own so a test can replace
+# it and never sleep.
+retry_sleep <- function(seconds) {
+  Sys.sleep(seconds)
+}
+
 # ---- host-aware request throttling -------------------------------------------
 
 # Build the mutable per-host throttle state for one logical operation, or NULL
-# when the policy configures no throttle (the byte-identical default). The state
-# is an environment holding the effective per-host `min_interval`, a
-# host:port -> next-allowed-epoch map, and the injectable clock (`now`) and
-# `sleep` seams. Production defaults are Sys.time / Sys.sleep; tests supply a
-# virtual clock so the suite paces deterministically and never sleeps on the
-# real wall clock (httr2::req_throttle is deliberately NOT used, since it does).
+# when the policy configures no throttle (the default). The state is an
+# environment holding the effective per-host `min_interval`, a host:port ->
+# next-allowed-epoch map, and the injectable clock (`now`) and `sleep` seams.
+# Production defaults are Sys.time / Sys.sleep; tests supply a virtual clock so
+# the suite paces deterministically and never sleeps on the real wall clock.
 throttle_state_new <- function(throttle, now = Sys.time, sleep = Sys.sleep) {
   if (is.null(throttle)) {
     return(NULL)
@@ -633,7 +558,7 @@ throttle_host_key <- function(url) {
 # ahead of now, sleep until then (via the injected `sleep`), then reserve the
 # slot `min_interval` seconds out. Buckets are independent per host, so distinct
 # origins never pace against each other and a redirect to another host waits on
-# its OWN bucket. A NULL state is a no-op (throttle unset -> byte-identical).
+# its OWN bucket. A NULL state is a no-op.
 throttle_before_request <- function(state, url) {
   if (is.null(state)) {
     return(invisible())
@@ -649,62 +574,18 @@ throttle_before_request <- function(state, url) {
   invisible()
 }
 
-# Apply a policy's TYPED fields (headers, auth, proxy, tls) to one hop's
-# request. Runs before the generic `prepare` hook and before sitemapr's own
-# transport controls, so callers shape the request without weakening safety.
-# A field left NULL is a no-op, so the default policy touches nothing.
-request_policy_apply <- function(policy, req) {
-  if (!is.null(policy$headers)) {
-    req <- do.call(httr2::req_headers, c(list(req), policy$headers))
-  }
-  if (!is.null(policy$auth)) {
-    req <- request_apply_auth(req, policy$auth)
-  }
-  if (!is.null(policy$proxy)) {
-    req <- request_apply_proxy(req, policy$proxy)
-  }
-  if (!is.null(policy$tls)) {
-    req <- do.call(httr2::req_options, c(list(req), policy$tls))
-  }
-  if (!is.null(policy$retry)) {
-    req <- request_apply_retry(req, policy$retry)
-  }
-  req
-}
+# ---- the request plan --------------------------------------------------------
 
-# Credential-bearing request headers and curl options, lower-cased. A redirect
-# hop onto another origin carries none of them (SITE-vquagswr).
+# Credential-bearing request headers, lower-cased. A chain that starts off the
+# pinned origin carries none of them (ADR-003 §2, kept by ADR-013 §6); within a
+# chain, ssrfr drops these and every other caller header on a cross-origin hop.
 credential_headers <- c("authorization", "proxy-authorization", "cookie")
-credential_curl_options <- c(
-  "userpwd",
-  "username",
-  "password",
-  "cookie",
-  "xoauth2_bearer",
-  "sslcert",
-  "sslcert_blob",
-  "sslkey",
-  "sslkey_blob",
-  "keypasswd",
-  "tlsauth_username",
-  "tlsauth_password",
-  "cookielist",
-  "cookiefile",
-  "netrc",
-  "netrc_file"
-)
 
-# The policy a cross-origin hop gets: no `auth`, and no credential-bearing
-# header or curl option. Header and option names compare case-insensitively.
-# The `proxy` field's credentials stay: they authenticate to the proxy, which
-# is the same for every hop. A `Proxy-Authorization` header does not, because
-# through an https tunnel libcurl sends custom headers to the origin server.
+# The policy a chain off the pinned origin starts with: no `auth`, and no
+# credential-bearing header. Header names compare case-insensitively.
 request_policy_cross_origin <- function(policy) {
   policy$auth <- NULL
-  policy["headers"] <- list(
-    drop_named(policy$headers, credential_headers)
-  )
-  policy["tls"] <- list(drop_named(policy$tls, credential_curl_options))
+  policy["headers"] <- list(drop_named(policy$headers, credential_headers))
   policy
 }
 
@@ -745,135 +626,353 @@ fetch_same_origin <- function(url, origin_url) {
   !anyNA(c(scheme, host)) && identical(key[[1L]], key[[2L]])
 }
 
-# Attach the retry-and-backoff policy to one hop's request via httr2::req_retry.
-# `is_transient` inspects the RESPONSE STATUS, which works even though the
-# fetcher sets req_error(is_error = FALSE): httr2's retry loop evaluates
-# is_transient on the raw response before the error policy runs, so a retryable
-# non-2xx status still drives a retry. Retries live inside this single hop's
-# req_perform(), so they never touch fetch_follow()'s redirect/hop accounting.
-request_apply_retry <- function(req, retry) {
-  statuses <- retry$statuses
-  backoff_min <- retry$backoff_min
-  backoff_max <- retry$backoff_max
-  httr2::req_retry(
-    req,
-    max_tries = retry$max_tries,
-    retry_on_failure = retry$retry_on_failure,
-    is_transient = function(resp) httr2::resp_status(resp) %in% statuses,
-    backoff = function(i) retry_backoff_seconds(i, backoff_min, backoff_max),
-    after = function(resp) retry_after_bounded(resp, backoff_max)
-  )
+# The User-Agent a fetch sends: a `User-Agent` in the policy's headers wins
+# over the `user_agent` argument, as it did when headers were applied after
+# it. ssrfr takes it as the policy's `user_agent` and refuses it in a plan.
+fetch_user_agent <- function(policy, user_agent) {
+  hit <- which(ascii_lower(names(policy$headers)) == "user-agent")
+  if (!length(hit)) {
+    return(user_agent)
+  }
+  as.character(policy$headers[[hit[[1L]]]])[[1L]]
 }
 
-request_apply_auth <- function(req, auth) {
+# The `Authorization` value of a request_auth_basic() or request_auth_bearer().
+request_auth_value <- function(auth) {
   if (identical(auth$scheme, "bearer")) {
-    return(httr2::req_auth_bearer_token(req, auth$token))
+    return(paste("Bearer", auth$token))
   }
-  httr2::req_auth_basic(req, auth$username, auth$password)
+  paste("Basic", base64_encode(paste0(auth$username, ":", auth$password)))
 }
 
-request_apply_proxy <- function(req, proxy) {
-  httr2::req_proxy(
-    req,
-    url = proxy$url,
-    port = proxy$port,
-    username = proxy$username,
-    password = proxy$password,
-    auth = proxy$auth
+base64_alphabet <- c(LETTERS, letters, 0:9, "+", "/")
+
+# RFC 4648 §4 base64 of a string's UTF-8 bytes, for the Basic credentials
+# (RFC 7617 §2).
+base64_encode <- function(text) {
+  bytes <- as.integer(charToRaw(enc2utf8(text)))
+  pad <- (3L - length(bytes) %% 3L) %% 3L
+  m <- matrix(c(bytes, rep(0L, pad)), nrow = 3L)
+  v <- m[1L, ] * 65536L + m[2L, ] * 256L + m[3L, ]
+  idx <- rbind(
+    v %/% 262144L,
+    (v %/% 4096L) %% 64L,
+    (v %/% 64L) %% 64L,
+    v %% 64L
   )
+  out <- base64_alphabet[as.vector(idx) + 1L]
+  if (pad > 0L) {
+    out[seq.int(length(out) - pad + 1L, length(out))] <- "="
+  }
+  paste(out, collapse = "")
 }
 
-# Apply a request-policy's preparation hook to one hop's request. A NULL hook is
-# the no-op identity. The hook MUST return an httr2 request; any other return is
-# rejected with `sitemapr_invalid_request_policy` so a misbehaving hook cannot
-# smuggle an arbitrary object into req_perform().
-#
-# @keywords internal
-# @noRd
-request_policy_prepare <- function(policy, req, url, cross_origin = FALSE) {
-  if (!inherits(policy, "sitemapr_request_policy")) {
-    rlang::abort(
-      "`policy` must be a sitemapr_request_policy (see request_policy()).",
-      class = "sitemapr_invalid_request_policy"
-    )
-  }
-  if (is.null(policy$prepare)) {
-    return(req)
-  }
-  out <- policy$prepare(req, list(url = url, cross_origin = cross_origin))
-  if (!inherits(out, "httr2_request")) {
-    rlang::abort(
-      "The request-policy `prepare` hook must return an httr2 request.",
-      class = "sitemapr_invalid_request_policy"
-    )
-  }
-  out
-}
-
-# ---- single bounded request --------------------------------------------------
-
-# Build and perform ONE request (no redirect following) for `url`, returning the
-# raw httr2 response. Auto-redirect is disabled so the caller drives the loop
-# and re-runs the SSRF guard on each hop. Non-2xx codes are NOT promoted to
-# errors
-# here; transport failures still throw. The `policy` preparation hook runs
-# between the base request and sitemapr's own transport controls: the timeout,
-# redirect ownership, and error policy are (re-)asserted AFTER the hook, so a
-# policy can add headers but cannot override those safety semantics.
-fetch_perform_one <- function(
-  url,
-  limits,
-  user_agent,
-  policy = request_policy(),
-  throttle_state = NULL,
-  origin_url = url
-) {
-  req <- fetch_build_request(url, limits, user_agent, policy, origin_url)
-  # Pace this hop against its host bucket (after the SSRF guard ran in the
-  # caller and after our transport controls above); a NULL state is a no-op.
-  throttle_before_request(throttle_state, url)
-  httr2::req_perform(req)
-}
-
-# Assemble one hop's request WITHOUT performing it. Split out of
-# `fetch_perform_one()` so the sequential path and the bounded-concurrency
-# batch path (`fetch_batch_follow()`) build byte-identical requests from one
-# definition -- a request that carried different transport controls depending
-# on which scheduler dispatched it would break the ADR-008 §0 invariant.
-#
-# `origin_url` is the first request of this redirect chain, and
-# `policy$origin_url` the URL the call was given (`request_policy_pin()`). A
-# hop on another origin than either gets the policy without its credentials,
-# and the prepare hook is told.
-fetch_build_request <- function(
-  url,
-  limits,
-  user_agent,
-  policy,
-  origin_url = url
-) {
+# The ssrfr request plan for the first hop of a chain starting at `url`. A
+# chain that starts on another origin than its own first URL (`origin_url`,
+# the https URL of an http retry) or than the URL the call was given
+# (`policy$origin_url`) carries no credentials. Later hops inherit the plan
+# inside ssrfr, which strips it on every cross-origin hop and never restores
+# it (ADR-013 §6). `auth` replaces any `Authorization` header.
+fetch_request_plan <- function(policy, url, origin_url = url) {
   pinned <- policy$origin_url
   cross_origin <- !fetch_same_origin(url, origin_url) ||
     (!is.null(pinned) && !fetch_same_origin(url, pinned))
   if (cross_origin) {
     policy <- request_policy_cross_origin(policy)
   }
-  req <- httr2::request(url)
-  req <- httr2::req_user_agent(req, user_agent)
-  # Caller-supplied customization (after the SSRF guard, before our own
-  # transport controls): typed fields first, then the generic prepare hook.
-  # No-ops for the default policy.
-  req <- request_policy_apply(policy, req)
-  req <- request_policy_prepare(policy, req, url, cross_origin)
-  req <- httr2::req_timeout(req, limits$timeout)
-  # sitemapr always owns redirect control: re-assert AFTER all caller
-  # customization so headers/auth/proxy/tls/prepare cannot re-enable httr2's
-  # own redirect following. We follow manually, per hop, re-running the SSRF
-  # guard on each Location.
-  req <- httr2::req_options(req, followlocation = 0L, maxredirs = 0L)
-  # Let the caller decide what a non-2xx status means; do not abort on it here.
-  httr2::req_error(req, is_error = function(resp) FALSE)
+  headers <- drop_named(policy$headers, "user-agent")
+  if (!is.null(policy$auth)) {
+    headers <- c(
+      drop_named(headers, "authorization"),
+      list(Authorization = request_auth_value(policy$auth))
+    )
+  }
+  if (is.null(headers)) {
+    return(list())
+  }
+  values <- vapply(headers, function(v) as.character(v)[[1L]], character(1))
+  list(headers = values)
 }
+
+# TRUE when a plan carries a credential-bearing header.
+fetch_plan_has_credentials <- function(request) {
+  any(ascii_lower(names(request$headers)) %in% credential_headers)
+}
+
+# ---- the redirect chain ------------------------------------------------------
+
+# The statuses ssrfr follows as a redirect, with exactly one Location field:
+# the Fetch Standard's. Any other response, a 3xx without Location included,
+# ends the chain.
+fetch_followed_statuses <- c(301L, 302L, 303L, 307L, 308L)
+
+# The value of a response header, by lowercase name; NA when absent. An ssrfr
+# response names its headers in lowercase.
+fetch_response_header <- function(resp, name) {
+  hit <- resp$headers[names(resp$headers) == name]
+  if (length(hit)) as.character(hit[[1L]]) else NA_character_
+}
+
+# The media type of a Content-Type value, without its parameters; NA when there
+# is none.
+fetch_media_type <- function(value) {
+  if (is.na(value)) {
+    return(NA_character_)
+  }
+  type <- trimws(strsplit(value, ";", fixed = TRUE)[[1L]][1L])
+  if (is.na(type) || !nzchar(type)) NA_character_ else type
+}
+
+# The redirect target of a hop's `result`, resolved against `base`, or
+# NA_character_ when the result is not a followed redirect.
+fetch_redirect_target <- function(result, binding, base) {
+  if (!inherits(result, "ssrfr_response")) {
+    return(NA_character_)
+  }
+  if (!result$status %in% fetch_followed_statuses) {
+    return(NA_character_)
+  }
+  state <- binding$state
+  location <- state$location
+  if (!identical(state$location_count, 1L) || !is.character(location)) {
+    return(NA_character_)
+  }
+  resolved <- tryCatch(
+    rurl::resolve_url(
+      location,
+      base,
+      url_standard = "whatwg",
+      output = "serialized"
+    ),
+    error = function(e) NA_character_
+  )
+  if (length(resolved) != 1L || is.na(resolved)) location else resolved
+}
+
+# Does a redirect step the scheme DOWN from https to http? ssrfr refuses it
+# under the strict default (`allow_downgrade = FALSE`); the loop only reads it
+# to order that refusal before the redirect cap (safety outranks resource
+# limits, ADR-010 §3).
+fetch_is_downgrade <- function(from_url, to_url) {
+  startsWith(ascii_lower(from_url), "https://") &&
+    startsWith(ascii_lower(to_url), "http://")
+}
+
+# Prepare and fetch one hop: the first hop from `url` and the plan, a redirect
+# hop from the previous binding `from`. Under a `retry` policy a transient
+# result prepares the hop again, which resolves and checks the name again,
+# after a bounded wait; retries never count as redirects. Returns the binding
+# (NULL when prepare refused or failed) and the hop's result.
+fetch_chain_hop <- function(url, ssrf, request, from, retry, throttle_state) {
+  attempt <- 1L
+  repeat {
+    binding <- if (is.null(from)) {
+      fetch_prepare_hop(url, ssrf, request = request)
+    } else {
+      fetch_prepare_hop(from$state$location, ssrf, from = from)
+    }
+    result <- binding
+    if (inherits(binding, "ssrfr_binding")) {
+      throttle_before_request(throttle_state, url)
+      result <- fetch_hop(binding)
+    } else {
+      binding <- NULL
+    }
+    if (!retry_wanted(retry, result, attempt)) {
+      return(list(binding = binding, result = result))
+    }
+    retry_sleep(retry_delay(retry, result, attempt))
+    attempt <- attempt + 1L
+  }
+}
+
+fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
+  rlang::abort(
+    sprintf(
+      "Exceeded the redirect limit of %d while fetching %s.",
+      limits$max_redirects,
+      url
+    ),
+    class = "sitemapr_redirect_limit",
+    url = url,
+    max_redirects = limits$max_redirects,
+    redirect_chain = redirect_chain
+  )
+}
+
+# Re-raise an ssrfr refusal as sitemapr's condition (SITE-nqjznbyx, Mapping):
+# `downgrade` as `sitemapr_scheme_downgrade`, which is also an
+# `sitemapr_ssrf_blocked` so every handler reports it as refused (ADR-013 §1),
+# `redirect-limit` as `sitemapr_redirect_limit`, and every other reason code
+# as `sitemapr_ssrf_blocked` with that code as `reason`.
+fetch_abort_refusal <- function(refusal, chain, limits) {
+  code <- refusal$code
+  if (identical(code, "downgrade")) {
+    from_url <- utils::tail(chain$chain, 1L)
+    rlang::abort(
+      sprintf(
+        "Refused an HTTPS to HTTP downgrade redirect from %s to %s.",
+        from_url,
+        chain$current
+      ),
+      class = c("sitemapr_scheme_downgrade", "sitemapr_ssrf_blocked"),
+      reason = code,
+      url = chain$url,
+      from_url = from_url,
+      to_url = chain$current,
+      hop = refusal$hop
+    )
+  }
+  if (identical(code, "redirect-limit")) {
+    fetch_abort_redirect_limit(chain$url, limits, chain$chain)
+  }
+  url <- refusal$url
+  if (!is.character(url) || length(url) != 1L || is.na(url)) {
+    url <- chain$current
+  }
+  rlang::abort(
+    sprintf("SSRF guard blocked %s (%s).", url, code),
+    class = "sitemapr_ssrf_blocked",
+    reason = code,
+    url = url,
+    hop = refusal$hop
+  )
+}
+
+# Re-raise an ssrfr failure (SITE-nqjznbyx, Mapping): a body over
+# `max_response_size` as `sitemapr_body_ceiling`, the `timeout` cause as
+# `sitemapr_timeout` (FETCH_TIMEOUT), and every other cause, a header over its
+# limits included, as `sitemapr_transport_error` (FETCH_FAILED).
+fetch_abort_failure <- function(failure, chain, limits) {
+  cause <- failure$cause
+  detail <- failure$detail
+  too_large <- identical(cause, "response-too-large")
+  if (too_large && !identical(detail$check, "header")) {
+    observed <- detail$observed_bytes
+    rlang::abort(
+      sprintf(
+        "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
+        as.numeric(limits$max_bytes)
+      ),
+      class = "sitemapr_body_ceiling",
+      max_bytes = as.numeric(limits$max_bytes),
+      bytes_read = if (is.numeric(observed)) as.numeric(observed) else NA_real_
+    )
+  }
+  if (identical(cause, "timeout")) {
+    rlang::abort(
+      sprintf(
+        "Request to %s timed out after %s s.",
+        chain$url,
+        format(limits$timeout)
+      ),
+      class = "sitemapr_timeout",
+      url = chain$url,
+      timeout = limits$timeout,
+      cause = cause
+    )
+  }
+  rlang::abort(
+    sprintf(
+      "Request to %s failed at the connection level (%s).",
+      chain$url,
+      cause
+    ),
+    class = "sitemapr_transport_error",
+    url = chain$url,
+    cause = cause
+  )
+}
+
+fetch_chain_raise <- function(result, chain, limits) {
+  if (inherits(result, "ssrfr_refusal")) {
+    fetch_abort_refusal(result, chain, limits)
+  }
+  if (inherits(result, "ssrfr_failure")) {
+    fetch_abort_failure(result, chain, limits)
+  }
+  invisible()
+}
+
+# Follow one redirect chain from `url` through ssrfr. Returns the terminal
+# response with the chain's facts: `final_url` (the last hop's URL),
+# `redirect_chain` (every URL before it), `elapsed` and `crossed` (TRUE when a
+# hop left the first origin, which strips the plan for good). Refusals and
+# failures surface as the classed aborts above. A `capture` environment, when
+# given, accumulates one page_hop_record() per hop fetched, so the hops survive
+# an abort (page inspection).
+fetch_chain <- function(
+  url,
+  limits,
+  user_agent,
+  policy = request_policy(),
+  throttle_state = NULL,
+  origin_url = url,
+  capture = NULL
+) {
+  start <- Sys.time()
+  ssrf <- fetch_ssrf_policy(limits, fetch_user_agent(policy, user_agent))
+  request <- fetch_request_plan(policy, url, origin_url)
+  chain <- list(url = url, current = url, chain = character(0), crossed = FALSE)
+  from <- NULL
+  hops <- 0L
+  repeat {
+    hop <- fetch_chain_hop(
+      chain$current,
+      ssrf,
+      request,
+      from,
+      policy$retry,
+      throttle_state
+    )
+    fetch_chain_raise(hop$result, chain, limits)
+    res <- hop$result
+    next_url <- fetch_redirect_target(res, hop$binding, chain$current)
+    if (!is.null(capture)) {
+      capture$hops[[length(capture$hops) + 1L]] <- page_hop_record(
+        chain$current,
+        res$status,
+        next_url
+      )
+    }
+    if (is.na(next_url)) {
+      return(list(
+        response = res,
+        final_url = chain$current,
+        redirect_chain = chain$chain,
+        elapsed = as.numeric(difftime(Sys.time(), start, units = "secs")),
+        crossed = chain$crossed,
+        credentials = fetch_plan_has_credentials(request)
+      ))
+    }
+    hops <- hops + 1L
+    over <- hops > limits$max_redirects
+    if (over) {
+      fetch_chain_over_budget(hop$binding, next_url, ssrf, chain, limits)
+    }
+    chain$crossed <- chain$crossed || !fetch_same_origin(next_url, url)
+    chain$chain <- c(chain$chain, chain$current)
+    chain$current <- next_url
+    from <- hop$binding
+  }
+}
+
+# The redirect past sitemapr's budget. A downgrade is refused first, by ssrfr,
+# since safety outranks the cap; any other target is never prepared, and the
+# chain aborts with the over-budget target last in `redirect_chain`.
+fetch_chain_over_budget <- function(binding, next_url, ssrf, chain, limits) {
+  if (fetch_is_downgrade(chain$current, next_url)) {
+    refused <- fetch_prepare_hop(binding$state$location, ssrf, from = binding)
+    if (!inherits(refused, "ssrfr_binding")) {
+      chain$chain <- c(chain$chain, chain$current)
+      chain$current <- next_url
+      fetch_chain_raise(refused, chain, limits)
+    }
+  }
+  fetch_abort_redirect_limit(chain$url, limits, c(chain$chain, next_url))
+}
+
+# ---- one source --------------------------------------------------------------
 
 fetch_source_input <- function(url, scheme_inferred) {
   if (!(is.data.frame(url) || is.list(url))) {
@@ -895,62 +994,42 @@ fetch_source_input <- function(url, scheme_inferred) {
   list(url = url_str, scheme_inferred = scheme_inferred)
 }
 
+# A connection-level failure of an inferred-https URL starts a new chain on
+# http. Its origin stays the https URL, so the cleartext retry carries no
+# credentials. Any other failure is re-raised.
 fetch_connection_failure <- function(
   cnd,
   url_str,
   scheme_inferred,
   limits,
   user_agent,
-  ssrf_guard,
   policy = request_policy(),
   throttle_state = NULL
 ) {
   if (isTRUE(scheme_inferred) && startsWith(ascii_lower(url_str), "https://")) {
     http_url <- sub("^https://", "http://", url_str, ignore.case = TRUE)
-    # The chain's origin stays the https URL, so the cleartext fallback is a
-    # cross-origin hop and carries no credentials.
     return(fetch_follow(
       url = http_url,
       limits = limits,
       user_agent = user_agent,
-      ssrf_guard = ssrf_guard,
       policy = policy,
       throttle_state = throttle_state,
       origin_url = url_str
     ))
   }
-  if (fetch_is_timeout(cnd)) {
-    rlang::abort(
-      sprintf(
-        "Request to %s timed out after %s s.",
-        url_str,
-        format(limits$timeout)
-      ),
-      class = "sitemapr_timeout",
-      url = url_str,
-      timeout = limits$timeout,
-      parent = cnd
-    )
-  }
-  rlang::abort(
-    sprintf("Request to %s failed at the connection level.", url_str),
-    class = "sitemapr_timeout",
-    url = url_str,
-    timeout = limits$timeout,
-    parent = cnd
-  )
+  stop(cnd)
 }
 
-#' Fetch one source with bounded, SSRF-safe HTTP
+#' Fetch one source through the ssrfr guard
 #'
-#' Performs a single bounded HTTP fetch for one source and returns a one-row
+#' Performs one bounded HTTP fetch for one source and returns a one-row
 #' fetch-metadata record (the 13-column contract from `source_metadata()`).
-#' Redirects are followed manually up to `limits$max_redirects`, with the
-#' structural SSRF guard re-run on every hop before any network call. The body
-#' is capped at the per-resource safety ceiling (`limits$max_bytes`); an
-#' over-ceiling body is discarded unparsed and raises `sitemapr_body_ceiling`.
-#' The 50 MB sitemap-protocol limit is not enforced here — it is a downstream
-#' validation finding; this record only carries the body size in `bytes`.
+#' Redirects are followed hop by hop up to `limits$max_redirects`, each hop
+#' prepared and fetched through ssrfr. A body over the per-resource safety
+#' ceiling (`limits$max_bytes`) is discarded and raises
+#' `sitemapr_body_ceiling`. The 50 MB sitemap-protocol limit is not enforced
+#' here — it is a downstream validation finding; this record only carries the
+#' body size in `bytes`.
 #'
 #' @param url The source URL to fetch (length-1 character). May also be supplied
 #'   as a one-row source record carrying `normalized_url`/`url` plus a
@@ -963,17 +1042,11 @@ fetch_connection_failure <- function(
 #' @param limits Network limits, as from `fetch_limits()`.
 #' @param user_agent User-Agent header string; defaults to
 #'   `default_user_agent()`.
-#' @param ssrf_guard Logical; when `TRUE` (default) the structural SSRF guard
-#'   runs on every hop. When `FALSE` the guard is skipped entirely.
-#' @param policy A `request_policy()` object whose preparation hook is applied
-#'   to every hop's request, after the SSRF guard and before sitemapr's own
-#'   transport controls. Defaults to the no-op policy.
+#' @param policy A `request_policy()` object. Defaults to the no-op policy.
 #' @param throttle_state Internal per-host throttle state (an environment from
 #'   `throttle_state_new()`) shared across the requests of one operation.
 #'   `NULL` (the default) builds a fresh state from `policy$throttle`, so a
-#'   single fetch and its redirect hops share one set of host buckets. Callers
-#'   pacing many fetches together (index traversal, discovery) build the state
-#'   once and pass it in so every fetch shares it.
+#'   single fetch and its redirect hops share one set of host buckets.
 #' @return A one-row data.frame from `source_metadata()`. The raw response body
 #'   is attached as a `"body"` attribute (a raw vector; off the 13-column
 #'   contract) so the parse entry point can dispatch on it without re-fetching.
@@ -984,7 +1057,6 @@ fetch_source <- function(
   scheme_inferred = FALSE,
   limits = fetch_limits(),
   user_agent = default_user_agent(),
-  ssrf_guard = TRUE,
   policy = request_policy(),
   throttle_state = NULL
 ) {
@@ -992,11 +1064,19 @@ fetch_source <- function(
   url_str <- input$url
   scheme_inferred <- input$scheme_inferred
   requested_url <- url_str
-  # A fresh state (from policy$throttle) when none is threaded in, so a single
-  # fetch and its redirect hops share one set of host buckets. NULL throttle
-  # yields a NULL state, so the default path paces nothing (byte-identical).
   if (is.null(throttle_state)) {
     throttle_state <- throttle_state_new(policy$throttle)
+  }
+  fallback <- function(cnd) {
+    fetch_connection_failure(
+      cnd,
+      url_str,
+      scheme_inferred,
+      limits,
+      user_agent,
+      policy,
+      throttle_state
+    )
   }
 
   result <- tryCatch(
@@ -1004,22 +1084,11 @@ fetch_source <- function(
       url = url_str,
       limits = limits,
       user_agent = user_agent,
-      ssrf_guard = ssrf_guard,
       policy = policy,
       throttle_state = throttle_state
     ),
-    httr2_failure = function(cnd) {
-      fetch_connection_failure(
-        cnd,
-        url_str,
-        scheme_inferred,
-        limits,
-        user_agent,
-        ssrf_guard,
-        policy,
-        throttle_state
-      )
-    }
+    sitemapr_timeout = fallback,
+    sitemapr_transport_error = fallback
   )
 
   body <- attr(result, "body")
@@ -1028,85 +1097,85 @@ fetch_source <- function(
   result
 }
 
-# Run the per-hop structural SSRF guard for `url` before any network call.
-# Aborts with `sitemapr_ssrf_blocked` when the guard rejects the host; returns
-# invisibly when the host is allowed or when guarding is disabled. ADR-003: this
-# MUST run before every hop's request, so a redirect cannot bypass the guard.
-fetch_hop_ssrf_guard <- function(url, ssrf_guard) {
-  if (!isTRUE(ssrf_guard)) {
-    return(invisible())
+# One chain from `url`, as its terminal fetch-metadata record.
+fetch_follow <- function(
+  url,
+  limits,
+  user_agent,
+  policy = request_policy(),
+  throttle_state = NULL,
+  origin_url = url
+) {
+  out <- fetch_chain(
+    url,
+    limits,
+    user_agent,
+    policy = policy,
+    throttle_state = throttle_state,
+    origin_url = origin_url
+  )
+  fetch_terminal_record(out, url)
+}
+
+# The warning a non-2xx terminal status raises. A 401 or 407 at the end of a
+# chain that left its first origin with credentials says that they were not
+# sent there (ADR-013 §6), without claiming that is why it failed.
+fetch_http_error_message <- function(status, final_url, credentials_dropped) {
+  msg <- sprintf("HTTP %d while fetching %s.", status, final_url)
+  if (!credentials_dropped) {
+    return(msg)
   }
-  check <- ssrf_check_parsed(parse_url_adapter(url))
-  if (isTRUE(check$allowed)) {
-    return(invisible())
-  }
-  rlang::abort(
-    sprintf("SSRF guard blocked %s (%s).", url, check$reason),
-    class = "sitemapr_ssrf_blocked",
-    reason = check$reason,
-    url = url
+  paste(
+    msg,
+    "The request policy's credentials were not sent with it: a redirect",
+    "chain that leaves its first origin drops them for good (ADR-013 §6)."
   )
 }
 
-# The redirect target for a response, or NA_character_ when `resp` is not a
-# follow-able redirect (status outside 3xx, or no Location header). A Location
-# is resolved relative to `base`. A 3xx without Location therefore reads as
-# terminal (handled as a non-2xx response), exactly as before.
-fetch_redirect_target <- function(resp, base) {
-  status <- httr2::resp_status(resp)
-  if (status < 300L || status >= 400L) {
-    return(NA_character_)
+# Build the terminal one-row source_metadata() record from a chain's terminal
+# response. A non-2xx status additionally raises a `sitemapr_http_error`
+# warning (the record still carries the status and error_class). The raw
+# `body` rides along as a "body" attribute (off the 13-column contract) so the
+# parse entry point (R/read-sitemap.R) can dispatch without a second fetch. An
+# empty body on a 2xx response still sniffs (to "empty"); on a non-2xx it
+# stays NA.
+fetch_terminal_record <- function(out, url) {
+  resp <- out$response
+  status <- as.integer(resp$status)
+  final_url <- out$final_url
+  body <- resp$body
+  if (!is.raw(body)) {
+    body <- raw()
   }
-  if (!httr2::resp_header_exists(resp, "Location")) {
-    return(NA_character_)
-  }
-  location <- httr2::resp_header(resp, "Location")
-  httr2::url_modify_relative(base, location)
-}
-
-# Build the terminal one-row source_metadata() record from a final response. A
-# non-2xx status additionally raises a `sitemapr_http_error` warning (the record
-# still carries the status and error_class). The ceiling-capped raw `body` rides
-# along as a "body" attribute (off the 13-column contract) so the parse entry
-# point (R/read-sitemap.R) can dispatch without a second fetch. An empty body on
-# a 2xx response still sniffs (to "empty"); on a non-2xx it stays NA.
-fetch_terminal_record <- function(resp, url, redirect_chain, body, elapsed) {
-  status <- httr2::resp_status(resp)
-  final_url <- httr2::resp_url(resp)
-  content_type <- tryCatch(
-    httr2::resp_content_type(resp),
-    error = function(e) NA_character_
-  )
-  # The charset the response ACTUALLY named, not httr2's resolved encoding:
-  # `resp_encoding()` falls back to "UTF-8" when the header omits the parameter
-  # (and even when there is no Content-Type at all), which would make every
-  # response assert a charset it never sent. The encoding-conflict diagnostics
-  # (R/encoding-facts.R) compare this against the BOM and the XML declaration,
-  # so a fabricated signal there is a fabricated finding.
-  charset <- tryCatch(
-    content_type_charset(httr2::resp_header(resp, "Content-Type")),
-    error = function(e) NA_character_
-  )
+  ctype <- fetch_response_header(resp, "content-type")
+  # The charset the response ACTUALLY named. The encoding-conflict diagnostics
+  # (R/encoding-facts.R) compare it against the BOM and the XML declaration,
+  # so a fabricated signal there would be a fabricated finding.
+  charset <- content_type_charset(ctype)
   is_2xx <- status >= 200L && status < 300L
   error_class <- if (is_2xx) NA_character_ else "sitemapr_http_error"
   if (!is_2xx) {
+    dropped <- isTRUE(out$crossed) &&
+      isTRUE(out$credentials) &&
+      status %in% c(401L, 407L)
     rlang::warn(
-      sprintf("HTTP %d while fetching %s.", status, final_url),
+      fetch_http_error_message(status, final_url, dropped),
       class = "sitemapr_http_error",
       status = status,
       url = final_url,
-      error_class = error_class
+      error_class = error_class,
+      credentials_dropped = dropped
     )
   }
   rec <- source_metadata(
     requested_url = url,
     final_url = final_url,
     status = status,
-    redirect_chain = c(redirect_chain, final_url),
-    content_type = content_type,
+    redirect_chain = c(out$redirect_chain, final_url),
+    content_type = fetch_media_type(ctype),
     charset = charset,
     bytes = length(body),
-    timing = elapsed,
+    timing = out$elapsed,
     error_class = error_class,
     format = if (is_2xx || length(body) > 0L) {
       sniff_format(body)
@@ -1118,276 +1187,49 @@ fetch_terminal_record <- function(resp, url, redirect_chain, body, elapsed) {
   rec
 }
 
-# Manual redirect loop with per-hop SSRF re-check and the safety-ceiling cap.
-# Returns a one-row source_metadata() record. SSRF / redirect-limit / ceiling
-# all surface as classed aborts; transport failures propagate to the caller
-# (`fetch_source`) for the https->http fallback decision. Ordering is load-
-# bearing (ADR-003): guard -> perform -> follow, on every hop.
-fetch_follow <- function(
-  url,
-  limits,
-  user_agent,
-  ssrf_guard,
-  policy = request_policy(),
-  throttle_state = NULL,
-  origin_url = url
-) {
-  start <- Sys.time()
-  current_url <- url
-  redirect_chain <- character(0)
-  hops <- 0L
-
-  repeat {
-    # 1. Per-hop SSRF guard BEFORE any network activity for this hop.
-    fetch_hop_ssrf_guard(current_url, ssrf_guard)
-
-    # 2. Perform one request (no auto-redirect); the policy hook prepares it
-    #    AFTER the guard above and BEFORE req_perform() inside the helper.
-    resp <- fetch_perform_one(
-      current_url,
-      limits,
-      user_agent,
-      policy,
-      throttle_state,
-      origin_url = origin_url
-    )
-
-    # 3. Redirect? Resolve Location, bound the hop count, loop.
-    next_url <- fetch_redirect_target(resp, current_url)
-    if (!is.na(next_url)) {
-      hops <- hops + 1L
-      if (hops > limits$max_redirects) {
-        rlang::abort(
-          sprintf(
-            "Exceeded the redirect limit of %d while fetching %s.",
-            limits$max_redirects,
-            url
-          ),
-          class = "sitemapr_redirect_limit",
-          url = url,
-          max_redirects = limits$max_redirects,
-          redirect_chain = c(redirect_chain, next_url)
-        )
-      }
-      redirect_chain <- c(redirect_chain, current_url)
-      current_url <- next_url
-      next
-    }
-
-    # 4. Terminal response. Read the buffered body under the safety ceiling,
-    #    then assemble the record (a non-2xx status warns inside the helper).
-    body <- if (httr2::resp_has_body(resp)) {
-      read_capped_body(httr2::resp_body_raw(resp), limits$max_bytes)
-    } else {
-      raw()
-    }
-    elapsed <- as.numeric(difftime(Sys.time(), start, units = "secs"))
-    return(fetch_terminal_record(resp, url, redirect_chain, body, elapsed))
-  }
-}
-
-# ---- bounded-concurrency batch fetch (ADR-008 §2) ---------------------------
+# ---- index children under max_active (ADR-008 §2, ADR-013 §5) ---------------
 #
-# ADDITIVE parallel sibling of fetch_follow(). fetch_source()/fetch_follow()
-# are FROZEN; this path reuses their ADR-003 primitives (fetch_hop_ssrf_guard,
-# fetch_build_request, fetch_redirect_target, read_capped_body,
-# fetch_terminal_record) instead of reimplementing them, so a hop dispatched by
-# the worker pool is indistinguishable from a hop dispatched sequentially.
-#
-# Redirects are followed in ROUNDS: every still-active URL is guarded, all of
-# their current hops go to httr2::req_perform_parallel() together, then each
-# result advances one hop. The per-hop SSRF guard therefore still runs before
-# every request (ADR-003) and concurrency never lets a redirect skip a check.
-#
-# Determinism (ADR-008 §0): responses are collected during the rounds but NO
-# record is built until every URL is terminal. Records are then assembled in
-# CATALOG order, so both the returned list and the `sitemapr_http_error`
-# warnings a non-2xx emits are ordered exactly as the sequential path orders
-# them, whatever order the pool completed in.
-#
-# Scope: for `scheme_inferred = FALSE` callers only. There is no https->http
-# connection-failure fallback here because that fallback fires only for an
-# INFERRED scheme (`fetch_connection_failure()`); a transport failure yields
-# NULL instead, which is exactly what the sequential path's abort already
-# becomes at every batch call site. Returns a list parallel to `urls`: a
-# one-row source_metadata() record, or NULL where the sequential path would
-# have aborted (SSRF block, redirect limit, transport failure, body ceiling).
+# The batch sibling of fetch_source(), for an index's prefetched children.
+# ssrfr has no concurrency yet, so `max_active` above 1 runs the children one
+# at a time (ADR-013 §5): each is a plain fetch_source() call, so a child
+# fetched here is indistinguishable from one fetched by the sequential path,
+# and the output stays byte-identical (ADR-008 §0). Returns a list parallel to
+# `urls`: a one-row source_metadata() record, or NULL where the fetch aborted
+# (a refusal, the redirect limit, a transport failure, the body ceiling).
 fetch_batch_follow <- function(
   urls,
   limits,
   user_agent,
-  ssrf_guard,
   policy = request_policy(),
   throttle_state = NULL,
   max_active = 1L
 ) {
-  cap <- max(1L, as.integer(max_active))
-  states <- lapply(urls, fetch_batch_state_new)
-  repeat {
-    pending <- which(!vapply(states, `[[`, logical(1), "done"))
-    if (length(pending) == 0L) {
-      break
-    }
-    round <- fetch_batch_round(
-      states,
-      pending,
-      limits,
-      user_agent,
-      ssrf_guard,
-      policy,
-      throttle_state
+  lapply(urls, function(url) {
+    inflight_probe_note(1L)
+    tryCatch(
+      fetch_source(
+        url,
+        limits = limits,
+        user_agent = user_agent,
+        policy = policy,
+        throttle_state = throttle_state
+      ),
+      error = function(cnd) NULL
     )
-    states <- round$states
-    # Every pending URL failed its guard: they are all terminal now, so the
-    # next pass finds nothing pending and breaks. No request to dispatch.
-    if (length(round$reqs) == 0L) {
-      next
-    }
-    inflight_probe_note(min(length(round$reqs), cap))
-    resps <- httr2::req_perform_parallel(
-      round$reqs,
-      on_error = "continue",
-      progress = FALSE,
-      max_active = cap
-    )
-    states <- fetch_batch_advance(states, round$idx, resps, limits)
-  }
-  lapply(states, fetch_batch_record, limits)
-}
-
-# Per-URL scheduler state. `current_url` walks the redirect chain while `url`
-# stays the originally requested URL (what the record reports).
-fetch_batch_state_new <- function(url) {
-  list(
-    url = url,
-    current_url = url,
-    chain = character(0),
-    hops = 0L,
-    start = Sys.time(),
-    resp = NULL,
-    done = FALSE
-  )
-}
-
-# Guard and build one round's requests, in catalog order. A URL whose hop the
-# SSRF guard rejects is retired immediately with no response, so it never
-# reaches the pool -- the guard still precedes every network call.
-fetch_batch_round <- function(
-  states,
-  pending,
-  limits,
-  user_agent,
-  ssrf_guard,
-  policy,
-  throttle_state
-) {
-  reqs <- list()
-  idx <- integer(0)
-  for (i in pending) {
-    url <- states[[i]]$current_url
-    if (!fetch_batch_guard_ok(url, ssrf_guard)) {
-      states[[i]]$done <- TRUE
-      next
-    }
-    req <- fetch_build_request(
-      url,
-      limits,
-      user_agent,
-      policy,
-      origin_url = states[[i]]$url
-    )
-    # Same ordering the sequential path uses: guard, transport controls, then
-    # pace against the host bucket immediately before dispatch. Pacing runs
-    # per request here, so the throttle still bounds per-host RATE while the
-    # pool bounds concurrency (ADR-008 §2). A NULL state is a no-op.
-    throttle_before_request(throttle_state, url)
-    idx <- c(idx, i)
-    reqs[[length(reqs) + 1L]] <- req
-  }
-  list(states = states, reqs = reqs, idx = idx)
-}
-
-# TRUE when the hop may proceed. The guard's abort is converted to a flag so
-# one blocked child retires alone instead of tearing down the whole batch.
-fetch_batch_guard_ok <- function(url, ssrf_guard) {
-  tryCatch(
-    {
-      fetch_hop_ssrf_guard(url, ssrf_guard)
-      TRUE
-    },
-    sitemapr_ssrf_blocked = function(cnd) FALSE
-  )
-}
-
-# Fold one round's responses back into their states, by dispatch position.
-fetch_batch_advance <- function(states, idx, resps, limits) {
-  for (k in seq_along(idx)) {
-    i <- idx[[k]]
-    states[[i]] <- fetch_batch_step(states[[i]], resps[[k]], limits)
-  }
-  states
-}
-
-# Advance one URL by a single hop. `on_error = "continue"` hands back a
-# condition rather than a response for a transport failure, which retires the
-# URL with no record; a redirect resolves the next hop under the redirect
-# budget; anything else is terminal.
-fetch_batch_step <- function(state, resp, limits) {
-  if (!inherits(resp, "httr2_response")) {
-    state$done <- TRUE
-    return(state)
-  }
-  next_url <- fetch_redirect_target(resp, state$current_url)
-  if (is.na(next_url)) {
-    state$resp <- resp
-    state$done <- TRUE
-    return(state)
-  }
-  state$hops <- state$hops + 1L
-  if (state$hops > limits$max_redirects) {
-    state$done <- TRUE
-    return(state)
-  }
-  state$chain <- c(state$chain, state$current_url)
-  state$current_url <- next_url
-  state
-}
-
-# Build one terminal record, or NULL when the URL never reached a terminal
-# response. Reading the body can abort on the safety ceiling; that abort is
-# caught here so it retires this URL only, matching the sequential path where
-# the caller's own tryCatch turns the same abort into an unfetchable child.
-fetch_batch_record <- function(state, limits) {
-  if (is.null(state$resp)) {
-    return(NULL)
-  }
-  tryCatch(
-    {
-      body <- if (httr2::resp_has_body(state$resp)) {
-        read_capped_body(httr2::resp_body_raw(state$resp), limits$max_bytes)
-      } else {
-        raw()
-      }
-      elapsed <- as.numeric(difftime(Sys.time(), state$start, units = "secs"))
-      fetch_terminal_record(state$resp, state$url, state$chain, body, elapsed)
-    },
-    error = function(cnd) NULL
-  )
+  })
 }
 
 # ---- page-inspection capture loop (Layer E, Contract A) ----------------------
 #
-# ADDITIVE sibling of fetch_follow() for engine-neutral page inspection (E.1a).
-# fetch_source()/fetch_follow() are FROZEN; this path is never reached by any
-# existing caller, so their behavior stays byte-identical. It reuses the same
-# ADR-003 safety machinery (fetch_hop_ssrf_guard, fetch_perform_one,
-# fetch_redirect_target, read_capped_body) but, unlike fetch_follow(), it:
+# The page-inspection sibling of fetch_follow() (E.1a). It follows the same
+# ssrfr chain (fetch_chain()) but:
 #   * records EVERY hop (url + status + resolved Location) into `capture$hops`,
 #     so the redirect CHAIN survives (not just a counter);
 #   * keeps the terminal response's headers with REPEATED field values intact
 #     (multiple X-Robots-Tag / Link lines all survive);
-#   * TRUNCATES-AND-RETAINS the body at `page_body_cap` (a low, per-page bound)
-#     rather than discarding, so head-region facts remain usable;
+#   * reads the whole body under the 500 MB ceiling, then TRUNCATES-AND-RETAINS
+#     it at `page_body_cap`, so head-region facts remain usable (SITE-nqjznbyx,
+#     N3);
 #   * classifies nothing itself — it returns raw terminal facts (or lets a
 #     classed abort propagate) and page-fetch.R maps them to an evidence_status.
 # `capture` is a caller-owned environment that ACCUMULATES hops as they happen,
@@ -1404,18 +1246,17 @@ page_hop_record <- function(url, status, location) {
   )
 }
 
-# Read the terminal response's body under the two distinct ADR-003 bounds and
-# return the raw terminal facts. The 500 MB per-resource ceiling
-# (`limits$max_bytes`) stays the OUTER discard backstop: read_capped_body()
-# aborts `sitemapr_body_ceiling` when it is exceeded (the acquisition fn maps
-# that to `incomplete`). The per-page cap (`page_body_cap`, single-MB range) is
-# the INNER truncate-and-retain bound: on reaching it the prefix is kept and
-# `truncated = TRUE` (the acquisition fn maps a truncated 2xx to `partial`).
-page_fetch_terminal <- function(resp, limits, page_body_cap) {
-  body <- if (httr2::resp_has_body(resp)) {
-    read_capped_body(httr2::resp_body_raw(resp), limits$max_bytes)
-  } else {
-    raw()
+# The raw terminal facts of a page chain. The 500 MB per-resource ceiling
+# (`limits$max_bytes`) is the OUTER discard backstop, which ssrfr enforces: a
+# body over it aborts `sitemapr_body_ceiling` (mapped to `incomplete`). The
+# per-page cap (`page_body_cap`, single-MB range) is the INNER truncate-and-
+# retain bound: the prefix is kept and `truncated = TRUE` (a truncated 2xx maps
+# to `partial`).
+page_fetch_terminal <- function(out, page_body_cap) {
+  resp <- out$response
+  body <- resp$body
+  if (!is.raw(body)) {
+    body <- raw()
   }
   truncated <- FALSE
   if (length(body) > page_body_cap) {
@@ -1423,104 +1264,39 @@ page_fetch_terminal <- function(resp, limits, page_body_cap) {
     truncated <- TRUE
   }
   list(
-    status = as.integer(httr2::resp_status(resp)),
-    final_url = httr2::resp_url(resp),
-    terminal_headers = httr2::resp_headers(resp),
+    status = as.integer(resp$status),
+    final_url = out$final_url,
+    terminal_headers = as.list(resp$headers),
     body = body,
     truncated = truncated
   )
 }
 
-# Does a redirect hop step the scheme DOWN from https to http? This is ADR-010
-# section 3's third safety_refused refusal class, alongside the SSRF address
-# block and the non-HTTP(S) scheme restriction. Only https -> http counts: a
-# same-scheme hop and an http -> https upgrade both pass through.
-#
-# The rejection is UNCONDITIONAL on the page path, and that does not collide
-# with the deliberate inferred-scheme https -> http fallback in
-# fetch_connection_failure(): that fallback is a CONNECTION-failure retry on the
-# fetch_source() path, never a redirect hop, and page inspection has no
-# scheme-inference of its own (page URLs are sitemap-advertised <loc>s, which
-# always carry an explicit scheme). So every page-fetch hop is a
-# non-inferred-scheme request.
-page_hop_is_downgrade <- function(from_url, to_url) {
-  startsWith(ascii_lower(from_url), "https://") &&
-    startsWith(ascii_lower(to_url), "http://")
-}
-
-# Manual redirect loop for page inspection. Ordering is load-bearing (ADR-003):
-# guard -> perform -> record -> follow, on every hop. The SSRF guard aborts
-# `sitemapr_ssrf_blocked` and a scheme downgrade aborts
-# `sitemapr_scheme_downgrade` (both mapped to `safety_refused`); reaching the
-# redirect cap aborts `sitemapr_redirect_limit` (mapped to
-# `redirect_over_budget`); transport failures propagate as
-# `httr2_failure`/`sitemapr_timeout` (mapped to `transport_fail`). On a terminal
-# response it returns page_fetch_terminal().
-#
-# The downgrade check precedes the redirect-cap check because safety outranks
-# resource limits (ADR-010 section 3). The hop that ISSUED the downgrading
-# Location is recorded first, so the captured chain shows where the refusal
-# happened; the refused target itself is never requested.
+# The redirect loop for page inspection: fetch_chain() with a hop capture. A
+# refusal aborts `sitemapr_ssrf_blocked` and a scheme downgrade
+# `sitemapr_scheme_downgrade` (both mapped to `safety_refused`); the redirect
+# cap aborts `sitemapr_redirect_limit` (mapped to `redirect_over_budget`);
+# transport failures abort `sitemapr_timeout` or `sitemapr_transport_error`
+# (mapped to `transport_fail`). The hop that ISSUED a refused Location is
+# recorded first, so the captured chain shows where the refusal happened; the
+# refused target itself is never requested.
 page_fetch_follow <- function(
   url,
   limits,
   user_agent,
-  ssrf_guard,
   page_body_cap,
   capture,
   policy = request_policy(),
   throttle_state = NULL
 ) {
-  current_url <- url
-  hops <- 0L
-
-  repeat {
-    fetch_hop_ssrf_guard(current_url, ssrf_guard)
-    resp <- fetch_perform_one(
-      current_url,
-      limits,
-      user_agent,
-      policy,
-      throttle_state,
-      origin_url = url
-    )
-    status <- httr2::resp_status(resp)
-    next_url <- fetch_redirect_target(resp, current_url)
-    capture$hops[[length(capture$hops) + 1L]] <- page_hop_record(
-      current_url,
-      status,
-      next_url
-    )
-    if (!is.na(next_url)) {
-      if (page_hop_is_downgrade(current_url, next_url)) {
-        rlang::abort(
-          sprintf(
-            "Refused an HTTPS to HTTP downgrade redirect from %s to %s.",
-            current_url,
-            next_url
-          ),
-          class = "sitemapr_scheme_downgrade",
-          url = url,
-          from_url = current_url,
-          to_url = next_url
-        )
-      }
-      hops <- hops + 1L
-      if (hops > limits$max_redirects) {
-        rlang::abort(
-          sprintf(
-            "Exceeded the redirect limit of %d while fetching %s.",
-            limits$max_redirects,
-            url
-          ),
-          class = "sitemapr_redirect_limit",
-          url = url,
-          max_redirects = limits$max_redirects
-        )
-      }
-      current_url <- next_url
-      next
-    }
-    return(page_fetch_terminal(resp, limits, page_body_cap))
-  }
+  out <- fetch_chain(
+    url,
+    limits,
+    user_agent,
+    policy = policy,
+    throttle_state = throttle_state,
+    origin_url = url,
+    capture = capture
+  )
+  page_fetch_terminal(out, page_body_cap)
 }

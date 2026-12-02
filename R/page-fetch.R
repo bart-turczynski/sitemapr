@@ -14,9 +14,9 @@
 #   docs/decisions/ADR-009-*.md  §2 (the evidence_status enum)
 #   docs/decisions/ADR-003-*.md  §1/§3 (SSRF guard, 500 MB per-resource ceiling)
 #
-# Reuses (does NOT reimplement) the ADR-003 machinery in R/fetch.R via the
-# additive page_fetch_follow() capture loop: the per-hop SSRF guard, redirect
-# revalidation, and the 500 MB per-resource discard ceiling all apply unchanged.
+# Reuses (does NOT reimplement) the fetch chain in R/fetch.R via the
+# page_fetch_follow() capture loop: every hop goes through ssrfr (ADR-013), and
+# the 500 MB per-resource discard ceiling applies unchanged.
 # fetch_source()'s 13-column contract is FROZEN and untouched — page inspection
 # is a separate artifact, never a new source_metadata() column.
 
@@ -100,7 +100,7 @@ page_fetch_artifact <- function(
 # Map a terminal HTTP status (and whether the body was truncated) to an
 # evidence_status. A 2xx yields `partial` when the body was cut at the per-page
 # cap (head-region facts usable), else `usable_body`. Any terminal non-2xx —
-# including a 3xx with no resolvable Location, which fetch_redirect_target()
+# including a 3xx that is not a followed redirect, which fetch_redirect_target()
 # reports as terminal — is `http_status`.
 page_outcome_for_status <- function(status, truncated) {
   if (status >= 200L && status < 300L) {
@@ -128,8 +128,8 @@ page_fetch_requested_url <- function(url) {
 #' Acquire an engine-neutral page-fetch artifact for one advertised URL
 #'
 #' Performs one logical fetch (possibly several HTTP hops) of a page URL and
-#' returns a `page_fetch_artifact` (governing spec §3.1). Reuses the ADR-003
-#' SSRF-guarded fetch/redirect machinery unchanged; adds the per-page
+#' returns a `page_fetch_artifact` (governing spec §3.1). Reuses the ssrfr
+#' fetch chain of R/fetch.R (ADR-013); adds the per-page
 #' truncate-and-retain body cap (ADR-010 §2) on top of the 500 MB per-resource
 #' ceiling. Classification of the outcome follows §3.2 + ADR-010:
 #'   * SSRF block / non-HTTP(S) scheme / a redirect hop stepping https->http
@@ -149,10 +149,8 @@ page_fetch_requested_url <- function(url) {
 #'   the 500 MB per-resource ceiling `max_bytes`).
 #' @param user_agent The HTTP User-Agent header to send; recorded on the
 #'   artifact as `request_user_agent`. Defaults to the sitemapr inspector UA.
-#' @param ssrf_guard Logical; when TRUE (default) the structural SSRF guard runs
-#'   on every hop, exactly as for fetch_source().
-#' @param policy A request_policy() applied to every hop (after the SSRF guard,
-#'   before sitemapr's transport controls). Defaults to the no-op policy.
+#' @param policy A request_policy() applied to the page's chain. Defaults to the
+#'   no-op policy.
 #' @param throttle_state Internal per-host throttle state shared across an
 #'   operation's requests; NULL builds a fresh one from `policy$throttle`.
 #' @return A `page_fetch_artifact`.
@@ -163,7 +161,6 @@ page_fetch <- function(
   page_body_cap = page_body_cap_default(),
   limits = fetch_limits(),
   user_agent = default_user_agent(),
-  ssrf_guard = TRUE,
   policy = request_policy(),
   throttle_state = NULL
 ) {
@@ -186,7 +183,6 @@ page_fetch <- function(
       url = requested,
       limits = limits,
       user_agent = user_agent,
-      ssrf_guard = ssrf_guard,
       page_body_cap = page_body_cap,
       capture = capture,
       policy = policy,
@@ -201,7 +197,7 @@ page_fetch <- function(
     },
     sitemapr_body_ceiling = function(cnd) list(outcome = "incomplete"),
     sitemapr_timeout = function(cnd) list(outcome = "transport_fail"),
-    httr2_failure = function(cnd) list(outcome = "transport_fail")
+    sitemapr_transport_error = function(cnd) list(outcome = "transport_fail")
   )
 
   page_fetch_assemble(requested, terminal, capture$hops, user_agent)

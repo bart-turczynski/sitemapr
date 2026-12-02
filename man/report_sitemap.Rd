@@ -56,8 +56,8 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 
 \item{policy}{A \code{\link[=request_policy]{request_policy()}} applied to every HTTP hop (root,
 robots.txt, discovery, redirects, and index children) — configure custom
-headers, authentication, a proxy, TLS options, retry/backoff, and per-host
-throttling there. Defaults to the no-op policy.}
+headers, authentication, retry/backoff, and per-host throttling there.
+Defaults to the no-op policy.}
 }
 \value{
 If \code{output} is supplied, the output path, invisibly. Otherwise, the

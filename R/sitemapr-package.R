@@ -11,15 +11,14 @@
 #' Limits: [discovery_limits()], [index_limits()], [fetch_limits()].
 #' Reporting: [report_sitemap()].
 #' Request customization: [request_policy()], [request_auth_basic()],
-#' [request_auth_bearer()], [request_proxy()], [request_retry()],
-#' [request_throttle()].
+#' [request_auth_bearer()], [request_retry()], [request_throttle()].
 #'
 #' The `introduction` vignette is a full tour:
 #' `vignette("introduction", package = "sitemapr")`.
 #'
 #' URL parsing and canonicalization are delegated to the \pkg{rurl} package,
-#' robots.txt evaluation to \pkg{robotstxtr}, and HTTP is performed by
-#' \pkg{httr2}.
+#' robots.txt evaluation to \pkg{robotstxtr}, and every HTTP request goes
+#' through the \pkg{ssrfr} server-side request forgery guard.
 #'
 #' @examples
 #' # A short offline tour; no call below performs a network request.

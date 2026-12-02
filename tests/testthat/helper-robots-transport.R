@@ -9,8 +9,8 @@
 #
 # Each hop is still checked by ssrfr's own ssrf_inspect_url(), but no name is
 # resolved. The header-count and several-Location limits are not modeled: no
-# mock here reaches them. `ssrfr` is named through a variable because it is not
-# in DESCRIPTION yet (it is not on CRAN).
+# mock here reaches them. sitemapr's own fetches are bridged one level up, at
+# fetch_prepare_hop() and fetch_hop() (helper-fake-ssrfr.R).
 
 robots_ssrfr_pkg <- "ssrfr"
 

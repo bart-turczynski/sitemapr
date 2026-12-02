@@ -266,12 +266,8 @@ test_that("audit threads the request policy to root and index children", {
   sink <- new.env(parent = emptyenv())
   sink$urls <- character(0)
   httr2::local_mocked_responses(au_counting_mock(map, sink))
-  seen <- new.env(parent = emptyenv())
-  seen$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    seen$urls <- c(seen$urls, ctx$url)
-    req
-  })
+  seen <- local_policy_spy()
+  policy <- spy_policy()
   audit_sitemap(root, policy = policy)
 
   expect_true(root %in% seen$urls)

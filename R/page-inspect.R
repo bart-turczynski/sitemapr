@@ -157,7 +157,6 @@ page_inspection_fetch_one <- function(
   budget,
   limits,
   user_agent,
-  ssrf_guard,
   policy,
   throttle_state,
   fetch
@@ -168,7 +167,6 @@ page_inspection_fetch_one <- function(
       page_body_cap = budget$page_body_cap,
       limits = limits,
       user_agent = user_agent,
-      ssrf_guard = ssrf_guard,
       policy = policy,
       throttle_state = throttle_state
     ),
@@ -226,7 +224,6 @@ page_inspection_fetch_loop <- function(
   budget,
   limits,
   user_agent,
-  ssrf_guard,
   policy,
   throttle_state,
   clock,
@@ -255,7 +252,6 @@ page_inspection_fetch_loop <- function(
       budget,
       limits,
       user_agent,
-      ssrf_guard,
       page_entry_policy(policy, entry),
       throttle_state,
       fetch
@@ -288,7 +284,6 @@ page_inspection_fetch_loop <- function(
 # @param limits fetch_limits() forwarded to page_fetch (timeout, redirect cap,
 #   500 MB per-resource ceiling).
 # @param user_agent HTTP User-Agent forwarded to page_fetch.
-# @param ssrf_guard Forwarded to page_fetch (per-hop SSRF guard).
 # @param policy request_policy() forwarded to page_fetch; its `throttle` seeds
 #   the shared throttle_state when one is not supplied.
 # @param throttle_state Optional pre-built shared per-host throttle state; NULL
@@ -305,7 +300,6 @@ page_inspection_run <- function(
   mode = c("sample", "full"),
   limits = fetch_limits(),
   user_agent = default_user_agent(),
-  ssrf_guard = TRUE,
   policy = request_policy(),
   throttle_state = NULL,
   clock = Sys.time,
@@ -326,7 +320,6 @@ page_inspection_run <- function(
     budget,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state,
     clock,

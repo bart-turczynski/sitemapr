@@ -7,8 +7,8 @@
 request_auth_bearer(token)
 }
 \arguments{
-\item{token}{Bearer token string, applied via
-\code{httr2::req_auth_bearer_token()}.}
+\item{token}{Bearer token string, sent as an \code{Authorization: Bearer}
+header.}
 }
 \value{
 A \code{sitemapr_request_auth} object for \code{request_policy(auth = )}.
@@ -23,7 +23,6 @@ request_policy(auth = request_auth_bearer("a-token"))
 Other request-policy:
 \code{\link[=request_auth_basic]{request_auth_basic()}},
 \code{\link[=request_policy]{request_policy()}},
-\code{\link[=request_proxy]{request_proxy()}},
 \code{\link[=request_retry]{request_retry()}},
 \code{\link[=request_throttle]{request_throttle()}}
 }

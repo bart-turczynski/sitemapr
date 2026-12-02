@@ -64,15 +64,14 @@ Auditing: \code{\link[=audit_sitemap]{audit_sitemap()}}, \code{\link[=sitemap_au
 Limits: \code{\link[=discovery_limits]{discovery_limits()}}, \code{\link[=index_limits]{index_limits()}}, \code{\link[=fetch_limits]{fetch_limits()}}.
 Reporting: \code{\link[=report_sitemap]{report_sitemap()}}.
 Request customization: \code{\link[=request_policy]{request_policy()}}, \code{\link[=request_auth_basic]{request_auth_basic()}},
-\code{\link[=request_auth_bearer]{request_auth_bearer()}}, \code{\link[=request_proxy]{request_proxy()}}, \code{\link[=request_retry]{request_retry()}},
-\code{\link[=request_throttle]{request_throttle()}}.
+\code{\link[=request_auth_bearer]{request_auth_bearer()}}, \code{\link[=request_retry]{request_retry()}}, \code{\link[=request_throttle]{request_throttle()}}.
 
 The \code{introduction} vignette is a full tour:
 \code{vignette("introduction", package = "sitemapr")}.
 
 URL parsing and canonicalization are delegated to the \pkg{rurl} package,
-robots.txt evaluation to \pkg{robotstxtr}, and HTTP is performed by
-\pkg{httr2}.
+robots.txt evaluation to \pkg{robotstxtr}, and every HTTP request goes
+through the \pkg{ssrfr} server-side request forgery guard.
 }
 \author{
 \strong{Maintainer}: Bart Turczynski \email{bartek@turczynski.pl} (\href{https://orcid.org/0000-0002-8788-7980}{ORCID}) [copyright holder]

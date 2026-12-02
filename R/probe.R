@@ -336,19 +336,20 @@ probe_local <- function(path) {
   new_sitemapr_probe(path, path, NA_integer_, NA_character_, cls)
 }
 
-# Probe a remote URL through fetch_source() (SSRF + ceilings inherited). Fetch
-# aborts are caught and represented as a fetch_error record.
-probe_remote <- function(url, source, limits, user_agent, ssrf_guard, policy) {
+# Probe a remote URL through fetch_source() (the ssrfr guard and the ceilings
+# inherited). Fetch aborts, a refused downgrade among them, are caught and
+# represented as a fetch_error record.
+probe_remote <- function(url, source, limits, user_agent, policy) {
   rec <- tryCatch(
     suppressWarnings(fetch_source(
       source,
       limits = limits,
       user_agent = user_agent,
-      ssrf_guard = ssrf_guard,
       policy = policy
     )),
     sitemapr_ssrf_blocked = function(cnd) cnd,
     sitemapr_timeout = function(cnd) cnd,
+    sitemapr_transport_error = function(cnd) cnd,
     sitemapr_redirect_limit = function(cnd) cnd,
     sitemapr_body_ceiling = function(cnd) cnd
   )
@@ -395,8 +396,6 @@ probe_check_url <- function(url) {
 #' @param limits Network limits for the fetch, as from [fetch_limits()].
 #' @param user_agent The User-Agent header for the fetch. Defaults to the
 #'   package User-Agent.
-#' @param ssrf_guard Logical; when `TRUE` (default) the structural SSRF guard
-#'   runs on every hop.
 #' @param policy A request policy applied to the fetch, as from
 #'   `request_policy()`. Defaults to the no-op policy.
 #' @return A `sitemapr_probe` object: a classed list with the fields `url`,
@@ -437,7 +436,6 @@ probe_url <- function(
   url,
   limits = fetch_limits(),
   user_agent = default_user_agent(),
-  ssrf_guard = TRUE,
   policy = request_policy()
 ) {
   probe_check_url(url)
@@ -445,7 +443,7 @@ probe_url <- function(
   if (isTRUE(source$is_local_file[[1L]])) {
     return(probe_local(source$normalized_url[[1L]]))
   }
-  probe_remote(url, source, limits, user_agent, ssrf_guard, policy)
+  probe_remote(url, source, limits, user_agent, policy)
 }
 
 # ---- print method ------------------------------------------------------------

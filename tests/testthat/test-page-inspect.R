@@ -54,7 +54,6 @@ fake_fetch <- function(nbytes = 4L) {
     page_body_cap,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state
   ) {
@@ -213,7 +212,6 @@ test_that("max_requests cap counts hops and stops the run", {
     page_body_cap,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state
   ) {
@@ -344,7 +342,6 @@ test_that("partial outcomes are counted in coverage$partial", {
     page_body_cap,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state
   ) {
@@ -412,7 +409,6 @@ test_that("an unexpected fetch error still yields a transport_fail artifact", {
     list(page_body_cap = 100L),
     fetch_limits(),
     "inspector/test",
-    TRUE,
     request_policy(),
     NULL,
     function(...) stop("unexpected")

@@ -1,0 +1,114 @@
+# Real redirects through the installed ssrfr (ADR-013 §6, SITE-xxfycdgc).
+#
+# Everything else in the suite fetches through the fake ssrfr in
+# helper-fake-ssrfr.R. Here no httr2 mock is active, so the bridge hands every
+# hop to the real ssrf_prepare_hop() and ssrf_fetch(), which connect to two
+# webfakes servers on loopback. local_loopback_policy() reopens 127.0.0.0/8 on
+# their two ports for the test only; nothing in the package can.
+#
+# Two servers give two origins (same host, different ports). Each handler
+# writes what it received into the redirect it answers with, or into the body,
+# so the test reads what crossed each hop from the client side.
+
+loopback_app <- function() {
+  app <- webfakes::new_app()
+  # Origin A, first hop: send the caller to origin B, saying which caller
+  # headers arrived here. `next_url` already carries a query.
+  app$get("/start", function(req, res) {
+    target <- sprintf(
+      "%s&auth=%s&xenv=%s",
+      req$query$next_url,
+      if (is.null(req$get_header("Authorization"))) "none" else "sent",
+      if (is.null(req$get_header("X-Env"))) "none" else "sent"
+    )
+    res$redirect(target, status = 302L)
+  })
+  # Origin B: send the caller back to origin A, passing on what A and B saw.
+  app$get("/hop", function(req, res) {
+    target <- sprintf(
+      "%s?a_auth=%s&a_xenv=%s&b_auth=%s",
+      req$query$back_url,
+      req$query$auth,
+      req$query$xenv,
+      if (is.null(req$get_header("Authorization"))) "none" else "sent"
+    )
+    res$redirect(target, status = 301L)
+  })
+  # Origin A again: report everything, and what arrived here.
+  app$get("/back", function(req, res) {
+    res$set_type("text/plain")
+    res$send(sprintf(
+      "a_auth=%s a_xenv=%s b_auth=%s back_auth=%s ua=%s",
+      req$query$a_auth,
+      req$query$a_xenv,
+      req$query$b_auth,
+      if (is.null(req$get_header("Authorization"))) "none" else "sent",
+      req$get_header("User-Agent")
+    ))
+  })
+  app$get("/loop", function(req, res) {
+    res$redirect("/loop", status = 302L)
+  })
+  app
+}
+
+test_that("a refused loopback URL is refused by the real ssrfr", {
+  skip_if_not_installed("webfakes")
+  a <- webfakes::local_app_process(loopback_app())
+  cnd <- rlang::catch_cnd(
+    fetch_source(a$url("/start")),
+    classes = "sitemapr_ssrf_blocked"
+  )
+  expect_s3_class(cnd, "sitemapr_ssrf_blocked")
+  expect_identical(cnd$reason, "loopback")
+})
+
+test_that("credentials cross no origin and are not restored (real ssrfr)", {
+  skip_if_not_installed("webfakes")
+  a <- webfakes::local_app_process(loopback_app())
+  b <- webfakes::local_app_process(loopback_app())
+  local_loopback_policy(c(loopback_port(a$url("/")), loopback_port(b$url("/"))))
+
+  encode <- function(x) utils::URLencode(x, reserved = TRUE, repeated = TRUE)
+  back_url <- a$url("/back")
+  hop_url <- paste0(b$url("/hop"), "?back_url=", encode(back_url))
+  start <- paste0(a$url("/start"), "?next_url=", encode(hop_url))
+  policy <- request_policy(
+    auth = request_auth_bearer("s3cret-token"),
+    headers = list("X-Env" = "staging")
+  )
+
+  rec <- fetch_source(start, user_agent = "sitemapr-test/1", policy = policy)
+
+  expect_identical(rec$status, 200L)
+  expect_length(rec$redirect_chain[[1L]], 3L)
+  expect_true(startsWith(rec$final_url, back_url))
+  expect_identical(
+    rawToChar(attr(rec, "body")),
+    paste(
+      # Origin A's first hop carries the policy's credentials and headers.
+      "a_auth=sent a_xenv=sent",
+      # Origin B gets neither.
+      "b_auth=none",
+      # Back on origin A, the credentials are not restored (ADR-013 §6).
+      "back_auth=none",
+      "ua=sitemapr-test/1"
+    )
+  )
+})
+
+test_that("the redirect limit keeps the chain (real ssrfr)", {
+  skip_if_not_installed("webfakes")
+  a <- webfakes::local_app_process(loopback_app())
+  local_loopback_policy(loopback_port(a$url("/")))
+
+  cnd <- rlang::catch_cnd(
+    fetch_source(a$url("/loop"), limits = fetch_limits(max_redirects = 2L)),
+    classes = "sitemapr_redirect_limit"
+  )
+  expect_s3_class(cnd, "sitemapr_redirect_limit")
+  expect_identical(cnd$max_redirects, 2L)
+  # As before ssrfr: the hops before the last one fetched, then the
+  # over-budget target.
+  expect_length(cnd$redirect_chain, 3L)
+})

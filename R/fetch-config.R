@@ -31,18 +31,20 @@ check_limit <- function(value, name, allow_inf = FALSE) {
 
 #' Default limits for a bounded HTTP fetch
 #'
-#' Returns the configurable network limits the fetch engine applies per
-#' request. Each limit resolves from the matching argument, falling back to a
+#' Returns the configurable network limits the fetch engine applies to each
+#' fetch. Each limit resolves from the matching argument, falling back to a
 #' `getOption("sitemapr.*")` value, then to the ADR-003 default. No limit is a
 #' non-overridable hard cap: a caller may raise any of them by passing an
 #' argument or setting the option.
 #'
-#' Defaults (ADR-003 §3): request timeout 30 s, max redirects 5, per-resource
-#' safety ceiling 500 MB. The 50 MB sitemap-protocol size limit is NOT enforced
+#' Defaults (ADR-003 §3): timeout 30 s, max redirects 5, per-resource safety
+#' ceiling 500 MB. The 50 MB sitemap-protocol size limit is NOT enforced
 #' here — it is a non-fatal validation finding (`PROTOCOL_SIZE_EXCEEDED`); the
 #' fetch layer only records body size and guards memory with the ceiling.
 #'
-#' @param timeout Per-request timeout in seconds (numeric).
+#' @param timeout Seconds allowed for the whole redirect chain of one fetch,
+#'   every hop included, as curl's `--max-time` (ADR-013 §4). It is rounded up
+#'   to a whole number of at least 1 second.
 #' @param max_redirects Maximum number of redirects to follow (integer).
 #' @param max_bytes Per-resource safety ceiling in bytes (integer): the hard cap
 #'   on the body read into memory. Exceeding it discards the body and raises a

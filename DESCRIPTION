@@ -19,9 +19,9 @@ X-schema.org-keywords: sitemap, xml-sitemap, sitemap-index, text-sitemap,
     sitemap-protocol, sitemap-validation, xml-schema, web-crawling
 Imports:
     htmltools,
-    httr2 (>= 1.1.1),
     rlang,
     rurl (>= 3.0.1),
+    ssrfr (>= 1.0.0.9001),
     tibble,
     utils,
     xml2
@@ -33,6 +33,7 @@ Depends:
 Suggests:
     cucumber (>= 2.0.0),
     curl,
+    httr2 (>= 1.1.1),
     jsonlite,
     knitr,
     parallel,
@@ -41,9 +42,11 @@ Suggests:
     rosv,
     testthat (>= 3.0.0),
     tools,
+    webfakes,
     withr
 Remotes:
-    gitlab::bart-turczynski/robotstxtr@v0.3.0
+    gitlab::bart-turczynski/robotstxtr@v0.3.0,
+    gitlab::bart-turczynski/ssrfr@cb99c5d70652f29867aa3fbf23f407fdf427b557
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Config/roxygen2/version: 8.1.1

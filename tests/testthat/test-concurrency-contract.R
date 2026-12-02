@@ -15,11 +15,11 @@
 # DISPATCH WIDTH handed to the worker pool; the sequential expand_index() result
 # is the REFERENCE oracle, asserted identical() to the concurrent output.
 #
-# What the probe can and cannot prove: responses here are mocked, so nothing in
-# this file overlaps in wall-clock terms and no test in it can demonstrate real
-# concurrency. The probe bounds the cap and the single-dispatch test below
-# guards the structure; actual overlap is evidenced out-of-band by benchmarking
-# against a server that counts its own concurrency (SITE-hxzmvlkn).
+# Since every fetch goes through ssrfr (ADR-013 §5), which has no concurrent
+# fetch yet (SSRF-vegopzkv), `max_active` above 1 is accepted but the batch
+# runs one fetch at a time. These tests keep pinning what ADR-008 promises
+# about output, which sequential fetching satisfies trivially, and pin that the
+# dispatch width is now 1.
 
 test_that("concurrent output is byte-identical to sequential (rows/tree)", {
   # Build one index over several same-host leaves whose bodies differ, so row
@@ -275,12 +275,11 @@ test_that("sitemap_tree paces all phases against one shared bucket", {
 
 # ---- public surface: top-level max_active argument (SITE-gxqpebtb) -----------
 
-test_that("read_sitemap(max_active=) engages the scheduler, output unchanged", {
-  # The user-facing knob (ADR-008 §1): read_sitemap()'s top-level max_active is
-  # folded into the policy and reaches expand_index()'s scheduler. Proven two
-  # ways: the probe records a dispatch width >1, so the children reached the
-  # pool together rather than one at a time, and the URL rows are byte-identical
-  # to the sequential default (max_active omitted).
+test_that("read_sitemap(max_active=) is accepted and fetches one at a time", {
+  # The user-facing knob (ADR-008 §1) is still accepted and still reaches
+  # expand_index()'s scheduler, but the batch fetches sequentially through
+  # ssrfr (ADR-013 §5): the probe records a dispatch width of 1, and the URL
+  # rows are byte-identical to the default (max_active omitted).
   root <- "https://example.com/sitemap.xml"
   children <- list(
     "https://example.com/child-1.xml" = urlset_xml("https://example.com/a"),
@@ -311,83 +310,28 @@ test_that("read_sitemap(max_active=) engages the scheduler, output unchanged", {
   probe <- local_inflight_probe()
   concurrent <- read_sitemap(root, max_active = 3L)
 
-  expect_gt(probe$peak_inflight(), 1L)
+  expect_identical(probe$peak_inflight(), 1L)
   expect_identical(strip_meta(concurrent), strip_meta(sequential))
 })
 
-# ---- concurrent dispatch (SITE-hxzmvlkn) ------------------------------------
+# ---- the batch path (SITE-hxzmvlkn, ADR-013 §5) ------------------------------
 #
-# The scheduler used to WINDOW a sequential for-loop over fetch_source(): the
-# worker cap was honored trivially because the in-flight count was always 1.
-# These tests pin the structure that a windowed sequential loop cannot satisfy,
-# and cover the failure branches of the batch path, which no longer share
-# fetch_source()'s abort handling.
+# fetch_batch_follow() fetches each URL in catalog order through the same
+# fetch_source() path, and retires a URL that fails with no record rather than
+# aborting its siblings.
 
-test_that("a batch reaches the worker pool in one parallel dispatch", {
-  # Regression guard: all eight children must be handed to
-  # req_perform_parallel() TOGETHER, in a single call, under the worker cap.
-  # A sequential loop (or a windowed one) produces eight calls, or one per
-  # window, never one call carrying eight requests.
-  seen <- new.env(parent = emptyenv())
-  seen$calls <- list()
-  testthat::local_mocked_bindings(
-    req_perform_parallel = function(reqs, ..., max_active = 10) {
-      seen$calls[[length(seen$calls) + 1L]] <- list(
-        n = length(reqs),
-        max_active = max_active
-      )
-      lapply(reqs, function(req) {
-        httr2::response(
-          status_code = 200L,
-          url = req$url,
-          headers = list("Content-Type" = "application/xml"),
-          body = charToRaw(urlset_xml("https://example.com/p"))
-        )
-      })
-    },
-    .package = "httr2"
-  )
-
-  urls <- sprintf("https://example.com/child-%d.xml", seq_len(8L))
+test_that("records come back in catalog order", {
+  local_index_server(list(
+    "https://example.com/child-1.xml" = urlset_xml("https://example.com/a"),
+    "https://example.com/child-2.xml" = urlset_xml("https://example.com/b"),
+    "https://example.com/child-3.xml" = urlset_xml("https://example.com/c")
+  ))
+  probe <- local_inflight_probe()
+  urls <- sprintf("https://example.com/child-%d.xml", c(3L, 1L, 2L))
   records <- fetch_batch_follow(
     urls = urls,
     limits = fetch_limits(),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
-    max_active = 4L
-  )
-
-  expect_length(seen$calls, 1L)
-  expect_identical(seen$calls[[1]]$n, 8L)
-  expect_identical(seen$calls[[1]]$max_active, 4L)
-  expect_length(records, 8L)
-  expect_identical(records[[1]]$requested_url, urls[[1]])
-})
-
-test_that("records come back in catalog order, not completion order", {
-  # The pool may complete in any order; fetch_batch_follow() builds every
-  # record only once all URLs are terminal, walking them in catalog order. A
-  # mock that returns its responses REVERSED must not disturb that.
-  testthat::local_mocked_bindings(
-    req_perform_parallel = function(reqs, ..., max_active = 10) {
-      rev(lapply(rev(reqs), function(req) {
-        httr2::response(
-          status_code = 200L,
-          url = req$url,
-          headers = list("Content-Type" = "application/xml"),
-          body = charToRaw(urlset_xml("https://example.com/p"))
-        )
-      }))
-    },
-    .package = "httr2"
-  )
-
-  urls <- sprintf("https://example.com/child-%d.xml", seq_len(4L))
-  records <- fetch_batch_follow(
-    urls = urls,
-    limits = fetch_limits(),
-    user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 4L
   )
 
@@ -395,11 +339,12 @@ test_that("records come back in catalog order, not completion order", {
     vapply(records, function(r) r$requested_url, character(1)),
     urls
   )
+  expect_identical(probe$peak_inflight(), 1L)
 })
 
 test_that("an SSRF-blocked child retires alone, siblings still fetched", {
-  # The guard runs before every hop. In a batch its abort must retire only the
-  # blocked child -- it must not tear down the whole dispatch.
+  # ssrfr checks every hop. In a batch its refusal must retire only the
+  # blocked child -- it must not tear down the whole batch.
   local_index_server(list(
     "https://example.com/ok.xml" = urlset_xml("https://example.com/a")
   ))
@@ -408,7 +353,6 @@ test_that("an SSRF-blocked child retires alone, siblings still fetched", {
     urls = c("http://127.0.0.1/blocked.xml", "https://example.com/ok.xml"),
     limits = fetch_limits(),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   )
 
@@ -417,13 +361,11 @@ test_that("an SSRF-blocked child retires alone, siblings still fetched", {
 })
 
 test_that("a batch of only blocked children dispatches nothing", {
-  # Every pending URL fails its guard, so the round has no request to send and
-  # the loop must terminate rather than spin.
+  # Every URL is refused before any request is sent.
   records <- fetch_batch_follow(
     urls = c("http://127.0.0.1/a.xml", "http://127.0.0.1/b.xml"),
     limits = fetch_limits(),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   )
 
@@ -432,8 +374,7 @@ test_that("a batch of only blocked children dispatches nothing", {
 })
 
 test_that("a redirect is followed across rounds, chain recorded", {
-  # Redirects advance one hop per round, so the per-hop guard still precedes
-  # every request. The terminal record reports the final URL and the chain.
+  # The terminal record reports the final URL and the chain.
   local_index_server(list(
     "https://example.com/final.xml" = urlset_xml("https://example.com/a")
   ))
@@ -460,7 +401,6 @@ test_that("a redirect is followed across rounds, chain recorded", {
     urls = "https://example.com/start.xml",
     limits = fetch_limits(),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   )
 
@@ -473,8 +413,8 @@ test_that("a redirect is followed across rounds, chain recorded", {
 })
 
 test_that("a redirect loop is retired at the redirect limit", {
-  # Exceeding max_redirects aborts in the sequential path; in the batch path it
-  # retires that URL with no record, which the caller reads as unfetchable.
+  # Exceeding max_redirects aborts fetch_source(); the batch path retires that
+  # URL with no record, which the caller reads as unfetchable.
   httr2::local_mocked_responses(function(req) {
     httr2::response(
       status_code = 302L,
@@ -487,7 +427,6 @@ test_that("a redirect loop is retired at the redirect limit", {
     urls = "https://example.com/start.xml",
     limits = fetch_limits(max_redirects = 2L),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   )
 
@@ -495,19 +434,14 @@ test_that("a redirect loop is retired at the redirect limit", {
 })
 
 test_that("a transport failure retires its URL without a record", {
-  # on_error = "continue" hands back a condition instead of a response.
-  testthat::local_mocked_bindings(
-    req_perform_parallel = function(reqs, ..., max_active = 10) {
-      list(rlang::catch_cnd(rlang::abort("boom", class = "httr2_failure")))
-    },
-    .package = "httr2"
-  )
+  httr2::local_mocked_responses(function(req) {
+    rlang::abort("boom", class = c("httr2_failure", "httr2_error"))
+  })
 
   records <- fetch_batch_follow(
     urls = "https://example.com/child.xml",
     limits = fetch_limits(),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   )
 
@@ -515,8 +449,8 @@ test_that("a transport failure retires its URL without a record", {
 })
 
 test_that("a body over the safety ceiling retires its URL alone", {
-  # read_capped_body() aborts; that abort must not escape the batch and kill
-  # the sibling children with it.
+  # ssrfr's response-too-large failure must not escape the batch and kill the
+  # sibling children with it.
   httr2::local_mocked_responses(function(req) {
     httr2::response(
       status_code = 200L,
@@ -530,7 +464,6 @@ test_that("a body over the safety ceiling retires its URL alone", {
     urls = c("https://example.com/big.xml", "https://example.com/also.xml"),
     limits = fetch_limits(max_bytes = 16L),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   )
 
@@ -546,7 +479,6 @@ test_that("a response with no body yields an empty-bodied record", {
     urls = "https://example.com/child.xml",
     limits = fetch_limits(),
     user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
     max_active = 2L
   ))
 

@@ -304,15 +304,13 @@ read_sitemap_batch <- function(
 #'   `index_limits()`.
 #' @param policy A [request_policy()] applied to every HTTP hop (root,
 #'   robots.txt, discovery, redirects, and index children) — configure custom
-#'   headers, authentication, a proxy, TLS options, retry/backoff, and per-host
-#'   throttling there. Defaults to the no-op policy.
-#' @param max_active Optional worker cap for opt-in bounded-concurrency
-#'   expansion of a sitemap index (ADR-008). `NULL` (the default) keeps child
-#'   fetches sequential; a larger value (a small, polite bound such as `4`–`6`
-#'   is typical) fetches up to that many independent child sitemaps at once.
-#'   Concurrency changes only *when* a child's bytes arrive, never the row
-#'   order or budget-truncation point — the result is byte-identical to
-#'   sequential mode.
+#'   headers, authentication, retry/backoff, and per-host throttling there.
+#'   Defaults to the no-op policy.
+#' @param max_active Optional worker cap for the expansion of a sitemap index
+#'   (ADR-008). `NULL` (the default) and `1` fetch child sitemaps one at a
+#'   time. A larger value is accepted, but child sitemaps are still fetched
+#'   one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
+#'   result is the same whatever the value.
 #' @return A tibble of URL rows with `sources` and `problems` attributes.
 #'   An entry-point fetch failure or unsupported content raises a classed error
 #'   condition.

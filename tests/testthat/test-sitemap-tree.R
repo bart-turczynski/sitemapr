@@ -219,12 +219,8 @@ test_that("sitemap_tree threads the policy through a candidate redirect hop", {
   }
   httr2::local_mocked_responses(mock)
 
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   sitemap_tree("https://example.com", policy = policy)
 
   # Both the guessed candidate hop and its redirect target saw the policy.
