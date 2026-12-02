@@ -1,7 +1,7 @@
 # ADR-010: Opt-in page inspection — network expansion, page-fetch body contract, and safety/resource precedence
 
-- Status: Accepted (amended 2026-11-19 by ADR-013 — §3's downgrade refusal
-  holds under sitemapr `safety_level = "strict"` only)
+- Status: Accepted (amended 2026-11-19 by ADR-013 — once SITE-oxymkxdw lands,
+  §3's downgrade refusal holds under sitemapr `safety_level = "strict"` only)
 - Date: 2026-07-19
 - Deciders: Bart Turczyński
 - Related: `docs/design/layer-e-page-inspection.md` (governing spec — read §0
@@ -130,9 +130,9 @@ different outcomes and map to different page codes. This ADR keeps them distinct
 - **SSRF address block / non-HTTP(S) scheme / HTTPS→HTTP downgrade rejection** →
   `evidence_status = safety_refused` → **`PAGE_SSRF_BLOCKED`**. A *safety* verdict.
   `PAGE_SSRF_BLOCKED` is **reserved for these three refusal classes only**.
-  The downgrade rejection holds under sitemapr `safety_level = "strict"` only;
-  under `"crawler"`, a downgrade is followed as an ordinary hop (amended
-  2026-11-19 by ADR-013 §3).
+  Once SITE-oxymkxdw lands, the downgrade refusal holds under sitemapr
+  `safety_level = "strict"` only; how a crawler address-class refusal is
+  reported is open (amended 2026-11-19 by ADR-013 §3).
 - **500 MB per-resource ceiling discard** → a *resource/transport* failure (no
   usable body; §2(a) `incomplete`) → **`PAGE_FETCH_FAILED`**, **not**
   `PAGE_SSRF_BLOCKED`. A large-but-legitimate page is a resource failure, not an

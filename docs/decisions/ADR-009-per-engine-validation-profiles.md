@@ -4,8 +4,8 @@
   by intent: intentional page-cap truncation → `partial`, no-usable-body → `incomplete`;
   amended 2026-11-09 by ADR-011 — §3 safety precedence holds under robotstxtr
   `safety_level = "strict"`; a ruleset may give a ceiling-cut robots.txt its documented
-  meaning; amended 2026-11-19 by ADR-013 — §3's downgrade refusal holds for sitemapr's own
-  fetches under sitemapr `safety_level = "strict"` only)
+  meaning; amended 2026-11-19 by ADR-013 — once SITE-oxymkxdw lands, §3's downgrade refusal
+  holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
@@ -154,8 +154,9 @@ reinterpreted as an engine allow/deny:
   resource-ceiling discard is **not** `safety_refused` (ADR-010 §3). This holds under robotstxtr
   `safety_level = "strict"` and for every fetch sitemapr makes itself. Under `"crawler"`, a
   downgrade is followed and an address-class refusal is `unreachable_local` (amended 2026-11-09 by
-  ADR-011 §1). For sitemapr's own fetches this holds under sitemapr `safety_level = "strict"`
-  only; under sitemapr's `"crawler"`, a downgrade is followed (amended 2026-11-19 by ADR-013 §3).
+  ADR-011 §1). Once SITE-oxymkxdw lands, for sitemapr's own fetches the downgrade refusal holds
+  under sitemapr `safety_level = "strict"` only; how a crawler address-class refusal is reported
+  is open (amended 2026-11-19 by ADR-013 §3).
 - Fetch budget / deadline / body ceiling reached → `evidence_status` splits **by intent** (amended
   2026-07-19 by ADR-010 §2):
   - an **intentional per-page truncate-and-retain cap** (ADR-010's page path) → `partial` — the body

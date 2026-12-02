@@ -27,8 +27,9 @@
 > before the first release. Once the switch lands (SITE-xxfycdgc), the guard
 > and per-hop revalidation are ssrfr's; `ssrf_guard = FALSE`, `proxy`, `tls`,
 > `prepare` and `request_proxy()` are removed; the request timeout covers the
-> whole redirect chain; and a hop back on the first origin no longer gets its
-> credentials back. ADR-013's "What ADR-003 keeps" says what of §1-4 still
+> whole redirect chain; a hop back on the first origin no longer gets its
+> credentials back; and caller-supplied headers stop crossing origins by
+> default. ADR-013's "What ADR-003 keeps" says what of §1-4 still
 > holds. Until SITE-xxfycdgc lands, the text below describes the shipped code.
 
 ---

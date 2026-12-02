@@ -78,9 +78,10 @@ ADR-009 §3's safety bullet holds unchanged for:
 - every robotstxtr fetch under `safety_level = "strict"`, the default;
 - every fetch sitemapr makes itself (sitemap documents, index children,
   inspected pages, the discovery robots.txt). ADR-003 governs those, ADR-010 §3 maps a page's refusal to
-  `PAGE_SSRF_BLOCKED`, and neither ADR changes here. This bullet holds under
-  sitemapr `safety_level = "strict"` only; under sitemapr's `"crawler"`, a
-  downgrade is followed (amended 2026-11-19 by ADR-013 §3).
+  `PAGE_SSRF_BLOCKED`, and neither ADR changes here. Once SITE-oxymkxdw
+  lands, the downgrade refusal holds under sitemapr `safety_level = "strict"`
+  only; how a crawler address-class refusal is reported is open (amended
+  2026-11-19 by ADR-013 §3).
 
 Under robotstxtr's `safety_level = "crawler"`, robotstxtr's ADR 0001 §3 governs
 instead:

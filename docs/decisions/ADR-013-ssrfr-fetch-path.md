@@ -3,13 +3,17 @@
 - Status: Accepted (2026-11-19)
 - Date: 2026-12-02
 - Deciders: Bart Turczyński. The owner's answers of 2026-11-15 cover §1-5,
-  except the timeout rounding in §4, which comes from the fit study. On
-  2026-11-19 the owner accepted §6 and §1's one-merge rule, and approved the
-  2026-11-17 recommendation that §7 records, walked through with Claude, with
-  Codex consulted independently and agreeing.
+  except §1's condition-class mapping, §3's ssrfr pin facts and §4's timeout
+  rounding, which come from the spec and the fit study. On 2026-11-19 the owner
+  accepted §6 and §1's one-merge rule, walked through with Claude, with Codex
+  consulted independently and agreeing. §7 comes from the 2026-11-17 scout
+  recommendation, carried into SITE-xkwgnwar's scope; owner confirmation
+  pending.
 - Supersedes (in part): ADR-003 §1-4 (see "What ADR-003 keeps")
-- Amends: ADR-009 §3, ADR-010 §3 and ADR-011 §1 (the downgrade refusal holds
-  under sitemapr `safety_level = "strict"` only; §3)
+- Amends: ADR-009 §3, ADR-010 §3, and ADR-011 §1, Context and Consequences
+  (once SITE-oxymkxdw lands, the downgrade refusal holds under sitemapr
+  `safety_level = "strict"` only; how a crawler address-class refusal is
+  reported is open; §3)
 - Related: `docs/decisions/ADR-003-network-safety-policy.md`,
   `docs/decisions/ADR-008-bounded-concurrency-semantics.md` (§0),
   `docs/decisions/ADR-009-per-engine-validation-profiles.md` (§3),
@@ -81,10 +85,25 @@ robotstxtr (SITE-nqjznbyx).
 The condition classes that callers and sitemapr's own handlers rely on stay.
 The mapping re-raises an ssrfr refusal as `sitemapr_ssrf_blocked` (with
 `reason` and `url`), a `downgrade` refusal as `sitemapr_scheme_downgrade`, an
-over-budget redirect as `sitemapr_redirect_limit`, and the `timeout` cause as
-`sitemapr_timeout` (SITE-nqjznbyx, Mapping). The other transport causes give
-`FETCH_FAILED`. Which condition class they raise (today `sitemapr_timeout`, or a
-new `sitemapr_transport_error`) is open, for SITE-xxfycdgc.
+over-budget redirect as `sitemapr_redirect_limit`, a `response-too-large`
+failure as `sitemapr_body_ceiling`, and the `timeout` cause as
+`sitemapr_timeout` (SITE-nqjznbyx, Mapping). `fetch_failure_code()`
+(`R/validate-sitemap.R`) turns `sitemapr_body_ceiling` into
+`FETCH_BODY_CEILING_EXCEEDED` and `sitemapr_timeout` into `FETCH_TIMEOUT`.
+
+Open, for SITE-xxfycdgc: the class for the other transport causes. Today every
+connection-level failure raises `sitemapr_timeout` (`R/fetch.R`), so it reports
+`FETCH_TIMEOUT`. The mapping gives those causes `FETCH_FAILED` and suggests a
+`sitemapr_transport_error` class. A new class changes their code from
+`FETCH_TIMEOUT` to `FETCH_FAILED`; if chosen, that change and the
+`fetch_failure_code()` edit go into Consequences and NEWS.
+
+SITE-xxfycdgc must also make sitemapr's handlers report a downgrade refusal as
+refused, by catching `sitemapr_scheme_downgrade` or by making it inherit from
+`sitemapr_ssrf_blocked`. Today `probe_remote()` (`R/probe.R`) does not catch
+it, so `probe_url()` would abort under `"strict"`, and discovery
+(`R/discovery.R`) and seed (`R/seed.R`) would file it as `unreachable`, not
+`blocked`.
 
 ### 2. Removed before the first release
 
@@ -129,15 +148,16 @@ deprecating it (§2).
 the page path refuses an https to http redirect (`page_hop_is_downgrade()` in
 `R/fetch.R`). `fetch_follow()`, which fetches sitemap documents, index
 children, `probe_url()`, discovery candidates and the discovery robots.txt,
-follows it. Under ssrfr's default (`allow_downgrade` false, ssrfr-v1.md §5.3)
-those redirects are refused. NEWS says so: under the default, an https sitemap
-that redirects to http is now refused, and `safety_level = "crawler"` follows
-it.
+follows it, and so does the batch path, `fetch_batch_follow()`. Under ssrfr's
+default (`allow_downgrade` false, ssrfr-v1.md §5.3) those redirects are
+refused. SITE-xxfycdgc's NEWS line says that under the default, an https
+sitemap that redirects to http is now refused; SITE-oxymkxdw's says that
+`safety_level = "crawler"` follows it.
 
-**Amendments.** ADR-009 §3's safety bullet, ADR-010 §3's downgrade refusal and
-ADR-011 §1's bullet for sitemapr's own fetches hold under sitemapr
-`safety_level = "strict"` only. Under `"crawler"`, a downgrade is followed.
-Each carries a dated note pointing here.
+**Amendments.** Once SITE-oxymkxdw lands, ADR-009 §3's safety bullet, ADR-010
+§3's downgrade refusal and ADR-011 §1's bullet for sitemapr's own fetches hold
+under sitemapr `safety_level = "strict"` only; how a crawler address-class
+refusal is reported is open (below). Each carries a dated note pointing here.
 
 **The ssrfr pin.** `allow_downgrade` landed in ssrfr after 1.0.0, so the floor
 is `ssrfr (>= 1.0.0.9001)`, and sitemapr's first release waits on ssrfr 1.1.0
@@ -173,6 +193,10 @@ value is mapped as `max(1, ceiling(timeout))`. That is a spec mapping, not an
 owner answer (SSRF-riozjtgw, N1). Today `check_limit()` in `R/fetch-config.R`
 accepts 0 and fractions.
 
+Open, for SITE-xxfycdgc: the connection timeout. ssrfr's `connect_timeout`
+defaults to 3 s per connection attempt (ssrfr-v1.md §5.3), while today's 30 s
+is per request (ADR-003 §3). Whether to keep ssrfr's default is undecided.
+
 ### 5. Sequential fetching under `max_active` for the first release
 
 `max_active` stays in the API. Values above 1 are accepted and run one at a
@@ -193,35 +217,50 @@ caller-supplied header not nominated as carryable (§2.3, INV-8).
 So a redirect chain that leaves the first origin and returns does not get its
 `Authorization` or `auth` back. A login flow that bounces through another
 origin loses its auth. This reverses ADR-003 §2's "A hop back on the first
-origin carries them again" (SITE-vquagswr), and nothing else in ADR-003 §2.
+origin carries them again" (SITE-vquagswr).
+
+Caller-supplied headers also stop crossing origins by default. ADR-003 §2 lets
+`X-Api-Key` and the like travel to every hop; ssrfr drops every caller header
+and the body cross-origin unless the header is nominated as carryable
+(ssrfr-v1.md §2.3), and SITE-nqjznbyx lists "Custom `headers` and `auth` stop
+crossing origins on redirect" among the semantics that change.
+
 NEWS states the rule, and auth failures are reported clearly, without claiming
 that credential removal caused every one (owner, 2026-11-19).
 
 `tests/testthat/test-redirect-credentials.R` ("a chain that returns to the
 first origin carries them again") pins the restore, and SITE-xxfycdgc rewrites
 it to pin the new rule. The cross-chain tests in `test-chain-credentials.R`
-stay, since that rule stands (below). The tests of the `prepare` hook in
-`test-redirect-credentials.R`, `test-chain-credentials.R` and
-`test-page-credentials.R` go with `prepare`. CI installs the pinned ssrfr
+stay, since that rule stands (below). The credential tests for `tls` in
+`test-redirect-credentials.R` ("credential curl options in tls are dropped on a
+cross-origin hop", "cookie and netrc sources in tls are dropped on a
+cross-origin hop") go with `tls`. `prepare` hooks, spies among them, appear in
+`test-redirect-credentials.R`, `test-chain-credentials.R`,
+`test-page-credentials.R`, `test-fetch.R`, `test-robots.R`, `test-seed.R`,
+`test-audit-pipeline.R`, `test-sitemap-tree.R`, `test-read-sitemap.R` and
+`test-validate-sitemap.R`, and go with `prepare`. sitemapr's `ssrf_guard`
+appears in `test-fetch.R`, `test-redirect-credentials.R`,
+`test-page-inspect.R`, `test-concurrency-contract.R` and `helper-security.R`.
+Whether a fake-ssrfr recorder replaces the propagation spies is open, for
+SITE-xxfycdgc: the parent names the fake-ssrfr pattern (robotstxtr 7d02e1c
+`helper-fake-ssrfr.R`) but not that use. CI installs the pinned ssrfr
 revision, and at least one test runs real redirects and the credential rule
 through it, not only through a fake ssrfr (owner, 2026-11-19, from the Codex
 consult; SITE-xxfycdgc).
 
 **What stands.** ssrfr governs one chain. ADR-003 §2's rules across chains
-stand until SITE-xxfycdgc decides otherwise: each read, audit, tree or discovery
-source pins the request policy to the URL the caller passed
-(`request_policy_pin()`); the http retry of an inferred-https URL carries no
-credentials; and an inspected page is pinned to the advertising entry URL on
-its origin. Keeping them needs no new decision.
+stand: each read, audit, tree or discovery source pins the request policy to
+the URL the caller passed (`request_policy_pin()`); the http retry of an
+inferred-https URL carries no credentials; and an inspected page is pinned to
+the advertising entry URL on its origin. Changing them needs a new owner
+decision.
 
 Open, for SITE-xxfycdgc:
 
 - How an auth failure is reported: which condition or finding, and what it
   says.
-- Custom headers. ADR-003 §2 lets `X-Api-Key` and the like travel to every hop;
-  ssrfr drops every caller header cross-origin unless it is nominated. The
-  shared spec proposes offering `carry` for non-secret headers (SITE-nqjznbyx);
-  that is not decided.
+- `carry` for non-secret headers. The shared spec proposes offering it
+  (SITE-nqjznbyx); that is not decided.
 
 ### 7. ADR-011's revisit condition is answered: the robots layer stays strict
 
@@ -230,9 +269,11 @@ own callers". §3 will do so, for sitemapr's own fetches only. The robots layer
 keeps calling `robots_evaluate_url_v1()` without `safety_level`, so its rows
 are always `"strict"` and never `unreachable_local`, and the
 `ROBOTS_INDETERMINATE` excerpt does not need to say which level produced a row.
-The 2026-11-17 scout on SITE-nqjznbyx recommended this, and the owner approved
-it with the decomposition (owner, 2026-11-19: "approve as recommended
-2026-11-17").
+This comes from the 2026-11-17 scout recommendation on SITE-nqjznbyx (item (a):
+"answers ADR-011's revisit condition: robots layer stays strict"), carried into
+SITE-xkwgnwar's scope when that issue was created on the owner's 2026-11-19
+approval. The approval's text names only the credential rule and the three
+merges, so owner confirmation is pending.
 
 ADR-011 §1, its Context and its Consequences said sitemapr's own fetches have
 no safety level. That changes under §3, and each statement carries a dated
@@ -248,9 +289,10 @@ ADR-003 §1-4 are superseded in part, once SITE-xxfycdgc lands:
 - **§1.** The guard is ssrfr's. It resolves exactly once per hop and connects
   only to a validated address (ssrfr-v1.md INV-5), so the deferral of DNS
   resolve-then-check no longer applies. `ssrf_guard = FALSE` is gone (§2).
-- **§2.** Per-hop revalidation is ssrfr's. Only the restore on a return to the
-  first origin is reversed (§6). The cross-chain pin, the credential-free http
-  retry and the page pinning stand. The `proxy` and `prepare` provisions go with
+- **§2.** Per-hop revalidation is ssrfr's. The restore on a return to the
+  first origin is reversed, and caller-supplied headers stop crossing origins
+  by default (§6). The cross-chain pin, the credential-free http retry and the
+  page pinning stand. The `proxy` and `prepare` provisions go with
   those fields, and the credential curl options in `tls` go with `tls`.
 - **§3.** The timeout row is §4 of this ADR. The other limits stay. ssrfr
   enforces the network-path ones (`max_redirects`, `max_response_size`), and
@@ -260,11 +302,16 @@ ADR-003 §1-4 are superseded in part, once SITE-xxfycdgc lands:
 §5 (default User-Agent) stands. ssrfr owns the transport and takes the string
 as `user_agent`.
 
-Open, for SITE-xxfycdgc: the page cap. ADR-003 §3 and ADR-010 §2 say the page
-fetch stops on reaching `page_body_cap` and keeps the prefix. ssrfr returns no
-partial body, so the mapping reads the whole body under the 500 MB ceiling and
-truncates it to `page_body_cap` afterwards (SSRF-riozjtgw, N3). The owner has
-not decided that change.
+The page cap: ADR-003 §3 and ADR-010 §2 say the page fetch stops on reaching
+`page_body_cap` and keeps the prefix. ssrfr's opt-in `truncate_body` (default
+false) keeps a 2xx body's first `max_response_size` bytes (ssrfr-v1.md §5.3,
+SSRF-pnzhhlve, ssrfr ff6a6f3, inside the pinned 4398c5c). So the page path can
+keep that stop-at-cap behavior with `truncate_body = TRUE` and
+`max_response_size = page_body_cap`.
+
+Open, for SITE-xxfycdgc: a non-2xx page body over the cap, which
+`truncate_body` does not cover, and the choice between `truncate_body` and the
+fit study's read-then-truncate under the 500 MB ceiling (SSRF-riozjtgw, N3).
 
 ---
 
@@ -286,6 +333,8 @@ not decided that change.
   it.
 - Index expansion is sequential until ssrfr has concurrency.
 - A login flow that leaves the first origin and returns loses its auth.
+- Caller-supplied headers such as `X-Api-Key` no longer reach another origin
+  on a redirect unless nominated as carryable.
 - `fetch_limits(timeout)` changes meaning: a chain that fit a per-request
   timeout can now time out, and 0 and fractions round up.
 - The first release waits on ssrfr 1.1.0, and sitemapr pins ssrfr from GitLab
