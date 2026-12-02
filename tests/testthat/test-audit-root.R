@@ -2,6 +2,9 @@
 # SITE-zczpxmow). Offline: every fetch goes through
 # httr2::local_mocked_responses.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 root_urlset <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(

@@ -8,7 +8,6 @@ probe_url(
   url,
   limits = fetch_limits(),
   user_agent = default_user_agent(),
-  ssrf_guard = TRUE,
   policy = request_policy()
 )
 }
@@ -19,9 +18,6 @@ probe_url(
 
 \item{user_agent}{The User-Agent header for the fetch. Defaults to the
 package User-Agent.}
-
-\item{ssrf_guard}{Logical; when \code{TRUE} (default) the structural SSRF guard
-runs on every hop.}
 
 \item{policy}{A request policy applied to the fetch, as from
 \code{request_policy()}. Defaults to the no-op policy.}

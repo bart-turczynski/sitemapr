@@ -237,6 +237,7 @@ sitemap_tree_from_bytes <- function(
   index_limits = NULL,
   policy = request_policy()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
   bytes <- seed_bytes_input(bytes)
   source_url <- seed_source_url_input(source_url)
   index_limits <- resolve_index_limits(index_limits)

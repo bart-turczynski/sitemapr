@@ -7,8 +7,8 @@
 request_auth_basic(username, password)
 }
 \arguments{
-\item{username, password}{Credential strings, applied via
-\code{httr2::req_auth_basic()}.}
+\item{username, password}{Credential strings, sent as an
+\code{Authorization: Basic} header.}
 }
 \value{
 A \code{sitemapr_request_auth} object for \code{request_policy(auth = )}.
@@ -23,7 +23,6 @@ request_policy(auth = request_auth_basic("user", "secret"))
 Other request-policy:
 \code{\link[=request_auth_bearer]{request_auth_bearer()}},
 \code{\link[=request_policy]{request_policy()}},
-\code{\link[=request_proxy]{request_proxy()}},
 \code{\link[=request_retry]{request_retry()}},
 \code{\link[=request_throttle]{request_throttle()}}
 }

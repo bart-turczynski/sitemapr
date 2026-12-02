@@ -5,6 +5,11 @@
 # no redirect involved. Credentials stay on the origin of the URL the caller
 # passed: a chain on another origin carries no `auth` and none of the
 # credential-bearing headers, on the sequential and the batch paths alike.
+# ssrfr governs the hops inside one chain (test-redirect-credentials.R); this
+# rule across chains stands (ADR-013 §6, "What stands").
+
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
 
 chain_policy <- function() {
   request_policy(
@@ -283,19 +288,4 @@ test_that("a discovered cross-origin index keeps children credential-free", {
     chain_cred_names(seen$reqs[["https://other.example/c.xml"]]),
     character(0)
   )
-})
-
-# ---- the prepare hook --------------------------------------------------------
-
-test_that("the prepare hook is told a cross-origin child is cross-origin", {
-  seen_ctx <- new.env(parent = emptyenv())
-  policy <- request_policy(prepare = function(req, ctx) {
-    seen_ctx[[ctx$url]] <- ctx$cross_origin
-    req
-  })
-  chain_mock(chain_index_routes())
-  read_sitemap("https://example.com/index.xml", policy = policy)
-
-  expect_false(seen_ctx[["https://example.com/a.xml"]])
-  expect_true(seen_ctx[["https://other.example/b.xml"]])
 })

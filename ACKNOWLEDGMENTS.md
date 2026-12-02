@@ -36,7 +36,7 @@ The third-party libraries I import at runtime:
   top of **ICU** (the International Components for Unicode).
 - **xml2** (Posit) — XML parsing and XSD validation, wrapping **libxml2**
   (Daniel Veillard and contributors).
-- **httr2** (Hadley Wickham and Posit) — HTTP fetching, redirects, and retries.
+- **httr2** (Hadley Wickham and Posit) — HTTP fetching in `robotstxtr` 0.3, and the mocked responses in `sitemapr`'s tests; `sitemapr` itself fetches through `ssrfr`.
 - **htmltools**, **rlang**, and **tibble** (Posit and the tidyverse authors) —
   report rendering, tidy evaluation, and the output row model.
 - **igraph** (Gábor Csárdi, Tamás Nepusz, and contributors) — the graph engine

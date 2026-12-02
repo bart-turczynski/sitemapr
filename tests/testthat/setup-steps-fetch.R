@@ -7,7 +7,8 @@
 # through the shared index-expansion steps (setup-steps-index.R), which serve
 # the bodies with httr2's native mocking, so the real network is never hit.
 # The fetch, SSRF and sniffing scenarios that called internals were replaced by
-# test-fetch.R, test-ssrf.R and test-sniff.R (SITE-mnbswkkr).
+# test-fetch.R and test-sniff.R (SITE-mnbswkkr; test-ssrf.R went with R/ssrf.R
+# in SITE-xxfycdgc).
 #
 # Guarded on `cucumber` being installed so the suggests-only R CMD check
 # (`_R_CHECK_DEPENDS_ONLY_=true`, which CRAN runs) degrades gracefully: with the

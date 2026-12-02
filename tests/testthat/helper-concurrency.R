@@ -71,6 +71,7 @@ index_xml <- function(...) {
 # Install a mock that serves `map` (URL -> XML string) and tracks fetched URLs.
 # A URL absent from the map 404s. Returns the tracker environment.
 local_index_server <- function(map, env = parent.frame()) {
+  testthat::skip_if_not_installed("httr2")
   tracker <- new.env(parent = emptyenv())
   tracker$urls <- character(0)
   httr2::local_mocked_responses(

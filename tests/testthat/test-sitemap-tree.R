@@ -1,6 +1,9 @@
 # Unit tests for sitemap_tree() and its row schema (R/sitemap-tree.R). Offline:
 # candidate fetches go through httr2::local_mocked_responses (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 tree_urlset <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(
@@ -219,12 +222,8 @@ test_that("sitemap_tree threads the policy through a candidate redirect hop", {
   }
   httr2::local_mocked_responses(mock)
 
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   sitemap_tree("https://example.com", policy = policy)
 
   # Both the guessed candidate hop and its redirect target saw the policy.

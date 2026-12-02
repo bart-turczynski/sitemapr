@@ -5,6 +5,9 @@
 # that advertised it; a page another origin's sitemap names gets none. Pages a
 # local file advertised keep them: the caller chose the file's contents.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 page_cred_policy <- function() {
   request_policy(
     auth = request_auth_bearer("s3cret-token"),
@@ -154,29 +157,6 @@ test_that("pages from a cross-origin index child follow the entry origin", {
     page_cred_names(seen$reqs[["https://other.example/q"]]),
     character(0)
   )
-})
-
-test_that("the prepare hook is told a page is cross-origin", {
-  seen_ctx <- new.env(parent = emptyenv())
-  policy <- request_policy(prepare = function(req, ctx) {
-    seen_ctx[[ctx$url]] <- ctx$cross_origin
-    req
-  })
-  page_cred_mock(list(
-    "https://example.com/s.xml" = page_cred_urlset(
-      "https://example.com/s.xml",
-      c("https://example.com/p", "https://other.example/q")
-    )
-  ))
-  suppressWarnings(validate_sitemap(
-    "https://example.com/s.xml",
-    policy = policy,
-    inspect_pages = TRUE,
-    page_mode = "full"
-  ))
-
-  expect_false(seen_ctx[["https://example.com/p"]])
-  expect_true(seen_ctx[["https://other.example/q"]])
 })
 
 test_that("pages a local sitemap advertises keep the credentials", {

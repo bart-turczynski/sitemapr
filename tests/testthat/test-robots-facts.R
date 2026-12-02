@@ -14,6 +14,9 @@
 
 # A robots.txt transport covering the four outcomes plus the 403 case that the
 # v1 fields alone cannot distinguish from a 404.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 rf_mock <- function(req) {
   host <- httr2::url_parse(req$url)$hostname
   if (identical(host, "disallow.example")) {

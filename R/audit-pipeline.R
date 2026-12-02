@@ -760,6 +760,7 @@ audit_sitemap <- function(
   use_known_paths = TRUE,
   robots_txt = NULL
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
   mode <- match.arg(mode)
   from <- match.arg(from)
   policy <- policy_set_max_active(policy, max_active)

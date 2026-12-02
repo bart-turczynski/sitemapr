@@ -1300,6 +1300,8 @@ validate_sitemap <- function(
   page_budget = page_inspection_budget(),
   page_user_agent = default_user_agent()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
+  check_user_agent_arg(page_user_agent, "page_user_agent")
   validate_sitemap_core(
     x,
     mode = match.arg(mode),
@@ -1335,6 +1337,8 @@ validate_sitemaps <- function(
   page_budget = page_inspection_budget(),
   page_user_agent = default_user_agent()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
+  check_user_agent_arg(page_user_agent, "page_user_agent")
   validate_sitemap(
     x,
     mode = mode,
@@ -1508,6 +1512,8 @@ validate_sitemap_ruleset <- function(
   page_budget = page_inspection_budget(),
   page_user_agent = default_user_agent()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
+  check_user_agent_arg(page_user_agent, "page_user_agent")
   sitemap_ruleset <- match.arg(sitemap_ruleset, sitemap_rulesets())
   # Guard the `context` name collision head-on. Two context objects now reach
   # this signature, and before SITE-otfmeyqx a `robots_context()` passed as
@@ -1566,6 +1572,8 @@ validate_sitemaps_ruleset <- function(
   page_budget = page_inspection_budget(),
   page_user_agent = default_user_agent()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
+  check_user_agent_arg(page_user_agent, "page_user_agent")
   validate_sitemap_ruleset(
     x,
     sitemap_ruleset = sitemap_ruleset,
@@ -1675,6 +1683,8 @@ validate_sitemap_robots <- function(
   page_budget = page_inspection_budget(),
   page_user_agent = default_user_agent()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
+  check_user_agent_arg(page_user_agent, "page_user_agent")
   if (!inherits(context, "sitemapr_robots_context")) {
     robots_context_reject(
       "`context` must be a `robots_context()` object."
@@ -1720,6 +1730,8 @@ validate_sitemaps_robots <- function(
   page_budget = page_inspection_budget(),
   page_user_agent = default_user_agent()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
+  check_user_agent_arg(page_user_agent, "page_user_agent")
   validate_sitemap_robots(
     x,
     context = context,

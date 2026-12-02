@@ -12,6 +12,9 @@
 # httr2::local_mocked_responses.
 
 # In-memory documents, built with urlset_xml() from helper-concurrency.R.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 fc_generated <- list(
   # The count cases run under a cap of 2 (fc_options), not the 50,000 default:
   # 2 URLs sit at the cap, 3 go over it.

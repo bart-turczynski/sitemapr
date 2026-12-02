@@ -6,6 +6,9 @@
 # local fixtures for equivalence; httr2 mocks with a fetch counter for the
 # single-fetch proof. No snapshots (none exist in this suite).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 audit_fixture <- function(name) test_path("fixtures", name)
 
 # Drop the read_sitemap() companion attributes so the typed tibble compares
@@ -266,12 +269,8 @@ test_that("audit threads the request policy to root and index children", {
   sink <- new.env(parent = emptyenv())
   sink$urls <- character(0)
   httr2::local_mocked_responses(au_counting_mock(map, sink))
-  seen <- new.env(parent = emptyenv())
-  seen$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    seen$urls <- c(seen$urls, ctx$url)
-    req
-  })
+  seen <- local_policy_spy()
+  policy <- spy_policy()
   audit_sitemap(root, policy = policy)
 
   expect_true(root %in% seen$urls)

@@ -1,12 +1,16 @@
-# Offline tests for the bounded, SSRF-safe fetch engine (R/fetch.R).
+# Offline tests for the fetch engine (R/fetch.R), which fetches every hop
+# through ssrfr (ADR-013).
 #
-# All network behavior is exercised through httr2's native mocking
-# (httr2::local_mocked_responses / response()); the real network is never hit,
-# so the suite is CRAN-safe. The per-resource safety ceiling is exercised
-# directly against read_capped_body() with synthetic chunks, because mocked
-# responses are not real streams.
+# Each hop is served by httr2's native mocking (httr2::local_mocked_responses /
+# response()) through the fake ssrfr in helper-fake-ssrfr.R, which still checks
+# every URL with ssrfr's own ssrf_inspect_url(); the real network is never hit,
+# so the suite is CRAN-safe. A URL refused before any request runs through the
+# real ssrfr. test-ssrfr-loopback.R runs real redirects through it.
 
 # A small helper: a 200 response carrying the given raw body + content type.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 mock_ok <- function(
   url = "https://example.com/sitemap.xml",
   body = charToRaw("<?xml version=\"1.0\"?><urlset/>"),
@@ -69,7 +73,7 @@ test_that("a redirect to an RFC-1918 target aborts at the redirect hop", {
   httr2::local_mocked_responses(list(
     mock_redirect(
       "https://example.com/sitemap.xml",
-      "http://192.168.1.10/internal.xml"
+      "https://192.168.1.10/internal.xml"
     )
   ))
 
@@ -79,19 +83,58 @@ test_that("a redirect to an RFC-1918 target aborts at the redirect hop", {
   )
   expect_identical(cnd$reason, "private")
   # The reason identifies the REDIRECT target, not the initial URL.
-  expect_identical(cnd$url, "http://192.168.1.10/internal.xml")
+  expect_identical(cnd$url, "https://192.168.1.10/internal.xml")
+  expect_identical(cnd$hop, 2L)
 })
 
-# ---- SSRF disabled -----------------------------------------------------------
+test_that("ssrfr's new reason codes reach the condition", {
+  # Embedded credentials and a non-http scheme are refused before any request.
+  cnd <- rlang::catch_cnd(
+    fetch_source("https://user:pw@example.com/sitemap.xml"),
+    classes = "sitemapr_ssrf_blocked"
+  )
+  expect_identical(cnd$reason, "userinfo")
+  cnd <- rlang::catch_cnd(
+    fetch_source("http://[ff02::1]/sitemap.xml"),
+    classes = "sitemapr_ssrf_blocked"
+  )
+  expect_identical(cnd$reason, "multicast")
+})
 
-test_that("ssrf_guard = FALSE fetches a normally-blocked URL", {
+# ---- Downgrade (ADR-013 §3: strict refuses https -> http) --------------------
+
+test_that("an https sitemap that redirects to http is refused", {
   httr2::local_mocked_responses(list(
-    mock_ok(url = "http://127.0.0.1/sitemap.xml")
+    mock_redirect(
+      "https://example.com/sitemap.xml",
+      "http://example.com/sitemap.xml"
+    )
   ))
+  cnd <- rlang::catch_cnd(
+    fetch_source("https://example.com/sitemap.xml"),
+    classes = "sitemapr_scheme_downgrade"
+  )
+  # A downgrade is a refusal: every handler that reports a blocked fetch
+  # catches it as one (ADR-013 §1).
+  expect_s3_class(cnd, "sitemapr_ssrf_blocked")
+  expect_identical(cnd$reason, "downgrade")
+  expect_identical(cnd$from_url, "https://example.com/sitemap.xml")
+  expect_identical(cnd$to_url, "http://example.com/sitemap.xml")
+})
 
-  meta <- fetch_source("http://127.0.0.1/sitemap.xml", ssrf_guard = FALSE)
-  expect_identical(meta$status, 200L)
-  expect_identical(meta$format, "xml-urlset")
+# ---- Removed options (ADR-013 §2) --------------------------------------------
+
+test_that("the unguarded fetch options are gone", {
+  expect_false("request_proxy" %in% getNamespaceExports("sitemapr"))
+  expect_named(
+    formals(request_policy),
+    c("headers", "auth", "retry", "throttle", "max_active", "carry")
+  )
+  expect_false("ssrf_guard" %in% names(formals(probe_url)))
+  expect_false("ssrf_guard" %in% names(formals(fetch_source)))
+  expect_error(request_policy(proxy = "http://proxy.internal:3128"))
+  expect_error(request_policy(tls = list(ssl_verifypeer = 0L)))
+  expect_error(request_policy(prepare = function(req, ctx) req))
 })
 
 # ---- Redirects: within and over the limit ------------------------------------
@@ -153,59 +196,104 @@ test_that("a 3xx without a Location header is treated as a terminal response", {
   expect_identical(meta$error_class, "sitemapr_http_error")
 })
 
-# ---- Safety ceiling: read_capped_body directly -------------------------------
+# ---- The ssrfr policy (SITE-nqjznbyx, Mapping) -------------------------------
 
-test_that("read_capped_body raises sitemapr_body_ceiling on oversized input", {
-  oversized <- list(as.raw(rep(0x41, 60L)), as.raw(rep(0x42, 60L)))
+test_that("fetch_limits() maps onto the ssrfr policy", {
+  policy <- fetch_ssrf_policy(
+    fetch_limits(timeout = 30, max_redirects = 5L, max_bytes = 1024L),
+    "mybot/1.0"
+  )
+  expect_s3_class(policy, "ssrfr_policy")
+  # One redirect more than sitemapr's limit, so the over-budget 3xx arrives
+  # as a response and sitemapr keeps the redirect chain.
+  expect_identical(policy$max_redirects, 6)
+  expect_identical(policy$total_timeout, 30)
+  expect_identical(policy$max_response_size, 1024)
+  expect_identical(policy$user_agent, "mybot/1.0")
+  expect_identical(policy$allow_ports, 1:65535)
+  # The chain timeout bounds connecting too, as httr2's request timeout did.
+  expect_identical(policy$connect_timeout, 30)
+  expect_false(policy$allow_downgrade)
+})
+
+test_that("the chain timeout rounds 0 and fractions up to whole seconds", {
+  # ADR-013 §4: ssrfr takes a whole number of seconds of at least 1.
+  expect_identical(fetch_total_timeout(0), 1)
+  expect_identical(fetch_total_timeout(0.2), 1)
+  expect_identical(fetch_total_timeout(2.5), 3)
+  expect_identical(fetch_total_timeout(30), 30)
+  policy <- fetch_ssrf_policy(fetch_limits(timeout = 0), "mybot/1.0")
+  expect_identical(policy$total_timeout, 1)
+})
+
+# ---- failure mapping ---------------------------------------------------------
+
+test_that("a header section over ssrfr's limits is a header ceiling", {
+  failure <- fake_failure(
+    "response-too-large",
+    check = "header",
+    limit = "max_header_fields"
+  )
+  chain <- list(url = "https://example.com/s.xml")
+  cnd <- rlang::catch_cnd(
+    fetch_abort_failure(failure, chain, fetch_limits()),
+    classes = "sitemapr_header_ceiling"
+  )
+  expect_s3_class(cnd, "sitemapr_transport_error")
+  expect_identical(cnd$limit, "max_header_fields")
+  expect_identical(fetch_failure_code(cnd), "FETCH_FAILED")
+})
+
+test_that("max_bytes = 0 refuses any body, as before ssrfr", {
+  httr2::local_mocked_responses(list(mock_ok()))
   expect_error(
-    read_capped_body(oversized, max_bytes = 100L),
+    fetch_source(
+      "https://example.com/sitemap.xml",
+      limits = fetch_limits(max_bytes = 0L)
+    ),
     class = "sitemapr_body_ceiling"
   )
+  httr2::local_mocked_responses(list(
+    httr2::response(status_code = 200L, url = "https://example.com/e.xml")
+  ))
+  meta <- fetch_source(
+    "https://example.com/e.xml",
+    limits = fetch_limits(max_bytes = 0L)
+  )
+  expect_identical(meta$bytes, 0L)
 })
 
-test_that("read_capped_body returns the bytes when under the cap", {
-  chunks <- list(as.raw(rep(0x41, 30L)), as.raw(rep(0x42, 20L)))
-  out <- read_capped_body(chunks, max_bytes = 100L)
-  expect_type(out, "raw")
-  expect_length(out, 50L)
+test_that("a Location fragment is not part of the final URL", {
+  httr2::local_mocked_responses(list(
+    mock_redirect("https://example.com/0", "/s.xml#x"),
+    mock_ok(url = "https://example.com/s.xml")
+  ))
+  meta <- fetch_source("https://example.com/0")
+  expect_identical(meta$final_url, "https://example.com/s.xml")
+  expect_identical(
+    meta$redirect_chain[[1L]],
+    c("https://example.com/0", "https://example.com/s.xml")
+  )
 })
 
-test_that("read_capped_body discards the partial body over the ceiling", {
+test_that("a non-policy object is refused at the chain entry", {
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", policy = list()),
+    class = "sitemapr_invalid_request_policy"
+  )
+})
+
+test_that("a connection failure is a transport error, not a timeout", {
+  httr2::local_mocked_responses(function(req) {
+    rlang::abort("Could not connect", class = c("httr2_failure", "httr2_error"))
+  })
   cnd <- rlang::catch_cnd(
-    read_capped_body(list(as.raw(rep(0x41, 200L))), max_bytes = 100L),
-    classes = "sitemapr_body_ceiling"
+    fetch_source("https://example.com/sitemap.xml"),
+    classes = "sitemapr_transport_error"
   )
-  expect_identical(cnd$max_bytes, 100)
-  expect_gt(cnd$bytes_read, 100)
-})
-
-test_that("read_capped_body consumes a binary connection under the cap", {
-  raw_vec <- as.raw(rep(0x7A, 40L))
-  con <- rawConnection(raw_vec, open = "rb")
-  on.exit(close(con), add = TRUE)
-  out <- read_capped_body(con, max_bytes = 100L, chunk_size = 8L)
-  expect_length(out, 40L)
-})
-
-test_that("read_capped_body returns an empty raw for empty input", {
-  # No chunks at all, and a list whose only chunk is empty (the early-return
-  # branch in consume()) both yield a zero-length raw, never NULL.
-  expect_identical(read_capped_body(list(), max_bytes = 100L), raw())
-  expect_identical(read_capped_body(list(raw(0)), max_bytes = 100L), raw())
-})
-
-# ---- timeout classification helper -------------------------------------------
-
-test_that("fetch_is_timeout recognizes httr2 timeouts and message probes", {
-  httr2_to <- structure(
-    list(message = "timed out"),
-    class = c("httr2_timeout", "rlang_error", "error", "condition")
-  )
-  expect_true(fetch_is_timeout(httr2_to))
-  # A mocked curl-style failure carries the marker only in its message.
-  expect_true(fetch_is_timeout(simpleError("Timeout was reached")))
-  # An unrelated transport failure is not a timeout.
-  expect_false(fetch_is_timeout(simpleError("connection refused")))
+  expect_identical(cnd$cause, "connect-failed")
+  expect_false(inherits(cnd, "sitemapr_timeout"))
+  expect_identical(fetch_failure_code(cnd), "FETCH_FAILED")
 })
 
 # ---- record input (one-row source record instead of a bare URL) --------------
@@ -237,13 +325,17 @@ test_that("a body over the safety ceiling aborts the fetch with body_ceiling", {
     mock_ok(url = "https://example.com/sitemap.xml", body = big)
   ))
 
-  expect_error(
+  cnd <- rlang::catch_cnd(
     fetch_source(
       "https://example.com/sitemap.xml",
       limits = fetch_limits(max_bytes = 10L)
     ),
-    class = "sitemapr_body_ceiling"
+    classes = "sitemapr_body_ceiling"
   )
+  expect_s3_class(cnd, "sitemapr_body_ceiling")
+  expect_identical(cnd$max_bytes, 10)
+  # ssrfr's observed byte count rides along.
+  expect_identical(cnd$bytes_read, 50)
 })
 
 test_that("a body within the ceiling is recorded, not aborted", {
@@ -274,10 +366,12 @@ test_that("a transport timeout aborts with sitemapr_timeout", {
     )
   })
 
-  expect_error(
+  cnd <- rlang::catch_cnd(
     fetch_source("https://example.com/sitemap.xml"),
-    class = "sitemapr_timeout"
+    classes = "sitemapr_timeout"
   )
+  expect_identical(cnd$cause, "timeout")
+  expect_identical(fetch_failure_code(cnd), "FETCH_TIMEOUT")
 })
 
 # ---- 4xx ---------------------------------------------------------------------
@@ -380,105 +474,28 @@ test_that("the no-op request policy reproduces the default fetch behavior", {
   expect_identical(meta$format, "xml-urlset")
 })
 
-test_that("a request policy can add a harmless header to the request", {
+test_that("a refused host never reaches the server, whatever the policy", {
   state <- new.env(parent = emptyenv())
-  state$captured <- NULL
+  state$called <- FALSE
   httr2::local_mocked_responses(function(req) {
-    state$captured <- req
+    state$called <- TRUE
     mock_ok()
   })
-
   policy <- request_policy(
-    prepare = function(req, ctx) httr2::req_headers(req, "X-Test" = "sitemapr")
+    headers = list("X-Env" = "staging"),
+    auth = request_auth_bearer("t"),
+    retry = request_retry()
   )
-  fetch_source("https://example.com/sitemap.xml", policy = policy)
-  expect_identical(state$captured$headers[["X-Test"]], "sitemapr")
-})
-
-test_that("request_policy rejects a non-function prepare hook", {
-  expect_error(
-    request_policy(prepare = "not a function"),
-    class = "sitemapr_invalid_request_policy"
-  )
-})
-
-test_that("a prepare hook returning a non-request is rejected", {
-  policy <- request_policy(prepare = function(req, ctx) "not a request")
-  httr2::local_mocked_responses(list(mock_ok()))
-  expect_error(
-    fetch_source("https://example.com/sitemap.xml", policy = policy),
-    class = "sitemapr_invalid_request_policy"
-  )
-})
-
-test_that("the policy hook receives each hop's resolved url as context", {
-  state <- new.env(parent = emptyenv())
-  state$urls <- character(0)
-  httr2::local_mocked_responses(list(
-    mock_redirect("https://example.com/0", "https://example.com/1"),
-    mock_ok(url = "https://example.com/1")
-  ))
-
-  policy <- request_policy(prepare = function(req, ctx) {
-    state$urls <- c(state$urls, ctx$url)
-    req
-  })
-  fetch_source("https://example.com/0", policy = policy)
-  # One prepare per hop, each carrying that hop's resolved URL.
-  expect_identical(
-    state$urls,
-    c("https://example.com/0", "https://example.com/1")
-  )
-})
-
-test_that("a policy cannot override sitemapr's redirect controls", {
-  state <- new.env(parent = emptyenv())
-  state$captured <- NULL
-  httr2::local_mocked_responses(function(req) {
-    state$captured <- req
-    mock_ok()
-  })
-
-  # A hostile hook tries to re-enable auto-redirect; sitemapr re-asserts its
-  # own transport controls AFTER the hook, so these get overwritten.
-  policy <- request_policy(prepare = function(req, ctx) {
-    httr2::req_options(req, followlocation = 1L, maxredirs = 99L)
-  })
-  fetch_source("https://example.com/sitemap.xml", policy = policy)
-  expect_identical(state$captured$options$followlocation, 0L)
-  expect_identical(state$captured$options$maxredirs, 0L)
-})
-
-test_that("guard runs before prepare, and prepare before perform", {
-  order <- new.env(parent = emptyenv())
-  order$events <- character(0)
-  httr2::local_mocked_responses(function(req) {
-    order$events <- c(order$events, "perform")
-    mock_ok()
-  })
-
-  policy <- request_policy(prepare = function(req, ctx) {
-    order$events <- c(order$events, "prepare")
-    req
-  })
-
-  # Allowed host: prepare records before perform.
-  fetch_source("https://example.com/sitemap.xml", policy = policy)
-  expect_identical(order$events, c("prepare", "perform"))
-
-  # Blocked host: the SSRF guard aborts BEFORE prepare or perform can run,
-  # proving guard precedes prepare (which precedes perform).
-  order$events <- character(0)
   expect_error(
     fetch_source("http://127.0.0.1/sitemap.xml", policy = policy),
     class = "sitemapr_ssrf_blocked"
   )
-  expect_identical(order$events, character(0))
+  expect_false(state$called)
 })
 
 # ---- request policy: typed customization fields ------------------------------
 
-# Capture the built request handed to req_perform() for one fetch.
+# Capture the request the fake ssrfr shows the server for one fetch.
 capture_request <- function(policy) {
   state <- new.env(parent = emptyenv())
   state$captured <- NULL
@@ -501,73 +518,117 @@ test_that("basic auth reaches the request as an Authorization header", {
   req <- capture_request(
     request_policy(auth = request_auth_basic("user", "secret"))
   )
-  expect_false(is.null(req$headers[["Authorization"]]))
+  # RFC 7617 §2: base64 of "user:secret".
+  expect_identical(
+    httr2::req_get_headers(req, "reveal")[["Authorization"]],
+    "Basic dXNlcjpzZWNyZXQ="
+  )
+})
+
+test_that("base64_encode pads every remainder (RFC 4648 §10)", {
+  expect_identical(base64_encode(""), "")
+  expect_identical(base64_encode("f"), "Zg==")
+  expect_identical(base64_encode("fo"), "Zm8=")
+  expect_identical(base64_encode("foo"), "Zm9v")
+  expect_identical(base64_encode("foobar"), "Zm9vYmFy")
 })
 
 test_that("bearer auth reaches the request as an Authorization header", {
   req <- capture_request(
     request_policy(auth = request_auth_bearer("a-token"))
   )
-  expect_false(is.null(req$headers[["Authorization"]]))
-})
-
-test_that("a proxy URL string reaches the request options", {
-  req <- capture_request(request_policy(proxy = "http://proxy.internal:3128"))
-  expect_identical(req$options$proxy, "http://proxy.internal:3128")
-})
-
-test_that("a request_proxy() object reaches the request options", {
-  req <- capture_request(
-    request_policy(proxy = request_proxy("proxy.internal", port = 3128L))
+  expect_identical(
+    httr2::req_get_headers(req, "reveal")[["Authorization"]],
+    "Bearer a-token"
   )
-  expect_identical(req$options$proxy, "proxy.internal")
-  expect_identical(as.integer(req$options$proxyport), 3128L)
 })
 
-test_that("tls options reach the request options", {
-  req <- capture_request(request_policy(tls = list(ssl_verifypeer = 0L)))
-  expect_identical(as.integer(req$options$ssl_verifypeer), 0L)
-})
-
-test_that("the default policy adds no headers, auth, proxy, or tls options", {
-  # Byte-identical baseline: a bare request_policy() touches only the fields
-  # sitemapr always sets (user-agent + its own transport controls).
-  req <- capture_request(request_policy())
-  expect_null(req$headers[["Authorization"]])
-  expect_null(req$options$proxy)
-  expect_null(req$options$ssl_verifypeer)
-})
-
-# ---- request policy: safety invariant (caller cannot override) ---------------
-
-test_that("tls options cannot override sitemapr's redirect controls", {
-  # A caller smuggling redirect curl options through `tls` is overwritten by
-  # sitemapr's controls, which are re-asserted last.
+test_that("a User-Agent header becomes the request's User-Agent", {
+  # ssrfr owns the User-Agent field; sitemapr routes a header to it.
   req <- capture_request(
-    request_policy(tls = list(followlocation = 1L, maxredirs = 99L))
+    request_policy(headers = list("User-Agent" = "staging-bot/2"))
   )
-  expect_identical(req$options$followlocation, 0L)
-  expect_identical(req$options$maxredirs, 0L)
+  expect_identical(req$options$useragent, "staging-bot/2")
+  expect_null(req$headers[["User-Agent"]])
 })
 
-test_that("typed fields still run behind the per-hop SSRF guard", {
-  # The guard aborts before any request is built, so a header/proxy policy on a
-  # blocked host never reaches the network.
-  state <- new.env(parent = emptyenv())
-  state$called <- FALSE
-  httr2::local_mocked_responses(function(req) {
-    state$called <- TRUE
-    mock_ok()
-  })
-  policy <- request_policy(
-    headers = list("X-Env" = "staging"),
-    proxy = "http://proxy.internal:3128"
+test_that("request_policy refuses at construction what ssrfr would refuse", {
+  bad <- list(
+    list("Bad Name" = "x"),
+    list("X-A" = "a\r\nX-B: b"),
+    list("X-A" = NA_character_),
+    list("Metadata-Flavor" = "Google"),
+    list("x-aws-ec2-metadata-token" = "t"),
+    list("User-Agent" = " bot"),
+    list("User-Agent" = "bot\t"),
+    list("User-Agent" = ""),
+    list("User-Agent" = "bot\001")
+  )
+  for (headers in bad) {
+    expect_error(
+      request_policy(headers = headers),
+      class = "sitemapr_invalid_request_policy"
+    )
+  }
+  expect_error(
+    request_policy(auth = request_auth_bearer("a\nb")),
+    class = "sitemapr_invalid_request_policy"
   )
   expect_error(
-    fetch_source("http://127.0.0.1/sitemap.xml", policy = policy),
-    class = "sitemapr_ssrf_blocked"
+    request_policy(auth = request_auth_basic("u", NA_character_)),
+    class = "sitemapr_invalid_request_policy"
   )
-  expect_false(state$called)
+  expect_s3_class(
+    request_policy(headers = list("User-Agent" = "bot/1 (+https://e.com)")),
+    "sitemapr_request_policy"
+  )
+})
+
+test_that("a multi-valued header is joined, an empty one dropped", {
+  policy <- request_policy(
+    headers = list("Accept" = c("a/b", "c/d"), "X-None" = character())
+  )
+  plan <- fetch_request_plan(policy, "https://e.com/")
+  expect_identical(plan$headers, c(Accept = "a/b,c/d"))
+  empty <- request_policy(headers = list("X-None" = character()))
+  expect_identical(fetch_request_plan(empty, "https://e.com/"), list())
+})
+
+test_that("carry names policy headers and refuses credentials", {
+  policy <- request_policy(
+    headers = list("X-Env" = "staging", "X-Other" = "1"),
+    carry = "x-env"
+  )
+  expect_identical(policy$carry, "x-env")
+  plan <- fetch_request_plan(policy, "https://e.com/")
+  expect_identical(plan$carry, "x-env")
+  for (name in c("Authorization", "cookie", "Proxy-Authorization")) {
+    headers <- stats::setNames(list("x"), name)
+    expect_error(
+      request_policy(headers = headers, carry = name),
+      class = "sitemapr_invalid_request_policy"
+    )
+  }
+  expect_error(
+    request_policy(headers = list("X-Env" = "a"), carry = "X-Missing"),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_error(
+    request_policy(headers = list("User-Agent" = "a"), carry = "User-Agent"),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_error(
+    request_policy(carry = NA_character_),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_identical(request_policy()$carry, character())
+})
+
+test_that("the default policy adds no headers or auth", {
+  req <- capture_request(request_policy())
+  expect_length(req$headers, 0L)
+  plan <- fetch_request_plan(request_policy(), "https://e.com/")
+  expect_identical(plan, list())
 })
 
 # ---- request policy: public surface ------------------------------------------
@@ -581,7 +642,6 @@ test_that("the request-policy constructor family is exported (SITE-qtllryuw)", {
     "request_policy",
     "request_auth_basic",
     "request_auth_bearer",
-    "request_proxy",
     "request_retry",
     "request_throttle"
   )
@@ -589,7 +649,6 @@ test_that("the request-policy constructor family is exported (SITE-qtllryuw)", {
   expect_s3_class(request_policy(), "sitemapr_request_policy")
   expect_s3_class(request_auth_basic("u", "p"), "sitemapr_request_auth")
   expect_s3_class(request_auth_bearer("t"), "sitemapr_request_auth")
-  expect_s3_class(request_proxy("proxy.internal"), "sitemapr_request_proxy")
   expect_s3_class(request_retry(), "sitemapr_request_retry")
   expect_s3_class(
     request_throttle(min_interval = 1),
@@ -613,18 +672,14 @@ test_that("request_policy rejects a non-auth object", {
   )
 })
 
-test_that("request_policy rejects a malformed proxy value", {
-  expect_error(
-    request_policy(proxy = 3128L),
-    class = "sitemapr_invalid_request_policy"
-  )
-})
-
-test_that("request_policy rejects an unnamed tls value", {
-  expect_error(
-    request_policy(tls = list(0L)),
-    class = "sitemapr_invalid_request_policy"
-  )
+test_that("request_policy rejects a header field the transport owns", {
+  for (name in c("Host", "Accept-Encoding", "content-length", "Connection")) {
+    headers <- stats::setNames(list("x"), name)
+    expect_error(
+      request_policy(headers = headers),
+      class = "sitemapr_invalid_request_policy"
+    )
+  }
 })
 
 # ---- request policy: max_active worker cap (ADR-008) -------------------------
@@ -675,57 +730,95 @@ mock_status <- function(
   httr2::response(status_code = status, url = url, headers = headers)
 }
 
-test_that("the default policy attaches no retry (single attempt preserved)", {
-  req <- capture_request(request_policy())
-  expect_null(req$policies$retry_max_tries)
+# Count the requests a fetch makes and the waits between them; `statuses` are
+# answered in order, the last one repeating.
+retry_run <- function(statuses, policy, headers = list()) {
+  state <- new.env(parent = emptyenv())
+  state$n <- 0L
+  state$slept <- numeric(0)
+  testthat::local_mocked_bindings(
+    retry_sleep = function(seconds) state$slept <- c(state$slept, seconds),
+    .env = parent.frame()
+  )
+  httr2::local_mocked_responses(
+    function(req) {
+      state$n <- state$n + 1L
+      status <- statuses[[min(state$n, length(statuses))]]
+      if (status == 200L) {
+        return(mock_ok(url = req$url))
+      }
+      mock_status(status, url = req$url, headers = headers)
+    },
+    env = parent.frame()
+  )
+  state$meta <- suppressWarnings(
+    fetch_source("https://example.com/sitemap.xml", policy = policy)
+  )
+  state
+}
+
+# An ssrfr response with the given headers, for retry_after_bounded().
+ssrfr_status <- function(status, headers = character()) {
+  names(headers) <- ascii_lower(names(headers))
+  structure(
+    list(status = as.integer(status), headers = headers, body = raw()),
+    class = "ssrfr_response"
+  )
+}
+
+test_that("the default policy makes a single attempt", {
+  run <- retry_run(c(503L, 200L), request_policy())
+  expect_identical(run$n, 1L)
+  expect_identical(run$meta$status, 503L)
 })
 
-test_that("a retry policy reaches the request with its max_tries budget", {
-  req <- capture_request(request_policy(retry = request_retry(max_tries = 4L)))
-  expect_identical(req$policies$retry_max_tries, 4L)
-  expect_false(is.null(req$policies$retry_is_transient))
+test_that("a retryable status is retried with backoff until it succeeds", {
+  policy <- request_policy(retry = request_retry(max_tries = 3L))
+  run <- retry_run(c(503L, 503L, 200L), policy)
+  expect_identical(run$n, 3L)
+  expect_identical(run$meta$status, 200L)
+  expect_identical(run$slept, c(1, 2))
 })
 
-test_that("is_transient marks the retryable status set as transient", {
-  req <- capture_request(request_policy(retry = request_retry()))
-  is_transient <- req$policies$retry_is_transient
-  # The default transient set recovers (drives retry) within budget.
-  for (status in c(429L, 500L, 502L, 503L, 504L)) {
-    expect_true(is_transient(mock_status(status)))
-  }
+test_that("retry stops at max_tries and keeps the last response", {
+  policy <- request_policy(retry = request_retry(max_tries = 2L))
+  run <- retry_run(500L, policy)
+  expect_identical(run$n, 2L)
+  expect_identical(run$meta$status, 500L)
 })
 
-test_that("is_transient does NOT retry success or deterministic 4xx", {
-  req <- capture_request(request_policy(retry = request_retry()))
-  is_transient <- req$policies$retry_is_transient
-  # A 200 is terminal; a 404 (missing) and 400 (bad request) are deterministic
-  # HTTP failures and must keep their existing condition/finding behavior.
-  expect_false(is_transient(mock_status(200L)))
-  expect_false(is_transient(mock_status(404L)))
-  expect_false(is_transient(mock_status(400L)))
+test_that("success and deterministic 4xx are not retried", {
+  policy <- request_policy(retry = request_retry())
+  expect_identical(retry_run(200L, policy)$n, 1L)
+  expect_identical(retry_run(404L, policy)$n, 1L)
+  expect_identical(retry_run(400L, policy)$n, 1L)
 })
 
 test_that("a custom retryable status set overrides the default", {
-  req <- capture_request(
-    request_policy(retry = request_retry(statuses = c(503L, 429L)))
-  )
-  is_transient <- req$policies$retry_is_transient
-  expect_true(is_transient(mock_status(503L)))
-  expect_false(is_transient(mock_status(500L)))
+  policy <- request_policy(retry = request_retry(statuses = c(503L, 429L)))
+  expect_identical(retry_run(c(503L, 200L), policy)$n, 2L)
+  expect_identical(retry_run(c(500L, 200L), policy)$n, 1L)
+})
+
+test_that("a Retry-After header sets the wait, bounded by backoff_max", {
+  # backoff_max stays under the default 30 s chain timeout, which a retry's
+  # wait must leave a second of.
+  policy <- request_policy(retry = request_retry(backoff_max = 20))
+  run <- retry_run(c(429L, 200L), policy, list("Retry-After" = "9999"))
+  expect_identical(run$slept, 20)
+  run <- retry_run(c(429L, 200L), policy, list("Retry-After" = "5"))
+  expect_identical(run$slept, 5)
 })
 
 test_that("Retry-After is honored but bounded by the configured max backoff", {
   retry <- request_retry(backoff_max = 30)
-  # A giant Retry-After collapses to the ceiling (no unbounded sleep).
-  huge <- mock_status(503L, headers = list("Retry-After" = "9999"))
+  huge <- ssrfr_status(503L, c("Retry-After" = "9999"))
   expect_identical(retry_after_bounded(huge, retry$backoff_max), 30)
-  # A small Retry-After is honored verbatim.
-  small <- mock_status(503L, headers = list("Retry-After" = "5"))
+  small <- ssrfr_status(503L, c("Retry-After" = "5"))
   expect_identical(retry_after_bounded(small, retry$backoff_max), 5)
-  # Absent / non-numeric header => NA, so httr2 falls back to bounded backoff.
-  none <- mock_status(503L)
+  none <- ssrfr_status(503L)
   expect_true(is.na(retry_after_bounded(none, retry$backoff_max)))
-  date <- mock_status(503L, headers = list("Retry-After" = "Wed, 21 Oct 2099"))
+  date <- ssrfr_status(503L, c("Retry-After" = "Wed, 21 Oct 2099"))
   expect_true(is.na(retry_after_bounded(date, retry$backoff_max)))
 })
 
@@ -738,30 +831,88 @@ test_that("exponential backoff grows then clamps to the max", {
   expect_identical(retry_backoff_seconds(10L, 1, 30), 30)
 })
 
-test_that("both root and index-child requests carry the retry policy", {
-  # Children are fetched through the same fetch_source path with the shared
-  # policy, so retry reaches every hop. Capture two distinct fetches.
-  policy <- request_policy(retry = request_retry(max_tries = 3L))
-  root <- new.env(parent = emptyenv())
+test_that("retry_on_failure retries a connection failure, else it is final", {
+  state <- new.env(parent = emptyenv())
+  local_mocked_bindings(retry_sleep = function(seconds) NULL)
   httr2::local_mocked_responses(function(req) {
-    root$captured <- req
+    state$n <- state$n + 1L
+    if (state$n == 1L) {
+      rlang::abort(
+        "Could not connect",
+        class = c("httr2_failure", "httr2_error")
+      )
+    }
     mock_ok(url = req$url)
   })
-  fetch_source("https://example.com/sitemap_index.xml", policy = policy)
-  expect_identical(root$captured$policies$retry_max_tries, 3L)
+  state$n <- 0L
+  policy <- request_policy(retry = request_retry(retry_on_failure = TRUE))
+  meta <- fetch_source("https://example.com/sitemap.xml", policy = policy)
+  expect_identical(meta$status, 200L)
+  expect_identical(state$n, 2L)
 
-  child <- new.env(parent = emptyenv())
-  httr2::local_mocked_responses(function(req) {
-    child$captured <- req
-    mock_ok(url = req$url)
-  })
-  fetch_source("https://example.com/child-1.xml", policy = policy)
-  expect_identical(child$captured$policies$retry_max_tries, 3L)
+  state$n <- 0L
+  policy <- request_policy(retry = request_retry())
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", policy = policy),
+    class = "sitemapr_transport_error"
+  )
+  expect_identical(state$n, 1L)
 })
 
-test_that("retry runs behind the per-hop SSRF guard (never retries SSRF)", {
-  # The SSRF guard aborts before the request is built, so retry cannot re-run a
-  # blocked host: no request reaches req_perform() at all.
+test_that("retries stop once the chain timeout is spent", {
+  state <- new.env(parent = emptyenv())
+  state$n <- 0L
+  state$totals <- numeric(0)
+  local_mocked_bindings(
+    retry_sleep = function(seconds) NULL,
+    fetch_prepare_hop = function(url, policy, request = NULL, from = NULL) {
+      state$totals <- c(state$totals, policy$total_timeout)
+      bridge_prepare_hop(url, policy, request, from)
+    }
+  )
+  httr2::local_mocked_responses(function(req) {
+    state$n <- state$n + 1L
+    mock_status(503L, url = req$url)
+  })
+  policy <- request_policy(retry = request_retry(max_tries = 5L))
+  meta <- suppressWarnings(fetch_source(
+    "https://example.com/sitemap.xml",
+    limits = fetch_limits(timeout = 3),
+    policy = policy
+  ))
+  # A 3 s chain: the first retry waits 1 s and gets the whole second left;
+  # the next would wait 2 s and leave less than one, so it never starts.
+  expect_identical(state$n, 2L)
+  expect_identical(state$totals, c(3, 1))
+  expect_identical(meta$status, 503L)
+})
+
+test_that("a retried redirect hop does not consume the redirect budget", {
+  state <- new.env(parent = emptyenv())
+  state$n <- 0L
+  local_mocked_bindings(retry_sleep = function(seconds) NULL)
+  httr2::local_mocked_responses(function(req) {
+    state$n <- state$n + 1L
+    if (req$url == "https://example.com/0") {
+      return(mock_redirect(req$url, "https://example.com/1"))
+    }
+    if (state$n < 4L) {
+      return(mock_status(503L, url = req$url))
+    }
+    mock_ok(url = req$url)
+  })
+  policy <- request_policy(retry = request_retry(max_tries = 3L))
+  meta <- fetch_source(
+    "https://example.com/0",
+    limits = fetch_limits(max_redirects = 1L),
+    policy = policy
+  )
+  expect_identical(meta$status, 200L)
+  expect_identical(meta$final_url, "https://example.com/1")
+  expect_identical(state$n, 4L)
+})
+
+test_that("retry runs behind the ssrfr guard (never retries a refusal)", {
   state <- new.env(parent = emptyenv())
   state$called <- FALSE
   httr2::local_mocked_responses(function(req) {
@@ -774,13 +925,6 @@ test_that("retry runs behind the per-hop SSRF guard (never retries SSRF)", {
     class = "sitemapr_ssrf_blocked"
   )
   expect_false(state$called)
-})
-
-test_that("retry leaves sitemapr's redirect controls intact", {
-  req <- capture_request(request_policy(retry = request_retry()))
-  # Retry lives in its own policy slot; sitemapr's transport controls remain.
-  expect_identical(req$options$followlocation, 0L)
-  expect_identical(req$options$maxredirs, 0L)
 })
 
 test_that("request_retry rejects an invalid max_tries", {
@@ -962,17 +1106,88 @@ test_that("scheme_inferred = FALSE does not retry over http", {
 
   expect_error(
     fetch_source("https://example.com/sitemap.xml", scheme_inferred = FALSE),
-    class = "sitemapr_timeout"
+    class = "sitemapr_transport_error"
   )
   # Only the https attempt; no http downgrade.
   expect_identical(state$schemes, "https")
 })
 
-test_that("an empty headers or tls list normalizes to NULL", {
+test_that("an inferred-https header ceiling does not fall back to http", {
+  state <- new.env(parent = emptyenv())
+  state$urls <- character(0)
+  httr2::local_mocked_responses(function(req) {
+    state$urls <- c(state$urls, req$url)
+    fake_failure("response-too-large", check = "header", limit = "x")
+  })
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", scheme_inferred = TRUE),
+    class = "sitemapr_header_ceiling"
+  )
+  expect_identical(state$urls, "https://example.com/sitemap.xml")
+})
+
+test_that("an inferred https that redirects to http starts again on http", {
+  state <- new.env(parent = emptyenv())
+  state$reqs <- list()
+  httr2::local_mocked_responses(function(req) {
+    state$reqs[[length(state$reqs) + 1L]] <- req
+    if (startsWith(req$url, "https://")) {
+      return(mock_redirect(req$url, "http://example.com/sitemap.xml"))
+    }
+    mock_ok(url = req$url)
+  })
+  policy <- request_policy(auth = request_auth_bearer("t"))
+  meta <- fetch_source(
+    "https://example.com/sitemap.xml",
+    scheme_inferred = TRUE,
+    policy = policy
+  )
+  expect_identical(meta$status, 200L)
+  expect_identical(meta$final_url, "http://example.com/sitemap.xml")
+  expect_length(state$reqs, 2L)
+  # The new chain on http carries no credentials.
+  expect_null(state$reqs[[2L]]$headers[["Authorization"]])
+
+  # An explicit https URL still refuses the downgrade.
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", policy = policy),
+    class = "sitemapr_scheme_downgrade"
+  )
+})
+
+test_that("a malformed user_agent is refused up front, with a class", {
+  for (ua in list("MyBot/1.0 ", "", NA_character_, c("a", "b"), "a\nb")) {
+    expect_error(
+      read_sitemap("https://example.com/s.xml", user_agent = ua),
+      class = "sitemapr_bad_input"
+    )
+  }
+  expect_error(
+    sitemap_tree("https://example.com", user_agent = " bot"),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    probe_url("https://example.com/s.xml", user_agent = ""),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    audit_sitemap("https://example.com/s.xml", user_agent = "bot\t"),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    validate_sitemap("https://example.com/s.xml", page_user_agent = "bot "),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    validate_sitemaps("https://example.com/s.xml", user_agent = ""),
+    class = "sitemapr_bad_input"
+  )
+})
+
+test_that("an empty headers list normalizes to NULL", {
   # Distinct from NULL: an empty container is accepted and carries nothing,
   # rather than tripping the named-list validation below it.
   expect_null(request_policy_check_headers(list()))
-  expect_null(request_policy_check_tls(list()))
 })
 
 test_that("a non-default port stays in the throttle bucket key", {
@@ -984,12 +1199,5 @@ test_that("a non-default port stays in the throttle bucket key", {
   expect_identical(
     throttle_host_key("https://example.com:443/x"),
     "example.com"
-  )
-})
-
-test_that("preparing a request with a non-policy object is refused", {
-  expect_error(
-    request_policy_prepare(list(), NULL, "https://example.com/"),
-    class = "sitemapr_invalid_request_policy"
   )
 })

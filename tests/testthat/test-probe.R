@@ -3,6 +3,9 @@
 # hit (CRAN-safe). A request-counting mock proves that a sitemap index is
 # inspected without fetching its children.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 urlset_xml <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(
@@ -349,14 +352,19 @@ test_that("a non-robots body at a non-robots URL is not robots.txt", {
 
 test_that("print shows final_url only when it differs from the request URL", {
   body <- charToRaw(urlset_xml("https://example.com/"))
-  httr2::local_mocked_responses(function(req) {
+  httr2::local_mocked_responses(list(
+    httr2::response(
+      status_code = 301L,
+      url = "https://example.com/start.xml",
+      headers = list(Location = "https://example.com/final.xml")
+    ),
     httr2::response(
       status_code = 200L,
       url = "https://example.com/final.xml",
       headers = list(`content-type` = "application/xml"),
       body = body
     )
-  })
+  ))
   redirected <- probe_url("https://example.com/start.xml")
 
   expect_identical(redirected$final_url, "https://example.com/final.xml")

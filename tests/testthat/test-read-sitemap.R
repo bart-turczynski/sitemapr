@@ -2,6 +2,9 @@
 # local sources use tempfiles; URL sources use httr2::local_mocked_responses,
 # so the real network is never hit (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 urlset_xml <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(
@@ -365,14 +368,6 @@ test_that("fetch_source attaches the raw body as an attribute", {
 
 # ---- request policy propagation ----------------------------------------------
 
-# A spy policy recording every hop URL its prepare hook observes.
-policy_spy <- function(sink) {
-  request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
-}
-
 test_that("read_sitemap threads the policy to the root and index children", {
   index_url <- "https://example.com/sitemap_index.xml"
   child <- "https://example.com/child.xml"
@@ -387,9 +382,8 @@ test_that("read_sitemap threads the policy to the root and index children", {
     c(index_url, child)
   )))
 
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  read_sitemap(index_url, policy = policy_spy(sink))
+  sink <- local_policy_spy()
+  read_sitemap(index_url, policy = spy_policy())
 
   # The policy reached both the root index fetch and the recursive child fetch.
   expect_true(index_url %in% sink$urls)

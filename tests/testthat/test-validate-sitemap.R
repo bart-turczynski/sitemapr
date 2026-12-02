@@ -4,6 +4,9 @@
 # for the over-long-line case. No real network is touched.
 
 # The 10-column findings contract, in order.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 contract_cols <- c(
   "code",
   "severity",
@@ -283,7 +286,7 @@ test_that("a 404 source raises sitemapr_entrypoint_error, never a finding", {
   )
 })
 
-test_that("an unreachable single URL source aborts with sitemapr_timeout", {
+test_that("an unreachable single URL source aborts with a transport error", {
   httr2::local_mocked_responses(function(req) {
     rlang::abort("Could not connect", class = c("httr2_failure", "httr2_error"))
   })
@@ -291,7 +294,7 @@ test_that("an unreachable single URL source aborts with sitemapr_timeout", {
     validate_sitemap("https://example.com/sitemap.xml"),
     "https://example.com/sitemap.xml failed at the connection level",
     fixed = TRUE,
-    class = "sitemapr_timeout"
+    class = "sitemapr_transport_error"
   )
 })
 
@@ -982,12 +985,8 @@ test_that("validate_sitemap threads the policy to root and index children", {
     "https://example.com/child.xml" = urlset_body("https://example.com/1")
   )))
 
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   validate_sitemap(root, policy = policy)
 
   expect_true(root %in% sink$urls)

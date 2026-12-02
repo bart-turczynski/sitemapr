@@ -8,6 +8,9 @@
 
 # A 200 response carrying a raw body, content type, and OPTIONAL extra headers
 # (a named list that may repeat a field name, e.g. two X-Robots-Tag lines).
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 page_mock_ok <- function(
   url = "https://example.com/p",
   body = charToRaw("<html><head></head></html>"),
@@ -96,6 +99,28 @@ test_that("a terminal 3xx with no Location classifies as http_status", {
 })
 
 # ---- hops captured as an ordered redirect chain ------------------------------
+
+test_that("a terminal body over max_bytes keeps its hop in the chain", {
+  httr2::local_mocked_responses(list(
+    page_mock_redirect("https://example.com/0", "https://example.com/1"),
+    page_mock_ok(
+      url = "https://example.com/1",
+      body = as.raw(rep(0x41, 64L))
+    )
+  ))
+  art <- page_fetch(
+    "https://example.com/0",
+    limits = fetch_limits(max_bytes = 16L)
+  )
+  expect_identical(art$outcome, "incomplete")
+  expect_length(art$hops, 2L)
+  expect_identical(
+    vapply(art$hops, `[[`, character(1), "url"),
+    c("https://example.com/0", "https://example.com/1")
+  )
+  expect_identical(art$hops[[2L]]$status, 200L)
+  expect_true(is.na(art$hops[[2L]]$location))
+})
 
 test_that("hops are captured as an ordered chain, not a counter", {
   httr2::local_mocked_responses(list(
@@ -297,16 +322,16 @@ test_that("an http->http hop is not a downgrade", {
   expect_identical(art$outcome, "usable_body")
 })
 
-test_that("page_hop_is_downgrade keys on scheme only, case-insensitively", {
-  expect_true(page_hop_is_downgrade(
+test_that("fetch_is_downgrade keys on scheme only, case-insensitively", {
+  expect_true(fetch_is_downgrade(
     "HTTPS://example.com/a",
     "HTTP://example.com/b"
   ))
-  expect_false(page_hop_is_downgrade(
+  expect_false(fetch_is_downgrade(
     "https://example.com/a",
     "https://example.com/b"
   ))
-  expect_false(page_hop_is_downgrade(
+  expect_false(fetch_is_downgrade(
     "http://example.com/a",
     "https://example.com/b"
   ))

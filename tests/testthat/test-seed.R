@@ -2,6 +2,9 @@
 # "sitemap") and sitemap_tree_from_bytes(). Offline: child fetches go through
 # httr2::local_mocked_responses (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 seed_urlset <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(
@@ -257,12 +260,8 @@ test_that("sitemap_tree_from_bytes threads the policy to index children", {
   httr2::local_mocked_responses(seed_mock(list(
     "https://ex.com/a.xml" = seed_urlset("https://ex.com/1")
   )))
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   sitemap_tree_from_bytes(
     seed_index("https://ex.com/a.xml"),
     source_url = "https://ex.com/sitemap_index.xml",
@@ -279,12 +278,8 @@ test_that("sitemap_tree from = 'sitemap' threads the policy to root and kids", {
     "https://ex.com/sitemap_index.xml" = seed_index(child),
     "https://ex.com/a.xml" = seed_urlset("https://ex.com/1")
   )))
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   sitemap_tree(root, from = "sitemap", policy = policy)
   expect_true(root %in% sink$urls)
   expect_true(child %in% sink$urls)

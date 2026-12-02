@@ -5,6 +5,9 @@
 # robots.txt body (or a status) keyed on the request host, exercising the four
 # fetch outcomes (rule match, allow-all body, 404 missing, 5xx failure).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 test_that("a disallowed URL yields a ROBOTS_DISALLOWED warning with evidence", {
   skip_if_not_installed("robotstxtr")
   f <- with_robots(validate_robots(

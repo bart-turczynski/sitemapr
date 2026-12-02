@@ -2,6 +2,9 @@
 # Offline: candidate fetches go through httr2::local_mocked_responses, so the
 # real network is never hit (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 urlset_doc <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(

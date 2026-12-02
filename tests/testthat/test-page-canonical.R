@@ -10,6 +10,9 @@
 # An artifact with a usable HTML body + optional headers (helpers in another
 # test file are not visible here). `body` is an HTML string; `headers` a named
 # list (repeated fields as repeated names).
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 pc_art <- function(
   body = "<html><head></head></html>",
   outcome = "usable_body",

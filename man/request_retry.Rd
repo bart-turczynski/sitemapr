@@ -23,8 +23,8 @@ exponential backoff between attempts. The delay for attempt \code{i} is
 \code{backoff_min * 2^(i - 1)}, clamped to \code{backoff_max}. A \code{Retry-After} header
 is honored but likewise bounded by \code{backoff_max}, so no unbounded sleep.}
 
-\item{retry_on_failure}{When \code{TRUE}, transient transport errors (curl
-failures) are also retried. Defaults to \code{FALSE} (status-driven retry only).}
+\item{retry_on_failure}{When \code{TRUE}, transient transport errors are also
+retried. Defaults to \code{FALSE} (status-driven retry only).}
 }
 \value{
 A \code{sitemapr_request_retry} object for \code{request_policy(retry = )}.
@@ -32,10 +32,11 @@ A \code{sitemapr_request_retry} object for \code{request_policy(retry = )}.
 \description{
 Configures bounded retry with exponential backoff for a request-policy. Pass
 the result as \code{request_policy(retry = )}. Only TRANSIENT failures retry: the
-retryable HTTP \code{statuses} set, plus transient transport errors when
-\code{retry_on_failure = TRUE}. Deterministic failures (SSRF, malformed input,
-resource-ceiling aborts) are never retried because they surface outside the
-single-hop \code{req_perform()} that retry wraps.
+retryable HTTP \code{statuses} set, plus transient transport errors (a refused or
+timed-out connection, a name that did not resolve) when
+\code{retry_on_failure = TRUE}. Deterministic failures (a refused URL, malformed
+input, resource-ceiling aborts) are never retried. Each retry prepares the
+hop again, so its name is resolved and checked again.
 }
 \examples{
 # Up to 4 attempts per hop, retrying the transient status set.
@@ -46,7 +47,6 @@ Other request-policy:
 \code{\link[=request_auth_basic]{request_auth_basic()}},
 \code{\link[=request_auth_bearer]{request_auth_bearer()}},
 \code{\link[=request_policy]{request_policy()}},
-\code{\link[=request_proxy]{request_proxy()}},
 \code{\link[=request_throttle]{request_throttle()}}
 }
 \concept{request-policy}

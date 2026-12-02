@@ -1,10 +1,16 @@
-# Offline tests for credential handling across redirect hops (SITE-vquagswr).
+# Offline tests for credentials across the hops of one redirect chain.
 #
-# sitemapr follows redirects by hand, one fresh request per hop. A hop whose
-# origin (scheme, host, port) differs from the first request's must carry no
-# `auth` and none of the credential-bearing headers; a same-origin hop keeps
-# them. All three hop loops are covered: fetch_follow(), page_fetch_follow()
-# and the bounded-concurrency batch path.
+# Every hop goes through ssrfr (ADR-013), which inherits the request plan on a
+# redirect and, on a hop to another origin (scheme, host or port), drops the
+# body and every caller header: `Authorization`, `Proxy-Authorization` and
+# `Cookie` always, the others unless nominated as carryable, which sitemapr
+# never does. Once dropped, nothing restores them, even when the chain returns
+# to the first origin (ADR-013 §6, reversing SITE-vquagswr). The hops here are
+# served by the fake ssrfr (helper-fake-ssrfr.R), which models that rule;
+# test-ssrfr-loopback.R runs it through the real ssrfr.
+
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
 
 cred_policy <- function() {
   request_policy(
@@ -34,13 +40,13 @@ cred_ok <- function(url, content_type = "application/xml") {
   )
 }
 
-# Names of the credential-bearing headers on a built request, lower-cased.
+# Names of the credential-bearing headers on a request, lower-cased.
 cred_header_names <- function(req) {
   nms <- ascii_lower(names(req$headers))
   intersect(nms, c("authorization", "proxy-authorization", "cookie"))
 }
 
-# Route a mocked chain by URL and record every built request in hop order.
+# Route a mocked chain by URL and record every request in hop order.
 cred_mock_chain <- function(routes, env = parent.frame()) {
   seen <- new.env(parent = emptyenv())
   seen$reqs <- list()
@@ -56,7 +62,7 @@ cred_mock_chain <- function(routes, env = parent.frame()) {
 
 # ---- fetch_follow() ----------------------------------------------------------
 
-test_that("a cross-origin redirect hop carries no credentials", {
+test_that("a cross-origin redirect hop carries no caller header", {
   seen <- cred_mock_chain(list(
     "https://example.com/a.xml" = cred_redirect(
       "https://example.com/a.xml",
@@ -71,9 +77,29 @@ test_that("a cross-origin redirect hop carries no credentials", {
     cred_header_names(seen$reqs[[1]]),
     c("authorization", "proxy-authorization", "cookie")
   )
+  expect_identical(seen$reqs[[1]]$headers[["X-Env"]], "staging")
   expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
-  # A non-credential header still travels.
+  # A non-credential header no longer crosses either (ADR-013 §6).
+  expect_null(seen$reqs[[2]]$headers[["X-Env"]])
+})
+
+test_that("a header named in carry crosses origins, credentials never", {
+  seen <- cred_mock_chain(list(
+    "https://example.com/a.xml" = cred_redirect(
+      "https://example.com/a.xml",
+      "https://other.example/b.xml"
+    ),
+    "https://other.example/b.xml" = cred_ok("https://other.example/b.xml")
+  ))
+  policy <- request_policy(
+    auth = request_auth_bearer("s3cret-token"),
+    headers = list("X-Env" = "staging", "Cookie" = "session=abc"),
+    carry = "X-Env"
+  )
+  fetch_source("https://example.com/a.xml", policy = policy)
+
   expect_identical(seen$reqs[[2]]$headers[["X-Env"]], "staging")
+  expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
 })
 
 test_that("basic auth is dropped on a cross-origin hop too", {
@@ -89,7 +115,6 @@ test_that("basic auth is dropped on a cross-origin hop too", {
 
   expect_identical(cred_header_names(seen$reqs[[1]]), "authorization")
   expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
-  expect_null(seen$reqs[[2]]$options$userpwd)
 })
 
 test_that("a same-origin redirect hop keeps the credentials", {
@@ -98,7 +123,7 @@ test_that("a same-origin redirect hop keeps the credentials", {
       "https://example.com/a.xml",
       "https://EXAMPLE.com:443/b.xml"
     ),
-    "https://EXAMPLE.com:443/b.xml" = cred_ok("https://EXAMPLE.com:443/b.xml")
+    "https://example.com/b.xml" = cred_ok("https://example.com/b.xml")
   ))
   fetch_source("https://example.com/a.xml", policy = cred_policy())
 
@@ -106,27 +131,28 @@ test_that("a same-origin redirect hop keeps the credentials", {
     cred_header_names(seen$reqs[[2]]),
     c("authorization", "proxy-authorization", "cookie")
   )
+  expect_identical(seen$reqs[[2]]$headers[["X-Env"]], "staging")
 })
 
 test_that("a same-host scheme or port change counts as cross-origin", {
-  for (target in c("http://example.com/b.xml", "https://example.com:8443/b")) {
+  chains <- list(
+    c("https://example.com/a.xml", "https://example.com:8443/b"),
+    c("http://example.com/a.xml", "https://example.com/b.xml")
+  )
+  for (chain in chains) {
     seen <- cred_mock_chain(stats::setNames(
-      list(
-        cred_redirect("https://example.com/a.xml", target),
-        cred_ok(target)
-      ),
-      c("https://example.com/a.xml", target)
+      list(cred_redirect(chain[[1]], chain[[2]]), cred_ok(chain[[2]])),
+      chain
     ))
-    fetch_source(
-      "https://example.com/a.xml",
-      policy = cred_policy(),
-      scheme_inferred = FALSE
-    )
+    fetch_source(chain[[1]], policy = cred_policy(), scheme_inferred = FALSE)
+    expect_length(cred_header_names(seen$reqs[[1]]), 3L)
     expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
   }
 })
 
-test_that("a chain that returns to the first origin carries them again", {
+test_that("a chain that returns to the first origin does not get them back", {
+  # ADR-013 §6: ssrfr's no-restore rule. The hop back on example.com inherits
+  # the plan the other.example hop was sent with, which had none.
   seen <- cred_mock_chain(list(
     "https://example.com/a.xml" = cred_redirect(
       "https://example.com/a.xml",
@@ -140,26 +166,53 @@ test_that("a chain that returns to the first origin carries them again", {
   ))
   fetch_source("https://example.com/a.xml", policy = cred_policy())
 
+  expect_length(seen$reqs, 3L)
+  expect_length(cred_header_names(seen$reqs[[1]]), 3L)
   expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
-  expect_length(cred_header_names(seen$reqs[[3]]), 3L)
+  expect_identical(cred_header_names(seen$reqs[[3]]), character(0))
+  expect_null(seen$reqs[[3]]$headers[["X-Env"]])
 })
 
-test_that("the prepare hook learns whether its hop is cross-origin", {
-  state <- new.env(parent = emptyenv())
-  state$flags <- logical(0)
+test_that("a 401 after the chain left its origin says the credentials stayed", {
   cred_mock_chain(list(
     "https://example.com/a.xml" = cred_redirect(
       "https://example.com/a.xml",
-      "https://other.example/b.xml"
+      "https://login.example/b.xml"
     ),
-    "https://other.example/b.xml" = cred_ok("https://other.example/b.xml")
+    "https://login.example/b.xml" = cred_redirect(
+      "https://login.example/b.xml",
+      "https://example.com/c.xml"
+    ),
+    "https://example.com/c.xml" = httr2::response(
+      status_code = 401L,
+      url = "https://example.com/c.xml"
+    )
   ))
-  policy <- request_policy(prepare = function(req, ctx) {
-    state$flags <- c(state$flags, ctx$cross_origin)
-    req
-  })
-  fetch_source("https://example.com/a.xml", policy = policy)
-  expect_identical(state$flags, c(FALSE, TRUE))
+  cnd <- rlang::catch_cnd(
+    fetch_source("https://example.com/a.xml", policy = cred_policy()),
+    classes = "sitemapr_http_error"
+  )
+  expect_true(cnd$credentials_dropped)
+  expect_match(conditionMessage(cnd), "credentials were not sent", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "ADR-013", fixed = TRUE)
+})
+
+test_that("a 401 on the first origin makes no claim about credentials", {
+  cred_mock_chain(list(
+    "https://example.com/a.xml" = httr2::response(
+      status_code = 401L,
+      url = "https://example.com/a.xml"
+    )
+  ))
+  cnd <- rlang::catch_cnd(
+    fetch_source("https://example.com/a.xml", policy = cred_policy()),
+    classes = "sitemapr_http_error"
+  )
+  expect_false(cnd$credentials_dropped)
+  expect_identical(
+    conditionMessage(cnd),
+    "HTTP 401 while fetching https://example.com/a.xml."
+  )
 })
 
 # ---- page_fetch_follow() -----------------------------------------------------
@@ -181,31 +234,8 @@ test_that("page inspection drops credentials on a cross-origin hop", {
 
 # ---- fetch_batch_follow() ----------------------------------------------------
 
-# Run one batch over `urls` with the pool mocked; return every request the
-# pool received, in dispatch order.
-cred_batch_reqs <- function(urls, routes, policy) {
-  seen <- new.env(parent = emptyenv())
-  seen$reqs <- list()
-  testthat::local_mocked_bindings(
-    req_perform_parallel = function(reqs, ..., max_active = 10) {
-      seen$reqs <- c(seen$reqs, reqs)
-      lapply(reqs, function(req) routes[[req$url]])
-    },
-    .package = "httr2"
-  )
-  fetch_batch_follow(
-    urls = urls,
-    limits = fetch_limits(),
-    user_agent = default_user_agent(),
-    ssrf_guard = TRUE,
-    policy = policy,
-    max_active = 2L
-  )
-  seen$reqs
-}
-
 test_that("the batch path drops credentials on a cross-origin hop only", {
-  routes <- list(
+  seen <- cred_mock_chain(list(
     "https://example.com/c1.xml" = cred_redirect(
       "https://example.com/c1.xml",
       "https://other.example/c1.xml"
@@ -216,13 +246,15 @@ test_that("the batch path drops credentials on a cross-origin hop only", {
     ),
     "https://other.example/c1.xml" = cred_ok("https://other.example/c1.xml"),
     "https://example.com/c2b.xml" = cred_ok("https://example.com/c2b.xml")
+  ))
+  fetch_batch_follow(
+    urls = c("https://example.com/c1.xml", "https://example.com/c2.xml"),
+    limits = fetch_limits(),
+    user_agent = default_user_agent(),
+    policy = cred_policy(),
+    max_active = 2L
   )
-  reqs <- cred_batch_reqs(
-    c("https://example.com/c1.xml", "https://example.com/c2.xml"),
-    routes,
-    cred_policy()
-  )
-  by_url <- stats::setNames(reqs, vapply(reqs, `[[`, "", "url"))
+  by_url <- stats::setNames(seen$reqs, vapply(seen$reqs, `[[`, "", "url"))
 
   expect_length(cred_header_names(by_url[["https://example.com/c1.xml"]]), 3L)
   expect_identical(
@@ -230,43 +262,6 @@ test_that("the batch path drops credentials on a cross-origin hop only", {
     character(0)
   )
   expect_length(cred_header_names(by_url[["https://example.com/c2b.xml"]]), 3L)
-})
-
-test_that("batch and sequential paths build identical cross-origin hops", {
-  policy <- cred_policy()
-  seq_req <- fetch_build_request(
-    "https://other.example/b.xml",
-    fetch_limits(),
-    default_user_agent(),
-    policy,
-    origin_url = "https://example.com/a.xml"
-  )
-  routes <- list(
-    "https://example.com/a.xml" = cred_redirect(
-      "https://example.com/a.xml",
-      "https://other.example/b.xml"
-    ),
-    "https://other.example/b.xml" = cred_ok("https://other.example/b.xml")
-  )
-  reqs <- cred_batch_reqs("https://example.com/a.xml", routes, policy)
-  expect_identical(reqs[[2]]$headers, seq_req$headers)
-  expect_identical(reqs[[2]]$options, seq_req$options)
-})
-
-test_that("credential curl options in tls are dropped on a cross-origin hop", {
-  policy <- request_policy(
-    tls = list(USERPWD = "user:secret", ssl_verifypeer = 0L)
-  )
-  req <- fetch_build_request(
-    "https://other.example/b.xml",
-    fetch_limits(),
-    default_user_agent(),
-    policy,
-    origin_url = "https://example.com/a.xml"
-  )
-  expect_null(req$options$USERPWD)
-  expect_null(req$options$userpwd)
-  expect_identical(as.integer(req$options$ssl_verifypeer), 0L)
 })
 
 # ---- https -> http fallback --------------------------------------------------
@@ -293,29 +288,4 @@ test_that("the inferred-scheme http fallback carries no credentials", {
   expect_length(seen$reqs, 2L)
   expect_length(cred_header_names(seen$reqs[[1]]), 3L)
   expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
-})
-
-test_that("cookie and netrc sources in tls are dropped on a cross-origin hop", {
-  policy <- request_policy(
-    tls = list(
-      cookielist = "Set-Cookie: session=secret; Path=/",
-      COOKIEFILE = "cookies.txt",
-      netrc = 1L,
-      netrc_file = "netrc.txt",
-      ssl_verifypeer = 0L
-    )
-  )
-  req <- fetch_build_request(
-    "https://other.example/b.xml",
-    fetch_limits(),
-    default_user_agent(),
-    policy,
-    origin_url = "https://example.com/a.xml"
-  )
-  opts <- ascii_lower(names(req$options))
-  expect_length(
-    intersect(opts, c("cookielist", "cookiefile", "netrc", "netrc_file")),
-    0L
-  )
-  expect_identical(as.integer(req$options$ssl_verifypeer), 0L)
 })

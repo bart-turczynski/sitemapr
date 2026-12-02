@@ -5,7 +5,7 @@
 #
 # Narrowing the audit to hard dependencies cleared five of the seven repos in
 # this fleet. It does NOT clear sitemapr: `curl` is a genuine hard dependency
-# here, reached through httr2, and no local change makes the audit clean.
+# here, reached through ssrfr, and no local change makes the audit clean.
 # Suppressing the whole gate to get past the advisories would retire it for
 # every OTHER dependency too, so each advisory is allow-listed BY PACKAGE AND
 # ID with the reason it is permitted (SITE-epezowxs, deciding SEOR-feqgnbwt
@@ -14,8 +14,10 @@
 # Each row's reason cites its CVE's section in seor's
 # design/oss-index-advisories.md, which holds the libcurl facts shared across
 # the fleet (weakness, affected range, prerequisites, why R's curl can or cannot
-# reach it), and argues only sitemapr's own route to curl: the per-hop request
-# fetch_build_request() builds in R/fetch.R.
+# reach it), and argues only sitemapr's own route to curl: every fetch goes
+# through ssrfr's ssrf_fetch() (R/fetch.R, ADR-013), which builds each
+# transfer from its own fixed option list (ssrfr R/transport.R) and takes no
+# curl option from its caller.
 #
 # Sonatype reports CVE-2026-87863 on curl 8.2.0 but not on 8.1.0, so a
 # credentialed audit of a library still on curl 8.1.0 fails rule B on that
@@ -48,12 +50,11 @@ oss_index_allowlist <- list(
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-18924.",
-      "sitemapr does share connection handles, through",
-      "httr2::req_perform_parallel() in fetch_batch_follow() (R/fetch.R),",
-      "but like any R caller it cannot set CURLMOPT_PUSHFUNCTION, and",
-      "neither can a request_policy() tls list or prepare hook, so server",
-      "push stays off. Re-check the record's two curl calls before renewing",
-      "this row."
+      "sitemapr reaches curl only through ssrfr's ssrf_fetch(), which runs",
+      "each transfer on its own multi pool with forbid_reuse set. Like any R",
+      "caller it cannot set CURLMOPT_PUSHFUNCTION, and request_policy() takes",
+      "no curl option, so server push stays off. Re-check the record's two",
+      "curl calls before renewing this row."
     )
   ),
   list(
@@ -64,13 +65,12 @@ oss_index_allowlist <- list(
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-3783.",
       "The leak is in libcurl's own redirect following, which sitemapr",
-      "never uses: fetch_build_request() (R/fetch.R) sets",
-      "followlocation = 0 and maxredirs = 0 AFTER every policy field and",
-      "the prepare hook, so no tls option can re-enable it, and redirects",
-      "are followed manually, one fresh request per hop. Separate from this",
-      "CVE: that manual loop drops the policy's credentials on a hop to",
-      "another origin (SITE-vquagswr). Re-check fetch_build_request()",
-      "before renewing this row."
+      "never uses: ssrfr sets followlocation = 0 on every transfer (its",
+      "fixed_transport_options, R/transport.R), and sitemapr follows",
+      "redirects hop by hop through ssrf_prepare_hop(), which drops the",
+      "credentials on a hop to another origin and never restores them",
+      "(ADR-013 §6). request_policy() takes no curl option. Re-check ssrfr's",
+      "fixed options before renewing this row."
     )
   ),
   list(
@@ -81,7 +81,7 @@ oss_index_allowlist <- list(
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86410.",
       "The flaw is in the curl command-line tool. sitemapr drives libcurl",
-      "through httr2 and never runs the tool: R/ has no system2() or",
+      "through ssrfr and never runs the tool: R/ has no system2() or",
       "processx call. Re-check that sitemapr still shells out to no curl",
       "binary before renewing this row."
     )
@@ -93,11 +93,11 @@ oss_index_allowlist <- list(
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87865.",
-      "R/ sets no SSH option, and the per-hop SSRF guard (ssrf_check(),",
-      "R/ssrf.R) admits only http and https. The SSH key callback cannot be",
-      "set from R, so neither a request_policy() tls list nor a prepare",
-      "hook can install it, even with ssrf_guard = FALSE. Re-check the",
-      "record's handle_setopt() rejection before renewing this row."
+      "sitemapr sets no curl option at all, and ssrfr restricts every",
+      "transfer to http and https (protocols_str, R/transport.R) and refuses",
+      "any other scheme before connecting. The SSH key callback cannot be set",
+      "from R. Re-check the record's handle_setopt() rejection before",
+      "renewing this row."
     )
   ),
   list(
@@ -108,18 +108,11 @@ oss_index_allowlist <- list(
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86414.",
       "sitemapr's own auth does not reach it: request_auth_basic() and",
-      "request_auth_bearer() go through httr2::req_auth_basic() and",
-      "req_auth_bearer_token() (request_apply_auth(), R/fetch.R), which set",
-      "a plain Authorization header. fetch_build_request() sets no auth",
-      "option, but passes the URL's userinfo through and leaves netrc at",
-      "curl's default, which curl 8.2.0 turns on when the caller sets",
-      "options(netrc = <path>). So the path needs a caller who supplies",
-      "libcurl-level credentials (userpwd/username/password or",
-      "netrc/netrc_file in `tls`, userinfo in the URL, or options(netrc)",
-      "with a matching entry) AND routes through a proxy that is itself",
-      "hostile. Re-check that httr2 still applies basic auth as a header,",
-      "and fetch_build_request()'s auth and netrc handling, before renewing",
-      "this row."
+      "request_auth_bearer() become a plain Authorization header in the",
+      "ssrfr request plan (R/fetch.R). ssrfr sets netrc = 0 and proxy = \"\"",
+      "on every transfer, and refuses a URL with userinfo, so no",
+      "libcurl-level credential and no proxy is in play. Re-check ssrfr's",
+      "fixed options before renewing this row."
     )
   ),
   list(
@@ -129,14 +122,11 @@ oss_index_allowlist <- list(
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87864.",
-      "sitemapr neither uploads nor sets crlf (fetch_build_request(),",
-      "R/fetch.R), and the per-hop SSRF guard (ssrf_check(), R/ssrf.R)",
-      "admits only http and https, so no imap:// request is made. With",
-      "ssrf_guard = FALSE the scheme check is off, so only a caller who also",
-      "puts upload and crlf options in `tls` or a prepare hook and passes an",
-      "imap:// URL reaches it. Re-check that the guard still rejects every",
-      "non-http(s) scheme, and that R/ adds no upload or crlf option, before",
-      "renewing this row."
+      "sitemapr neither uploads nor sets crlf: it sets no curl option, and",
+      "ssrfr restricts every transfer to http and https and refuses any other",
+      "scheme before connecting, so no imap:// request is made. Re-check",
+      "that ssrfr still refuses every non-http(s) scheme, and that neither",
+      "package adds an upload or crlf option, before renewing this row."
     )
   ),
   list(
@@ -147,19 +137,11 @@ oss_index_allowlist <- list(
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87863.",
       "The flaw needs an HSTS cache file (CURLOPT_HSTS), which libcurl",
-      "never writes by default. sitemapr's one route to curl is httr2, which",
-      "sets no HSTS option, and fetch_build_request() (R/fetch.R) sets none",
-      "either. But it lets its caller set one: a request_policy() `tls` list",
-      "goes through httr2::req_options() to curl::handle_setopt() unfiltered,",
-      "and a prepare hook can add any option, so a caller can pass",
-      "hsts = <file>. The timeout and redirect options re-asserted after",
-      "them leave it alone, and a cross-origin hop keeps it. So the path",
-      "needs a caller who sets hsts AND fetches from a hostile or compromised",
-      "HTTPS origin; what is lost is that caller's own HSTS file. The",
-      "callback route is closed: curl 8.2.0 rejects hstswritefunction.",
-      "Re-check that rejection, and fetch_build_request() and",
-      "request_policy_check_tls() for hsts/hsts_ctrl, before renewing this",
-      "row."
+      "never writes by default. sitemapr sets no curl option, and ssrfr",
+      "lists hsts and hsts_ctrl among the options it never sets",
+      "(never_set_options, R/transport.R); request_policy() has no field",
+      "that reaches curl. Re-check ssrfr's never-set list before renewing",
+      "this row."
     )
   )
 )

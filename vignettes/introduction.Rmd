@@ -126,8 +126,8 @@ not consulted in this version.
 
 `sitemapr` implements the [Sitemaps.org](https://www.sitemaps.org/protocol.html)
 protocol and Google's sitemap extensions, following the relevant W3C XML, RFC
-3986/3987, and robots-exclusion standards. It is built on `xml2` (libxml2),
-`httr2`, and the sibling `rurl` package.
+3986/3987, and robots-exclusion standards. It is built on `xml2` (libxml2)
+and the sibling `rurl` and `ssrfr` packages.
 
 The full list of credits — prior art, dependencies, the standards this code
 implements, and the data sources it serves — is in

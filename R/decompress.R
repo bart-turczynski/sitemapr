@@ -67,7 +67,7 @@ default_max_decompressed <- function() {
 }
 
 # Abort with the same condition the fetch-layer ceiling raises
-# (`read_capped_body()`, R/fetch.R), so both over-size paths map to the one
+# (`fetch_abort_failure()`, R/fetch.R), so both over-size paths map to the one
 # FETCH_BODY_CEILING_EXCEEDED finding code.
 gzip_abort_ceiling <- function(max_bytes, bytes_read) {
   rlang::abort(

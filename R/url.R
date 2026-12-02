@@ -148,7 +148,7 @@ url_query_is_noop <- function(query) {
 # letters/digits/dots/hyphens whose rightmost label contains a letter. That
 # excludes every IP-literal form (dotted-quad, decimal, hex, IPv6) so the
 # security-sensitive `is_ip_host` flag is never guessed here — those defer to
-# rurl, which owns IP detection (R/ssrf.R depends on it). Vectorized over a
+# rurl, which owns IP detection. Vectorized over a
 # character vector of hosts -> logical vector.
 url_host_is_dns_name <- function(host) {
   ok <- !is.na(host) & nzchar(host) & grepl("^[A-Za-z0-9.-]+$", host)

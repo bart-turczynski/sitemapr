@@ -7,7 +7,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `read_sitemap()` reads a sitemap from a URL or a local file (`.xml`, `.txt`, `.gz`, `.tar.gz`) into one tidy tibble row per URL, with list-columns for the image, video, news, and hreflang extensions.
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
 * A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
-* `max_active` opts into bounded-concurrency index expansion in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()`, with results identical to the sequential default (ADR-008).
+* `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
@@ -49,6 +49,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.
+* `fetch_limits(timeout =)` now bounds a whole redirect chain, its connections and first-hop retries, rounded up to whole seconds; see `fetch_limits()` (ADR-013).
+* A response whose header section exceeds 128 fields or 16 KiB is now refused as `sitemapr_header_ceiling`, reported as `FETCH_FAILED`.
 
 ## Per-engine rulesets
 
@@ -74,6 +76,11 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Network safety
 
+* Every request, each redirect hop included, now goes through the `ssrfr` guard, which makes the checks below (ADR-013).
+* A refusal's `reason` can now also be `userinfo`, `port`, `parse`, `multicast`, or `reserved`.
+* An `https` sitemap that redirects to `http` is now refused as `sitemapr_scheme_downgrade`, also a `sitemapr_ssrf_blocked`, rather than followed.
+* `probe_url()` no longer takes `ssrf_guard`: the guard cannot be switched off (ADR-013).
+* A connection failure now raises `sitemapr_transport_error` and reports `FETCH_FAILED`; only a timeout reports `FETCH_TIMEOUT`.
 * An SSRF guard blocks requests to private, loopback, link-local, and cloud-metadata addresses, including NAT64, IPv4-translated, and IPv4-compatible IPv6 embeddings.
 * The guard also decodes 6to4, Teredo, and ISATAP addresses and classifies the IPv4 address each one wraps.
 * An IPv6 literal that does not expand to 8 hextets is refused as `malformed-address`.
@@ -86,13 +93,20 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Request customization
 
-* `request_policy()`, accepted as `policy` by every reading, validation, and discovery entry point, sets headers, auth, proxy, TLS, retry, and throttling.
+* `request_policy()`, accepted as `policy` by every reading, validation, and discovery entry point, sets headers, auth, retry, and throttling.
+* **Breaking:** `request_policy()` no longer takes `proxy`, `tls`, or `prepare`, and `request_proxy()` is removed (ADR-013).
 * A request policy cannot override the per-hop SSRF guard, redirect control, or non-2xx error policy.
-* A redirect to another origin, and the `http` retry of a URL given without a scheme, carry no `auth`, `Authorization`, `Proxy-Authorization` or `Cookie` header, or credential `tls` option from the request policy (SITE-vquagswr).
+* A `User-Agent` in `request_policy(headers =)` sets the request's User-Agent; transport-owned headers such as `Host` are rejected.
+* A redirect to another origin, and the `http` retry of a URL given without a scheme, carry no `auth`, `Authorization`, `Proxy-Authorization` or `Cookie` header from the request policy (SITE-vquagswr).
+* A redirect to another origin also drops every other policy header unless `request_policy(carry =)` names it, and a chain returning to the first origin does not get them back (ADR-013).
+* `request_policy()` now refuses an invalid header name or value, a metadata-service header, or a malformed `User-Agent` when it is built.
+* 300, 304 and 305 responses are no longer followed as redirects.
+* A 401 or 407 after a redirect that left the first origin now says the policy's credentials were not sent.
 * A sitemap index child or a robots.txt `Sitemap:` URL on another origin than the URL passed is fetched without those credentials too.
 * With `inspect_pages = TRUE`, a page carries those credentials only when it shares an origin with the URL passed whose sitemap lists it; every page a local sitemap file lists keeps them.
 
 ## Requirements
 
-* sitemapr requires R >= 4.1.0, as its dependency `httr2` does.
+* sitemapr requires R >= 4.1.0, as its dependency `ssrfr` does.
+* `httr2` moves from Imports to Suggests; every fetch now goes through `ssrfr` >= 1.0.0.9001, installed from GitLab until it reaches CRAN.
 * `rurl` now resolves from CRAN, at `rurl` >= 3.0.1 (SITE-ieajhiee).

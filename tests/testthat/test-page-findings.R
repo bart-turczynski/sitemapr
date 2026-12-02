@@ -8,6 +8,9 @@
 # suite is CRAN-safe.
 
 # Local httr2 mock builders (helpers in another test file are not visible here).
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 pf_mock_status <- function(status, url) {
   httr2::response(status_code = as.integer(status), url = url)
 }

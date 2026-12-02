@@ -7,6 +7,9 @@
 
 # A 200 response carrying a raw body; the mock keys off the request URL so a run
 # over several distinct locs can be driven by one response function.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 pi_mock_ok <- function(url, body = charToRaw("<html></html>")) {
   httr2::response(
     status_code = 200,
@@ -54,7 +57,6 @@ fake_fetch <- function(nbytes = 4L) {
     page_body_cap,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state
   ) {
@@ -213,7 +215,6 @@ test_that("max_requests cap counts hops and stops the run", {
     page_body_cap,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state
   ) {
@@ -344,7 +345,6 @@ test_that("partial outcomes are counted in coverage$partial", {
     page_body_cap,
     limits,
     user_agent,
-    ssrf_guard,
     policy,
     throttle_state
   ) {
@@ -412,7 +412,6 @@ test_that("an unexpected fetch error still yields a transport_fail artifact", {
     list(page_body_cap = 100L),
     fetch_limits(),
     "inspector/test",
-    TRUE,
     request_policy(),
     NULL,
     function(...) stop("unexpected")

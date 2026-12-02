@@ -106,14 +106,13 @@ reference:
   - title: "Request customization"
     desc: >
       Configure the HTTP requests sitemapr issues — custom headers,
-      authentication, a proxy, TLS options, retry/backoff, per-host throttling,
-      and opt-in bounded-concurrency expansion — via a request-policy passed to
-      any reading, validation, or discovery entry point.
+      authentication, retry/backoff, per-host throttling and the index worker
+      cap — via a request-policy passed to any reading, validation, or
+      discovery entry point. Every request goes through the ssrfr guard.
     contents:
       - request_policy
       - request_auth_basic
       - request_auth_bearer
-      - request_proxy
       - request_retry
       - request_throttle
 

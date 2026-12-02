@@ -2,8 +2,8 @@
 #
 # Pure, side-effect-free, no-network, no-parse. The fetch engine calls
 # `sniff_format()` on the RAW response body bytes (the kind returned by
-# `httr2::resp_body_raw()` / `readBin(..., what = "raw")`) to classify a source
-# by its CONTENT, independent of file extension or Content-Type header.
+# an ssrfr response's `body` / `readBin(..., what = "raw")`) to classify a
+# source by its CONTENT, independent of file extension or Content-Type header.
 #
 # This is a LIGHTWEIGHT leading-bytes scan, NOT a parser. It never pulls in
 # `xml2` and never attempts a full XML parse. Full root-element / namespace

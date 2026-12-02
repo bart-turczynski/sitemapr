@@ -5,137 +5,112 @@
 \title{Construct a request-policy for the fetch boundary}
 \usage{
 request_policy(
-  prepare = NULL,
   headers = NULL,
   auth = NULL,
-  proxy = NULL,
-  tls = NULL,
   retry = NULL,
   throttle = NULL,
-  max_active = NULL
+  max_active = NULL,
+  carry = character()
 )
 }
 \arguments{
-\item{prepare}{Optional \verb{function(req, ctx)} receiving the built httr2
-request plus a hop-context list (the resolved hop \code{url}, and
-\code{cross_origin}, \code{TRUE} when the hop is on another origin than the URL the
-call was given or than its chain's first request) and
-returning the possibly-modified request. Applied last of the caller-facing
-steps, so it composes on top of the typed fields.}
-
-\item{headers}{Optional named list or named character vector of HTTP headers
-to add via \code{httr2::req_headers()}.}
+\item{headers}{Optional named list or named character vector of HTTP
+headers to send. A \code{User-Agent} here replaces the \code{user_agent} argument.
+Names must be HTTP tokens, and values must not be \code{NA} or contain a CR or
+LF; a value with several elements is sent joined by commas. Fields the
+transport owns (\code{Host}, \code{Connection}, \code{Content-Length},
+\code{Accept-Encoding}, \code{Transfer-Encoding} and the like) and cloud
+metadata-service request markers (such as \code{Metadata-Flavor}) are
+refused, as is a \code{User-Agent} that is empty, holds a control character,
+or starts or ends with whitespace. Each is an error when the policy is
+built.}
 
 \item{auth}{Optional authentication object from \code{\link[=request_auth_basic]{request_auth_basic()}} or
-\code{\link[=request_auth_bearer]{request_auth_bearer()}}, applied via \code{httr2::req_auth_basic()} /
-\code{httr2::req_auth_bearer_token()}.}
-
-\item{proxy}{Optional proxy: either a proxy URL string or a
-\code{\link[=request_proxy]{request_proxy()}} object, applied via \code{httr2::req_proxy()}.}
-
-\item{tls}{Optional named list of curl/TLS options (e.g.
-\code{list(ssl_verifypeer = 0L)}) passed through \code{httr2::req_options()}. Cannot
-override sitemapr's redirect controls, which are re-asserted afterwards.}
+\code{\link[=request_auth_bearer]{request_auth_bearer()}}, sent as an \code{Authorization} header.}
 
 \item{retry}{Optional \code{\link[=request_retry]{request_retry()}} object enabling bounded retry with
-exponential backoff. \code{NULL} (the default) means a single attempt per hop —
-byte-identical to the pre-retry behavior. When set, only TRANSIENT failures
-retry: the retryable HTTP status set (default \verb{429, 500, 502, 503, 504})
-and, when \code{retry_on_failure = TRUE}, transient transport errors. Retries
-happen inside a single hop's \code{req_perform()}, so they never inflate the
-redirect/hop count or consume the redirect budget. Deterministic failures
-are NEVER retried: SSRF rejections (raised before the request), malformed
-input (classified downstream), and resource-ceiling aborts (raised after
-the response is buffered) all sit outside the retried code path. Any
-\code{Retry-After} header is honored but BOUNDED by the configured max backoff.}
+exponential backoff. \code{NULL} (the default) means a single attempt per hop.
+When set, only TRANSIENT failures retry: the retryable HTTP status set
+(default \verb{429, 500, 502, 503, 504}) and, when \code{retry_on_failure = TRUE},
+transient transport errors. Each retry prepares the hop again, so its
+name is resolved and checked again, and it never consumes the redirect
+budget. Refused URLs and resource-ceiling failures are never retried. Any
+\code{Retry-After} header is honored but bounded by the configured max
+backoff.}
 
 \item{throttle}{Optional \code{\link[=request_throttle]{request_throttle()}} object enabling host-aware
-request pacing. \code{NULL} (the default) means no pacing, byte-identical to
-the pre-throttle behavior. When set, requests are keyed by canonical
-host:port, so different origins pace independently and a redirect onto
-another host pays that host's pace, not the origin's. Pacing runs around
-each request (after the per-hop SSRF guard and sitemapr's re-asserted
-transport controls), so it never weakens those safety semantics.}
+request pacing. \code{NULL} (the default) means no pacing. When set, requests
+are keyed by canonical host:port, so different origins pace independently
+and a redirect onto another host pays that host's pace, not the origin's.}
 
-\item{max_active}{Optional worker cap enabling opt-in bounded-concurrency
-expansion of a sitemap index (ADR-008). \code{NULL} (the default) keeps child
-fetches sequential — byte-identical to the pre-concurrency path — and
-\code{max_active = 1} is observably identical to that default. A larger value
-(a small, polite bound such as \code{4}–\code{6} is typical) fetches up to that many
-independent child sitemaps at once while the per-host \code{throttle} still
-paces each origin. Concurrency changes only \emph{when} a child's bytes arrive,
-never the row/finding/tree order or the budget-truncation point: the output
-is byte-identical to sequential mode.}
+\item{max_active}{Optional worker cap for the expansion of a sitemap index
+(ADR-008). \code{NULL} (the default) and \code{1} fetch children one at a time.
+Values above 1 are accepted and also run one at a time, until the
+\code{ssrfr} transport fetches concurrently (ADR-013 §5). The output does not
+depend on it.}
+
+\item{carry}{Names of fields in \code{headers} that carry no credential, which a
+redirect to another origin may keep (ssrfr's \code{carry}). Every other header
+is dropped on such a redirect. \code{Authorization}, \code{Proxy-Authorization} and
+\code{Cookie} can never be named, nor can \code{User-Agent}, which every request
+sends anyway.}
 }
 \value{
 An object of class \code{sitemapr_request_policy}.
 }
 \description{
-A request-policy is the single, constrained extension seam for customizing
-the httr2 requests sitemapr issues for every hop (root, redirect, discovery,
-robots, and index-child requests). It carries typed fields for custom HTTP
-headers, authentication, a proxy, and TLS/curl options, plus a generic
-\code{prepare} hook for anything not covered by the typed fields. Every field
-defaults to \code{NULL}, so the default policy is a byte-identical no-op and
-existing callers behave exactly as before.
+A request-policy customizes the requests sitemapr makes for one call: root,
+redirect, discovery, robots, index-child and inspected-page requests. It
+carries custom HTTP headers, authentication, retry, throttling and the
+concurrency cap. Every field defaults to \code{NULL}, so the default policy
+changes nothing.
 }
 \details{
-\strong{What callers may set.} \code{headers}, \code{auth}, \code{proxy}, \code{tls}, and \code{prepare}
-are all applied to each hop's request AFTER the per-hop SSRF guard and
-BEFORE sitemapr asserts its own transport controls.
+Every request goes through the \code{ssrfr} guard (ADR-013): the URL of each hop
+is checked, resolved once and pinned before sitemapr connects, so a policy
+cannot reach a private or cloud-metadata address. There is no proxy, no TLS
+option and no request hook.
 
-\strong{Credentials stay on the first origin.} A redirect hop whose origin
-(scheme, host and port) differs from the first request's gets no \code{auth}, and
-none of the \code{Authorization}, \code{Proxy-Authorization} or \code{Cookie} headers or
-the credential curl options in \code{tls} (\code{userpwd}, \code{username}, \code{password},
-\code{cookie}, \code{xoauth2_bearer}, the client-certificate and TLS-SRP options, and
-the cookie and \code{.netrc} sources \code{cookielist}, \code{cookiefile}, \code{netrc} and
-\code{netrc_file}). A
-same-host move from \code{http} to \code{https}, or to another port, counts as another
-origin, and so does the \code{http} retry of a URL given without a scheme. A hop
-back on the first origin carries them again. Other custom headers, such as
-\code{X-Api-Key}, travel to every hop; pass proxy credentials through \code{proxy},
-which every hop keeps. The \code{prepare} hook still runs on every hop: it is told
-whether the hop is cross-origin and must drop any credential it adds itself.
+\strong{Credentials stay on the first origin.} A redirect hop on another origin
+(scheme, host or port) than the hop before it gets no \code{auth}, no custom
+header, and in particular no \code{Authorization}, \code{Proxy-Authorization} or
+\code{Cookie} header. A same-host move from \code{http} to \code{https}, or to another
+port, counts as another origin. Once a redirect chain has left the first
+origin, its credentials are gone for the rest of the chain, even when it
+returns (ADR-013 §6): a login flow that bounces through another origin loses
+its auth. A \code{401} or \code{407} response at the end of such a chain says so in
+its \code{sitemapr_http_error} warning.
 
 The same holds across every fetch chain one call starts: a child of a
 sitemap index, or a robots.txt \verb{Sitemap:} URL, on another origin than the
-URL you passed gets no credentials either, and neither does anything it
-leads to. The origin is the URL you passed, not where its redirects end. To
-send credentials to another host you trust, such as \code{www} next to the apex,
-add them in \code{prepare}. A page fetched for page inspection
-(\code{inspect_pages = TRUE}) carries them only when it shares an origin with
-the URL you passed whose sitemap, or one of its index children, lists it. A
+URL you passed gets no credentials either, and neither does the \code{http}
+retry of a URL given without a scheme. The origin is the URL you passed, not
+where its redirects end. A page fetched for page inspection
+(\code{inspect_pages = TRUE}) carries them only when it shares an origin with the
+URL you passed whose sitemap, or one of its index children, lists it. A
 local sitemap file vouches for every page it lists.
-
-\strong{What sitemapr always owns (callers cannot override).} Redirect control
-(\code{followlocation = 0}, \code{maxredirs = 0}) and the non-2xx error policy are
-re-applied \emph{after} all caller customization, and the
-structural SSRF guard re-runs on every redirect hop before any network call.
-A policy therefore cannot re-enable automatic redirect following, defeat the
-per-hop SSRF re-check, or turn a non-2xx status into a transport error — even
-via \code{tls}/\code{prepare} — because sitemapr's controls win last.
 }
 \examples{
 # (1) A custom header (e.g. to satisfy a staging gateway).
 request_policy(headers = list("X-Env" = "staging"))
 
-# (2) Basic and bearer authentication.
+# (2) A header that may follow a redirect to another origin.
+request_policy(headers = list("X-Env" = "staging"), carry = "X-Env")
+
+# (3) Basic and bearer authentication.
 request_policy(auth = request_auth_basic("user", "secret"))
 request_policy(auth = request_auth_bearer("a-token"))
 
-# (3) A corporate proxy.
-request_policy(proxy = "http://proxy.internal:3128")
-request_policy(proxy = request_proxy("proxy.internal", port = 3128))
-
-# (4) Bounded-concurrency index expansion (opt-in; sequential by default).
-request_policy(max_active = 6)
+# (4) Polite pacing and retry.
+request_policy(
+  throttle = request_throttle(min_interval = 1),
+  retry = request_retry(max_tries = 3L)
+)
 }
 \seealso{
 Other request-policy:
 \code{\link[=request_auth_basic]{request_auth_basic()}},
 \code{\link[=request_auth_bearer]{request_auth_bearer()}},
-\code{\link[=request_proxy]{request_proxy()}},
 \code{\link[=request_retry]{request_retry()}},
 \code{\link[=request_throttle]{request_throttle()}}
 }

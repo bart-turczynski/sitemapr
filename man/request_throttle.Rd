@@ -40,7 +40,6 @@ Other request-policy:
 \code{\link[=request_auth_basic]{request_auth_basic()}},
 \code{\link[=request_auth_bearer]{request_auth_bearer()}},
 \code{\link[=request_policy]{request_policy()}},
-\code{\link[=request_proxy]{request_proxy()}},
 \code{\link[=request_retry]{request_retry()}}
 }
 \concept{request-policy}

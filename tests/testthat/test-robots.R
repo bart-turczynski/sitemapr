@@ -2,6 +2,9 @@
 # integration into sitemap_tree(). Offline: fetches go through
 # httr2::local_mocked_responses (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 robots_urlset <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(
@@ -309,12 +312,8 @@ test_that("discover_robots_sitemaps threads the policy to the robots.txt hop", {
   httr2::local_mocked_responses(robots_mock(list(
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/a.xml"
   )))
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   discover_robots_sitemaps("https://ex.com", policy = policy)
   expect_true("https://ex.com/robots.txt" %in% sink$urls)
 })
@@ -324,12 +323,8 @@ test_that("sitemap_tree threads the policy to robots.txt and its candidate", {
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/deep.xml",
     "https://ex.com/deep.xml" = robots_urlset("https://ex.com/1")
   )))
-  sink <- new.env(parent = emptyenv())
-  sink$urls <- character(0)
-  policy <- request_policy(prepare = function(req, ctx) {
-    sink$urls <- c(sink$urls, ctx$url)
-    req
-  })
+  sink <- local_policy_spy()
+  policy <- spy_policy()
   sitemap_tree("https://ex.com", policy = policy)
   expect_true("https://ex.com/robots.txt" %in% sink$urls)
   expect_true("https://ex.com/deep.xml" %in% sink$urls)
