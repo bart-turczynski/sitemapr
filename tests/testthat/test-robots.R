@@ -2,6 +2,9 @@
 # integration into sitemap_tree(). Offline: fetches go through
 # httr2::local_mocked_responses (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 robots_urlset <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(

@@ -6,6 +6,9 @@
 # end-to-end through validate_sitemap()/validate_sitemap_ruleset(). Artifacts
 # are constructed directly, so no network is involved.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 pn_art <- function(
   body = "<html><head></head></html>",
   outcome = "usable_body",

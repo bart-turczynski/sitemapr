@@ -3,6 +3,9 @@
 # hit (CRAN-safe). A request-counting mock proves that a sitemap index is
 # inspected without fetching its children.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 urlset_xml <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(

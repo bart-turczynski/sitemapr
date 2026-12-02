@@ -9,6 +9,9 @@
 # served by the fake ssrfr (helper-fake-ssrfr.R), which models that rule;
 # test-ssrfr-loopback.R runs it through the real ssrfr.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 cred_policy <- function() {
   request_policy(
     auth = request_auth_bearer("s3cret-token"),
@@ -78,6 +81,25 @@ test_that("a cross-origin redirect hop carries no caller header", {
   expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
   # A non-credential header no longer crosses either (ADR-013 §6).
   expect_null(seen$reqs[[2]]$headers[["X-Env"]])
+})
+
+test_that("a header named in carry crosses origins, credentials never", {
+  seen <- cred_mock_chain(list(
+    "https://example.com/a.xml" = cred_redirect(
+      "https://example.com/a.xml",
+      "https://other.example/b.xml"
+    ),
+    "https://other.example/b.xml" = cred_ok("https://other.example/b.xml")
+  ))
+  policy <- request_policy(
+    auth = request_auth_bearer("s3cret-token"),
+    headers = list("X-Env" = "staging", "Cookie" = "session=abc"),
+    carry = "X-Env"
+  )
+  fetch_source("https://example.com/a.xml", policy = policy)
+
+  expect_identical(seen$reqs[[2]]$headers[["X-Env"]], "staging")
+  expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
 })
 
 test_that("basic auth is dropped on a cross-origin hop too", {

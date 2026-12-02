@@ -26,11 +26,12 @@ loopback_app <- function() {
   # Origin B: send the caller back to origin A, passing on what A and B saw.
   app$get("/hop", function(req, res) {
     target <- sprintf(
-      "%s?a_auth=%s&a_xenv=%s&b_auth=%s",
+      "%s?a_auth=%s&a_xenv=%s&b_auth=%s&b_xenv=%s",
       req$query$back_url,
       req$query$auth,
       req$query$xenv,
-      if (is.null(req$get_header("Authorization"))) "none" else "sent"
+      if (is.null(req$get_header("Authorization"))) "none" else "sent",
+      if (is.null(req$get_header("X-Env"))) "none" else "sent"
     )
     res$redirect(target, status = 301L)
   })
@@ -38,10 +39,11 @@ loopback_app <- function() {
   app$get("/back", function(req, res) {
     res$set_type("text/plain")
     res$send(sprintf(
-      "a_auth=%s a_xenv=%s b_auth=%s back_auth=%s ua=%s",
+      "a_auth=%s a_xenv=%s b_auth=%s b_xenv=%s back_auth=%s ua=%s",
       req$query$a_auth,
       req$query$a_xenv,
       req$query$b_auth,
+      req$query$b_xenv,
       if (is.null(req$get_header("Authorization"))) "none" else "sent",
       req$get_header("User-Agent")
     ))
@@ -89,12 +91,33 @@ test_that("credentials cross no origin and are not restored (real ssrfr)", {
       # Origin A's first hop carries the policy's credentials and headers.
       "a_auth=sent a_xenv=sent",
       # Origin B gets neither.
-      "b_auth=none",
+      "b_auth=none b_xenv=none",
       # Back on origin A, the credentials are not restored (ADR-013 §6).
       "back_auth=none",
       "ua=sitemapr-test/1"
     )
   )
+})
+
+test_that("a header named in carry crosses origins (real ssrfr)", {
+  skip_if_not_installed("webfakes")
+  a <- webfakes::local_app_process(loopback_app())
+  b <- webfakes::local_app_process(loopback_app())
+  local_loopback_policy(c(loopback_port(a$url("/")), loopback_port(b$url("/"))))
+
+  encode <- function(x) utils::URLencode(x, reserved = TRUE, repeated = TRUE)
+  hop_url <- paste0(b$url("/hop"), "?back_url=", encode(a$url("/back")))
+  start <- paste0(a$url("/start"), "?next_url=", encode(hop_url))
+  policy <- request_policy(
+    auth = request_auth_bearer("s3cret-token"),
+    headers = list("X-Env" = "staging"),
+    carry = "X-Env"
+  )
+
+  rec <- fetch_source(start, user_agent = "sitemapr-test/1", policy = policy)
+  body <- rawToChar(attr(rec, "body"))
+  expect_match(body, "b_auth=none b_xenv=sent", fixed = TRUE)
+  expect_match(body, "back_auth=none", fixed = TRUE)
 })
 
 test_that("the redirect limit keeps the chain (real ssrfr)", {

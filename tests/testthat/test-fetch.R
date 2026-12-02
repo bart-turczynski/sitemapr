@@ -8,6 +8,9 @@
 # real ssrfr. test-ssrfr-loopback.R runs real redirects through it.
 
 # A small helper: a 200 response carrying the given raw body + content type.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 mock_ok <- function(
   url = "https://example.com/sitemap.xml",
   body = charToRaw("<?xml version=\"1.0\"?><urlset/>"),
@@ -125,7 +128,7 @@ test_that("the unguarded fetch options are gone", {
   expect_false("request_proxy" %in% getNamespaceExports("sitemapr"))
   expect_named(
     formals(request_policy),
-    c("headers", "auth", "retry", "throttle", "max_active")
+    c("headers", "auth", "retry", "throttle", "max_active", "carry")
   )
   expect_false("ssrf_guard" %in% names(formals(probe_url)))
   expect_false("ssrf_guard" %in% names(formals(fetch_source)))
@@ -208,6 +211,8 @@ test_that("fetch_limits() maps onto the ssrfr policy", {
   expect_identical(policy$max_response_size, 1024)
   expect_identical(policy$user_agent, "mybot/1.0")
   expect_identical(policy$allow_ports, 1:65535)
+  # The chain timeout bounds connecting too, as httr2's request timeout did.
+  expect_identical(policy$connect_timeout, 30)
   expect_false(policy$allow_downgrade)
 })
 
@@ -222,6 +227,61 @@ test_that("the chain timeout rounds 0 and fractions up to whole seconds", {
 })
 
 # ---- failure mapping ---------------------------------------------------------
+
+test_that("a header section over ssrfr's limits is a header ceiling", {
+  failure <- fake_failure(
+    "response-too-large",
+    check = "header",
+    limit = "max_header_fields"
+  )
+  chain <- list(url = "https://example.com/s.xml")
+  cnd <- rlang::catch_cnd(
+    fetch_abort_failure(failure, chain, fetch_limits()),
+    classes = "sitemapr_header_ceiling"
+  )
+  expect_s3_class(cnd, "sitemapr_transport_error")
+  expect_identical(cnd$limit, "max_header_fields")
+  expect_identical(fetch_failure_code(cnd), "FETCH_FAILED")
+})
+
+test_that("max_bytes = 0 refuses any body, as before ssrfr", {
+  httr2::local_mocked_responses(list(mock_ok()))
+  expect_error(
+    fetch_source(
+      "https://example.com/sitemap.xml",
+      limits = fetch_limits(max_bytes = 0L)
+    ),
+    class = "sitemapr_body_ceiling"
+  )
+  httr2::local_mocked_responses(list(
+    httr2::response(status_code = 200L, url = "https://example.com/e.xml")
+  ))
+  meta <- fetch_source(
+    "https://example.com/e.xml",
+    limits = fetch_limits(max_bytes = 0L)
+  )
+  expect_identical(meta$bytes, 0L)
+})
+
+test_that("a Location fragment is not part of the final URL", {
+  httr2::local_mocked_responses(list(
+    mock_redirect("https://example.com/0", "/s.xml#x"),
+    mock_ok(url = "https://example.com/s.xml")
+  ))
+  meta <- fetch_source("https://example.com/0")
+  expect_identical(meta$final_url, "https://example.com/s.xml")
+  expect_identical(
+    meta$redirect_chain[[1L]],
+    c("https://example.com/0", "https://example.com/s.xml")
+  )
+})
+
+test_that("a non-policy object is refused at the chain entry", {
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", policy = list()),
+    class = "sitemapr_invalid_request_policy"
+  )
+})
 
 test_that("a connection failure is a transport error, not a timeout", {
   httr2::local_mocked_responses(function(req) {
@@ -492,6 +552,78 @@ test_that("a User-Agent header becomes the request's User-Agent", {
   expect_null(req$headers[["User-Agent"]])
 })
 
+test_that("request_policy refuses at construction what ssrfr would refuse", {
+  bad <- list(
+    list("Bad Name" = "x"),
+    list("X-A" = "a\r\nX-B: b"),
+    list("X-A" = NA_character_),
+    list("Metadata-Flavor" = "Google"),
+    list("x-aws-ec2-metadata-token" = "t"),
+    list("User-Agent" = " bot"),
+    list("User-Agent" = "bot\t"),
+    list("User-Agent" = ""),
+    list("User-Agent" = "bot\001")
+  )
+  for (headers in bad) {
+    expect_error(
+      request_policy(headers = headers),
+      class = "sitemapr_invalid_request_policy"
+    )
+  }
+  expect_error(
+    request_policy(auth = request_auth_bearer("a\nb")),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_error(
+    request_policy(auth = request_auth_basic("u", NA_character_)),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_s3_class(
+    request_policy(headers = list("User-Agent" = "bot/1 (+https://e.com)")),
+    "sitemapr_request_policy"
+  )
+})
+
+test_that("a multi-valued header is joined, an empty one dropped", {
+  policy <- request_policy(
+    headers = list("Accept" = c("a/b", "c/d"), "X-None" = character())
+  )
+  plan <- fetch_request_plan(policy, "https://e.com/")
+  expect_identical(plan$headers, c(Accept = "a/b,c/d"))
+  empty <- request_policy(headers = list("X-None" = character()))
+  expect_identical(fetch_request_plan(empty, "https://e.com/"), list())
+})
+
+test_that("carry names policy headers and refuses credentials", {
+  policy <- request_policy(
+    headers = list("X-Env" = "staging", "X-Other" = "1"),
+    carry = "x-env"
+  )
+  expect_identical(policy$carry, "x-env")
+  plan <- fetch_request_plan(policy, "https://e.com/")
+  expect_identical(plan$carry, "x-env")
+  for (name in c("Authorization", "cookie", "Proxy-Authorization")) {
+    headers <- stats::setNames(list("x"), name)
+    expect_error(
+      request_policy(headers = headers, carry = name),
+      class = "sitemapr_invalid_request_policy"
+    )
+  }
+  expect_error(
+    request_policy(headers = list("X-Env" = "a"), carry = "X-Missing"),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_error(
+    request_policy(headers = list("User-Agent" = "a"), carry = "User-Agent"),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_error(
+    request_policy(carry = NA_character_),
+    class = "sitemapr_invalid_request_policy"
+  )
+  expect_identical(request_policy()$carry, character())
+})
+
 test_that("the default policy adds no headers or auth", {
   req <- capture_request(request_policy())
   expect_length(req$headers, 0L)
@@ -669,9 +801,11 @@ test_that("a custom retryable status set overrides the default", {
 })
 
 test_that("a Retry-After header sets the wait, bounded by backoff_max", {
-  policy <- request_policy(retry = request_retry(backoff_max = 30))
+  # backoff_max stays under the default 30 s chain timeout, which a retry's
+  # wait must leave a second of.
+  policy <- request_policy(retry = request_retry(backoff_max = 20))
   run <- retry_run(c(429L, 200L), policy, list("Retry-After" = "9999"))
-  expect_identical(run$slept, 30)
+  expect_identical(run$slept, 20)
   run <- retry_run(c(429L, 200L), policy, list("Retry-After" = "5"))
   expect_identical(run$slept, 5)
 })
@@ -723,6 +857,34 @@ test_that("retry_on_failure retries a connection failure, else it is final", {
     class = "sitemapr_transport_error"
   )
   expect_identical(state$n, 1L)
+})
+
+test_that("retries stop once the chain timeout is spent", {
+  state <- new.env(parent = emptyenv())
+  state$n <- 0L
+  state$totals <- numeric(0)
+  local_mocked_bindings(
+    retry_sleep = function(seconds) NULL,
+    fetch_prepare_hop = function(url, policy, request = NULL, from = NULL) {
+      state$totals <- c(state$totals, policy$total_timeout)
+      bridge_prepare_hop(url, policy, request, from)
+    }
+  )
+  httr2::local_mocked_responses(function(req) {
+    state$n <- state$n + 1L
+    mock_status(503L, url = req$url)
+  })
+  policy <- request_policy(retry = request_retry(max_tries = 5L))
+  meta <- suppressWarnings(fetch_source(
+    "https://example.com/sitemap.xml",
+    limits = fetch_limits(timeout = 3),
+    policy = policy
+  ))
+  # A 3 s chain: the first retry waits 1 s and gets the whole second left;
+  # the next would wait 2 s and leave less than one, so it never starts.
+  expect_identical(state$n, 2L)
+  expect_identical(state$totals, c(3, 1))
+  expect_identical(meta$status, 503L)
 })
 
 test_that("a retried redirect hop does not consume the redirect budget", {

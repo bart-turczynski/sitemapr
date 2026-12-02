@@ -6,6 +6,9 @@
 # local fixtures for equivalence; httr2 mocks with a fetch counter for the
 # single-fetch proof. No snapshots (none exist in this suite).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 audit_fixture <- function(name) test_path("fixtures", name)
 
 # Drop the read_sitemap() companion attributes so the typed tibble compares

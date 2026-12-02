@@ -29,5 +29,6 @@ mock_robots <- function(req) {
 }
 
 with_robots <- function(code) {
+  testthat::skip_if_not_installed("httr2")
   httr2::with_mocked_responses(mock_robots, code)
 }

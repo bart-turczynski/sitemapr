@@ -7,6 +7,9 @@
 
 # A 200 response carrying a raw body; the mock keys off the request URL so a run
 # over several distinct locs can be driven by one response function.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 pi_mock_ok <- function(url, body = charToRaw("<html></html>")) {
   httr2::response(
     status_code = 200,

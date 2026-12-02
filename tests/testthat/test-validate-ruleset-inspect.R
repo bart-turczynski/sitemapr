@@ -12,6 +12,9 @@
 
 # Local mock builder + one-URL local sitemap (helpers in sibling test files are
 # not visible here).
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 vri_mock_status <- function(status, url) {
   httr2::response(
     status_code = status,

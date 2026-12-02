@@ -8,6 +8,9 @@
 # ssrfr governs the hops inside one chain (test-redirect-credentials.R); this
 # rule across chains stands (ADR-013 §6, "What stands").
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 chain_policy <- function() {
   request_policy(
     auth = request_auth_bearer("s3cret-token"),

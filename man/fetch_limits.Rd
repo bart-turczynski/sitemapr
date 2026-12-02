@@ -12,8 +12,12 @@ fetch_limits(
 }
 \arguments{
 \item{timeout}{Seconds allowed for the whole redirect chain of one fetch,
-every hop included, as curl's \code{--max-time} (ADR-013 §4). It is rounded up
-to a whole number of at least 1 second.}
+every hop included, as curl's \code{--max-time} (ADR-013 §4); it also bounds
+each connection attempt. It is rounded up to a whole number of at least 1
+second. Under a \code{\link[=request_retry]{request_retry()}} policy a retry starts only while at
+least a second of it is left; a retried first hop gets only what is left,
+but a retried redirect hop's attempt is bounded by ssrfr's clock for the
+chain, which does not count the failed attempts or the waits.}
 
 \item{max_redirects}{Maximum number of redirects to follow (integer).}
 

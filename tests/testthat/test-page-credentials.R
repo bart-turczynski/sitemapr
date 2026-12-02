@@ -5,6 +5,9 @@
 # that advertised it; a page another origin's sitemap names gets none. Pages a
 # local file advertised keep them: the caller chose the file's contents.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 page_cred_policy <- function() {
   request_policy(
     auth = request_auth_bearer("s3cret-token"),

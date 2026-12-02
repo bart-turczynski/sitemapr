@@ -8,6 +8,9 @@
 
 # A 200 response carrying a raw body, content type, and OPTIONAL extra headers
 # (a named list that may repeat a field name, e.g. two X-Robots-Tag lines).
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 page_mock_ok <- function(
   url = "https://example.com/p",
   body = charToRaw("<html><head></head></html>"),

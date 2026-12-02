@@ -49,7 +49,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.
-* `fetch_limits(timeout =)` now bounds a whole redirect chain rather than each request, rounded up to whole seconds, at least 1 (ADR-013).
+* `fetch_limits(timeout =)` now bounds a whole redirect chain, connecting and retries included, rather than each request, rounded up to whole seconds (ADR-013).
+* A response whose header section exceeds 128 fields or 16 KiB is now refused as `sitemapr_header_ceiling`, reported as `FETCH_FAILED`.
 
 ## Per-engine rulesets
 
@@ -97,7 +98,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * A request policy cannot override the per-hop SSRF guard, redirect control, or non-2xx error policy.
 * A `User-Agent` in `request_policy(headers =)` sets the request's User-Agent; transport-owned headers such as `Host` are rejected.
 * A redirect to another origin, and the `http` retry of a URL given without a scheme, carry no `auth`, `Authorization`, `Proxy-Authorization` or `Cookie` header from the request policy (SITE-vquagswr).
-* A redirect to another origin also drops every other policy header, and a chain returning to the first origin does not get them back (ADR-013).
+* A redirect to another origin also drops every other policy header unless `request_policy(carry =)` names it, and a chain returning to the first origin does not get them back (ADR-013).
+* `request_policy()` now refuses an invalid header name or value, a metadata-service header, or a malformed `User-Agent` when it is built.
+* 300, 304 and 305 responses are no longer followed as redirects.
 * A 401 or 407 after a redirect that left the first origin now says the policy's credentials were not sent.
 * A sitemap index child or a robots.txt `Sitemap:` URL on another origin than the URL passed is fetched without those credentials too.
 * With `inspect_pages = TRUE`, a page carries those credentials only when it shares an origin with the URL passed whose sitemap lists it; every page a local sitemap file lists keeps them.

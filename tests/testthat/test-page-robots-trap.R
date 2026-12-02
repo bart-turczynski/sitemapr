@@ -8,6 +8,9 @@
 # page fetch mocked.
 
 # A facts object built directly, so the gate/decorator tests need no evaluation.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 prt_facts <- function(
   urls = "https://example.com/a",
   decision = "disallow",

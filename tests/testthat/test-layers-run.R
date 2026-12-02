@@ -9,6 +9,9 @@
 
 # ---- the sink primitives -----------------------------------------------------
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 test_that("a fresh sink has recorded nothing", {
   expect_identical(layer_sink_new()$layers, character(0))
 })

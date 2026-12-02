@@ -9,6 +9,9 @@
 #
 # Offline throughout: local fixtures, plus httr2 mocks for the HTTP-charset leg.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 bom_of <- function(x) sitemapr_test_ns$bom_encoding_of(x)
 decl_of <- function(x) sitemapr_test_ns$declared_xml_encoding(x)
 charset_of <- function(x) sitemapr_test_ns$content_type_charset(x)

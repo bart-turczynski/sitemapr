@@ -9,14 +9,21 @@ request_policy(
   auth = NULL,
   retry = NULL,
   throttle = NULL,
-  max_active = NULL
+  max_active = NULL,
+  carry = character()
 )
 }
 \arguments{
 \item{headers}{Optional named list or named character vector of HTTP
 headers to send. A \code{User-Agent} here replaces the \code{user_agent} argument.
-Fields the transport owns (\code{Host}, \code{Connection}, \code{Content-Length},
-\code{Accept-Encoding}, \code{Transfer-Encoding} and the like) are refused.}
+Names must be HTTP tokens, and values must not be \code{NA} or contain a CR or
+LF; a value with several elements is sent joined by commas. Fields the
+transport owns (\code{Host}, \code{Connection}, \code{Content-Length},
+\code{Accept-Encoding}, \code{Transfer-Encoding} and the like) and cloud
+metadata-service request markers (such as \code{Metadata-Flavor}) are
+refused, as is a \code{User-Agent} that is empty, holds a control character,
+or starts or ends with whitespace. Each is an error when the policy is
+built.}
 
 \item{auth}{Optional authentication object from \code{\link[=request_auth_basic]{request_auth_basic()}} or
 \code{\link[=request_auth_bearer]{request_auth_bearer()}}, sent as an \code{Authorization} header.}
@@ -41,6 +48,12 @@ and a redirect onto another host pays that host's pace, not the origin's.}
 Values above 1 are accepted and also run one at a time, until the
 \code{ssrfr} transport fetches concurrently (ADR-013 §5). The output does not
 depend on it.}
+
+\item{carry}{Names of fields in \code{headers} that carry no credential, which a
+redirect to another origin may keep (ssrfr's \code{carry}). Every other header
+is dropped on such a redirect. \code{Authorization}, \code{Proxy-Authorization} and
+\code{Cookie} can never be named, nor can \code{User-Agent}, which every request
+sends anyway.}
 }
 \value{
 An object of class \code{sitemapr_request_policy}.
@@ -81,11 +94,14 @@ local sitemap file vouches for every page it lists.
 # (1) A custom header (e.g. to satisfy a staging gateway).
 request_policy(headers = list("X-Env" = "staging"))
 
-# (2) Basic and bearer authentication.
+# (2) A header that may follow a redirect to another origin.
+request_policy(headers = list("X-Env" = "staging"), carry = "X-Env")
+
+# (3) Basic and bearer authentication.
 request_policy(auth = request_auth_basic("user", "secret"))
 request_policy(auth = request_auth_bearer("a-token"))
 
-# (3) Polite pacing and retry.
+# (4) Polite pacing and retry.
 request_policy(
   throttle = request_throttle(min_interval = 1),
   retry = request_retry(max_tries = 3L)

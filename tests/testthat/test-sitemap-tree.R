@@ -1,6 +1,9 @@
 # Unit tests for sitemap_tree() and its row schema (R/sitemap-tree.R). Offline:
 # candidate fetches go through httr2::local_mocked_responses (CRAN-safe).
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 tree_urlset <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(

@@ -10,6 +10,9 @@
 
 # An artifact with a usable HTML body (helpers in another test file are not
 # visible here). `body` is an HTML string; `headers` a named list.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 ph_art <- function(
   body,
   outcome = "usable_body",

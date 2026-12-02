@@ -21,6 +21,9 @@
 # about output, which sequential fetching satisfies trivially, and pin that the
 # dispatch width is now 1.
 
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 test_that("concurrent output is byte-identical to sequential (rows/tree)", {
   # Build one index over several same-host leaves whose bodies differ, so row
   # order is observable. The sequential expansion is the reference oracle.

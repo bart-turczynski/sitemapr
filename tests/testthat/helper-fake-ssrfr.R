@@ -15,8 +15,9 @@
 #   A name is not resolved, so "https://example.com/" passes.
 # - a relative Location is resolved against the previous hop (WHATWG), and
 #   the fragment dropped, as the binding's `url` is.
-# - the request plan is inherited on a redirect and dropped whole on a hop to
-#   another origin (sitemapr nominates no `carry` field), never restored.
+# - the request plan is inherited on a redirect; a hop to another origin keeps
+#   only the header fields the plan's `carry` names, and nothing dropped is
+#   restored.
 # - the binding records the status, the Location and the Location count; a 3xx
 #   past the policy's `max_redirects` is the "redirect-limit" refusal, and a
 #   body over `max_response_size` the "response-too-large" failure with
@@ -68,7 +69,12 @@ fake_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   if (!is.null(from)) {
     plan <- from$request
     if (!fetch_same_origin(target, from$url)) {
-      plan <- list()
+      kept <- ascii_lower(names(plan$headers)) %in% ascii_lower(plan$carry)
+      plan <- if (any(kept)) {
+        list(headers = plan$headers[kept], carry = plan$carry)
+      } else {
+        list()
+      }
     }
   }
   state <- new.env(parent = emptyenv())
@@ -187,12 +193,17 @@ bridge_fetch <- function(binding) {
 # documented testing advice). Test-scoped: nothing in the package can do this.
 local_loopback_policy <- function(ports, env = parent.frame()) {
   testthat::local_mocked_bindings(
-    fetch_ssrf_policy = function(limits, user_agent) {
+    fetch_ssrf_policy = function(
+      limits,
+      user_agent,
+      total = fetch_total_timeout(limits$timeout)
+    ) {
       ssrfr::ssrf_policy(
         allow_ports = ports,
         allow_ranges = "127.0.0.0/8",
         max_redirects = as.integer(limits$max_redirects) + 1L,
-        total_timeout = fetch_total_timeout(limits$timeout),
+        connect_timeout = total,
+        total_timeout = total,
         max_response_size = max(1, as.numeric(limits$max_bytes)),
         user_agent = user_agent
       )

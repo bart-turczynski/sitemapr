@@ -4,6 +4,9 @@
 # for the over-long-line case. No real network is touched.
 
 # The 10-column findings contract, in order.
+# httr2 serves the mocked responses (Suggests).
+skip_if_not_installed("httr2")
+
 contract_cols <- c(
   "code",
   "severity",

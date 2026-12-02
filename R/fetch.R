@@ -27,6 +27,8 @@
 #   sitemapr_body_ceiling     abort  max_bytes, bytes_read
 #   sitemapr_timeout          abort  url, timeout, cause
 #   sitemapr_transport_error  abort  url, cause
+#   sitemapr_header_ceiling   abort  url, cause, limit (also
+#                                    sitemapr_transport_error)
 #   sitemapr_http_error       warn   status, url, error_class (non-abort)
 
 # ---- the ssrfr boundary ------------------------------------------------------
@@ -51,10 +53,16 @@ fetch_ssrf_cache <- new.env(parent = emptyenv())
 # counts redirects as sitemapr's limit plus one, so the over-budget 3xx still
 # arrives as a response with its Location and sitemapr raises
 # `sitemapr_redirect_limit` with the chain intact. Every port is allowed, as
-# sitemaps.org's `http://www.example.com:100/` needs (ADR-013 §2).
-fetch_ssrf_policy <- function(limits, user_agent) {
+# sitemaps.org's `http://www.example.com:100/` needs (ADR-013 §2). The chain
+# timeout also bounds each connection attempt, as httr2's request timeout did
+# (ADR-013 §4). `total` is the chain's budget in whole seconds: the whole
+# `timeout` for a new chain, what is left of it for a retried first hop.
+fetch_ssrf_policy <- function(
+  limits,
+  user_agent,
+  total = fetch_total_timeout(limits$timeout)
+) {
   redirects <- as.integer(limits$max_redirects) + 1L
-  total <- fetch_total_timeout(limits$timeout)
   size <- max(1, as.numeric(limits$max_bytes))
   key <- paste(
     user_agent,
@@ -70,6 +78,7 @@ fetch_ssrf_policy <- function(limits, user_agent) {
   policy <- ssrfr::ssrf_policy(
     allow_ports = 1:65535,
     max_redirects = redirects,
+    connect_timeout = total,
     total_timeout = total,
     max_response_size = size,
     user_agent = user_agent
@@ -120,10 +129,21 @@ fetch_total_timeout <- function(timeout) {
 #'
 #' @param headers Optional named list or named character vector of HTTP
 #'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
-#'   Fields the transport owns (`Host`, `Connection`, `Content-Length`,
-#'   `Accept-Encoding`, `Transfer-Encoding` and the like) are refused.
+#'   Names must be HTTP tokens, and values must not be `NA` or contain a CR or
+#'   LF; a value with several elements is sent joined by commas. Fields the
+#'   transport owns (`Host`, `Connection`, `Content-Length`,
+#'   `Accept-Encoding`, `Transfer-Encoding` and the like) and cloud
+#'   metadata-service request markers (such as `Metadata-Flavor`) are
+#'   refused, as is a `User-Agent` that is empty, holds a control character,
+#'   or starts or ends with whitespace. Each is an error when the policy is
+#'   built.
 #' @param auth Optional authentication object from [request_auth_basic()] or
 #'   [request_auth_bearer()], sent as an `Authorization` header.
+#' @param carry Names of fields in `headers` that carry no credential, which a
+#'   redirect to another origin may keep (ssrfr's `carry`). Every other header
+#'   is dropped on such a redirect. `Authorization`, `Proxy-Authorization` and
+#'   `Cookie` can never be named, nor can `User-Agent`, which every request
+#'   sends anyway.
 #' @param throttle Optional [request_throttle()] object enabling host-aware
 #'   request pacing. `NULL` (the default) means no pacing. When set, requests
 #'   are keyed by canonical host:port, so different origins pace independently
@@ -147,11 +167,14 @@ fetch_total_timeout <- function(timeout) {
 #' # (1) A custom header (e.g. to satisfy a staging gateway).
 #' request_policy(headers = list("X-Env" = "staging"))
 #'
-#' # (2) Basic and bearer authentication.
+#' # (2) A header that may follow a redirect to another origin.
+#' request_policy(headers = list("X-Env" = "staging"), carry = "X-Env")
+#'
+#' # (3) Basic and bearer authentication.
 #' request_policy(auth = request_auth_basic("user", "secret"))
 #' request_policy(auth = request_auth_bearer("a-token"))
 #'
-#' # (3) Polite pacing and retry.
+#' # (4) Polite pacing and retry.
 #' request_policy(
 #'   throttle = request_throttle(min_interval = 1),
 #'   retry = request_retry(max_tries = 3L)
@@ -163,13 +186,16 @@ request_policy <- function(
   auth = NULL,
   retry = NULL,
   throttle = NULL,
-  max_active = NULL
+  max_active = NULL,
+  carry = character()
 ) {
   request_policy_check_auth(auth)
+  headers <- request_policy_check_headers(headers)
   structure(
     list(
-      headers = request_policy_check_headers(headers),
+      headers = headers,
       auth = auth,
+      carry = request_policy_check_carry(carry, headers),
       retry = request_policy_check_retry(retry),
       throttle = request_policy_check_throttle(throttle),
       max_active = policy_check_max_active(max_active)
@@ -201,6 +227,15 @@ transport_owned_headers <- c(
   "expect"
 )
 
+# RFC 9110 §5.6.2 token: the syntax ssrfr requires of a field name.
+http_token_re <- "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+
+# Check `headers` by the rules ssrfr applies to a request plan
+# (`ssrf_prepare_hop()`, ssrfr R/request.R), so a bad field is an error when
+# the policy is built rather than an unreachable source later. Values are
+# coerced to character; a value with several elements is sent joined by commas
+# (as httr2 sent it), and an empty one is not sent. A `User-Agent` must also
+# pass ssrfr's `user_agent` rule, since it becomes the policy's `user_agent`.
 request_policy_check_headers <- function(headers) {
   if (is.null(headers)) {
     return(NULL)
@@ -210,25 +245,122 @@ request_policy_check_headers <- function(headers) {
     return(NULL)
   }
   nms <- names(headers)
-  if (is.null(nms) || !all(nzchar(nms))) {
+  if (is.null(nms) || anyNA(nms) || !all(nzchar(nms))) {
     request_policy_reject(
       "`headers` must be a named list or character vector of header values."
     )
   }
-  owned <- nms[ascii_lower(nms) %in% transport_owned_headers]
-  if (length(owned)) {
-    request_policy_reject(sprintf(
-      "`headers` may not set `%s`: the transport owns that field.",
-      owned[[1L]]
-    ))
+  headers <- lapply(headers, as.character)
+  for (i in seq_along(headers)) {
+    request_policy_check_header(nms[[i]], headers[[i]])
   }
   headers
 }
 
+request_policy_check_header <- function(name, value) {
+  lower <- ascii_lower(name)
+  if (!grepl(http_token_re, name)) {
+    request_policy_reject(sprintf(
+      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 §5.1).",
+      name
+    ))
+  }
+  if (lower %in% transport_owned_headers) {
+    request_policy_reject(sprintf(
+      "`headers` may not set `%s`: the transport owns that field.",
+      name
+    ))
+  }
+  if (anyNA(value) || any(grepl("[\r\n]", value))) {
+    request_policy_reject(sprintf(
+      "`headers` field `%s` has an NA value or one with a CR or LF.",
+      name
+    ))
+  }
+  if (lower %in% ascii_lower(fetch_metadata_headers())) {
+    request_policy_reject(sprintf(
+      "`headers` may not set `%s`: it is a cloud metadata-service marker.",
+      name
+    ))
+  }
+  if (identical(lower, "user-agent")) {
+    request_policy_check_user_agent(value)
+  }
+  invisible()
+}
+
+# The metadata-service request markers ssrfr refuses in a request plan.
+fetch_metadata_headers <- function() {
+  ssrfr::ssrf_vocabulary("metadata_headers")$header
+}
+
+# ssrfr's `user_agent` rule: one non-empty value of visible characters, spaces
+# and tabs, with no whitespace at either end.
+request_policy_check_user_agent <- function(value) {
+  bytes <- if (length(value) == 1L) as.integer(charToRaw(enc2utf8(value)))
+  n <- length(bytes)
+  ok <- n > 0L &&
+    all(bytes == 0x09L | (bytes >= 0x20L & bytes != 0x7FL)) &&
+    !any(bytes[c(1L, n)] %in% c(0x09L, 0x20L))
+  if (!ok) {
+    request_policy_reject(paste(
+      "A `User-Agent` in `headers` must be one non-empty value with no",
+      "control character and no whitespace at either end."
+    ))
+  }
+  invisible()
+}
+
+# `carry` names fields of `headers` a cross-origin redirect may keep. ssrfr
+# refuses the credential fields and a name the plan does not hold; sitemapr
+# also refuses `User-Agent`, which leaves the plan for the ssrfr policy.
+request_policy_check_carry <- function(carry, headers) {
+  if (is.null(carry) || length(carry) == 0L) {
+    return(character())
+  }
+  if (!is.character(carry) || anyNA(carry)) {
+    request_policy_reject("`carry` must be a character vector of header names.")
+  }
+  lower <- ascii_lower(carry)
+  bad <- carry[lower %in% c(credential_headers, "user-agent")]
+  if (length(bad)) {
+    request_policy_reject(sprintf(
+      "`carry` may not name `%s`: it never crosses an origin.",
+      bad[[1L]]
+    ))
+  }
+  missing <- carry[!lower %in% ascii_lower(names(headers))]
+  if (length(missing)) {
+    request_policy_reject(sprintf(
+      "`carry` names `%s`, which `headers` does not set.",
+      missing[[1L]]
+    ))
+  }
+  unique(carry)
+}
+
 request_policy_check_auth <- function(auth) {
-  if (!is.null(auth) && !inherits(auth, "sitemapr_request_auth")) {
+  if (is.null(auth)) {
+    return(invisible(auth))
+  }
+  if (!inherits(auth, "sitemapr_request_auth")) {
     request_policy_reject(
       "`auth` must be NULL, request_auth_basic(), or request_auth_bearer()."
+    )
+  }
+  fields <- if (identical(auth$scheme, "bearer")) {
+    list(auth$token)
+  } else {
+    list(auth$username, auth$password)
+  }
+  ok <- vapply(
+    fields,
+    function(x) is.character(x) && length(x) == 1L && !is.na(x),
+    logical(1)
+  )
+  if (!all(ok) || grepl("[\r\n]", request_auth_value(auth))) {
+    request_policy_reject(
+      "`auth` credentials must be single strings with no CR or LF."
     )
   }
   invisible(auth)
@@ -690,8 +822,18 @@ fetch_request_plan <- function(policy, url, origin_url = url) {
   if (is.null(headers)) {
     return(list())
   }
-  values <- vapply(headers, function(v) as.character(v)[[1L]], character(1))
-  list(headers = values)
+  values <- vapply(headers, paste, character(1), collapse = ",")
+  values <- values[lengths(headers) > 0L]
+  if (!length(values)) {
+    return(list())
+  }
+  plan <- list(headers = values)
+  sent <- ascii_lower(names(values))
+  carry <- policy$carry[ascii_lower(policy$carry) %in% sent]
+  if (length(carry)) {
+    plan$carry <- carry
+  }
+  plan
 }
 
 # TRUE when a plan carries a credential-bearing header.
@@ -746,7 +888,12 @@ fetch_redirect_target <- function(result, binding, base) {
     ),
     error = function(e) NA_character_
   )
-  if (length(resolved) != 1L || is.na(resolved)) location else resolved
+  target <- resolved
+  if (length(resolved) != 1L || is.na(resolved)) {
+    target <- location
+  }
+  # The URL ssrfr requests: the fragment is never sent.
+  sub("#.*$", "", target)
 }
 
 # Does a redirect step the scheme DOWN from https to http? ssrfr refuses it
@@ -761,9 +908,23 @@ fetch_is_downgrade <- function(from_url, to_url) {
 # Prepare and fetch one hop: the first hop from `url` and the plan, a redirect
 # hop from the previous binding `from`. Under a `retry` policy a transient
 # result prepares the hop again, which resolves and checks the name again,
-# after a bounded wait; retries never count as redirects. Returns the binding
-# (NULL when prepare refused or failed) and the hop's result.
-fetch_chain_hop <- function(url, ssrf, request, from, retry, throttle_state) {
+# after a bounded wait; retries never count as redirects. A retry starts only
+# when at least a second of the chain's `deadline` is left after the wait, and
+# a retried first hop gets only what is left. A redirect hop keeps the chain's
+# ssrfr budget (ssrfr refuses a change), which does not count the failed
+# attempts. Returns the binding (NULL when prepare refused or failed), the
+# hop's result, and the ssrfr policy the chain continues under.
+fetch_chain_hop <- function(
+  url,
+  ssrf,
+  request,
+  from,
+  retry,
+  throttle_state,
+  deadline = NULL,
+  limits = NULL,
+  user_agent = NULL
+) {
   attempt <- 1L
   repeat {
     binding <- if (is.null(from)) {
@@ -779,11 +940,28 @@ fetch_chain_hop <- function(url, ssrf, request, from, retry, throttle_state) {
       binding <- NULL
     }
     if (!retry_wanted(retry, result, attempt)) {
-      return(list(binding = binding, result = result))
+      return(list(binding = binding, result = result, ssrf = ssrf))
     }
-    retry_sleep(retry_delay(retry, result, attempt))
+    delay <- retry_delay(retry, result, attempt)
+    left <- retry_time_left(deadline, delay)
+    if (left < 1) {
+      return(list(binding = binding, result = result, ssrf = ssrf))
+    }
+    retry_sleep(delay)
+    if (is.null(from) && !is.null(limits)) {
+      ssrf <- fetch_ssrf_policy(limits, user_agent, total = floor(left))
+    }
     attempt <- attempt + 1L
   }
+}
+
+# Seconds of the chain's `deadline` left once a retry has waited `delay`; Inf
+# with no deadline.
+retry_time_left <- function(deadline, delay) {
+  if (is.null(deadline)) {
+    return(Inf)
+  }
+  as.numeric(difftime(deadline, Sys.time(), units = "secs")) - delay
 }
 
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
@@ -839,24 +1017,41 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
   )
 }
 
+fetch_abort_body_ceiling <- function(limits, observed) {
+  rlang::abort(
+    sprintf(
+      "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
+      as.numeric(limits$max_bytes)
+    ),
+    class = "sitemapr_body_ceiling",
+    max_bytes = as.numeric(limits$max_bytes),
+    bytes_read = if (is.numeric(observed)) as.numeric(observed) else NA_real_
+  )
+}
+
 # Re-raise an ssrfr failure (SITE-nqjznbyx, Mapping): a body over
-# `max_response_size` as `sitemapr_body_ceiling`, the `timeout` cause as
-# `sitemapr_timeout` (FETCH_TIMEOUT), and every other cause, a header over its
-# limits included, as `sitemapr_transport_error` (FETCH_FAILED).
+# `max_response_size` as `sitemapr_body_ceiling`, a header section over
+# ssrfr's limits (its field count or bytes) as `sitemapr_header_ceiling`, the
+# `timeout` cause as `sitemapr_timeout` (FETCH_TIMEOUT), and every other cause
+# as `sitemapr_transport_error` (FETCH_FAILED, as is the header ceiling).
 fetch_abort_failure <- function(failure, chain, limits) {
   cause <- failure$cause
   detail <- failure$detail
-  too_large <- identical(cause, "response-too-large")
-  if (too_large && !identical(detail$check, "header")) {
-    observed <- detail$observed_bytes
+  if (identical(cause, "response-too-large")) {
+    if (!identical(detail$check, "header")) {
+      fetch_abort_body_ceiling(limits, detail$observed_bytes)
+    }
+    limit <- if (is.character(detail$limit)) detail$limit else NA_character_
     rlang::abort(
       sprintf(
-        "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
-        as.numeric(limits$max_bytes)
+        "The response from %s exceeded the header limit (%s); refused.",
+        chain$url,
+        limit
       ),
-      class = "sitemapr_body_ceiling",
-      max_bytes = as.numeric(limits$max_bytes),
-      bytes_read = if (is.numeric(observed)) as.numeric(observed) else NA_real_
+      class = c("sitemapr_header_ceiling", "sitemapr_transport_error"),
+      url = chain$url,
+      cause = cause,
+      limit = limit
     )
   }
   if (identical(cause, "timeout")) {
@@ -910,8 +1105,16 @@ fetch_chain <- function(
   origin_url = url,
   capture = NULL
 ) {
+  if (!inherits(policy, "sitemapr_request_policy")) {
+    rlang::abort(
+      "`policy` must be a sitemapr_request_policy (see request_policy()).",
+      class = "sitemapr_invalid_request_policy"
+    )
+  }
   start <- Sys.time()
-  ssrf <- fetch_ssrf_policy(limits, fetch_user_agent(policy, user_agent))
+  user_agent <- fetch_user_agent(policy, user_agent)
+  ssrf <- fetch_ssrf_policy(limits, user_agent)
+  deadline <- start + fetch_total_timeout(limits$timeout)
   request <- fetch_request_plan(policy, url, origin_url)
   chain <- list(url = url, current = url, chain = character(0), crossed = FALSE)
   from <- NULL
@@ -923,8 +1126,12 @@ fetch_chain <- function(
       request,
       from,
       policy$retry,
-      throttle_state
+      throttle_state,
+      deadline = deadline,
+      limits = limits,
+      user_agent = user_agent
     )
+    ssrf <- hop$ssrf
     fetch_chain_raise(hop$result, chain, limits)
     res <- hop$result
     next_url <- fetch_redirect_target(res, hop$binding, chain$current)
@@ -936,6 +1143,10 @@ fetch_chain <- function(
       )
     }
     if (is.na(next_url)) {
+      # ssrfr takes at least one byte; a smaller `max_bytes` is checked here.
+      if (length(res$body) > limits$max_bytes) {
+        fetch_abort_body_ceiling(limits, length(res$body))
+      }
       return(list(
         response = res,
         final_url = chain$current,

@@ -61,8 +61,8 @@ Each slice corresponds to a tracer-bullet issue in the issue tracker.
 | Slice | Entry → Exit | Key components |
 |---|---|---|
 | Input normalization | User call → source records | Entrypoint policy, `rurl`, provenance |
-| Discovery | Site root → accepted/rejected candidates | Guess catalog, `httr2`, `sitemap_tree()` |
-| Fetch & classification | Source record → classified byte stream | SSRF guard, `httr2`, byte-level sniffer |
+| Discovery | Site root → accepted/rejected candidates | Guess catalog, `ssrfr`, `sitemap_tree()` |
+| Fetch & classification | Source record → classified byte stream | `ssrfr` (SSRF guard and transport), byte-level sniffer |
 | Parse formats | Byte stream → tidy tibble | XML/text/gzip/tar.gz parsers, `xml2` |
 | Index expansion | `sitemapindex` → expanded children | Recursion, cycle detection, depth/count caps |
 | Schema validation (Layer C) | Parsed doc → schema findings | Bundled XSD profiles, runtime-generated mixed profiles |
@@ -213,7 +213,7 @@ table (ADR-009 §5/§6).
 | Package | Role | Minimum version |
 |---|---|---|
 | `xml2` | XML parsing + XSD validation (libxml2) | TBD in M0 |
-| `httr2` | Fetching, redirects, retry/backoff, throttling, UA | TBD |
+| `ssrfr` | Guarded fetching, one hop at a time (ADR-013); sitemapr keeps redirects, retry/backoff, throttling | ≥ 1.0.0.9001 |
 | `rurl` | URL engine (parsing, normalization, IP detection, PSL) | 1.4.0 |
 | `pslr` | Public suffix list (normally indirect via `rurl`) | ≥ 1.0.2 |
 | `punycoder` | Punycode/IDNA (normally indirect via `rurl`) | ≥ 1.2.0 |
