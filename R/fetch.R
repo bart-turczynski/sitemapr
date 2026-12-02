@@ -296,13 +296,38 @@ fetch_metadata_headers <- function() {
 
 # ssrfr's `user_agent` rule: one non-empty value of visible characters, spaces
 # and tabs, with no whitespace at either end.
-request_policy_check_user_agent <- function(value) {
-  bytes <- if (length(value) == 1L) as.integer(charToRaw(enc2utf8(value)))
+user_agent_ok <- function(value) {
+  if (!is.character(value) || length(value) != 1L || is.na(value)) {
+    return(FALSE)
+  }
+  bytes <- as.integer(charToRaw(enc2utf8(value)))
   n <- length(bytes)
-  ok <- n > 0L &&
+  n > 0L &&
     all(bytes == 0x09L | (bytes >= 0x20L & bytes != 0x7FL)) &&
     !any(bytes[c(1L, n)] %in% c(0x09L, 0x20L))
-  if (!ok) {
+}
+
+# A public entry point's `user_agent` or `page_user_agent`, checked up front
+# by the same rule, so ssrfr never refuses it mid-run, where a batch or a
+# discovery step would read the refusal as an unreachable source.
+check_user_agent_arg <- function(value, arg) {
+  if (!user_agent_ok(value)) {
+    rlang::abort(
+      sprintf(
+        paste(
+          "`%s` must be one non-empty string with no control character and",
+          "no whitespace at either end."
+        ),
+        arg
+      ),
+      class = "sitemapr_bad_input"
+    )
+  }
+  invisible(value)
+}
+
+request_policy_check_user_agent <- function(value) {
+  if (!user_agent_ok(value)) {
     request_policy_reject(paste(
       "A `User-Agent` in `headers` must be one non-empty value with no",
       "control character and no whitespace at either end."
@@ -1132,6 +1157,9 @@ fetch_chain <- function(
       user_agent = user_agent
     )
     ssrf <- hop$ssrf
+    if (!is.null(capture)) {
+      fetch_capture_oversized(capture, hop$result, chain$current)
+    }
     fetch_chain_raise(hop$result, chain, limits)
     res <- hop$result
     next_url <- fetch_redirect_target(res, hop$binding, chain$current)
@@ -1166,6 +1194,28 @@ fetch_chain <- function(
     chain$current <- next_url
     from <- hop$binding
   }
+}
+
+# A terminal hop whose body went over `max_bytes` still arrived: record it in
+# `capture` before the abort, with the status ssrfr observed, as the page loop
+# did before ssrfr.
+fetch_capture_oversized <- function(capture, result, url) {
+  if (!inherits(result, "ssrfr_failure")) {
+    return(invisible())
+  }
+  detail <- result$detail
+  too_large <- identical(result$cause, "response-too-large") &&
+    !identical(detail$check, "header")
+  if (!too_large) {
+    return(invisible())
+  }
+  status <- if (is.numeric(detail$status)) detail$status else NA_integer_
+  capture$hops[[length(capture$hops) + 1L]] <- page_hop_record(
+    url,
+    status,
+    NA_character_
+  )
+  invisible()
 }
 
 # The redirect past sitemapr's budget. A downgrade is refused first, by ssrfr,
@@ -1205,9 +1255,11 @@ fetch_source_input <- function(url, scheme_inferred) {
   list(url = url_str, scheme_inferred = scheme_inferred)
 }
 
-# A connection-level failure of an inferred-https URL starts a new chain on
-# http. Its origin stays the https URL, so the cleartext retry carries no
-# credentials. Any other failure is re-raised.
+# A connection-level failure of an inferred-https URL, or its redirect down to
+# http, starts a new chain on http. Its origin stays the https URL, so the
+# cleartext retry carries no credentials. A header ceiling is re-raised: a
+# response arrived. Any other failure, and any failure of an explicit https
+# URL, is re-raised.
 fetch_connection_failure <- function(
   cnd,
   url_str,
@@ -1217,7 +1269,9 @@ fetch_connection_failure <- function(
   policy = request_policy(),
   throttle_state = NULL
 ) {
-  if (isTRUE(scheme_inferred) && startsWith(ascii_lower(url_str), "https://")) {
+  inferred <- isTRUE(scheme_inferred) &&
+    startsWith(ascii_lower(url_str), "https://")
+  if (inferred && !inherits(cnd, "sitemapr_header_ceiling")) {
     http_url <- sub("^https://", "http://", url_str, ignore.case = TRUE)
     return(fetch_follow(
       url = http_url,
@@ -1248,8 +1302,8 @@ fetch_connection_failure <- function(
 #'   automatically.
 #' @param scheme_inferred Logical; `TRUE` when the scheme was inferred (a bare
 #'   host upgraded to `https://`). Only an inferred-https request may fall back
-#'   to http on a connection failure. Ignored when `url` is a record carrying
-#'   its own `scheme_inferred`.
+#'   to http, on a connection failure or a redirect down to http. Ignored
+#'   when `url` is a record carrying its own `scheme_inferred`.
 #' @param limits Network limits, as from `fetch_limits()`.
 #' @param user_agent User-Agent header string; defaults to
 #'   `default_user_agent()`.
@@ -1299,7 +1353,8 @@ fetch_source <- function(
       throttle_state = throttle_state
     ),
     sitemapr_timeout = fallback,
-    sitemapr_transport_error = fallback
+    sitemapr_transport_error = fallback,
+    sitemapr_scheme_downgrade = fallback
   )
 
   body <- attr(result, "body")

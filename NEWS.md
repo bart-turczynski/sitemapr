@@ -49,7 +49,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.
-* `fetch_limits(timeout =)` now bounds a whole redirect chain, connecting and retries included, rather than each request, rounded up to whole seconds (ADR-013).
+* `fetch_limits(timeout =)` now bounds a whole redirect chain, its connections and first-hop retries, rounded up to whole seconds; see `fetch_limits()` (ADR-013).
 * A response whose header section exceeds 128 fields or 16 KiB is now refused as `sitemapr_header_ceiling`, reported as `FETCH_FAILED`.
 
 ## Per-engine rulesets

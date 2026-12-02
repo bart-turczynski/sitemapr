@@ -1112,6 +1112,78 @@ test_that("scheme_inferred = FALSE does not retry over http", {
   expect_identical(state$schemes, "https")
 })
 
+test_that("an inferred-https header ceiling does not fall back to http", {
+  state <- new.env(parent = emptyenv())
+  state$urls <- character(0)
+  httr2::local_mocked_responses(function(req) {
+    state$urls <- c(state$urls, req$url)
+    fake_failure("response-too-large", check = "header", limit = "x")
+  })
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", scheme_inferred = TRUE),
+    class = "sitemapr_header_ceiling"
+  )
+  expect_identical(state$urls, "https://example.com/sitemap.xml")
+})
+
+test_that("an inferred https that redirects to http starts again on http", {
+  state <- new.env(parent = emptyenv())
+  state$reqs <- list()
+  httr2::local_mocked_responses(function(req) {
+    state$reqs[[length(state$reqs) + 1L]] <- req
+    if (startsWith(req$url, "https://")) {
+      return(mock_redirect(req$url, "http://example.com/sitemap.xml"))
+    }
+    mock_ok(url = req$url)
+  })
+  policy <- request_policy(auth = request_auth_bearer("t"))
+  meta <- fetch_source(
+    "https://example.com/sitemap.xml",
+    scheme_inferred = TRUE,
+    policy = policy
+  )
+  expect_identical(meta$status, 200L)
+  expect_identical(meta$final_url, "http://example.com/sitemap.xml")
+  expect_length(state$reqs, 2L)
+  # The new chain on http carries no credentials.
+  expect_null(state$reqs[[2L]]$headers[["Authorization"]])
+
+  # An explicit https URL still refuses the downgrade.
+  expect_error(
+    fetch_source("https://example.com/sitemap.xml", policy = policy),
+    class = "sitemapr_scheme_downgrade"
+  )
+})
+
+test_that("a malformed user_agent is refused up front, with a class", {
+  for (ua in list("MyBot/1.0 ", "", NA_character_, c("a", "b"), "a\nb")) {
+    expect_error(
+      read_sitemap("https://example.com/s.xml", user_agent = ua),
+      class = "sitemapr_bad_input"
+    )
+  }
+  expect_error(
+    sitemap_tree("https://example.com", user_agent = " bot"),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    probe_url("https://example.com/s.xml", user_agent = ""),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    audit_sitemap("https://example.com/s.xml", user_agent = "bot\t"),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    validate_sitemap("https://example.com/s.xml", page_user_agent = "bot "),
+    class = "sitemapr_bad_input"
+  )
+  expect_error(
+    validate_sitemaps("https://example.com/s.xml", user_agent = ""),
+    class = "sitemapr_bad_input"
+  )
+})
+
 test_that("an empty headers list normalizes to NULL", {
   # Distinct from NULL: an empty container is accepted and carries nothing,
   # rather than tripping the named-list validation below it.

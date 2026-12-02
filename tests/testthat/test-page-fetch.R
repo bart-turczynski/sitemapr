@@ -100,6 +100,28 @@ test_that("a terminal 3xx with no Location classifies as http_status", {
 
 # ---- hops captured as an ordered redirect chain ------------------------------
 
+test_that("a terminal body over max_bytes keeps its hop in the chain", {
+  httr2::local_mocked_responses(list(
+    page_mock_redirect("https://example.com/0", "https://example.com/1"),
+    page_mock_ok(
+      url = "https://example.com/1",
+      body = as.raw(rep(0x41, 64L))
+    )
+  ))
+  art <- page_fetch(
+    "https://example.com/0",
+    limits = fetch_limits(max_bytes = 16L)
+  )
+  expect_identical(art$outcome, "incomplete")
+  expect_length(art$hops, 2L)
+  expect_identical(
+    vapply(art$hops, `[[`, character(1), "url"),
+    c("https://example.com/0", "https://example.com/1")
+  )
+  expect_identical(art$hops[[2L]]$status, 200L)
+  expect_true(is.na(art$hops[[2L]]$location))
+})
+
 test_that("hops are captured as an ordered chain, not a counter", {
   httr2::local_mocked_responses(list(
     page_mock_redirect("https://example.com/0", "https://example.com/1"),

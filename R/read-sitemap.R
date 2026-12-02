@@ -338,6 +338,7 @@ read_sitemap <- function(
   policy = request_policy(),
   max_active = NULL
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
   policy <- policy_set_max_active(policy, max_active)
   sources <- sitemap_public_source_records(x)
   if (is.null(index_limits)) {
@@ -378,6 +379,7 @@ read_sitemaps <- function(
   policy = request_policy(),
   max_active = NULL
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
   read_sitemap(
     x,
     user_agent = user_agent,

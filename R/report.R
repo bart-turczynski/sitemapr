@@ -1460,6 +1460,7 @@ report_sitemap <- function(
   index_limits = NULL,
   policy = request_policy()
 ) {
+  check_user_agent_arg(user_agent, "user_agent")
   mode <- match.arg(mode)
   x <- report_source_input(x)
   index_limits <- resolve_index_limits(index_limits)
