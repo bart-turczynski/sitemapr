@@ -29,7 +29,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and a non-default `robots_user_agent` is an error.
 * A matcher backend `robotstxtr` reports as unavailable yields `ROBOTS_INDETERMINATE` for every URL rather than a guessed allow.
 * `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr` >= 0.3.0.
-* `robots_context()`, and `robots_user_agent` when the robots check runs, take `"*"` or an RFC 9309 identifier, so a `User-Agent` string such as `"Googlebot/2.1"` is an error, and `"*"` keeps reading the `*` group under robotstxtr's stricter token check.
+* `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.
 * `inspect_pages` opts into budgeted, deterministically sampled page inspection of transport outcome, canonical, `noindex` signals, and hreflang reciprocity, under eleven `page`-layer codes.
 * `page_mode`, `page_sample`, `page_budget`, and `page_user_agent` control page inspection, which always fetches sequentially (ADR-008).
 * Both checks default to `FALSE`, and with them off the result is identical to a call without them.
