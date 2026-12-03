@@ -78,7 +78,7 @@ test_that("robots_context rejects a malformed axis", {
   )
 })
 
-test_that("a product token must be \"*\" or an RFC 9309 product token", {
+test_that("a product token must be \"*\" or an RFC 9309 identifier", {
   for (token in c("Googlebot/2.1", "Mozilla/5.0 (compatible)", "bot1", "*x")) {
     expect_error(
       robots_context(product_token = token),

@@ -34,29 +34,36 @@ check_robots_axis <- function(value, arg) {
 }
 
 # A product token is `"*"` (the catch-all group) or an RFC 9309 §2.2.1
-# product token: one or more ASCII letters, `_` or `-`. robotstxtr's v1
-# facades refuse anything else on the google and rfc9309 backends (robotstxtr
+# identifier: one or more ASCII letters, `_` or `-`. robotstxtr's v1 facades
+# refuse any other value on the google and rfc9309 backends (robotstxtr
 # ad577b8) and report each row `input_invalid`, so a token such as
-# `"Googlebot/2.1"` or a full HTTP User-Agent fails here, naming the argument.
+# `"Googlebot/2.1"` or a full HTTP User-Agent fails here. The message names
+# both spellings, since `robots_user_agent` reaches this as `product_token`.
 check_robots_product_token <- function(value) {
-  if (!identical(value, "*") && !grepl("^[A-Za-z_-]+$", value)) {
+  if (
+    !identical(value, "*") && !grepl("^[A-Za-z_-]+$", value, useBytes = TRUE)
+  ) {
     robots_context_reject(paste(
-      "`product_token` must be \"*\" or an RFC 9309 product token: ASCII",
-      "letters, `_` and `-` only, such as \"Googlebot\". It is the robots.txt",
-      "group to match, not an HTTP User-Agent string."
+      "The robots product token (`product_token`, or `robots_user_agent`)",
+      "must be \"*\" or an RFC 9309 identifier: ASCII letters, `_` and `-`",
+      "only, such as \"Googlebot\". It is the robots.txt group to match, not",
+      "an HTTP User-Agent string."
     ))
   }
   value
 }
 
 # The token sitemapr passes to robotstxtr's v1 facades for `product_token`.
-# Those facades take only an RFC 9309 product token, and `"*"` is not one
-# (robotstxtr ad577b8). sitemapr's `"*"` means the catch-all group: what a
-# crawler that no group names reads. So it is passed as a valid token that no
-# real group names, which the google and rfc9309 matchers read as
-# `User-agent: *` (a file's value is cut to its token and compared whole). The
-# bounded bing and yandex backends refuse `"*"` at construction already
-# (check_robots_matcher_profile()), so they never reach this.
+# Those facades take only an RFC 9309 identifier, not `"*"` (robotstxtr
+# ad577b8). sitemapr's `"*"` means the catch-all group: what a crawler that no
+# group names reads. So it is passed as a valid identifier meant for no real
+# group, which the google and rfc9309 matchers read as `User-agent: *` (a
+# file's value is cut to its token and compared whole, ignoring case). The
+# identifier is reserved: a file naming it (say `User-agent:
+# sitemapr-catch-all`) would decide the `"*"` context, and the help page says
+# so. No identifier avoids that; only an explicit catch-all mode in robotstxtr
+# would. The bounded bing and yandex backends refuse `"*"` at construction
+# already (check_robots_matcher_profile()), so they never reach this.
 robots_catch_all_token <- "sitemapr-catch-all"
 
 robots_engine_product_token <- function(product_token) {
@@ -119,9 +126,11 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' - `product_token` — the robots.txt group used for **matching**: `"*"` for
 #'   the catch-all group, or a crawler token such as `"Googlebot"`. This is not
 #'   the HTTP request user-agent sitemapr fetches with. A token other than
-#'   `"*"` must be an RFC 9309 product token (ASCII letters, `_` and `-`), so
+#'   `"*"` must be an RFC 9309 identifier (ASCII letters, `_` and `-`), so
 #'   `"Googlebot/2.1"` or a full `User-Agent` string is an error. `"*"` is
-#'   evaluated as a crawler that no group names, which reads the `*` group.
+#'   evaluated as a crawler that no group names, which reads the `*` group: it
+#'   is sent to `robotstxtr` as the reserved identifier `"sitemapr-catch-all"`,
+#'   so a robots.txt group that names that identifier would decide it.
 #' - `policy_ruleset` — whose HTTP-status → policy semantics govern (what a
 #'   404, a 403 or a 5xx robots.txt *means*).
 #' - `matcher_backend` — which matcher decides a rule against a URL.
@@ -145,7 +154,7 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' accepted.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
-#'   default, the catch-all group) or an RFC 9309 product token.
+#'   default, the catch-all group) or an RFC 9309 identifier.
 #' @param policy_ruleset The robots status-policy ruleset; defaults to
 #'   `"google"`, the historical behavior of `validate_sitemap()`.
 #' @param matcher_backend The robots matcher backend; defaults to `"google"`.

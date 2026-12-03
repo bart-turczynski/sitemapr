@@ -12,7 +12,7 @@ robots_context(
 }
 \arguments{
 \item{product_token}{The robots.txt group to match against: \code{"*"} (the
-default, the catch-all group) or an RFC 9309 product token.}
+default, the catch-all group) or an RFC 9309 identifier.}
 
 \item{policy_ruleset}{The robots status-policy ruleset; defaults to
 \code{"google"}, the historical behavior of \code{validate_sitemap()}.}
@@ -35,9 +35,11 @@ not imply a Bing \emph{robots} policy — the two are chosen independently.
 \item \code{product_token} — the robots.txt group used for \strong{matching}: \code{"*"} for
 the catch-all group, or a crawler token such as \code{"Googlebot"}. This is not
 the HTTP request user-agent sitemapr fetches with. A token other than
-\code{"*"} must be an RFC 9309 product token (ASCII letters, \verb{_} and \code{-}), so
+\code{"*"} must be an RFC 9309 identifier (ASCII letters, \verb{_} and \code{-}), so
 \code{"Googlebot/2.1"} or a full \code{User-Agent} string is an error. \code{"*"} is
-evaluated as a crawler that no group names, which reads the \code{*} group.
+evaluated as a crawler that no group names, which reads the \code{*} group: it
+is sent to \code{robotstxtr} as the reserved identifier \code{"sitemapr-catch-all"},
+so a robots.txt group that names that identifier would decide it.
 \item \code{policy_ruleset} — whose HTTP-status → policy semantics govern (what a
 404, a 403 or a 5xx robots.txt \emph{means}).
 \item \code{matcher_backend} — which matcher decides a rule against a URL.
