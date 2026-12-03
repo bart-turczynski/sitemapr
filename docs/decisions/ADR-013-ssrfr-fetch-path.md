@@ -48,7 +48,7 @@ recorded here.
 
 A scout of the work (2026-11-17) found one difference the questions had not
 covered. ssrfr cannot restore credentials on a redirect hop that returns to the
-first origin, while sitemapr does today (SITE-vquagswr). The owner accepted
+first origin, while sitemapr did before the switch (SITE-vquagswr). The owner accepted
 ssrfr's rule on 2026-11-19 (§6).
 
 This ADR records decisions. SITE-xxfycdgc built §1, §2, §4, §5 and §6 and
@@ -104,9 +104,11 @@ http, since a response did arrive (`fetch_connection_failure()`).
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): a downgrade refusal is reported as refused.
 `sitemapr_scheme_downgrade` inherits from `sitemapr_ssrf_blocked`
-(`fetch_abort_refusal()`), so `probe_remote()` (`R/probe.R`), discovery
-(`R/discovery.R`) and seed (`R/seed.R`) catch it as a block, and page
-inspection maps it to `safety_refused`.
+(`fetch_abort_refusal()`), so discovery (`R/discovery.R`) and seed
+(`R/seed.R`) file it with reason `blocked`, and page inspection maps it to
+`safety_refused`. `probe_remote()` (`R/probe.R`) no longer aborts on it: it
+catches it with the other fetch failures and returns a `fetch_error` record,
+which does not tell a block apart from them.
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): the followed redirect statuses are the Fetch
 Standard's, 301, 302, 303, 307 and 308, with exactly one `Location` field
@@ -153,13 +155,13 @@ sitemapr adopts robotstxtr's safety model (owner, 2026-11-15):
 Unlike robotstxtr, sitemapr removes `ssrf_guard` outright rather than
 deprecating it (§2).
 
-**The strict default refuses downgrades sitemapr follows today.** Today only
-the page path refuses an https to http redirect (`page_hop_is_downgrade()` in
-`R/fetch.R`). `fetch_follow()`, which fetches sitemap documents, index
-children, `probe_url()`, discovery candidates and the discovery robots.txt,
-follows it, and so does the batch path, `fetch_batch_follow()`. Under ssrfr's
-default (`allow_downgrade` false, ssrfr-v1.md §5.3) those redirects are
-refused. SITE-xxfycdgc's NEWS line says that under the default, an https
+**The strict default refuses downgrades sitemapr followed before the
+switch.** Before SITE-xxfycdgc only the page path refused an https to http
+redirect (`page_hop_is_downgrade()` in `R/fetch.R`). `fetch_follow()`, which
+fetches sitemap documents, index children, `probe_url()`, discovery candidates
+and the discovery robots.txt, followed it, and so did the batch path,
+`fetch_batch_follow()`. Under ssrfr's default (`allow_downgrade` false,
+ssrfr-v1.md §5.3) those redirects are now refused. SITE-xxfycdgc's NEWS line says that under the default, an https
 sitemap that redirects to http is now refused; SITE-oxymkxdw's says that
 `safety_level = "crawler"` follows it.
 
@@ -293,14 +295,17 @@ Closed 2026-12-02 (SITE-xxfycdgc, !130):
   credentials sets `credentials_dropped = TRUE` and adds one sentence: the
   request policy's credentials were not sent with it, since a chain that leaves
   its first origin drops them for good. The message does not say that this
-  caused the failure, and a 401 or 407 on the first origin says nothing about
-  credentials (`fetch_http_error_message()`, `fetch_terminal_record()`).
+  caused the failure. A 401 or 407 from a chain that never left its first
+  origin says nothing about credentials; one that ends back on the first origin
+  after leaving it still sets `credentials_dropped`, since the plan stayed
+  stripped (`fetch_http_error_message()`, `fetch_terminal_record()`).
 - `carry` is offered as `request_policy(carry =)`: header names from `headers`
   that a cross-origin hop may keep, passed to ssrfr's plan `carry`. It refuses
   `Authorization`, `Cookie` and `Proxy-Authorization`, which never cross an
   origin, `User-Agent`, which goes to ssrfr's policy rather than the plan, and
   a name `headers` does not set (`request_policy_check_carry()`).
-- The cross-chain rules below apply to the inferred-https retry: when an
+- The cross-chain rules above ("What stands") apply to the inferred-https
+  retry: when an
   inferred-https bare host fails at the connection level or redirects to
   http, sitemapr starts a new chain at the http form of the URL it was given,
   with the https URL as its origin, so that chain carries no credentials. An
@@ -380,8 +385,8 @@ discarded and the outcome is `incomplete`.
 
 - Corporate-proxy-only and broken-certificate sites cannot be fetched.
 - Under the default, an https sitemap, index child, probe or discovery fetch
-  that redirects to http is refused; today it is followed. `"crawler"` follows
-  it.
+  that redirects to http is refused; before the switch it was followed.
+  `"crawler"` will follow it (SITE-oxymkxdw).
 - Index expansion is sequential until ssrfr has concurrency.
 - A login flow that leaves the first origin and returns loses its auth.
 - Caller-supplied headers such as `X-Api-Key` no longer reach another origin
