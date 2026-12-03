@@ -203,7 +203,7 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
   decisions <- tryCatch(
     robotstxtr::robots_evaluate_url_v1(
       testable,
-      robots_product_token = context$product_token,
+      robots_product_token = robots_engine_product_token(context$product_token),
       robots_policy_ruleset = context$policy_ruleset,
       matcher_backend = context$matcher_backend
     ),

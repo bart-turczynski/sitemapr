@@ -78,6 +78,47 @@ test_that("robots_context rejects a malformed axis", {
   )
 })
 
+test_that("a product token must be \"*\" or an RFC 9309 product token", {
+  for (token in c("Googlebot/2.1", "Mozilla/5.0 (compatible)", "bot1", "*x")) {
+    expect_error(
+      robots_context(product_token = token),
+      class = "sitemapr_invalid_robots_context"
+    )
+  }
+  expect_identical(robots_context(product_token = "*")$product_token, "*")
+  expect_identical(
+    robots_context(product_token = "AdsBot-Google")$product_token,
+    "AdsBot-Google"
+  )
+})
+
+test_that("\"*\" reaches robotstxtr as a valid token no group names", {
+  # robotstxtr's v1 facades refuse "*" as a product token (robotstxtr
+  # ad577b8), so the catch-all is passed as a stand-in token that matches the
+  # grammar; any other token goes through unchanged.
+  expect_match(robots_catch_all_token, "^[A-Za-z_-]+$")
+  expect_identical(robots_engine_product_token("*"), robots_catch_all_token)
+  expect_identical(robots_engine_product_token("Googlebot"), "Googlebot")
+})
+
+test_that("the default context reads the * group, not a named one", {
+  skip_if_not_installed("robotstxtr")
+  mock <- function(req) {
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      body = charToRaw(paste0(
+        "User-agent: *\nDisallow: /private\n\n",
+        "User-agent: Googlebot\nDisallow: /g\n"
+      ))
+    )
+  }
+  locs <- c("https://groups.example/private/x", "https://groups.example/g")
+  facts <- httr2::with_mocked_responses(mock, robots_evaluate_facts(locs))
+  expect_identical(robots_decision_for(facts, locs[[1L]]), "disallow")
+  expect_identical(robots_decision_for(facts, locs[[2L]]), "allow")
+})
+
 test_that("robots_context rejects an axis the sibling does not publish", {
   skip_if_not_installed("robotstxtr")
   expect_error(
