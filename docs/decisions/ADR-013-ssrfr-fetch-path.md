@@ -51,9 +51,10 @@ covered. ssrfr cannot restore credentials on a redirect hop that returns to the
 first origin, while sitemapr does today (SITE-vquagswr). The owner accepted
 ssrfr's rule on 2026-11-19 (§6).
 
-This ADR records decisions. None of it is built yet: SITE-xxfycdgc and
-SITE-oxymkxdw implement it, and until they land ADR-003 describes the shipped
-code.
+This ADR records decisions. SITE-xxfycdgc built §1, §2, §4, §5 and §6 and
+merged on 2026-12-02 (!130, merge 62a947b); the items it left open are closed
+below with dated notes. SITE-oxymkxdw builds §3, and until it lands sitemapr has
+no `safety_level` or `fetch_allow_ranges`.
 
 ---
 
@@ -90,19 +91,28 @@ failure as `sitemapr_body_ceiling`, and the `timeout` cause as
 (`R/validate-sitemap.R`) turns `sitemapr_body_ceiling` into
 `FETCH_BODY_CEILING_EXCEEDED` and `sitemapr_timeout` into `FETCH_TIMEOUT`.
 
-Open, for SITE-xxfycdgc: the class for the other transport causes. Today every
-connection-level failure raises `sitemapr_timeout` (`R/fetch.R`), so it reports
-`FETCH_TIMEOUT`. The mapping gives those causes `FETCH_FAILED` and suggests a
-`sitemapr_transport_error` class. A new class changes their code from
-`FETCH_TIMEOUT` to `FETCH_FAILED`; if chosen, that change and the
-`fetch_failure_code()` edit go into Consequences and NEWS.
+Closed 2026-12-02 (SITE-xxfycdgc, !130): the other transport causes. Before the switch every
+connection-level failure raised `sitemapr_timeout`, so it reported
+`FETCH_TIMEOUT`. Now only ssrfr's `timeout` cause does; every other cause
+raises `sitemapr_transport_error` (`fetch_abort_failure()` in `R/fetch.R`),
+which `fetch_failure_code()` (`R/validate-sitemap.R`) reports as
+`FETCH_FAILED`, and page inspection as `transport_fail`. A header section over
+ssrfr's limits (its field count or bytes) raises `sitemapr_header_ceiling`, a
+subclass of `sitemapr_transport_error`, so it is `FETCH_FAILED` too; unlike
+the other transport causes, it does not start the inferred-https retry on
+http, since a response did arrive (`fetch_connection_failure()`).
 
-SITE-xxfycdgc must also make sitemapr's handlers report a downgrade refusal as
-refused, by catching `sitemapr_scheme_downgrade` or by making it inherit from
-`sitemapr_ssrf_blocked`. Today `probe_remote()` (`R/probe.R`) does not catch
-it, so `probe_url()` would abort under `"strict"`, and discovery
-(`R/discovery.R`) and seed (`R/seed.R`) would file it as `unreachable`, not
-`blocked`.
+Closed 2026-12-02 (SITE-xxfycdgc, !130): a downgrade refusal is reported as refused.
+`sitemapr_scheme_downgrade` inherits from `sitemapr_ssrf_blocked`
+(`fetch_abort_refusal()`), so `probe_remote()` (`R/probe.R`), discovery
+(`R/discovery.R`) and seed (`R/seed.R`) catch it as a block, and page
+inspection maps it to `safety_refused`.
+
+Closed 2026-12-02 (SITE-xxfycdgc, !130): the followed redirect statuses are the Fetch
+Standard's, 301, 302, 303, 307 and 308, with exactly one `Location` field
+(`fetch_followed_statuses`, `fetch_redirect_target()`). 300, 304 and 305 are no
+longer followed: like a 3xx without `Location`, they end the chain as a
+terminal non-2xx response.
 
 ### 2. Removed before the first release
 
@@ -192,9 +202,24 @@ value is mapped as `max(1, ceiling(timeout))`. That is a spec mapping, not an
 owner answer (SSRF-riozjtgw, N1). Today `check_limit()` in `R/fetch-config.R`
 accepts 0 and fractions.
 
-Open, for SITE-xxfycdgc: the connection timeout. ssrfr's `connect_timeout`
-defaults to 3 s per connection attempt (ssrfr-v1.md §5.3), while today's 30 s
-is per request (ADR-003 §3). Whether to keep ssrfr's default is undecided.
+Closed 2026-12-02 (SITE-xxfycdgc, !130): the connection timeout. ssrfr's `connect_timeout`
+defaults to 3 s per connection attempt (ssrfr-v1.md §5.3); sitemapr does not
+keep that default. It passes the chain's whole-second budget as both
+`connect_timeout` and `total_timeout` (`fetch_ssrf_policy()`), so one
+connection attempt is bounded only by the chain, as httr2's request timeout
+bounded it before the switch.
+
+Closed 2026-12-02 (SITE-xxfycdgc, !130): retries under `request_retry()`. A transient
+result prepares the hop again, so ssrfr resolves and checks the name afresh,
+and a retry never counts as a redirect (`fetch_chain_hop()`). A retry starts
+only when at least one second of sitemapr's chain deadline is left after the
+wait. A retried first hop gets a new ssrfr policy holding only what is left of
+the deadline. A retried redirect hop cannot: ssrfr fixes `total_timeout` and
+`max_redirects` at the first hop and refuses a change (ssrfr-v1.md §2.5,
+ratified in SSRF-pipbsrtr), and that budget bounds one pass down the chain
+without counting the attempts the caller discarded. So a redirect hop's retries
+are bounded by ssrfr's fixed chain budget, with sitemapr's deadline deciding
+only whether a retry starts.
 
 ### 5. Sequential fetching under `max_active` for the first release
 
@@ -228,7 +253,7 @@ NEWS states the rule, and auth failures are reported clearly, without claiming
 that credential removal caused every one (owner, 2026-11-19).
 
 `tests/testthat/test-redirect-credentials.R` ("a chain that returns to the
-first origin carries them again") pins the restore, and SITE-xxfycdgc rewrites
+first origin carries them again") pinned the restore, and SITE-xxfycdgc rewrote
 it to pin the new rule. The cross-chain tests in `test-chain-credentials.R`
 stay, since that rule stands (below). The credential tests for `tls` in
 `test-redirect-credentials.R` ("credential curl options in tls are dropped on a
@@ -240,12 +265,18 @@ cross-origin hop") go with `tls`. `prepare` hooks, spies among them, appear in
 `test-validate-sitemap.R`, and go with `prepare`. sitemapr's `ssrf_guard`
 appears in `test-fetch.R`, `test-redirect-credentials.R`,
 `test-page-inspect.R`, `test-concurrency-contract.R` and `helper-security.R`.
-Whether a fake-ssrfr recorder replaces the propagation spies is open, for
-SITE-xxfycdgc: the parent names the fake-ssrfr pattern (robotstxtr 7d02e1c
-`helper-fake-ssrfr.R`) but not that use. CI installs the pinned ssrfr
-revision, and at least one test runs real redirects and the credential rule
-through it, not only through a fake ssrfr (owner, 2026-11-19, from the Codex
-consult; SITE-xxfycdgc).
+CI installs the pinned ssrfr revision, and at least one test runs real
+redirects and the credential rule through it, not only through a fake ssrfr
+(owner, 2026-11-19, from the Codex consult; SITE-xxfycdgc).
+
+Closed 2026-12-02 (SITE-xxfycdgc, !130): the propagation spies. A policy spy over the
+fake ssrfr replaces them: `spy_policy()` marks a request policy with one
+header, and `local_policy_spy()` records the URL of every hop whose request
+plan carries it (`tests/testthat/helper-fake-ssrfr.R`). The real-ssrfr tests
+are `tests/testthat/test-ssrfr-loopback.R`; "credentials cross no origin and
+are not restored (real ssrfr)" runs the no-restore rule through the pinned
+ssrfr. `test-redirect-credentials.R` now pins that rule ("a chain that returns
+to the first origin does not get them back").
 
 **What stands.** ssrfr governs one chain. ADR-003 §2's rules across chains
 stand: each read, audit, tree or discovery source pins the request policy to
@@ -254,12 +285,27 @@ inferred-https URL carries no credentials; and an inspected page is pinned to
 the advertising entry URL on its origin. Changing them needs a new owner
 decision.
 
-Open, for SITE-xxfycdgc:
+Closed 2026-12-02 (SITE-xxfycdgc, !130):
 
-- How an auth failure is reported: which condition or finding, and what it
-  says.
-- `carry` for non-secret headers. The shared spec proposes offering it
-  (SITE-nqjznbyx); that is not decided.
+- An auth failure is reported as any other non-2xx terminal status: a
+  `sitemapr_http_error` warning, and the record keeps the status. A 401 or 407
+  at the end of a chain that left its first origin while its plan carried
+  credentials sets `credentials_dropped = TRUE` and adds one sentence: the
+  request policy's credentials were not sent with it, since a chain that leaves
+  its first origin drops them for good. The message does not say that this
+  caused the failure, and a 401 or 407 on the first origin says nothing about
+  credentials (`fetch_http_error_message()`, `fetch_terminal_record()`).
+- `carry` is offered as `request_policy(carry =)`: header names from `headers`
+  that a cross-origin hop may keep, passed to ssrfr's plan `carry`. It refuses
+  `Authorization`, `Cookie` and `Proxy-Authorization`, which never cross an
+  origin, `User-Agent`, which goes to ssrfr's policy rather than the plan, and
+  a name `headers` does not set (`request_policy_check_carry()`).
+- The cross-chain rules below apply to the inferred-https retry: when an
+  inferred-https bare host fails at the connection level or redirects to
+  http, sitemapr starts a new chain at the http form of the URL it was given,
+  with the https URL as its origin, so that chain carries no credentials. An
+  https URL the caller gave explicitly still refuses the downgrade
+  (`fetch_connection_failure()`).
 
 ### 7. ADR-011's revisit condition is answered: the robots layer stays strict
 
@@ -282,7 +328,8 @@ robotstxtr is open (§3).
 
 ## What ADR-003 keeps
 
-ADR-003 §1-4 are superseded in part, once SITE-xxfycdgc lands:
+ADR-003 §1-4 are superseded in part since SITE-xxfycdgc landed (2026-12-02,
+!130):
 
 - **§1.** The guard is ssrfr's. It resolves exactly once per hop and connects
   only to a validated address (ssrfr-v1.md INV-5), so the deferral of DNS
@@ -307,9 +354,15 @@ SSRF-pnzhhlve, ssrfr ff6a6f3, inside the pinned 4398c5c). So the page path can
 keep that stop-at-cap behavior with `truncate_body = TRUE` and
 `max_response_size = page_body_cap`.
 
-Open, for SITE-xxfycdgc: a non-2xx page body over the cap, which
-`truncate_body` does not cover, and the choice between `truncate_body` and the
-fit study's read-then-truncate under the 500 MB ceiling (SSRF-riozjtgw, N3).
+Closed 2026-12-02 (SITE-xxfycdgc, !130): the page path does not use `truncate_body`. It
+reads the whole body under the 500 MB per-resource ceiling, then keeps the
+first `page_body_cap` bytes and marks the artifact `truncated`
+(`page_fetch_terminal()` in `R/fetch.R`), the fit study's read-then-truncate
+(SSRF-riozjtgw, N3). The rule is the same for every status: a non-2xx page body
+over the cap is cut and marked `truncated` too, and its outcome stays
+`http_status`; only a truncated 2xx becomes `partial`
+(`page_outcome_for_status()`). A body of any status over the 500 MB ceiling is
+discarded and the outcome is `incomplete`.
 
 ---
 
