@@ -11,17 +11,30 @@
 # ID with the reason it is permitted (SITE-epezowxs, deciding SEOR-feqgnbwt
 # route (a)).
 #
-# Each row's reason cites its CVE's section in seor's
+# Most reasons cite the CVE's section in seor's
 # design/oss-index-advisories.md, which holds the libcurl facts shared across
 # the fleet (weakness, affected range, prerequisites, why R's curl can or cannot
-# reach it), and argues only sitemapr's own route to curl: every fetch goes
-# through ssrfr's ssrf_fetch() (R/fetch.R, ADR-013), which builds each
-# transfer from its own fixed option list (ssrfr R/transport.R) and takes no
-# curl option from its caller.
+# reach it); the others cite curl.se. Each argues only sitemapr's own route to
+# curl: every fetch goes through ssrfr's ssrf_fetch() (R/fetch.R, ADR-013),
+# which builds each transfer from its own fixed option list (ssrfr
+# R/transport.R) and takes no curl option from its caller.
 #
-# Sonatype reports CVE-2026-87863 on curl 8.2.0 but not on 8.1.0, so a
-# credentialed audit of a library still on curl 8.1.0 fails rule B on that
-# row (SEOR-evkkeznp); T2 installs current CRAN curl.
+# WHICH curl. The audit reads the installed curl, and that differs by place:
+# CI's `security-audit` job installs from the dated CRAN snapshot its image
+# froze (fleet-ci's pin), which lags CRAN, and a developer's library may hold
+# CRAN's current release. Sonatype reports by version, so the two can get
+# different advisories. Measured 2026-12-13 (SITE-ttfaegim):
+#
+#     curl 8.1.0 (CI's snapshot, 2026-10-28)   7 advisories
+#     curl 8.2.0                               those and CVE-2026-87863
+#     curl 8.3.0 (CRAN's current release)      those and CVE-2026-125700
+#
+# A row for an advisory that starts at a later curl carries `reported_from`,
+# the first version of its package Sonatype reports it on. Below that version
+# the row does not apply: oss_index_rows_at() leaves it out before rules A and
+# B run, so it is not stale there, and it excuses nothing there either. From
+# that version on it is an ordinary row, and stale once it is not reported.
+# Set it only from a measurement on both sides of the boundary.
 #
 # Three rules keep the list honest. test-security.R enforces them. Each matches
 # a row to a reported advisory on the pair (`package`, `id`), never on the id
@@ -46,7 +59,7 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-18924",
     package = "curl",
-    version_seen = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-18924.",
@@ -60,7 +73,7 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-3783",
     package = "curl",
-    version_seen = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-3783.",
@@ -76,7 +89,7 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-86410",
     package = "curl",
-    version_seen = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86410.",
@@ -89,7 +102,7 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87865",
     package = "curl",
-    version_seen = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87865.",
@@ -103,7 +116,7 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-86414",
     package = "curl",
-    version_seen = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86414.",
@@ -118,7 +131,7 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87864",
     package = "curl",
-    version_seen = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87864.",
@@ -132,7 +145,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87863",
     package = "curl",
-    version_seen = "8.2.0",
+    reported_from = "8.2.0",
+    version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87863.",
@@ -141,6 +155,40 @@ oss_index_allowlist <- list(
       "lists hsts and hsts_ctrl among the options it never sets",
       "(never_set_options, R/transport.R); request_policy() has no field",
       "that reaches curl. Re-check ssrfr's never-set list before renewing",
+      "this row."
+    )
+  ),
+  list(
+    id = "CVE-2026-111482",
+    package = "curl",
+    version_seen = "8.3.0",
+    review = as.Date("2027-03-01"),
+    reason = paste(
+      "libcurl facts: https://curl.se/docs/CVE-2026-111482.html. A prefix",
+      "match in the known hosts file picks the wrong SSH host-key type; it",
+      "concerns only SFTP and SCP transfers with libssh2. sitemapr fetches",
+      "only through ssrfr, which restricts every transfer to http and https",
+      "(protocols_str, R/transport.R) and refuses any other scheme before",
+      "connecting, and sitemapr sets no curl option, so no SSH one. Re-check",
+      "that ssrfr still refuses every non-http(s) scheme before renewing",
+      "this row."
+    )
+  ),
+  list(
+    id = "CVE-2026-125700",
+    package = "curl",
+    reported_from = "8.3.0",
+    version_seen = "8.3.0",
+    review = as.Date("2027-03-01"),
+    reason = paste(
+      "libcurl facts: https://curl.se/docs/CVE-2026-125700.html. The",
+      "use-after-free needs a mail sent over SMTP or IMAP with",
+      "CURLOPT_MIMEPOST and then curl_easy_duphandle(). sitemapr sends no",
+      "mail: it fetches only through ssrfr, which restricts every transfer",
+      "to http and https (R/transport.R) and makes a new handle for each",
+      "attempt (dep_curl_transfer(), R/dependencies.R). R curl 8.3.0's",
+      "sources call neither the MIME API nor curl_easy_duphandle(). Re-check",
+      "those two ssrfr files, and curl's src/ for duphandle, before renewing",
       "this row."
     )
   )
@@ -154,6 +202,10 @@ oss_index_allowlist_fields <- c(
   "review",
   "reason"
 )
+
+# The field a row may also carry: the first version of `package` the advisory
+# is reported on (the header, "WHICH curl").
+oss_index_allowlist_optional <- "reported_from"
 
 # A well-formed allow-list row for the offline tests, which must not depend on
 # what the live list happens to hold.
@@ -170,6 +222,22 @@ oss_index_fixture_row <- function(id, package = "curl") {
   )
 }
 
+# Whether `x` is one version string. package_version(NA) parses, so NA is
+# refused before it is tried.
+oss_index_is_version <- function(x) {
+  is.character(x) &&
+    length(x) == 1L &&
+    !is.na(x) &&
+    tryCatch(
+      {
+        package_version(x)
+        TRUE
+      },
+      error = function(e) FALSE,
+      warning = function(w) FALSE
+    )
+}
+
 # Problems with a set of allow-list rows, as a character vector; empty when the
 # set is well formed. Written as a function returning findings rather than as a
 # block of expectations so that it can be exercised against fixtures. The loop
@@ -179,23 +247,15 @@ oss_index_fixture_row <- function(id, package = "curl") {
 oss_index_allowlist_violations <- function(rows) {
   out <- character()
 
-  parses_as_version <- function(x) {
-    tryCatch(
-      {
-        package_version(x)
-        TRUE
-      },
-      error = function(e) FALSE,
-      warning = function(w) FALSE
-    )
-  }
-
   for (i in seq_along(rows)) {
     row <- rows[[i]]
     label <- sprintf("row %d", i)
 
     absent <- setdiff(oss_index_allowlist_fields, names(row))
-    unknown <- setdiff(names(row), oss_index_allowlist_fields)
+    unknown <- setdiff(
+      names(row),
+      c(oss_index_allowlist_fields, oss_index_allowlist_optional)
+    )
     if (length(absent) > 0) {
       out <- c(
         out,
@@ -226,17 +286,28 @@ oss_index_allowlist_violations <- function(rows) {
         sprintf("%s: `package` is not a single package name", label)
       )
     }
-    # package_version(NA) parses, so NA is refused before it is tried.
-    if (
-      !is.character(row$version_seen) ||
-        length(row$version_seen) != 1L ||
-        is.na(row$version_seen) ||
-        !parses_as_version(row$version_seen)
-    ) {
+    if (!oss_index_is_version(row$version_seen)) {
       out <- c(
         out,
         sprintf("%s: `version_seen` is not a parseable version", label)
       )
+    }
+    if ("reported_from" %in% names(row)) {
+      if (!oss_index_is_version(row$reported_from)) {
+        out <- c(
+          out,
+          sprintf("%s: `reported_from` is not a parseable version", label)
+        )
+      } else if (
+        oss_index_is_version(row$version_seen) &&
+          package_version(row$reported_from) > package_version(row$version_seen)
+      ) {
+        # The row would claim a start nobody has measured.
+        out <- c(
+          out,
+          sprintf("%s: `reported_from` is later than `version_seen`", label)
+        )
+      }
     }
     if (
       !inherits(row$review, "Date") ||
@@ -300,6 +371,24 @@ oss_index_row_key <- function(row) {
 oss_index_allowlist_duplicates <- function(rows) {
   keys <- vapply(rows, oss_index_row_key, character(1))
   unique(keys[duplicated(keys) & !is.na(keys)])
+}
+
+# The rows of `rows` that apply to the versions in `audit`, a data frame with
+# `package` and `version` such as guide_audit_description() returns: all but
+# those whose `reported_from` is later than the audited version of their
+# package. A package the audit does not cover, or covers with no version,
+# leaves its rows in, where rule B reports them.
+oss_index_rows_at <- function(rows, audit) {
+  applies <- function(row) {
+    if (is.null(row$reported_from)) {
+      return(TRUE)
+    }
+    version <- audit$version[which(audit$package == row$package)]
+    version <- version[!is.na(version)]
+    length(version) == 0L ||
+      any(package_version(version) >= package_version(row$reported_from))
+  }
+  Filter(applies, rows)
 }
 
 # Rules A and B of the header, as findings rather than expectations, so that
