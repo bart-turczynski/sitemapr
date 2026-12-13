@@ -7,10 +7,9 @@
 # Index endpoint Sonatype shuts down on 2026-12-31; the helper builds the same
 # set of components. It is a network test that requires the credentials
 # OSSINDEX_USER / OSSINDEX_TOKEN (a Guide personal access token): the API
-# rejects unauthenticated requests with HTTP 401. Nothing supplies
-# those credentials automatically any more -- the security-audit.yml workflow
-# that held them as repository secrets, and the README badge it drove, went
-# with the deleted GitHub Actions tree (SITE-kgpdfhoh).
+# rejects unauthenticated requests with HTTP 401. In CI they are GitLab CI/CD
+# variables of the project (design/ci.md); on a developer's machine, whatever
+# the environment or `~/.Renviron` sets.
 #
 # Scope: hard dependencies only -- `Depends` + `Imports`, never `Suggests`.
 #
@@ -32,25 +31,21 @@
 # curl or jsonlite, no credentials. A developer without OSS Index credentials
 # is not a security regression.
 #
-# In practice that means the audit runs only from a hand-started
-# `testthat::test_local()`, which sets NOT_CRAN=true (probed 2026-09-24,
-# testthat 3.3.2). Nothing automated reaches it. The pre-push `verify` hook is
-# `Rscript tools/verify.R`, whose `check` stage calls `rcmdcheck::rcmdcheck()`
-# with `env = c(R_DEFAULT_INTERNET_TIMEOUT = "300")` merged onto
-# `callr::rcmd_safe_env()`. Neither sets NOT_CRAN, so `skip_on_cran()` fires
-# and the audit never reaches the credential guard, even though `~/.Renviron`
-# puts the credentials in scope inside R. The GitLab `check` job runs the same
-# bare `Rscript tools/verify.R` and skips it the same way. The opt-in
-# `coverage` stage does not change this: covr 3.6.5 does not set NOT_CRAN
-# either (probed 2026-09-24).
+# The live audit has one automated run: the `security-audit` job of fleet-ci's
+# template (pinned in .gitlab-ci.yml), in the weekly `deep-check` schedule and
+# in release pipelines. It is in a later stage than the check legs, so a
+# pipeline where one of those fails skips it, and that week nothing is
+# audited. The template's other jobs that run this suite drop the credentials
+# first, so the audit skips there. The local gate leaves this whole file out
+# (`exclude_tests` in .fleet-ci.yml). By hand, `testthat::test_local()` runs
+# the audit when the credentials are set: it sets NOT_CRAN=true, which
+# `skip_on_cran()` below needs.
 #
 # A job that exists to run this audit is different. There a skip is a lie: the
 # job reports success and nothing has been audited, the failure `PUNY-rsxtbbln`
-# records in punycoder. So under OSSINDEX_AUDIT_REQUIRED=true every
-# precondition below is a hard failure with a message naming what is missing.
-# sitemapr has no such job today and nothing here sets the flag; it is carried
-# so that a dedicated audit job, if one is added, fails loudly rather than
-# green on nothing (SEOR-fftbjnpl, ported from seor).
+# records in punycoder. So `security-audit` sets OSSINDEX_AUDIT_REQUIRED=true,
+# and under it every precondition below is a hard failure with a message naming
+# what is missing (SEOR-fftbjnpl, ported from seor).
 
 test_that("the OSS Index allow-list is well formed", {
   # No `expect_gt(length(oss_index_allowlist), 0)` here, although this list
