@@ -62,7 +62,7 @@ check_robots_product_token <- function(value) {
 # identifier is reserved: a file naming it (say `User-agent:
 # sitemapr-catch-all`) would decide the `"*"` context, and the help page says
 # so. No identifier avoids that; only an explicit catch-all mode in robotstxtr
-# would. The bounded bing and yandex backends refuse `"*"` at construction
+# would. The bing and yandex backends refuse `"*"` at construction
 # already (check_robots_matcher_profile()), so they never reach this.
 robots_catch_all_token <- "sitemapr-catch-all"
 
@@ -83,14 +83,17 @@ check_robots_axis_value <- function(value, arg, allowed) {
 }
 
 # Ask the INSTALLED robotstxtr whether `matcher_backend` accepts
-# `product_token` (SITE-bthekpqx). A `bounded_profiles` backend refuses any
-# token outside its own vendor profiles, and at evaluation that refusal is
-# quiet: every row comes back undecided and reads as `ROBOTS_INDETERMINATE`.
+# `product_token` (SITE-bthekpqx). Under the `bounded_profiles` token policy a
+# backend refuses any token outside its own vendor profiles; robotstxtr main
+# (`recorded_profiles`) accepts any well-formed token and refuses only what is
+# not one, such as `"*"`. At evaluation a refusal is quiet: every row comes back
+# undecided and reads as `ROBOTS_INDETERMINATE`.
 # That is how the `yandex` preset shipped "YandexBot" unnoticed (SITE-fsawklnl).
 # robotstxtr 0.3.0 publishes the check itself, so the mistake now fails here,
 # with the sibling's own classed error
-# (`robotstxtr_unresolvable_matcher_profile`) naming the accepted selectors.
-# For an unbounded backend the resolver has no closed set and accepts.
+# (`robotstxtr_unresolvable_matcher_profile`); under `bounded_profiles` it
+# names the accepted selectors. For an unbounded backend the resolver has no
+# closed set and accepts.
 #
 # An installed robotstxtr older than the resolver is incompatible rather than
 # merely old, so it aborts the way robotstxtr_engine_contract() does.
@@ -142,17 +145,17 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' `robotstxtr` is an optional dependency; when it is absent only the shape of
 #' each axis is checked.
 #'
-#' A backend whose published `token_policy` is `bounded_profiles` (Bing,
-#' Yandex) accepts only its own vendor profile tokens. When `robotstxtr` is
-#' installed the token is checked here with
+#' When `robotstxtr` is installed the token is checked here with
 #' `robotstxtr::robots_resolve_matcher_profile_v1()`, and a token the backend
-#' refuses is an error (class `robotstxtr_unresolvable_matcher_profile`) naming
-#' the accepted selectors. Without that check every URL would come back
-#' undecided and surface as `ROBOTS_INDETERMINATE`. A selector is a robots.txt
-#' `User-agent:` group label, not a crawler identity, and which identities a
-#' backend accepts depends on the installed `robotstxtr` release (Yandex
-#' accepts `"Yandex"`; `"YandexBot"` only from `robotstxtr` 0.4.0).
-#' [robots_context_preset()] carries tokens known to be accepted.
+#' refuses is an error (class `robotstxtr_unresolvable_matcher_profile`).
+#' Without that check every URL would come back undecided and surface as
+#' `ROBOTS_INDETERMINATE`. What a backend refuses depends on its published
+#' `token_policy` and so on the installed `robotstxtr` release. Under
+#' `bounded_profiles` (Bing and Yandex in 0.3.x) only the vendor's own group
+#' labels are accepted and the error names them: Yandex accepts `"Yandex"` but
+#' not `"YandexBot"`. Later releases accept any well-formed token on those
+#' backends, `"YandexBot"` included. [robots_context_preset()] carries tokens
+#' known to be accepted.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.
@@ -210,9 +213,9 @@ robots_context <- function(
 # (SITE-ubnaeanf). robotstxtr sanctions `assumed_rfc9309` for this pairing.
 # `yandex` keeps its own ruleset, because Yandex does document one.
 #
-# The tokens are not decorative: a `bounded_profiles` backend refuses anything
-# outside its own vendor profiles. Yandex's bounded profile accepts `"Yandex"`
-# in every release, and `"YandexBot"` only from robotstxtr 0.4.0.
+# The tokens are not decorative: under `bounded_profiles` a backend refuses
+# anything outside its own vendor profiles. Yandex's profile accepts `"Yandex"`
+# in every release, and `"YandexBot"` only where the policy is looser than that.
 # robots_context() checks each token against its backend at construction, and a
 # test also runs every preset end to end, for every backend the installed
 # sibling reports as available.

@@ -52,17 +52,17 @@ build cannot honor is rejected here rather than deep inside the engine.
 \code{robotstxtr} is an optional dependency; when it is absent only the shape of
 each axis is checked.
 
-A backend whose published \code{token_policy} is \code{bounded_profiles} (Bing,
-Yandex) accepts only its own vendor profile tokens. When \code{robotstxtr} is
-installed the token is checked here with
+When \code{robotstxtr} is installed the token is checked here with
 \code{robotstxtr::robots_resolve_matcher_profile_v1()}, and a token the backend
-refuses is an error (class \code{robotstxtr_unresolvable_matcher_profile}) naming
-the accepted selectors. Without that check every URL would come back
-undecided and surface as \code{ROBOTS_INDETERMINATE}. A selector is a robots.txt
-\verb{User-agent:} group label, not a crawler identity, and which identities a
-backend accepts depends on the installed \code{robotstxtr} release (Yandex
-accepts \code{"Yandex"}; \code{"YandexBot"} only from \code{robotstxtr} 0.4.0).
-\code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens known to be accepted.
+refuses is an error (class \code{robotstxtr_unresolvable_matcher_profile}).
+Without that check every URL would come back undecided and surface as
+\code{ROBOTS_INDETERMINATE}. What a backend refuses depends on its published
+\code{token_policy} and so on the installed \code{robotstxtr} release. Under
+\code{bounded_profiles} (Bing and Yandex in 0.3.x) only the vendor's own group
+labels are accepted and the error names them: Yandex accepts \code{"Yandex"} but
+not \code{"YandexBot"}. Later releases accept any well-formed token on those
+backends, \code{"YandexBot"} included. \code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens
+known to be accepted.
 }
 \examples{
 robots_context()
