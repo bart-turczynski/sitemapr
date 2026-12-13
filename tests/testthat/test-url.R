@@ -66,8 +66,9 @@ test_that("build_loc_key keeps query/port/userinfo that clean_url drops", {
   # does not carry it in its canonical column set), proving the key is distinct.
   clean_url <- rurl::safe_parse_urls(
     url,
+    url_standard = "whatwg",
     host_encoding = "idna",
-    path_normalization = "both",
+    path_normalization = "dot_segments",
     case_handling = "lower_host",
     path_encoding = "encode"
   )$clean_url
@@ -301,4 +302,73 @@ test_that("an IP-literal host is never resolved on the fast path", {
   )
   resolved <- sitemapr_test_ns$url_fast_components_vec(ip_literals)$resolved
   expect_false(any(resolved))
+})
+
+# SITE-vrqvqxph: rurl_parse() pins url_standard = "whatwg", so the keys do not
+# change with the installed rurl (3.1.0 defaults differ from rurl main's).
+test_that("URL keys follow the WHATWG standard whatever rurl's default is", {
+  key <- function(u) {
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  path_of <- function(u) sitemapr_test_ns$parse_url_adapter(u)$path
+
+  expect_identical(path_of("http://example.com/a%2Fb"), "/a%2Fb")
+  expect_identical(path_of("http://example.com/a//b"), "/a//b")
+  expect_identical(path_of("http://example.com/%2e%2e/x"), "/x")
+  expect_identical(path_of("http://example.com/a b"), "/a%20b")
+  expect_identical(
+    sitemapr_test_ns$parse_url_adapter("http://127.1/")$host,
+    "127.0.0.1"
+  )
+
+  # An encoded slash is not a separator, so these two are different pages.
+  expect_false(identical(
+    key("http://example.com/a%2Fb"),
+    key("http://example.com/a/b")
+  ))
+})
+
+test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
+  key <- function(p) {
+    u <- paste0("http://example.com", p)
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  same <- list(
+    c("/%41", "/A"),
+    c("/%7Eu", "/~u"),
+    c("/a%2fb", "/a%2Fb"),
+    c("/ü", "/%c3%bc")
+  )
+  for (p in same) {
+    expect_identical(key(p[1]), key(p[2]), info = paste(p, collapse = " "))
+  }
+  expect_false(identical(key("/a%2Fb"), key("/a/b")))
+  expect_false(identical(key("/a//b"), key("/a/b")))
+  # The query has its hex case normalized and nothing decoded.
+  expect_identical(key("/?q=%c3%bc"), key("/?q=%C3%BC"))
+  expect_false(identical(key("/?q=%7E"), key("/?q=~")))
+  # A malformed escape is left as written.
+  expect_identical(
+    sitemapr_test_ns$parse_url_adapter("http://example.com/a%zz")$path,
+    "/a%zz"
+  )
+})
+
+test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants", {
+  codes <- function(paths) {
+    f <- tempfile(fileext = ".xml")
+    on.exit(unlink(f))
+    writeLines(
+      c(
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        sprintf("<url><loc>http://example.com%s</loc></url>", paths),
+        "</urlset>"
+      ),
+      f
+    )
+    validate_sitemap(f)$code
+  }
+  expect_false("PROTOCOL_URL_EQUIVALENT" %in% codes(c("/a%2Fb", "/a/b")))
+  expect_true("PROTOCOL_URL_EQUIVALENT" %in% codes(c("/%7Eu", "/~u")))
 })

@@ -1,16 +1,17 @@
 #' Parse URLs into sitemapr's canonical component set
 #'
 #' Thin wrapper over `rurl::safe_parse_urls()` that pins the canonicalization
-#' options sitemapr relies on (IDNA/Punycode host output, dot-segment + slash
-#' path normalization, lower-cased host, and RFC 3987 IRI to RFC 3986 URI
-#' mapping of the path/query). The host is IDNA-encoded and the path/query are
-#' percent-encoded (`path_encoding = "encode"`), so a Unicode `loc`/sitemap URL
-#' resolves to its canonical ASCII URI form — the form an HTTP request line
-#' actually carries and the form the identity key must compare on. The mapping
-#' is a no-op for an already-ASCII URL and never double-encodes an existing
-#' `%XX` octet, so query parameters and pre-encoded paths pass through verbatim;
-#' entrypoint scheme policy (bare domain to `https://`) belongs to a later unit,
-#' not here. The untouched input is preserved in `original_url`.
+#' options sitemapr relies on (the WHATWG URL standard, IDNA/Punycode host
+#' output, dot-segment path normalization, lower-cased host, and RFC 3987 IRI
+#' to RFC 3986 URI mapping of the path/query). The host is IDNA-encoded and the
+#' path/query are percent-encoded (`path_encoding = "encode"`), so a Unicode
+#' `loc`/sitemap URL resolves to its canonical ASCII URI form — the form an
+#' HTTP request line actually carries and the form the identity key must
+#' compare on. The mapping is a no-op for an already-ASCII URL and never
+#' double-encodes an existing `%XX` octet, so query parameters and pre-encoded
+#' paths pass through verbatim; entrypoint scheme policy (bare domain to
+#' `https://`) belongs to a later unit, not here. The untouched input is
+#' preserved in `original_url`.
 #'
 #' Performance (ADR-005): `rurl::safe_parse_urls()` runs a per-URL R routine
 #' (IDNA, Public Suffix List, IRI to URI encoding) and costs ~1.8 ms/URL —
@@ -81,14 +82,51 @@ url_adapter_cols <- c(
 rurl_parse <- function(urls) {
   parsed <- rurl::safe_parse_urls(
     urls,
+    url_standard = "whatwg",
     host_encoding = "idna",
-    path_normalization = "both",
+    path_normalization = "dot_segments",
     case_handling = "lower_host",
     path_encoding = "encode"
   )
   parsed <- parsed[, url_adapter_cols, drop = FALSE]
+  parsed$path <- url_normalize_triplets(parsed$path)
+  parsed$query <- url_normalize_triplets(parsed$query, decode = FALSE)
   parsed$port <- url_drop_default_port(parsed$scheme, parsed$port)
   parsed
+}
+
+# WHATWG parsing keeps a path's percent-triplets as written, so `/%41` and `/A`
+# would get different keys. Normalize them here as RFC 3986 §6.2.2.1-2 says:
+# upper-case the hex digits and decode only unreserved octets (ALPHA, DIGIT,
+# `-`, `.`, `_`, `~`). Reserved octets such as `%2F` stay encoded, so `/a%2Fb`
+# and `/a/b` remain different identities. A malformed escape is left alone.
+#
+# The query only has its hex upper-cased (`decode = FALSE`), so `?q=%c3%bc` and
+# `?q=%C3%BC` share a key while `?q=%7E` and `?q=~` do not. rurl 3.0.1 and 3.1.0
+# upper-case it and rurl main keeps it as written; doing it here gives the same
+# key under each. A malformed escape such as `%zz` is left as rurl returns it
+# (older rurl upper-cases it to `%ZZ`); it already gets
+# `PROTOCOL_URL_INVALID_ESCAPE`.
+url_normalize_triplets <- function(x, decode = TRUE) {
+  has <- !is.na(x) & grepl("%[0-9A-Fa-f]{2}", x)
+  if (!any(has)) {
+    return(x)
+  }
+  hits <- gregexpr("%[0-9A-Fa-f]{2}", x[has])
+  regmatches(x[has], hits) <- lapply(
+    regmatches(x[has], hits),
+    function(m) {
+      octet <- strtoi(substring(m, 2L), 16L)
+      unreserved <- decode &
+        ((octet >= 0x41 & octet <= 0x5A) |
+          (octet >= 0x61 & octet <= 0x7A) |
+          (octet >= 0x30 & octet <= 0x39) |
+          octet %in% c(0x2D, 0x2E, 0x5F, 0x7E))
+      decoded <- vapply(octet, function(o) rawToChar(as.raw(o)), "")
+      ifelse(unreserved, decoded, ascii_upper(m))
+    }
+  )
+  x
 }
 
 # A scheme's default port names the same origin as no port, so both paths
@@ -130,7 +168,8 @@ url_needs_rurl <- function(urls) {
 # Vectorized over a character vector of paths -> logical vector.
 url_path_is_noop <- function(path) {
   empty <- is.na(path) | !nzchar(path)
-  # No dot-segments or empty segments: rurl would collapse `/./`, `/../`, `//`.
+  # No dot-segments or empty segments: rurl resolves `/./` and `/../` and keeps
+  # `//`; deferring `//` only costs speed, never correctness.
   # `(^|/)[.]{1,2}(/|$)` matches a `.`/`..` segment anywhere (equivalent to the
   # per-segment `%in% c(".", "..")` check); `//` is tested directly.
   ok <- grepl("^[A-Za-z0-9._~/-]*$", path) &
@@ -322,7 +361,8 @@ url_fast_rows <- function(urls, fc) {
 #' \itemize{
 #'   \item \strong{userinfo, host, path} — kept (host already IDNA/lower-cased
 #'     and path dot-segment-normalized by `parse_url_adapter()`).
-#'   \item \strong{query} — kept verbatim. A sitemap served from a dynamic route
+#'   \item \strong{query} — kept, with the hex of a valid percent-escape
+#'     upper-cased and nothing decoded. A sitemap served from a dynamic route
 #'     (`sitemap.php?page=2`) or a query-parametrized index child is a distinct
 #'     resource; dropping the query would fetch the wrong document. Tracking-
 #'     parameter stripping is deliberately NOT attempted (the server is the
