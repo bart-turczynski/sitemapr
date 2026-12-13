@@ -86,7 +86,8 @@ check_robots_axis_value <- function(value, arg, allowed) {
 # `product_token` (SITE-bthekpqx). Under the `bounded_profiles` token policy a
 # backend refuses any token outside its own vendor profiles; robotstxtr main
 # (`recorded_profiles`) accepts any well-formed token and refuses only what is
-# not one, such as `"*"`. At evaluation a refusal is quiet: every row comes back undecided and reads as `ROBOTS_INDETERMINATE`.
+# not one, such as `"*"`. At evaluation a refusal is quiet: every row comes back
+# undecided and reads as `ROBOTS_INDETERMINATE`.
 # That is how the `yandex` preset shipped "YandexBot" unnoticed (SITE-fsawklnl).
 # robotstxtr 0.3.0 publishes the check itself, so the mistake now fails here,
 # with the sibling's own classed error
