@@ -91,7 +91,8 @@ check_robots_axis_value <- function(value, arg, allowed) {
 # robotstxtr 0.3.0 publishes the check itself, so the mistake now fails here,
 # with the sibling's own classed error
 # (`robotstxtr_unresolvable_matcher_profile`); under `bounded_profiles` it
-# names the accepted selectors. For an unbounded backend the resolver has no closed set and accepts.
+# names the accepted selectors. For an unbounded backend the resolver has no
+# closed set and accepts.
 #
 # An installed robotstxtr older than the resolver is incompatible rather than
 # merely old, so it aborts the way robotstxtr_engine_contract() does.
