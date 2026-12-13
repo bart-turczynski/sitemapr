@@ -60,8 +60,8 @@ refuses is an error (class \code{robotstxtr_unresolvable_matcher_profile}) namin
 the accepted selectors. Without that check every URL would come back
 undecided and surface as \code{ROBOTS_INDETERMINATE}. A selector is a robots.txt
 \verb{User-agent:} group label, not a crawler identity, and which identities a
-backend accepts depends on the installed robotstxtr release (Yandex accepts
-\code{"Yandex"}; \code{"YandexBot"} only from robotstxtr 0.4.0).
+backend accepts depends on the installed \code{robotstxtr} release (Yandex
+accepts \code{"Yandex"}; \code{"YandexBot"} only from \code{robotstxtr} 0.4.0).
 \code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens known to be accepted.
 }
 \examples{

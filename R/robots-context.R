@@ -150,8 +150,8 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' the accepted selectors. Without that check every URL would come back
 #' undecided and surface as `ROBOTS_INDETERMINATE`. A selector is a robots.txt
 #' `User-agent:` group label, not a crawler identity, and which identities a
-#' backend accepts depends on the installed robotstxtr release (Yandex accepts
-#' `"Yandex"`; `"YandexBot"` only from robotstxtr 0.4.0).
+#' backend accepts depends on the installed `robotstxtr` release (Yandex
+#' accepts `"Yandex"`; `"YandexBot"` only from `robotstxtr` 0.4.0).
 #' [robots_context_preset()] carries tokens known to be accepted.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
