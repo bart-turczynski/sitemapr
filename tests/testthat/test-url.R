@@ -344,6 +344,9 @@ test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
   }
   expect_false(identical(key("/a%2Fb"), key("/a/b")))
   expect_false(identical(key("/a//b"), key("/a/b")))
+  # The query has its hex case normalized and nothing decoded.
+  expect_identical(key("/?q=%c3%bc"), key("/?q=%C3%BC"))
+  expect_false(identical(key("/?q=%7E"), key("/?q=~")))
   # A malformed escape is left as written.
   expect_identical(
     sitemapr_test_ns$parse_url_adapter("http://example.com/a%zz")$path,
