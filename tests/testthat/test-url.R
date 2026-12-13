@@ -327,3 +327,45 @@ test_that("URL keys follow the WHATWG standard whatever rurl's default is", {
     key("http://example.com/a/b")
   ))
 })
+
+test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
+  key <- function(p) {
+    u <- paste0("http://example.com", p)
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  same <- list(
+    c("/%41", "/A"),
+    c("/%7Eu", "/~u"),
+    c("/a%2fb", "/a%2Fb"),
+    c("/ü", "/%c3%bc")
+  )
+  for (p in same) {
+    expect_identical(key(p[1]), key(p[2]), info = paste(p, collapse = " "))
+  }
+  expect_false(identical(key("/a%2Fb"), key("/a/b")))
+  expect_false(identical(key("/a//b"), key("/a/b")))
+  # A malformed escape is left as written.
+  expect_identical(
+    sitemapr_test_ns$parse_url_adapter("http://example.com/a%zz")$path,
+    "/a%zz"
+  )
+})
+
+test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants only", {
+  codes <- function(paths) {
+    f <- tempfile(fileext = ".xml")
+    on.exit(unlink(f))
+    writeLines(
+      c(
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        sprintf("<url><loc>http://example.com%s</loc></url>", paths),
+        "</urlset>"
+      ),
+      f
+    )
+    validate_sitemap(f)$code
+  }
+  expect_false("PROTOCOL_URL_EQUIVALENT" %in% codes(c("/a%2Fb", "/a/b")))
+  expect_true("PROTOCOL_URL_EQUIVALENT" %in% codes(c("/%7Eu", "/~u")))
+})

@@ -19,8 +19,7 @@ strongly than the spec warrants:
 1. **Duplicate detection.** D.1 emitted `PROTOCOL_DUPLICATE_LOC` whenever two
    entries shared the same **full RFC-3986 equivalence key** (`build_loc_key()`:
    IDNA host, `%41`≡`A` unreserved-octet decoding, dot-segment normalization,
-   default-port collapse, host-case folding; WHATWG parsing, so `//` and
-   `%2F` stay distinct, SITE-vrqvqxph). The internal spec described this
+   default-port collapse, host-case folding). The internal spec described this
    as "the sitemapr-owned normalized full-URL key."
 
 2. **The canonical form was framed as a dedup/scoping key**, with a standing

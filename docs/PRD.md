@@ -232,7 +232,7 @@ All confirmed with R `xml2` 1.6.0 (libxml2) during design:
 6. **URL mechanics are already packaged.** Local `rurl` 1.4.0 provides the URL
    workhorse: vectorized safe parsing, component extraction, parse statuses,
    scheme-relative handling, host lowercasing, IDNA host normalization through
-   `punycoder`, path dot-segment normalization, path percent-encoding,
+   `punycoder`, path dot-segment/slash normalization, path percent-encoding,
    IP-host detection, and registered-domain/public-suffix extraction through
    `pslr`. `sitemapr` should consume those components and add sitemap protocol
    policy; it should not hand-roll URL parsing.

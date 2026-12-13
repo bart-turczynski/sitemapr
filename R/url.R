@@ -88,8 +88,36 @@ rurl_parse <- function(urls) {
     path_encoding = "encode"
   )
   parsed <- parsed[, url_adapter_cols, drop = FALSE]
+  parsed$path <- url_normalize_triplets(parsed$path)
   parsed$port <- url_drop_default_port(parsed$scheme, parsed$port)
   parsed
+}
+
+# WHATWG parsing keeps a path's percent-triplets as written, so `/%41` and `/A`
+# would get different keys. Normalize them here as RFC 3986 §6.2.2.1-2 says:
+# upper-case the hex digits and decode only unreserved octets (ALPHA, DIGIT,
+# `-`, `.`, `_`, `~`). Reserved octets such as `%2F` stay encoded, so `/a%2Fb`
+# and `/a/b` remain different identities. A malformed escape is left alone. The
+# query is not touched: build_loc_key() keeps it verbatim.
+url_normalize_triplets <- function(path) {
+  has <- !is.na(path) & grepl("%[0-9A-Fa-f]{2}", path)
+  if (!any(has)) {
+    return(path)
+  }
+  hits <- gregexpr("%[0-9A-Fa-f]{2}", path[has])
+  regmatches(path[has], hits) <- lapply(
+    regmatches(path[has], hits),
+    function(m) {
+      octet <- strtoi(substring(m, 2L), 16L)
+      unreserved <- (octet >= 0x41 & octet <= 0x5A) |
+        (octet >= 0x61 & octet <= 0x7A) |
+        (octet >= 0x30 & octet <= 0x39) |
+        octet %in% c(0x2D, 0x2E, 0x5F, 0x7E)
+      decoded <- vapply(octet, function(o) rawToChar(as.raw(o)), "")
+      ifelse(unreserved, decoded, toupper(m))
+    }
+  )
+  path
 }
 
 # A scheme's default port names the same origin as no port, so both paths
