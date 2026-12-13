@@ -149,9 +149,10 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' refuses is an error (class `robotstxtr_unresolvable_matcher_profile`) naming
 #' the accepted selectors. Without that check every URL would come back
 #' undecided and surface as `ROBOTS_INDETERMINATE`. A selector is a robots.txt
-#' `User-agent:` group label, not a crawler identity: Yandex accepts `"Yandex"`
-#' but not `"YandexBot"`. [robots_context_preset()] carries tokens known to be
-#' accepted.
+#' `User-agent:` group label, not a crawler identity, and which identities a
+#' backend accepts depends on the installed robotstxtr release (Yandex accepts
+#' `"Yandex"`; `"YandexBot"` only from robotstxtr 0.4.0).
+#' [robots_context_preset()] carries tokens known to be accepted.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.
@@ -211,9 +212,10 @@ robots_context <- function(
 #
 # The tokens are not decorative: a `bounded_profiles` backend refuses anything
 # outside its own vendor profiles. Yandex's bounded profile accepts `"Yandex"`
-# and not `"YandexBot"`. robots_context() checks each token against its backend
-# at construction, and a test also runs every preset end to end, for every
-# backend the installed sibling reports as available.
+# in every release, and `"YandexBot"` only from robotstxtr 0.4.0.
+# robots_context() checks each token against its backend at construction, and a
+# test also runs every preset end to end, for every backend the installed
+# sibling reports as available.
 robots_preset_table <- function() {
   list(
     google = list("Googlebot", "google", "google"),

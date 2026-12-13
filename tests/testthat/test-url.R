@@ -302,3 +302,27 @@ test_that("an IP-literal host is never resolved on the fast path", {
   resolved <- sitemapr_test_ns$url_fast_components_vec(ip_literals)$resolved
   expect_false(any(resolved))
 })
+
+# SITE-vrqvqxph: rurl_parse() pins url_standard = "whatwg", so the keys do not
+# change with the installed rurl (3.1.0 defaults differ from rurl main's).
+test_that("URL keys follow the WHATWG standard whatever rurl's default is", {
+  key <- function(u) {
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  path_of <- function(u) sitemapr_test_ns$parse_url_adapter(u)$path
+
+  expect_identical(path_of("http://example.com/a%2Fb"), "/a%2Fb")
+  expect_identical(path_of("http://example.com/a//b"), "/a//b")
+  expect_identical(path_of("http://example.com/%2e%2e/x"), "/x")
+  expect_identical(path_of("http://example.com/a b"), "/a%20b")
+  expect_identical(
+    sitemapr_test_ns$parse_url_adapter("http://127.1/")$host,
+    "127.0.0.1"
+  )
+
+  # An encoded slash is not a separator, so these two are different pages.
+  expect_false(identical(
+    key("http://example.com/a%2Fb"),
+    key("http://example.com/a/b")
+  ))
+})

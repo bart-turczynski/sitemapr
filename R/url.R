@@ -1,9 +1,9 @@
 #' Parse URLs into sitemapr's canonical component set
 #'
 #' Thin wrapper over `rurl::safe_parse_urls()` that pins the canonicalization
-#' options sitemapr relies on (IDNA/Punycode host output, dot-segment + slash
-#' path normalization, lower-cased host, and RFC 3987 IRI to RFC 3986 URI
-#' mapping of the path/query). The host is IDNA-encoded and the path/query are
+#' options sitemapr relies on (the WHATWG URL standard, IDNA/Punycode host
+#' output, dot-segment path normalization, lower-cased host, and RFC 3987 IRI to
+#' RFC 3986 URI mapping of the path/query). The host is IDNA-encoded and the path/query are
 #' percent-encoded (`path_encoding = "encode"`), so a Unicode `loc`/sitemap URL
 #' resolves to its canonical ASCII URI form — the form an HTTP request line
 #' actually carries and the form the identity key must compare on. The mapping
@@ -81,8 +81,9 @@ url_adapter_cols <- c(
 rurl_parse <- function(urls) {
   parsed <- rurl::safe_parse_urls(
     urls,
+    url_standard = "whatwg",
     host_encoding = "idna",
-    path_normalization = "both",
+    path_normalization = "dot_segments",
     case_handling = "lower_host",
     path_encoding = "encode"
   )

@@ -59,9 +59,10 @@ installed the token is checked here with
 refuses is an error (class \code{robotstxtr_unresolvable_matcher_profile}) naming
 the accepted selectors. Without that check every URL would come back
 undecided and surface as \code{ROBOTS_INDETERMINATE}. A selector is a robots.txt
-\verb{User-agent:} group label, not a crawler identity: Yandex accepts \code{"Yandex"}
-but not \code{"YandexBot"}. \code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens known to be
-accepted.
+\verb{User-agent:} group label, not a crawler identity, and which identities a
+backend accepts depends on the installed robotstxtr release (Yandex accepts
+\code{"Yandex"}; \code{"YandexBot"} only from robotstxtr 0.4.0).
+\code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens known to be accepted.
 }
 \examples{
 robots_context()
