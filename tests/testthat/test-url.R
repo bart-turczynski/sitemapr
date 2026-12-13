@@ -66,8 +66,9 @@ test_that("build_loc_key keeps query/port/userinfo that clean_url drops", {
   # does not carry it in its canonical column set), proving the key is distinct.
   clean_url <- rurl::safe_parse_urls(
     url,
+    url_standard = "whatwg",
     host_encoding = "idna",
-    path_normalization = "both",
+    path_normalization = "dot_segments",
     case_handling = "lower_host",
     path_encoding = "encode"
   )$clean_url

@@ -3,8 +3,8 @@
 #' Thin wrapper over `rurl::safe_parse_urls()` that pins the canonicalization
 #' options sitemapr relies on (the WHATWG URL standard, IDNA/Punycode host
 #' output, dot-segment path normalization, lower-cased host, and RFC 3987 IRI to
-#' RFC 3986 URI mapping of the path/query). The host is IDNA-encoded and the path/query are
-#' percent-encoded (`path_encoding = "encode"`), so a Unicode `loc`/sitemap URL
+#' RFC 3986 URI mapping of the path/query). The host is IDNA-encoded and the
+#' path/query are percent-encoded (`path_encoding = "encode"`), so a Unicode `loc`/sitemap URL
 #' resolves to its canonical ASCII URI form — the form an HTTP request line
 #' actually carries and the form the identity key must compare on. The mapping
 #' is a no-op for an already-ASCII URL and never double-encodes an existing
@@ -131,7 +131,8 @@ url_needs_rurl <- function(urls) {
 # Vectorized over a character vector of paths -> logical vector.
 url_path_is_noop <- function(path) {
   empty <- is.na(path) | !nzchar(path)
-  # No dot-segments or empty segments: rurl would collapse `/./`, `/../`, `//`.
+  # No dot-segments or empty segments: rurl resolves `/./` and `/../` and keeps
+  # `//`; deferring `//` only costs speed, never correctness.
   # `(^|/)[.]{1,2}(/|$)` matches a `.`/`..` segment anywhere (equivalent to the
   # per-segment `%in% c(".", "..")` check); `//` is tested directly.
   ok <- grepl("^[A-Za-z0-9._~/-]*$", path) &

@@ -122,7 +122,7 @@ build_origin <- function(scheme, host, port) {
 #' sitemapr's entrypoint scheme policy and recording both the original and
 #' normalized values. No network or filesystem access occurs here.
 #'
-#' URL mechanics (IDNA/Punycode host, dot-segment + slash path resolution,
+#' URL mechanics (IDNA/Punycode host, dot-segment path resolution,
 #' lower-cased scheme/host) are delegated to `parse_url_adapter()`; the dedup
 #' identity key comes from `build_loc_key()`.
 #'
