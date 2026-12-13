@@ -351,7 +351,7 @@ test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
   )
 })
 
-test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants only", {
+test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants", {
   codes <- function(paths) {
     f <- tempfile(fileext = ".xml")
     on.exit(unlink(f))
