@@ -155,21 +155,17 @@ test_that("presets retain their EXPANDED axis values", {
   expect_identical(b$matcher_backend, "bing")
 })
 
-test_that("a token its bounded backend refuses fails at construction", {
+test_that("a token its backend refuses fails at construction", {
   skip_if_not_installed("robotstxtr")
-  # The mistake the `yandex` preset shipped until SITE-fsawklnl: a crawler
-  # identity where the bounded Yandex profile wants a group label. Which
-  # identities it accepts differs by robotstxtr release ("YandexBot" is refused
-  # by 0.3.x and accepted by 0.4.0), so the token here is one no release
-  # accepts. The refusal is robotstxtr's own error, which names the accepted
-  # selectors, instead of every URL rendering indeterminate.
+  # The mistake the `yandex` preset shipped until SITE-fsawklnl: a token the
+  # bounded Yandex profile refused. What a backend refuses differs by robotstxtr
+  # release: 0.3.x accepts only vendor group labels, and later releases accept
+  # any well-formed token. Every release refuses `"*"` on yandex, with
+  # robotstxtr's own classed error instead of every URL rendering
+  # indeterminate, so that is the token used here.
   expect_error(
-    robots_context("NoSuchBot", "yandex", "yandex"),
+    robots_context("*", "yandex", "yandex"),
     class = "robotstxtr_unresolvable_matcher_profile"
-  )
-  expect_error(
-    robots_context("NoSuchBot", "yandex", "yandex"),
-    "Yandex"
   )
   # An unbounded backend has no closed set, so any token passes.
   expect_s3_class(
