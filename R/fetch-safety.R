@@ -99,6 +99,30 @@ request_policy_check_fetch_allow_ranges <- function(fetch_allow_ranges) {
   ranges
 }
 
+# Range sets that already passed the check, by their entries, so the check
+# `fetch_ssrf_policy()` repeats on every chain probes ssrfr once per set.
+fetch_allow_ranges_checked <- new.env(parent = emptyenv())
+
+# `ranges` checked as request_policy() checks them, from the cache when the
+# same set passed before. Returns the checked ranges.
+fetch_checked_allow_ranges <- function(ranges) {
+  unkeyable <- !is.character(ranges) ||
+    length(ranges) == 0L ||
+    anyNA(ranges) ||
+    !all(nzchar(ranges))
+  if (unkeyable) {
+    return(request_policy_check_fetch_allow_ranges(ranges))
+  }
+  key <- paste(ranges, collapse = "\r")
+  hit <- fetch_allow_ranges_checked[[key]]
+  if (!is.null(hit)) {
+    return(hit)
+  }
+  checked <- request_policy_check_fetch_allow_ranges(ranges)
+  assign(key, checked, envir = fetch_allow_ranges_checked)
+  checked
+}
+
 # One entry of `fetch_allow_ranges`, the `i`th.
 fetch_check_allow_range <- function(entry, i, invalid) {
   if (is.na(entry) || !nzchar(entry)) {

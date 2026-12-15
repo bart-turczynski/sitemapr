@@ -68,8 +68,11 @@ fetch_ssrf_policy <- function(
 ) {
   redirects <- as.integer(limits$max_redirects) + 1L
   size <- max(1, as.numeric(limits$max_bytes))
-  downgrade <- identical(policy_safety_level(policy), "crawler")
-  ranges <- policy_allow_ranges(policy)
+  # Checked again here, not only in request_policy(): a policy edited after it
+  # was built must not take an unchecked value to ssrfr.
+  level <- request_policy_check_safety_level(policy_safety_level(policy))
+  downgrade <- identical(level, "crawler")
+  ranges <- fetch_checked_allow_ranges(policy_allow_ranges(policy))
   key <- paste(
     user_agent,
     redirects,
@@ -1537,10 +1540,10 @@ fetch_batch_follow <- function(
 }
 
 # One index child's fetch: a one-row source_metadata() record; the
-# `sitemapr_ssrf_blocked` condition when the guard refused it, so the child is
-# reported as refused rather than unfetchable (ADR-013 §3); or NULL where the
-# fetch aborted otherwise (the redirect limit, a transport failure, the body
-# ceiling).
+# `sitemapr_ssrf_blocked` condition when the fetch policy refused it, so the
+# child is reported as refused rather than unfetchable (ADR-013 §3); or NULL
+# where the fetch aborted otherwise (a URL ssrfr could not parse, the redirect
+# limit, a transport failure, the body ceiling).
 fetch_child_source <- function(
   url,
   limits,
@@ -1556,9 +1559,21 @@ fetch_child_source <- function(
       policy = policy,
       throttle_state = throttle_state
     ),
-    sitemapr_ssrf_blocked = function(cnd) cnd,
-    error = function(cnd) NULL
+    error = function(cnd) if (fetch_policy_refusal(cnd)) cnd else NULL
   )
+}
+
+# ssrfr reason codes that say the URL could not be read, not that the policy
+# refused it: a syntax failure or a host the two parsers disagree on, and an
+# address that could not be decoded. They stay `sitemapr_ssrf_blocked`
+# conditions, but are reported as a failed fetch, not a refused one.
+fetch_unreadable_reasons <- c("parse", "malformed-address")
+
+# TRUE when `cnd` is a refusal by the fetch policy: an address, scheme,
+# downgrade, credential, port or caller rule (ADR-013 §3).
+fetch_policy_refusal <- function(cnd) {
+  inherits(cnd, "sitemapr_ssrf_blocked") &&
+    !isTRUE(cnd$reason %in% fetch_unreadable_reasons)
 }
 
 # ---- page-inspection capture loop (Layer E, Contract A) ----------------------
