@@ -81,6 +81,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Every request, each redirect hop included, now goes through the `ssrfr` guard, which makes the checks below (ADR-013).
 * A refusal's `reason` can now also be `userinfo`, `port`, `parse`, `multicast`, or `reserved`.
 * An `https` sitemap that redirects to `http` is now refused as `sitemapr_scheme_downgrade`, also a `sitemapr_ssrf_blocked`, rather than followed.
+* `request_policy(safety_level = "crawler")` follows an `https` to `http` redirect, `fetch_allow_ranges` reopens listed private ranges, and a refused fetch reports `FETCH_SSRF_BLOCKED`, not `FETCH_FAILED` (ADR-013).
 * `probe_url()` no longer takes `ssrf_guard`: the guard cannot be switched off (ADR-013).
 * A connection failure now raises `sitemapr_transport_error` and reports `FETCH_FAILED`; only a timeout reports `FETCH_TIMEOUT`.
 * An SSRF guard blocks requests to private, loopback, link-local, and cloud-metadata addresses, including NAT64, IPv4-translated, and IPv4-compatible IPv6 embeddings.

@@ -190,13 +190,16 @@ bridge_fetch <- function(binding) {
 
 # Reopen loopback on `ports` in the ssrfr policy the engine builds, for a test
 # that fetches a local server through the real ssrfr (ssrf_fetch()'s
-# documented testing advice). Test-scoped: nothing in the package can do this.
+# documented testing advice). Test-scoped: a caller would list the range in
+# `fetch_allow_ranges`, but only this restricts the ports. The request policy's
+# safety level still decides the downgrade.
 local_loopback_policy <- function(ports, env = parent.frame()) {
   testthat::local_mocked_bindings(
     fetch_ssrf_policy = function(
       limits,
       user_agent,
-      total = fetch_total_timeout(limits$timeout)
+      total = fetch_total_timeout(limits$timeout),
+      policy = NULL
     ) {
       ssrfr::ssrf_policy(
         allow_ports = ports,
@@ -205,7 +208,8 @@ local_loopback_policy <- function(ports, env = parent.frame()) {
         connect_timeout = total,
         total_timeout = total,
         max_response_size = max(1, as.numeric(limits$max_bytes)),
-        user_agent = user_agent
+        user_agent = user_agent,
+        allow_downgrade = identical(policy_safety_level(policy), "crawler")
       )
     },
     .env = env

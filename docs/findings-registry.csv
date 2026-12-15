@@ -5,7 +5,7 @@ INPUT_LIST_DUPLICATE,info,input,report,FALSE,validator-only,,INPUT_LIST_DUPLICAT
 FETCH_FAILED,fatal,fetch,source,FALSE,active,,FETCH_FAILED,baseline
 FETCH_TIMEOUT,fatal,fetch,source,FALSE,active,,FETCH_TIMEOUT,baseline
 FETCH_REDIRECT_LIMIT,error,fetch,source,FALSE,validator-only,,FETCH_REDIRECT_LIMIT,baseline
-FETCH_SSRF_BLOCKED,error,fetch,source,FALSE,validator-only,,FETCH_SSRF_BLOCKED,baseline
+FETCH_SSRF_BLOCKED,fatal,fetch,source,FALSE,active,,FETCH_SSRF_BLOCKED,baseline
 FETCH_BODY_CEILING_EXCEEDED,fatal,fetch,source,FALSE,active,,FETCH_BODY_CEILING_EXCEEDED,baseline
 FETCH_BODY_TOO_LARGE,error,fetch,source,FALSE,validator-only,,FETCH_BODY_TOO_LARGE,baseline
 FETCH_HTTP_CHARSET_NOT_UTF8,error,fetch,source,FALSE,validator-only,,FETCH_HTTP_CHARSET_NOT_UTF8,baseline

@@ -10,7 +10,9 @@ request_policy(
   retry = NULL,
   throttle = NULL,
   max_active = NULL,
-  carry = character()
+  carry = character(),
+  safety_level = "strict",
+  fetch_allow_ranges = character()
 )
 }
 \arguments{
@@ -54,6 +56,24 @@ redirect to another origin may keep (ssrfr's \code{carry}). Every other header
 is dropped on such a redirect. \code{Authorization}, \code{Proxy-Authorization} and
 \code{Cookie} can never be named, nor can \code{User-Agent}, which every request
 sends anyway.}
+
+\item{safety_level}{A single string: what a fetch may do on the network.
+\code{"strict"}, the default, refuses an \code{https} to \code{http} redirect and every
+address the guard refuses. \code{"crawler"} fetches as a public crawler does:
+it follows an \code{https} to \code{http} redirect as an ordinary hop within the
+redirect budget, and still refuses every address the guard refuses. The
+\code{http} hop is another origin, so it carries no credentials. Any other
+value is an error when the policy is built.}
+
+\item{fetch_allow_ranges}{A character vector of CIDR ranges, such as
+\code{"10.0.0.0/8"} or \code{"fd00::/8"}, whose addresses are fetched although the
+guard would refuse them, at either safety level: for example to read the
+sitemaps of a staging host on a private network. Defaults to
+\code{character()}, which reopens nothing. Each entry is an address and a
+prefix length with no host bits set. The metadata host names are never
+reopened, and an entry naming exactly one cloud-metadata endpoint (such
+as \code{"169.254.169.254/32"}) is an error, as is \code{NA}, an empty string or
+any other entry the guard cannot read.}
 }
 \value{
 An object of class \code{sitemapr_request_policy}.
@@ -61,15 +81,28 @@ An object of class \code{sitemapr_request_policy}.
 \description{
 A request-policy customizes the requests sitemapr makes for one call: root,
 redirect, discovery, robots, index-child and inspected-page requests. It
-carries custom HTTP headers, authentication, retry, throttling and the
-concurrency cap. Every field defaults to \code{NULL}, so the default policy
-changes nothing.
+carries custom HTTP headers, authentication, retry, throttling, the
+concurrency cap and the safety settings. The defaults change nothing: no
+header, no auth, one attempt per hop, no pacing, the \code{"strict"} safety level
+and no reopened range.
 }
 \details{
 Every request goes through the \code{ssrfr} guard (ADR-013): the URL of each hop
 is checked, resolved once and pinned before sitemapr connects, so a policy
-cannot reach a private or cloud-metadata address. There is no proxy, no TLS
-option and no request hook.
+cannot reach a private or cloud-metadata address unless \code{fetch_allow_ranges}
+lists its range. There is no proxy, no TLS option and no request hook.
+
+\strong{Refused is not invalid.} A fetch the guard refuses (a private address, a
+downgrade under \code{"strict"}, an embedded credential) is reported as refused:
+the \code{FETCH_SSRF_BLOCKED} finding for a sitemap you passed or one a
+robots.txt declares, a rejected tree row with reason \code{"blocked"} for an
+index child or a discovery candidate, and \code{safety_refused} for an inspected
+page. A sitemap that was fetched and is invalid gets the findings of its
+content instead.
+
+The safety settings cover sitemapr's own fetches only. The robots facts
+(\code{check_robots}) are read through \code{robotstxtr} at its \code{"strict"} level, and
+without \code{fetch_allow_ranges}, whatever the policy says (ADR-013 §7).
 
 \strong{Credentials stay on the first origin.} A redirect hop on another origin
 (scheme, host or port) than the hop before it gets no \code{auth}, no custom
@@ -106,6 +139,11 @@ request_policy(
   throttle = request_throttle(min_interval = 1),
   retry = request_retry(max_tries = 3L)
 )
+
+# (5) Follow https -> http redirects as a crawler does, and reach one
+# internal range.
+request_policy(safety_level = "crawler")
+request_policy(fetch_allow_ranges = "10.20.0.0/16")
 }
 \seealso{
 Other request-policy:

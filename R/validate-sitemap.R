@@ -699,11 +699,15 @@ validate_failure_finding <- function(source, cnd) {
 }
 
 # The fetch code for a condition that ended a source's fetch: the specific
-# timeout and body-ceiling codes, else FETCH_FAILED (a non-2xx status, a
-# transport failure, an SSRF block). NULL, a fetch that returned a non-2xx
-# record without aborting, is FETCH_FAILED too. Every one is `fatal`.
+# refusal, timeout and body-ceiling codes, else FETCH_FAILED (a non-2xx status,
+# a transport failure). A fetch the guard refused, a downgrade under "strict"
+# included, is FETCH_SSRF_BLOCKED, never a defect of the sitemap (ADR-013 §3).
+# NULL, a fetch that returned a non-2xx record without aborting, is
+# FETCH_FAILED too. Every one is `fatal`.
 fetch_failure_code <- function(cnd) {
-  if (inherits(cnd, "sitemapr_timeout")) {
+  if (inherits(cnd, "sitemapr_ssrf_blocked")) {
+    "FETCH_SSRF_BLOCKED"
+  } else if (inherits(cnd, "sitemapr_timeout")) {
     "FETCH_TIMEOUT"
   } else if (inherits(cnd, "sitemapr_body_ceiling")) {
     "FETCH_BODY_CEILING_EXCEEDED"

@@ -128,7 +128,16 @@ test_that("the unguarded fetch options are gone", {
   expect_false("request_proxy" %in% getNamespaceExports("sitemapr"))
   expect_named(
     formals(request_policy),
-    c("headers", "auth", "retry", "throttle", "max_active", "carry")
+    c(
+      "headers",
+      "auth",
+      "retry",
+      "throttle",
+      "max_active",
+      "carry",
+      "safety_level",
+      "fetch_allow_ranges"
+    )
   )
   expect_false("ssrf_guard" %in% names(formals(probe_url)))
   expect_false("ssrf_guard" %in% names(formals(fetch_source)))
