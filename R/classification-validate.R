@@ -214,7 +214,7 @@ classification_format_finding <- function(meta, base) {
     "UNSUPPORTED_FORMAT",
     base,
     sprintf(
-      "The document is not well-formed XML and could not be parsed: %s",
+      "The document could not be parsed as XML: %s",
       detail
     ),
     excerpt = detail

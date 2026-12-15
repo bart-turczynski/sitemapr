@@ -1162,16 +1162,12 @@ plain_binary_file <- function() {
 
 test_that("a NUL-interleaved source never raises a bare base R error", {
   path <- nul_interleaved_file()
-  for (entry in list(validate_sitemap, read_sitemap)) {
-    res <- tryCatch(entry(path), error = function(e) e)
-    if (inherits(res, "condition")) {
-      expect_true(any(grepl("^sitemapr_", class(res))))
-    } else {
-      # validate_sitemap() reports bytes that do not parse as a finding
-      # (SITE-ogrmneaq) rather than raising.
-      expect_true("UNSUPPORTED_FORMAT" %in% res$code)
-    }
-  }
+  # validate_sitemap() reports bytes that do not parse as a finding
+  # (SITE-ogrmneaq); read_sitemap() raises a classed condition.
+  expect_true("UNSUPPORTED_FORMAT" %in% validate_sitemap(path)$code)
+  cnd <- tryCatch(read_sitemap(path), error = function(e) e)
+  expect_s3_class(cnd, "condition")
+  expect_true(any(grepl("^sitemapr_", class(cnd))))
 })
 
 test_that("audit_sitemap() no longer disagrees with the other two", {
@@ -1222,7 +1218,7 @@ expect_unsupported_format <- function(out, subject) {
   expect_identical(row$layer, "classification")
   expect_identical(row$subject_type, "source")
   expect_identical(row$subject_ref, subject)
-  expect_match(row$message, "not well-formed", fixed = TRUE)
+  expect_match(row$message, "could not be parsed as XML", fixed = TRUE)
   expect_true(nzchar(row$evidence[[1L]]$excerpt))
   expect_false("FETCH_FAILED" %in% out$code)
 }

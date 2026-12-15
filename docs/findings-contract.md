@@ -347,8 +347,9 @@ finding.
 - `UNSUPPORTED_ROOT` — root element is neither `urlset` nor `sitemapindex`
 - `UNSUPPORTED_HTML_MASQUERADE` — document looks like HTML at the URL that
   was expected to serve a sitemap
-- `UNSUPPORTED_FORMAT` — the source was fetched or read but is not
-  well-formed XML (binary content included), so nothing in it could be checked; the message and
+- `UNSUPPORTED_FORMAT` — the source was fetched or read but could not be
+  parsed as XML (not well-formed, empty or binary), so nothing in it could be
+  checked; the message and
   `evidence.excerpt` carry the parser's error. Single and batched validation
   and `audit_sitemap()` all report it, never `FETCH_FAILED`. `error`, matching
   `sitemap-validator`, which emits the same code for a fatal XML parse error
