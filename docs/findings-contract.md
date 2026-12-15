@@ -843,7 +843,16 @@ status to sit in:
 
 ## Open reconciliation items
 
-None. Every registry row reconciles or is documented below.
+Every registry row reconciles or is documented below, except one:
+
+- **`FETCH_SSRF_BLOCKED`** (`reconcile = open`; sitemapr `fatal` vs validator
+  `error`). sitemapr activated the code at `fatal` (SITE-oxymkxdw, ADR-013 §3),
+  its convention for a source-level abort, as for `FETCH_FAILED`,
+  `FETCH_TIMEOUT` and `FETCH_BODY_CEILING_EXCEEDED`: the refused source was
+  not read. The sibling validator still emits it at `error`
+  (`docs/findings-metadata.tsv` there). The name and the event agree; only the
+  severity differs, until the validator adopts `fatal` or sitemapr's choice is
+  revisited.
 
 ### Resolved reconciliations
 
