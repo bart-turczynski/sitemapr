@@ -4,7 +4,8 @@
 # These finding-producers cover the unsupported-input and encoding-conflict
 # diagnostics that are decided from the SOURCE bytes and its classification, not
 # from the parsed rows: a document whose root is neither <urlset> nor
-# <sitemapindex> (`UNSUPPORTED_ROOT`), HTML served where a sitemap was expected
+# <sitemapindex> (`UNSUPPORTED_ROOT`), an XML document that is not well-formed
+# (`UNSUPPORTED_FORMAT`), HTML served where a sitemap was expected
 # (`UNSUPPORTED_HTML_MASQUERADE`), a sitemap-index child that points at an
 # RSS/Atom feed (`UNSUPPORTED_FEED`, out of scope for v1), and the
 # encoding-signal conflicts between the BOM, the XML declaration, and the HTTP
@@ -69,6 +70,8 @@ empty_classification_findings <- function() {
 #' @param unsupported_root The root element's local name when it is neither
 #'   `urlset` nor `sitemapindex`; `NA` when the root is supported or the source
 #'   is not XML. Drives `UNSUPPORTED_ROOT`.
+#' @param not_well_formed The XML parser's message when the source is XML that
+#'   is not well-formed; `NA` otherwise. Drives `UNSUPPORTED_FORMAT`.
 #' @param html_masquerade `TRUE` when the source is HTML served at a URL
 #'   expected to serve a sitemap. Drives `UNSUPPORTED_HTML_MASQUERADE`.
 #' @param feed_children Character vector of sitemap-index child `<loc>` URLs
@@ -88,6 +91,7 @@ empty_classification_findings <- function() {
 #' @noRd
 source_meta <- function(
   unsupported_root = NA_character_,
+  not_well_formed = NA_character_,
   html_masquerade = FALSE,
   feed_children = character(0),
   bom_encoding = NA_character_,
@@ -97,6 +101,7 @@ source_meta <- function(
 ) {
   list(
     unsupported_root = as.character(unsupported_root),
+    not_well_formed = as.character(not_well_formed),
     html_masquerade = isTRUE(html_masquerade),
     feed_children = as.character(feed_children),
     bom_encoding = as.character(bom_encoding),
@@ -200,6 +205,46 @@ classification_root_finding <- function(meta, base) {
   )
 }
 
+classification_format_finding <- function(meta, base) {
+  detail <- meta$not_well_formed
+  if (!classification_root_present(detail)) {
+    return(empty_classification_findings())
+  }
+  classification_source_finding(
+    "UNSUPPORTED_FORMAT",
+    base,
+    sprintf(
+      "The document could not be parsed as XML: %s",
+      detail
+    ),
+    excerpt = detail
+  )
+}
+
+# Run a parts producer for an XML-family source (urlset, index or feed) and turn
+# a not-well-formed document into an `UNSUPPORTED_FORMAT` part (SITE-ogrmneaq).
+# The fetch succeeded, so it must not reach the per-source failure handler that
+# reports `FETCH_FAILED`, and the scalar call must not abort on it.
+xml_parts_or_format_finding <- function(expr, base) {
+  tryCatch(
+    expr,
+    sitemapr_xml_parse_error = function(cnd) {
+      list(validate_classification(
+        source_meta(not_well_formed = xml_parse_detail(cnd)),
+        base
+      ))
+    }
+  )
+}
+
+# The parser's own diagnostic, on one line: libxml2's message from the parent
+# condition, falling back to the wrapper's message.
+xml_parse_detail <- function(cnd) {
+  src <- if (is.null(cnd$parent)) cnd else cnd$parent
+  msg <- trimws(gsub("\\s+", " ", conditionMessage(src)))
+  if (nzchar(msg)) msg else conditionMessage(cnd)
+}
+
 classification_feed_finding <- function(child, base) {
   if (is.na(child) || !nzchar(child)) {
     return(empty_classification_findings())
@@ -289,7 +334,8 @@ validate_engine_format <- function(variant, base, ruleset) {
 }
 
 # Unsupported-input diagnostics from `source_meta`: HTML masquerade, an
-# unsupported root element, and RSS/Atom feed children of a sitemap index.
+# unsupported root element, a not-well-formed XML document, and RSS/Atom feed
+# children of a sitemap index.
 # `NULL` meta (or all-default fields) yields no findings. Returns a (possibly
 # empty) classification-findings tibble.
 validate_classification <- function(meta, base) {
@@ -300,6 +346,7 @@ validate_classification <- function(meta, base) {
   out <- list(
     classification_html_finding(meta, base),
     classification_root_finding(meta, base),
+    classification_format_finding(meta, base),
     classification_feed_findings(meta, base)
   )
   out <- out[vapply(out, nrow, integer(1L)) > 0L]

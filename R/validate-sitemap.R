@@ -329,9 +329,10 @@ index_budget_subject_ref <- function(base) {
 # so its position in the base document does not exist), while the
 # aggregate-budget events are report-scoped (see `index_budget_codes`).
 # Non-traversal problems are skipped, except a child the fetch policy refused,
-# which is FETCH_SSRF_BLOCKED in the fetch layer, and a child that failed to
-# fetch, which is FETCH_FAILED there. Returns a zero-row tibble when there is
-# nothing to map.
+# which is FETCH_SSRF_BLOCKED in the fetch layer, a child that failed to
+# fetch, which is FETCH_FAILED there, and a child that fetched but is not
+# well-formed XML, which is UNSUPPORTED_FORMAT in the classification layer.
+# Returns a zero-row tibble when there is nothing to map.
 index_findings_from_problems <- function(problems, base) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
@@ -354,6 +355,19 @@ index_findings_from_problems <- function(problems, base) {
         "FETCH_FAILED",
         problems$subject_ref[i],
         problems$message[i]
+      )
+      next
+    }
+    if (
+      index_child_not_well_formed(problems$category[i], problems$message[i]) &&
+        index_child_absolute(problems$subject_ref[i])
+    ) {
+      out[[length(out) + 1L]] <- index_child_fetch_finding(
+        "UNSUPPORTED_FORMAT",
+        problems$subject_ref[i],
+        problems$message[i],
+        severity = "error",
+        layer = "classification"
       )
       next
     }
@@ -398,6 +412,15 @@ index_child_fetch_failed <- function(category, message) {
       grepl("returned HTTP", message, fixed = TRUE))
 }
 
+# TRUE for the problem `index_unparseable_child()` records for an index child
+# that fetched but is not well-formed XML (SITE-ogrmneaq). A child that failed
+# to parse for another reason (HTML, an unsupported root, a bad gzip) is not
+# matched: it gets no finding here rather than the wrong code.
+index_child_not_well_formed <- function(category, message) {
+  identical(category, "classification") &&
+    grepl("could not be parsed as XML: ", message, fixed = TRUE)
+}
+
 # TRUE when a child's loc is an absolute http(s) URL. A missing or relative
 # loc is never fetched as itself, and the schema and protocol checks already
 # report it on the index (SCHEMA_INVALID, PROTOCOL_URL_NOT_ABSOLUTE), so its
@@ -406,15 +429,21 @@ index_child_absolute <- function(loc) {
   !is.na(loc) && nzchar(loc) && identical(loc_absoluteness(loc), "http(s)")
 }
 
-# The finding for an index child that was refused (FETCH_SSRF_BLOCKED) or
-# failed to fetch (FETCH_FAILED): on the child, in the fetch layer, as a
-# submitted sitemap gets it, so a run that lost a child never reports that
-# check as passed.
-index_child_fetch_finding <- function(code, child_url, message) {
+# The finding for an index child that was refused (FETCH_SSRF_BLOCKED), failed
+# to fetch (FETCH_FAILED) or could not be parsed (UNSUPPORTED_FORMAT): on the
+# child, as a submitted sitemap gets it, so a run that lost a child never
+# reports that check as passed.
+index_child_fetch_finding <- function(
+  code,
+  child_url,
+  message,
+  severity = "fatal",
+  layer = "fetch"
+) {
   tibble::tibble(
     code = code,
-    severity = "fatal",
-    layer = "fetch",
+    severity = severity,
+    layer = layer,
     subject_type = "source",
     subject_ref = sitemap_subject_ref(child_url),
     message = message,
@@ -995,7 +1024,9 @@ validate_sitemap_source <- function(
       conditionMessage(src$cnd)
     ))
   } else if (identical(src$kind, "archive")) {
-    validate_archive_parts(src, ruleset)
+    # A member that is not well-formed XML fails the whole archive for now:
+    # reporting it on the member alone is SITE-losarcuj.
+    xml_parts_or_format_finding(validate_archive_parts(src, ruleset), src$base)
   } else if (identical(src$format, "html")) {
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {
@@ -1011,9 +1042,29 @@ validate_sitemap_source <- function(
       src$page_sink
     )
   } else if (identical(src$format, "feed")) {
-    validate_feed_parts(src, user_agent, limits, index_limits, policy, ruleset)
+    xml_parts_or_format_finding(
+      validate_feed_parts(
+        src,
+        user_agent,
+        limits,
+        index_limits,
+        policy,
+        ruleset
+      ),
+      src$base
+    )
   } else {
-    validate_xml_parts(src, user_agent, limits, index_limits, policy, ruleset)
+    xml_parts_or_format_finding(
+      validate_xml_parts(
+        src,
+        user_agent,
+        limits,
+        index_limits,
+        policy,
+        ruleset
+      ),
+      src$base
+    )
   }
 
   # The encoding signals (§3) are read from the source BYTES and are likewise
@@ -1262,9 +1313,11 @@ validate_sitemap_core <- function(
 #' RSS 2.0 or Atom 0.3/1.0 feed is parsed into rows and protocol-validated; an
 #' XML document is dispatched on its root element. An XML root that is neither
 #' `urlset` nor `sitemapindex` yields an `UNSUPPORTED_ROOT` finding rather than
-#' an error. A `urlset` is schema- and protocol-validated; a `sitemapindex` is
-#' schema-validated and recursively expanded (cycle-, depth-, and count-capped),
-#' with the traversal events surfaced as `INDEX_*` findings.
+#' an error, and a document that cannot be parsed as XML an
+#' `UNSUPPORTED_FORMAT` finding. A `urlset` is schema- and protocol-validated;
+#' a `sitemapindex` is schema-validated and recursively expanded (cycle-,
+#' depth-, and count-capped), with the traversal events surfaced as `INDEX_*`
+#' findings.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Per-source failures

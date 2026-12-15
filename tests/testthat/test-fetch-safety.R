@@ -639,6 +639,87 @@ test_that("an index whose children all fetch has no FETCH_FAILED", {
   )
 })
 
+test_that("an index child that does not parse is UNSUPPORTED_FORMAT", {
+  bad <- "https://ex.com/bad.xml"
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(bad, "https://ex.com/ok.xml"),
+      "https://ex.com/bad.xml" = "<urlset><oops",
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+
+  # One finding, on the child that did not parse; the sibling is not blamed
+  # and nothing is reported as a fetch failure (SITE-ogrmneaq).
+  for (f in list(
+    suppressWarnings(validate_sitemap("https://ex.com/index.xml")),
+    audit_findings(suppressWarnings(audit_sitemap("https://ex.com/index.xml")))
+  )) {
+    hit <- f[f$code == "UNSUPPORTED_FORMAT", ]
+    expect_identical(nrow(hit), 1L)
+    expect_identical(hit$subject_ref, sitemap_subject_ref(bad))
+    expect_identical(hit$layer, "classification")
+    expect_identical(hit$severity, "error")
+    expect_identical(hit$subject_type, "source")
+    expect_match(hit$message, "could not be parsed as XML: ", fixed = TRUE)
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
+
+  a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
+})
+
+test_that("a child that fails to parse otherwise is not UNSUPPORTED_FORMAT", {
+  gz <- memCompress(charToRaw("not gzip at all"), "none")
+  httr2::local_mocked_responses(function(req) {
+    if (identical(req$url, "https://ex.com/bad.xml.gz")) {
+      return(httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list("Content-Type" = "application/gzip"),
+        body = c(as.raw(c(0x1f, 0x8b, 0x08, 0x00)), gz)
+      ))
+    }
+    safety_server(
+      bodies = list(
+        "https://ex.com/index.xml" = safety_index(
+          "https://ex.com/page.html",
+          "https://ex.com/root.xml",
+          "https://ex.com/bad.xml.gz"
+        ),
+        "https://ex.com/page.html" = "<html><body>Not found</body></html>",
+        "https://ex.com/root.xml" = "<foo/>"
+      )
+    )(req)
+  })
+  # An HTML page, an unsupported root and a corrupt gzip are not "not
+  # well-formed XML"; mapping them is a follow-up (SITE-eycxhdkj).
+  v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
+  expect_false("UNSUPPORTED_FORMAT" %in% v$code)
+})
+
+test_that("a sitemap that fails to parse as source and child is one finding", {
+  bad <- "https://ex.com/bad.xml"
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(bad),
+      "https://ex.com/bad.xml" = "<urlset><oops"
+    )
+  ))
+  v <- suppressWarnings(
+    validate_sitemaps(c("https://ex.com/index.xml", bad))
+  )
+  expect_identical(
+    v$subject_ref[v$code == "UNSUPPORTED_FORMAT"],
+    sitemap_subject_ref(bad)
+  )
+})
+
 test_that("a retried first hop keeps the policy's allowed ranges", {
   testthat::local_mocked_bindings(retry_sleep = function(seconds) invisible())
   state <- new.env(parent = emptyenv())

@@ -14,7 +14,7 @@ DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST,info,discovery,source,FALSE,active,,,baselin
 UNSUPPORTED_ROOT,error,classification,source,FALSE,active,,UNSUPPORTED_ROOT,baseline
 UNSUPPORTED_HTML_MASQUERADE,error,classification,source,FALSE,active,,UNSUPPORTED_HTML_MASQUERADE,baseline
 UNSUPPORTED_FEED,error,classification,index-child,FALSE,active,,,baseline
-UNSUPPORTED_FORMAT,error,classification,source,FALSE,validator-only,,UNSUPPORTED_FORMAT,baseline
+UNSUPPORTED_FORMAT,error,classification,source,FALSE,active,,UNSUPPORTED_FORMAT,baseline
 ENCODING_CONFLICT,info,classification,source,FALSE,active,,ENCODING_CONFLICT,baseline
 ENCODING_BOM_DECLARATION_CONFLICT,info,classification,source,FALSE,active,,ENCODING_BOM_DECLARATION_CONFLICT,baseline
 ENCODING_BOM_DETECTED,info,classification,source,FALSE,active,done,ENCODING_BOM_DETECTED,baseline

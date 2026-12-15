@@ -42,8 +42,9 @@
 # Two invariants are locked in:
 #   1. No fixture may crash with an uncaught base-R error. Each is either
 #      validated into the 10-column findings contract or fails with a *classed*
-#      sitemapr_* condition (a documented limitation: corrupt/tar archives,
-#      UTF-16, malformed/empty XML). A bare simpleError is a bug.
+#      sitemapr_* condition (a documented limitation: corrupt/tar archives).
+#      Malformed, empty or mis-marked documents are UNSUPPORTED_FORMAT findings
+#      (SITE-ogrmneaq). A bare simpleError is a bug.
 #   2. The per-fixture outcome (finding codes, or the classed-error class) is
 #      pinned in a committed golden map (fixtures/corpus-golden.tsv) — a plain
 #      file rather than a testthat snapshot, since _snaps/ is gitignored here.

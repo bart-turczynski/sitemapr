@@ -102,7 +102,12 @@ findings_dedup <- function(findings) {
     findings$layer == "fetch" &
     !is.na(findings$subject_type) &
     findings$subject_type == "source"
-  message <- ifelse(source_fetch, "", findings$message)
+  # UNSUPPORTED_FORMAT on a source is one failure too, whether the sitemap was
+  # submitted or reached as an index child (SITE-ogrmneaq).
+  source_format <- !is.na(findings$subject_type) &
+    findings$subject_type == "source" &
+    findings$code == "UNSUPPORTED_FORMAT"
+  message <- ifelse(source_fetch | source_format, "", findings$message)
   key <- paste(
     findings$code,
     findings$subject_ref,

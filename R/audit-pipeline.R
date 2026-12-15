@@ -221,7 +221,16 @@ audit_artifact_document <- function(
     return(art)
   }
 
-  doc <- read_sitemap_xml(doc_bytes)
+  # A not-well-formed document keeps `root = NA` and skips expansion: the
+  # findings projection reports it as UNSUPPORTED_FORMAT, and the read
+  # projection records the parse failure as a problem, as read_sitemap() would.
+  doc <- tryCatch(
+    read_sitemap_xml(doc_bytes),
+    sitemapr_xml_parse_error = function(cnd) NULL
+  )
+  if (is.null(doc)) {
+    return(art)
+  }
   art$root <- xml2::xml_name(xml2::xml_root(doc))
 
   # A URL sitemapindex is expanded ONCE; both projections read `ex`. A local
@@ -402,7 +411,10 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base,
       conditionMessage(artifact$cnd)
     )),
-    "archive" = validate_archive_parts(artifact),
+    "archive" = xml_parts_or_format_finding(
+      validate_archive_parts(artifact),
+      artifact$base
+    ),
     "document" = audit_findings_document(artifact),
     list(validate_failure_finding(artifact$source, artifact$cnd))
   )
@@ -442,9 +454,12 @@ audit_findings_document <- function(artifact) {
     )))
   }
   if (identical(fmt, "feed")) {
-    return(audit_validate_feed_parts(artifact))
+    return(xml_parts_or_format_finding(
+      audit_validate_feed_parts(artifact),
+      artifact$base
+    ))
   }
-  audit_validate_xml_parts(artifact)
+  xml_parts_or_format_finding(audit_validate_xml_parts(artifact), artifact$base)
 }
 
 # Mirror validate_feed_parts() off the shared artifact bytes: a supported feed
@@ -660,7 +675,8 @@ audit_combine_trees <- function(parts) {
 #'     `FETCH_SSRF_BLOCKED` for a fetch the policy refused, or `FETCH_FAILED`
 #'     for a non-2xx status or an unreachable host), and its source-level
 #'     findings (those, and `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT`,
-#'     `UNSUPPORTED_MALFORMED_GZIP`) name the robots.txt that declared it;
+#'     `UNSUPPORTED_FORMAT`, `UNSUPPORTED_MALFORMED_GZIP`) name the robots.txt
+#'     that declared it;
 #'   \item a robots-declared sitemap on another host than the robots.txt that
 #'     declares it yields the info finding
 #'     `DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST`, whether or not it works;
