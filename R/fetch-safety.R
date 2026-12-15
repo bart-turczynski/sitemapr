@@ -92,7 +92,7 @@ request_policy_check_fetch_allow_ranges <- function(fetch_allow_ranges) {
     if (fetch_range_admits_provider_endpoint(together)) {
       fetch_endpoint_reject(paste(
         "`fetch_allow_ranges` together would reopen a cloud provider metadata",
-        "endpoint, which stays refused (ADR-013 §3)."
+        "endpoint, which stays refused (ADR-013 \u{00a7}3)."
       ))
     }
   }
@@ -144,7 +144,7 @@ fetch_check_allow_range <- function(entry, i, invalid) {
     fetch_endpoint_reject(sprintf(
       paste(
         "`fetch_allow_ranges` entry \"%s\" would reopen a cloud provider",
-        "metadata endpoint, which stays refused (ADR-013 §3)."
+        "metadata endpoint, which stays refused (ADR-013 \u{00a7}3)."
       ),
       entry
     ))
