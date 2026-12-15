@@ -495,10 +495,16 @@ test_that("an index child with a relative or malformed loc is unfetchable", {
   ))
   v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
   expect_false("FETCH_SSRF_BLOCKED" %in% v$code)
+  expect_setequal(
+    v$subject_ref[v$code == "FETCH_FAILED"],
+    c("sitemap2.xml", "http://exa mple.com/x")
+  )
+  expect_identical(sum(v$code == "FETCH_FAILED"), 2L)
   a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
   tree <- audit_tree(a)
   expect_true(all(tree$reason[tree$depth == 1L] == "unfetchable"))
   expect_false("FETCH_SSRF_BLOCKED" %in% audit_findings(a)$code)
+  expect_identical(sum(audit_findings(a)$code == "FETCH_FAILED"), 2L)
 })
 
 test_that("a refused index child is a FETCH_SSRF_BLOCKED finding", {
@@ -535,6 +541,66 @@ test_that("a refused index child is a FETCH_SSRF_BLOCKED finding", {
     policy = request_policy(fetch_allow_ranges = "10.20.0.0/16")
   ))
   expect_false("FETCH_SSRF_BLOCKED" %in% listed$code)
+})
+
+test_that("an index child that fails to fetch is a FETCH_FAILED finding", {
+  gone <- "https://ex.com/gone.xml"
+  down <- "https://down.ex.com/s.xml"
+  serve <- safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(
+        gone,
+        down,
+        "https://ex.com/ok.xml"
+      ),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  )
+  httr2::local_mocked_responses(function(req) {
+    if (identical(req$url, down)) {
+      rlang::abort("connection refused", class = "httr2_failure")
+    }
+    serve(req)
+  })
+
+  # One finding per failed child, in the fetch layer, on that child; the
+  # sibling that fetched is not blamed.
+  for (f in list(
+    suppressWarnings(validate_sitemap("https://ex.com/index.xml")),
+    audit_findings(suppressWarnings(audit_sitemap("https://ex.com/index.xml")))
+  )) {
+    hit <- f[f$code == "FETCH_FAILED", ]
+    expect_identical(nrow(hit), 2L)
+    expect_setequal(
+      hit$subject_ref,
+      c(sitemap_subject_ref(gone), sitemap_subject_ref(down))
+    )
+    expect_identical(unique(hit$layer), "fetch")
+    expect_identical(unique(hit$severity), "fatal")
+    expect_identical(unique(hit$subject_type), "source")
+    expect_false("FETCH_SSRF_BLOCKED" %in% f$code)
+  }
+
+  # The report cannot call the check passed for that run.
+  a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  expect_identical(states$state[states$code == "FETCH_FAILED"], "fired")
+})
+
+test_that("an index whose children all fetch has no FETCH_FAILED", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index("https://ex.com/ok.xml"),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  expect_false(
+    "FETCH_FAILED" %in% validate_sitemap("https://ex.com/index.xml")$code
+  )
 })
 
 test_that("a retried first hop keeps the policy's allowed ranges", {

@@ -290,6 +290,8 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   NA_character_
 }
 
+# index_child_fetch_failed() (R/validate-sitemap.R) reads this message and
+# index_http_error_child()'s to emit FETCH_FAILED: keep the wording in step.
 index_unfetchable_child <- function(acc, child_url, child_depth, parent_url) {
   add_index_problem(
     acc,

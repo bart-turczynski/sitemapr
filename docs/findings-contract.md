@@ -192,7 +192,9 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
 ### Fetch codes (`FETCH_*`)
 - `FETCH_FAILED` — the submitted source could not be fetched or read for a
   reason not covered by a more specific fetch code; in batched validation this
-  lets other submitted sources continue. `fatal`.
+  lets other submitted sources continue. An index child that fails to fetch (a
+  non-2xx status, a transport failure, a loc `ssrfr` cannot parse) gets one
+  too, on the child, and its siblings are still read. `fatal`.
 - `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
   guard refused an address, a scheme or an embedded credential, or an
   `https` to `http` redirect under `safety_level = "strict"`. The sitemap
