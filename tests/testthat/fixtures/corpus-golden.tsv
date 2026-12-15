@@ -6,7 +6,7 @@ encoding/bom-conflict.xml	ENCODING_BOM_DECLARATION_CONFLICT ENCODING_BOM_DETECTE
 encoding/declared-iso8859-no-bom.xml	ENCODING_NOT_UTF8
 encoding/declared-utf8-no-bom.xml	<none>
 encoding/no-encoding.xml	<none>
-encoding/utf16-le-bom.xml	!sitemapr_xml_parse_error
+encoding/utf16-le-bom.xml	ENCODING_BOM_DECLARATION_CONFLICT ENCODING_BOM_DETECTED ENCODING_NOT_UTF8 UNSUPPORTED_FORMAT
 encoding/utf8-bom.xml	ENCODING_BOM_DETECTED
 hreflang/duplicate-tokens.xml	HREFLANG_DUPLICATE HREFLANG_XDEFAULT_MISSING
 hreflang/empty-hreflang-value.xml	HREFLANG_FORMAT_INVALID HREFLANG_XDEFAULT_MISSING
@@ -18,7 +18,7 @@ hreflang/valid-tokens.xml	<none>
 hreflang/wrong-rel-value.xml	HREFLANG_LINK_ATTR_INVALID HREFLANG_MISSING_SELF_REFERENCE HREFLANG_XDEFAULT_MISSING
 hreflang/xdefault-malformed.xml	HREFLANG_XDEFAULT_INVALID
 text/blank-lines.txt	PROTOCOL_TEXT_BLANK_LINE
-text/empty.txt	!sitemapr_xml_parse_error
+text/empty.txt	UNSUPPORTED_FORMAT
 text/invalid-urls.txt	PROTOCOL_URL_NOT_ABSOLUTE
 text/long-urls.txt	PROTOCOL_TEXT_URL_TOO_LONG
 text/mac-line-endings.txt	<none>
@@ -48,7 +48,7 @@ xml/lastmod-date-only.xml	PROTOCOL_LASTMOD_DATE_ONLY
 xml/lastmod-datetime.xml	<none>
 xml/lastmod-invalid.xml	PROTOCOL_LASTMOD_INVALID SCHEMA_INVALID
 xml/loc-all-escapable-chars.xml	<none>
-xml/malformed.xml	!sitemapr_xml_parse_error
+xml/malformed.xml	UNSUPPORTED_FORMAT
 xml/missing-namespace.xml	PROTOCOL_LASTMOD_DATE_ONLY SCHEMA_INVALID
 xml/mixed-all-four.xml	<none>
 xml/mixed-image-news.xml	<none>
