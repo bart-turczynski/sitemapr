@@ -1011,9 +1011,29 @@ validate_sitemap_source <- function(
       src$page_sink
     )
   } else if (identical(src$format, "feed")) {
-    validate_feed_parts(src, user_agent, limits, index_limits, policy, ruleset)
+    xml_parts_or_format_finding(
+      validate_feed_parts(
+        src,
+        user_agent,
+        limits,
+        index_limits,
+        policy,
+        ruleset
+      ),
+      src$base
+    )
   } else {
-    validate_xml_parts(src, user_agent, limits, index_limits, policy, ruleset)
+    xml_parts_or_format_finding(
+      validate_xml_parts(
+        src,
+        user_agent,
+        limits,
+        index_limits,
+        policy,
+        ruleset
+      ),
+      src$base
+    )
   }
 
   # The encoding signals (§3) are read from the source BYTES and are likewise

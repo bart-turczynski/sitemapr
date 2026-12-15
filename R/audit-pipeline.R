@@ -221,7 +221,16 @@ audit_artifact_document <- function(
     return(art)
   }
 
-  doc <- read_sitemap_xml(doc_bytes)
+  # A not-well-formed document keeps `root = NA` and skips expansion: the
+  # findings projection reports it as UNSUPPORTED_FORMAT, and the read
+  # projection records the parse failure as a problem, as read_sitemap() would.
+  doc <- tryCatch(
+    read_sitemap_xml(doc_bytes),
+    sitemapr_xml_parse_error = function(cnd) NULL
+  )
+  if (is.null(doc)) {
+    return(art)
+  }
   art$root <- xml2::xml_name(xml2::xml_root(doc))
 
   # A URL sitemapindex is expanded ONCE; both projections read `ex`. A local
@@ -442,9 +451,12 @@ audit_findings_document <- function(artifact) {
     )))
   }
   if (identical(fmt, "feed")) {
-    return(audit_validate_feed_parts(artifact))
+    return(xml_parts_or_format_finding(
+      audit_validate_feed_parts(artifact),
+      artifact$base
+    ))
   }
-  audit_validate_xml_parts(artifact)
+  xml_parts_or_format_finding(audit_validate_xml_parts(artifact), artifact$base)
 }
 
 # Mirror validate_feed_parts() off the shared artifact bytes: a supported feed

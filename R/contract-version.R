@@ -51,7 +51,7 @@ findings_registry_revision <- function() {
 # md5 of the registry bytes the revision above describes. Paired with it, never
 # read on its own; see `findings_registry_revision()` for why it exists.
 findings_registry_digest <- function() {
-  "ec7e6f0c0625a933a6ccaaddb7838c71"
+  "e50517987a9c825c6b32e60424019cc0"
 }
 
 # Supported sibling-version ranges (ADR-009 §7). Ranges this build is KNOWN to

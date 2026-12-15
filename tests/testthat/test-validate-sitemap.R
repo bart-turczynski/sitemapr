@@ -1163,9 +1163,14 @@ plain_binary_file <- function() {
 test_that("a NUL-interleaved source never raises a bare base R error", {
   path <- nul_interleaved_file()
   for (entry in list(validate_sitemap, read_sitemap)) {
-    cnd <- tryCatch(entry(path), error = function(e) e)
-    expect_s3_class(cnd, "condition")
-    expect_true(any(grepl("^sitemapr_", class(cnd))))
+    res <- tryCatch(entry(path), error = function(e) e)
+    if (inherits(res, "condition")) {
+      expect_true(any(grepl("^sitemapr_", class(res))))
+    } else {
+      # validate_sitemap() reports bytes that do not parse as a finding
+      # (SITE-ogrmneaq) rather than raising.
+      expect_true("UNSUPPORTED_FORMAT" %in% res$code)
+    }
   }
 })
 
@@ -1195,4 +1200,80 @@ test_that("NUL-interleaved bytes behave exactly like plain binary bytes", {
     outcome(nul_interleaved_file()),
     outcome(plain_binary_file())
   )
+})
+
+# ---- not-well-formed XML (SITE-ogrmneaq) -------------------------------------
+
+nwf_file <- function(body, fileext = ".xml", env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = fileext, .local_envir = env)
+  writeLines(body, path)
+  path
+}
+
+nwf_urlset <- paste0(
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  "<url><loc>https://example.com/</loc></url></urlset>"
+)
+
+expect_unsupported_format <- function(out, subject) {
+  row <- out[out$code == "UNSUPPORTED_FORMAT", ]
+  expect_identical(nrow(row), 1L)
+  expect_identical(row$severity, "error")
+  expect_identical(row$layer, "classification")
+  expect_identical(row$subject_type, "source")
+  expect_identical(row$subject_ref, subject)
+  expect_match(row$message, "not well-formed", fixed = TRUE)
+  expect_true(nzchar(row$evidence[[1L]]$excerpt))
+  expect_false("FETCH_FAILED" %in% out$code)
+}
+
+test_that("a not-well-formed XML source is UNSUPPORTED_FORMAT, not an abort", {
+  bad <- nwf_file("<urlset><oops")
+  out <- validate_sitemap(bad)
+  expect_named(out, contract_cols)
+  expect_unsupported_format(out, bad)
+  # Nothing past the parse ran: no schema or protocol finding for it.
+  expect_false(any(out$layer %in% c("schema", "protocol")))
+})
+
+test_that("batched validation reports it the same way, beside a good source", {
+  bad <- nwf_file("<urlset><oops")
+  good <- nwf_file(nwf_urlset)
+  expect_unsupported_format(validate_sitemaps(bad), bad)
+
+  both <- validate_sitemaps(c(bad, good))
+  expect_unsupported_format(both, bad)
+  expect_false(any(both$severity == "fatal"))
+})
+
+test_that("audit_sitemap() reports UNSUPPORTED_FORMAT and the check fires", {
+  bad <- nwf_file("<urlset><oops")
+  a <- audit_sitemap(bad)
+  expect_unsupported_format(audit_findings(a), bad)
+
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
+})
+
+test_that("a not-well-formed gzipped sitemap or feed is UNSUPPORTED_FORMAT", {
+  gz <- withr::local_tempfile(fileext = ".xml.gz")
+  con <- gzfile(gz, "wb")
+  writeLines("<urlset><oops", con)
+  close(con)
+  out <- validate_sitemap(gz)
+  expect_identical(sum(out$code == "UNSUPPORTED_FORMAT"), 1L)
+  expect_false("UNSUPPORTED_MALFORMED_GZIP" %in% out$code)
+
+  feed <- nwf_file('<rss version="2.0"><channel><item><oops', ".rss")
+  out <- validate_sitemap(feed)
+  expect_identical(sum(out$code == "UNSUPPORTED_FORMAT"), 1L)
+})
+
+test_that("a well-formed sitemap gets no UNSUPPORTED_FORMAT", {
+  out <- validate_sitemap(nwf_file(nwf_urlset))
+  expect_false("UNSUPPORTED_FORMAT" %in% out$code)
 })
