@@ -98,9 +98,10 @@ findings_apply_mode <- function(findings, mode) {
 # failed both as a submitted source and as an index child is one failure, not
 # two (SITE-eqaturtc).
 findings_dedup <- function(findings) {
-  source_fetch <- findings$layer %in%
-    "fetch" &
-    findings$subject_type %in% "source"
+  source_fetch <- !is.na(findings$layer) &
+    findings$layer == "fetch" &
+    !is.na(findings$subject_type) &
+    findings$subject_type == "source"
   message <- ifelse(source_fetch, "", findings$message)
   key <- paste(
     findings$code,
