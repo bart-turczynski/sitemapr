@@ -329,9 +329,10 @@ index_budget_subject_ref <- function(base) {
 # so its position in the base document does not exist), while the
 # aggregate-budget events are report-scoped (see `index_budget_codes`).
 # Non-traversal problems are skipped, except a child the fetch policy refused,
-# which is FETCH_SSRF_BLOCKED in the fetch layer, and a child that failed to
-# fetch, which is FETCH_FAILED there. Returns a zero-row tibble when there is
-# nothing to map.
+# which is FETCH_SSRF_BLOCKED in the fetch layer, a child that failed to
+# fetch, which is FETCH_FAILED there, and a child that fetched but could not be
+# parsed, which is UNSUPPORTED_FORMAT in the classification layer. Returns a
+# zero-row tibble when there is nothing to map.
 index_findings_from_problems <- function(problems, base) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
@@ -354,6 +355,19 @@ index_findings_from_problems <- function(problems, base) {
         "FETCH_FAILED",
         problems$subject_ref[i],
         problems$message[i]
+      )
+      next
+    }
+    if (
+      index_child_unparseable(problems$category[i], problems$message[i]) &&
+        index_child_absolute(problems$subject_ref[i])
+    ) {
+      out[[length(out) + 1L]] <- index_child_fetch_finding(
+        "UNSUPPORTED_FORMAT",
+        problems$subject_ref[i],
+        problems$message[i],
+        severity = "error",
+        layer = "classification"
       )
       next
     }
@@ -398,6 +412,13 @@ index_child_fetch_failed <- function(category, message) {
       grepl("returned HTTP", message, fixed = TRUE))
 }
 
+# TRUE for the problem `index_unparseable_child()` records: an index child that
+# fetched but that `parse_dispatch()` could not parse (SITE-ogrmneaq).
+index_child_unparseable <- function(category, message) {
+  identical(category, "classification") &&
+    grepl("could not be parsed; skipped.", message, fixed = TRUE)
+}
+
 # TRUE when a child's loc is an absolute http(s) URL. A missing or relative
 # loc is never fetched as itself, and the schema and protocol checks already
 # report it on the index (SCHEMA_INVALID, PROTOCOL_URL_NOT_ABSOLUTE), so its
@@ -406,15 +427,21 @@ index_child_absolute <- function(loc) {
   !is.na(loc) && nzchar(loc) && identical(loc_absoluteness(loc), "http(s)")
 }
 
-# The finding for an index child that was refused (FETCH_SSRF_BLOCKED) or
-# failed to fetch (FETCH_FAILED): on the child, in the fetch layer, as a
-# submitted sitemap gets it, so a run that lost a child never reports that
-# check as passed.
-index_child_fetch_finding <- function(code, child_url, message) {
+# The finding for an index child that was refused (FETCH_SSRF_BLOCKED), failed
+# to fetch (FETCH_FAILED) or could not be parsed (UNSUPPORTED_FORMAT): on the
+# child, as a submitted sitemap gets it, so a run that lost a child never
+# reports that check as passed.
+index_child_fetch_finding <- function(
+  code,
+  child_url,
+  message,
+  severity = "fatal",
+  layer = "fetch"
+) {
   tibble::tibble(
     code = code,
-    severity = "fatal",
-    layer = "fetch",
+    severity = severity,
+    layer = layer,
     subject_type = "source",
     subject_ref = sitemap_subject_ref(child_url),
     message = message,
@@ -995,7 +1022,9 @@ validate_sitemap_source <- function(
       conditionMessage(src$cnd)
     ))
   } else if (identical(src$kind, "archive")) {
-    validate_archive_parts(src, ruleset)
+    # A member that is not well-formed XML fails the whole archive for now:
+    # reporting it on the member alone is SITE-losarcuj.
+    xml_parts_or_format_finding(validate_archive_parts(src, ruleset), src$base)
   } else if (identical(src$format, "html")) {
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {

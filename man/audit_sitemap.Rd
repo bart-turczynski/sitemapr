@@ -111,7 +111,8 @@ is the fetch finding a submitted sitemap would get (\code{FETCH_TIMEOUT},
 \code{FETCH_SSRF_BLOCKED} for a fetch the policy refused, or \code{FETCH_FAILED}
 for a non-2xx status or an unreachable host), and its source-level
 findings (those, and \code{UNSUPPORTED_HTML_MASQUERADE}, \code{UNSUPPORTED_ROOT},
-\code{UNSUPPORTED_MALFORMED_GZIP}) name the robots.txt that declared it;
+\code{UNSUPPORTED_FORMAT}, \code{UNSUPPORTED_MALFORMED_GZIP}) name the robots.txt
+that declared it;
 \item a robots-declared sitemap on another host than the robots.txt that
 declares it yields the info finding
 \code{DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST}, whether or not it works;

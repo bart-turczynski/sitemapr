@@ -354,6 +354,8 @@ index_http_error_child <- function(acc, crec, child_depth, parent_url) {
   )
 }
 
+# `index_child_unparseable()` (R/validate-sitemap.R) reads this message to map
+# the child to UNSUPPORTED_FORMAT: keep the wording in step.
 index_unparseable_child <- function(acc, final_url, child_depth, parent_url) {
   add_index_problem(
     acc,

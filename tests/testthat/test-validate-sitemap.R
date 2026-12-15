@@ -1273,3 +1273,18 @@ test_that("a well-formed sitemap gets no UNSUPPORTED_FORMAT", {
   out <- validate_sitemap(nwf_file(nwf_urlset))
   expect_false("UNSUPPORTED_FORMAT" %in% out$code)
 })
+
+test_that("a .tar.gz with a not-well-formed member is UNSUPPORTED_FORMAT", {
+  dir <- withr::local_tempdir()
+  writeLines("<urlset><oops", file.path(dir, "bad.xml"))
+  writeLines(nwf_urlset, file.path(dir, "good.xml"))
+  archive <- withr::local_tempfile(fileext = ".tar.gz")
+  withr::with_dir(
+    dir,
+    utils::tar(archive, c("bad.xml", "good.xml"), compression = "gzip")
+  )
+  # The whole archive fails for now; per-member reporting is SITE-losarcuj.
+  expect_unsupported_format(validate_sitemap(archive), archive)
+  expect_unsupported_format(validate_sitemaps(c(archive, archive)), archive)
+  expect_unsupported_format(audit_findings(audit_sitemap(archive)), archive)
+})
