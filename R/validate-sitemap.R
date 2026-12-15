@@ -346,7 +346,10 @@ index_findings_from_problems <- function(problems, base) {
       )
       next
     }
-    if (index_child_fetch_failed(problems$category[i], problems$message[i])) {
+    if (
+      index_child_fetch_failed(problems$category[i], problems$message[i]) &&
+        index_child_absolute(problems$subject_ref[i])
+    ) {
       out[[length(out) + 1L]] <- index_child_fetch_finding(
         "FETCH_FAILED",
         problems$subject_ref[i],
@@ -393,6 +396,14 @@ index_child_fetch_failed <- function(category, message) {
   identical(category, "fetch") &&
     (grepl("could not be fetched; skipped.", message, fixed = TRUE) ||
       grepl("returned HTTP", message, fixed = TRUE))
+}
+
+# TRUE when a child's loc is an absolute http(s) URL. A missing or relative
+# loc is never fetched as itself, and the schema and protocol checks already
+# report it on the index (SCHEMA_INVALID, PROTOCOL_URL_NOT_ABSOLUTE), so its
+# failed fetch adds no FETCH_FAILED of its own.
+index_child_absolute <- function(loc) {
+  !is.na(loc) && nzchar(loc) && identical(loc_absoluteness(loc), "http(s)")
 }
 
 # The finding for an index child that was refused (FETCH_SSRF_BLOCKED) or

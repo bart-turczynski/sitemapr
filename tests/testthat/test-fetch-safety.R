@@ -495,16 +495,18 @@ test_that("an index child with a relative or malformed loc is unfetchable", {
   ))
   v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
   expect_false("FETCH_SSRF_BLOCKED" %in% v$code)
-  expect_setequal(
+  # The relative loc is PROTOCOL_URL_NOT_ABSOLUTE on the index, not a failed
+  # fetch; the absolute loc ssrfr cannot parse is FETCH_FAILED.
+  expect_identical(
     v$subject_ref[v$code == "FETCH_FAILED"],
-    c("sitemap2.xml", "http://exa mple.com/x")
+    "http://exa mple.com/x"
   )
-  expect_identical(sum(v$code == "FETCH_FAILED"), 2L)
+  expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% v$code)
   a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
   tree <- audit_tree(a)
   expect_true(all(tree$reason[tree$depth == 1L] == "unfetchable"))
   expect_false("FETCH_SSRF_BLOCKED" %in% audit_findings(a)$code)
-  expect_identical(sum(audit_findings(a)$code == "FETCH_FAILED"), 2L)
+  expect_identical(sum(audit_findings(a)$code == "FETCH_FAILED"), 1L)
 })
 
 test_that("a refused index child is a FETCH_SSRF_BLOCKED finding", {
@@ -589,6 +591,40 @@ test_that("an index child that fails to fetch is a FETCH_FAILED finding", {
     audit_findings(a)
   )
   expect_identical(states$state[states$code == "FETCH_FAILED"], "fired")
+})
+
+test_that("a child with no loc gets no FETCH_FAILED of its own", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        "<sitemap><lastmod>2024-01-01</lastmod></sitemap>",
+        "</sitemapindex>"
+      )
+    )
+  ))
+  for (mode in c("strict", "non-strict")) {
+    v <- suppressWarnings(
+      validate_sitemap("https://ex.com/index.xml", mode = mode)
+    )
+    expect_false("FETCH_FAILED" %in% v$code)
+    expect_false(anyNA(v$subject_ref))
+    expect_false("fatal" %in% v$severity)
+  }
+})
+
+test_that("a sitemap that fails as a source and as a child is one finding", {
+  gone <- "https://ex.com/gone.xml"
+  httr2::local_mocked_responses(safety_server(
+    bodies = list("https://ex.com/index.xml" = safety_index(gone))
+  ))
+  v <- suppressWarnings(
+    validate_sitemaps(c("https://ex.com/index.xml", gone))
+  )
+  expect_identical(
+    v$subject_ref[v$code == "FETCH_FAILED"],
+    sitemap_subject_ref(gone)
+  )
 })
 
 test_that("an index whose children all fetch has no FETCH_FAILED", {

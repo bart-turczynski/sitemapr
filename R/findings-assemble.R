@@ -94,12 +94,19 @@ findings_apply_mode <- function(findings, mode) {
 # Drop exact-duplicate rows, keyed on code + subject_ref + severity + message.
 # Stable: keeps the first occurrence (producers should not emit duplicates
 # within one source, but cross-producer/assembly dedup is Layer F's contract).
+# A fetch-layer source finding is keyed without its message: one sitemap that
+# failed both as a submitted source and as an index child is one failure, not
+# two (SITE-eqaturtc).
 findings_dedup <- function(findings) {
+  source_fetch <- findings$layer %in%
+    "fetch" &
+    findings$subject_type %in% "source"
+  message <- ifelse(source_fetch, "", findings$message)
   key <- paste(
     findings$code,
     findings$subject_ref,
     findings$severity,
-    findings$message,
+    message,
     sep = "\x1f"
   )
   findings[!duplicated(key), , drop = FALSE]
