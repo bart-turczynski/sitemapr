@@ -260,8 +260,8 @@ validate_archive_parts <- function(src, ruleset = NULL) {
 
 # Map one `expand_index()` problem row to its stable INDEX_* finding code from
 # the message wording set in `expand_index_node()`. Returns NA for a problem
-# that is not an index-expansion traversal event (e.g. a fetch/classification
-# problem on an unfetchable child), which is not surfaced as a finding here.
+# that is not an index-expansion traversal event (a fetch or classification
+# problem on a child); index_findings_from_problems() maps the fetch ones.
 index_problem_code <- function(category, message) {
   if (!identical(category, "index-expansion")) {
     return(NA_character_)
@@ -329,8 +329,9 @@ index_budget_subject_ref <- function(base) {
 # so its position in the base document does not exist), while the
 # aggregate-budget events are report-scoped (see `index_budget_codes`).
 # Non-traversal problems are skipped, except a child the fetch policy refused,
-# which is FETCH_SSRF_BLOCKED in the fetch layer. Returns a zero-row tibble when
-# there is nothing to map.
+# which is FETCH_SSRF_BLOCKED in the fetch layer, and a child that failed to
+# fetch, which is FETCH_FAILED there. Returns a zero-row tibble when there is
+# nothing to map.
 index_findings_from_problems <- function(problems, base) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
@@ -338,7 +339,19 @@ index_findings_from_problems <- function(problems, base) {
   out <- list()
   for (i in seq_len(nrow(problems))) {
     if (index_child_refused(problems$category[i], problems$message[i])) {
-      out[[length(out) + 1L]] <- index_child_refused_finding(
+      out[[length(out) + 1L]] <- index_child_fetch_finding(
+        "FETCH_SSRF_BLOCKED",
+        problems$subject_ref[i],
+        problems$message[i]
+      )
+      next
+    }
+    if (
+      index_child_fetch_failed(problems$category[i], problems$message[i]) &&
+        index_child_absolute(problems$subject_ref[i])
+    ) {
+      out[[length(out) + 1L]] <- index_child_fetch_finding(
+        "FETCH_FAILED",
         problems$subject_ref[i],
         problems$message[i]
       )
@@ -376,12 +389,30 @@ index_child_refused <- function(category, message) {
     grepl("refused by the fetch policy", message, fixed = TRUE)
 }
 
-# The finding for a refused index child: FETCH_SSRF_BLOCKED on the child, in
-# the fetch layer, as a refused submitted sitemap gets it, so a run that
-# refused a child never reports that check as passed.
-index_child_refused_finding <- function(child_url, message) {
+# TRUE for the problems `index_unfetchable_child()` and
+# `index_http_error_child()` record: an index child whose fetch aborted (a
+# transport failure, a loc ssrfr could not parse) or returned a non-2xx status.
+index_child_fetch_failed <- function(category, message) {
+  identical(category, "fetch") &&
+    (grepl("could not be fetched; skipped.", message, fixed = TRUE) ||
+      grepl("returned HTTP", message, fixed = TRUE))
+}
+
+# TRUE when a child's loc is an absolute http(s) URL. A missing or relative
+# loc is never fetched as itself, and the schema and protocol checks already
+# report it on the index (SCHEMA_INVALID, PROTOCOL_URL_NOT_ABSOLUTE), so its
+# failed fetch adds no FETCH_FAILED of its own.
+index_child_absolute <- function(loc) {
+  !is.na(loc) && nzchar(loc) && identical(loc_absoluteness(loc), "http(s)")
+}
+
+# The finding for an index child that was refused (FETCH_SSRF_BLOCKED) or
+# failed to fetch (FETCH_FAILED): on the child, in the fetch layer, as a
+# submitted sitemap gets it, so a run that lost a child never reports that
+# check as passed.
+index_child_fetch_finding <- function(code, child_url, message) {
   tibble::tibble(
-    code = "FETCH_SSRF_BLOCKED",
+    code = code,
     severity = "fatal",
     layer = "fetch",
     subject_type = "source",
