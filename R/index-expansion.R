@@ -307,6 +307,30 @@ index_unfetchable_child <- function(acc, child_url, child_depth, parent_url) {
   )
 }
 
+# A child the fetch guard refused (a private address, a downgrade under
+# "strict"): reported as refused, with discovery's reason "blocked", never as
+# an unfetchable or invalid sitemap (ADR-013 §3).
+index_blocked_child <- function(acc, cnd, child_url, child_depth, parent_url) {
+  add_index_problem(
+    acc,
+    "fetch",
+    child_url,
+    sprintf(
+      "Child sitemap %s was refused by the fetch policy (%s); skipped.",
+      child_url,
+      cnd$reason
+    )
+  )
+  add_tree_row(
+    acc,
+    child_depth,
+    parent_url,
+    child_url,
+    status = "rejected",
+    reason = "blocked"
+  )
+}
+
 index_http_error_child <- function(acc, crec, child_depth, parent_url) {
   add_index_problem(
     acc,
@@ -423,8 +447,9 @@ inflight_probe_note <- function(n) {
 # Fetch one child body, preferring a warmed cache entry from the concurrent
 # prefetch. A cache hit is consumed (removed) so a body is used once; a miss
 # falls back to an inline fetch -- exactly the sequential path, so the default
-# (`max_active <= 1`, empty cache) is byte-identical. Returns the fetch record,
-# or NULL when the fetch aborted (unfetchable).
+# (`max_active <= 1`, empty cache) is byte-identical. Returns what
+# fetch_child_source() returns: the fetch record, the refusal condition, or
+# NULL when the fetch aborted otherwise (unfetchable).
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   cache <- acc$fetch_cache
   if (!is.null(cache) && !is.null(cache[[child_url]])) {
@@ -432,15 +457,12 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
     rm(list = child_url, envir = cache)
     return(entry$crec)
   }
-  tryCatch(
-    fetch_source(
-      child_url,
-      user_agent = user_agent,
-      limits = net_limits,
-      policy = policy,
-      throttle_state = acc$throttle_state
-    ),
-    error = function(e) NULL
+  fetch_child_source(
+    child_url,
+    net_limits,
+    user_agent,
+    policy,
+    acc$throttle_state
   )
 }
 
@@ -448,8 +470,8 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
 # The batch is handed to `fetch_batch_follow()`, which fetches the children one
 # at a time through ssrfr until ssrfr fetches concurrently (ADR-013 §5). Each
 # hop rides the shared throttle and the ssrfr guard; a child that aborts is
-# cached as a NULL record (unfetchable), exactly as the sequential path's
-# caught abort was.
+# cached as the sequential path's caught abort is: its refusal condition, or a
+# NULL record (unfetchable).
 #
 # `urls` is reordered by the completion-order seam before dispatch, so a test
 # can force children to be requested (and therefore to complete) in a permuted
@@ -542,6 +564,10 @@ fetch_and_parse_child <- function(
   acc
 ) {
   crec <- child_fetch_cached(child_url, user_agent, net_limits, policy, acc)
+  if (inherits(crec, "sitemapr_ssrf_blocked")) {
+    index_blocked_child(acc, crec, child_url, child_depth, parent_url)
+    return(NULL)
+  }
   if (is.null(crec)) {
     index_unfetchable_child(acc, child_url, child_depth, parent_url)
     return(NULL)

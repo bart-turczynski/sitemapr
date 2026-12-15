@@ -57,34 +57,50 @@ fetch_ssrf_cache <- new.env(parent = emptyenv())
 # timeout also bounds each connection attempt, as httr2's request timeout did
 # (ADR-013 §4). `total` is the chain's budget in whole seconds: the whole
 # `timeout` for a new chain, what is left of it for a retried first hop.
+# `policy`, the request policy, brings its safety settings (ADR-013 §3):
+# `safety_level = "crawler"` is ssrfr's `allow_downgrade = TRUE`, and
+# `fetch_allow_ranges` its `allow_ranges` (R/fetch-safety.R).
 fetch_ssrf_policy <- function(
   limits,
   user_agent,
-  total = fetch_total_timeout(limits$timeout)
+  total = fetch_total_timeout(limits$timeout),
+  policy = NULL
 ) {
   redirects <- as.integer(limits$max_redirects) + 1L
   size <- max(1, as.numeric(limits$max_bytes))
+  # Checked again here, not only in request_policy(): a policy edited after it
+  # was built must not take an unchecked value to ssrfr.
+  level <- request_policy_check_safety_level(policy_safety_level(policy))
+  downgrade <- identical(level, "crawler")
+  ranges <- fetch_checked_allow_ranges(policy_allow_ranges(policy))
   key <- paste(
     user_agent,
     redirects,
     total,
     format(size, scientific = FALSE),
+    downgrade,
+    paste(ranges, collapse = "\r"),
     sep = "\r"
   )
   hit <- fetch_ssrf_cache[[key]]
   if (!is.null(hit)) {
     return(hit)
   }
-  policy <- ssrfr::ssrf_policy(
+  args <- list(
     allow_ports = 1:65535,
     max_redirects = redirects,
     connect_timeout = total,
     total_timeout = total,
     max_response_size = size,
-    user_agent = user_agent
+    user_agent = user_agent,
+    allow_downgrade = downgrade
   )
-  assign(key, policy, envir = fetch_ssrf_cache)
-  policy
+  if (length(ranges)) {
+    args$allow_ranges <- ranges
+  }
+  ssrf <- do.call(ssrfr::ssrf_policy, args)
+  assign(key, ssrf, envir = fetch_ssrf_cache)
+  ssrf
 }
 
 # `fetch_limits(timeout)` covers the whole redirect chain, and ssrfr takes a
@@ -99,14 +115,27 @@ fetch_total_timeout <- function(timeout) {
 #'
 #' A request-policy customizes the requests sitemapr makes for one call: root,
 #' redirect, discovery, robots, index-child and inspected-page requests. It
-#' carries custom HTTP headers, authentication, retry, throttling and the
-#' concurrency cap. Every field defaults to `NULL`, so the default policy
-#' changes nothing.
+#' carries custom HTTP headers, authentication, retry, throttling, the
+#' concurrency cap and the safety settings. The defaults change nothing: no
+#' header, no auth, one attempt per hop, no pacing, the `"strict"` safety level
+#' and no reopened range.
 #'
 #' Every request goes through the `ssrfr` guard (ADR-013): the URL of each hop
 #' is checked, resolved once and pinned before sitemapr connects, so a policy
-#' cannot reach a private or cloud-metadata address. There is no proxy, no TLS
-#' option and no request hook.
+#' cannot reach a private or cloud-metadata address unless `fetch_allow_ranges`
+#' lists its range. There is no proxy, no TLS option and no request hook.
+#'
+#' **Refused is not invalid.** A fetch the guard refuses (a private address, a
+#' downgrade under `"strict"`, an embedded credential) is reported as refused:
+#' the `FETCH_SSRF_BLOCKED` finding for a sitemap you passed or one a
+#' robots.txt declares, a rejected tree row with reason `"blocked"` for an
+#' index child or a discovery candidate, and `safety_refused` for an inspected
+#' page. A sitemap that was fetched and is invalid gets the findings of its
+#' content instead.
+#'
+#' The safety settings cover sitemapr's own fetches only. The robots facts
+#' (`check_robots`) are read through `robotstxtr` at its `"strict"` level, and
+#' without `fetch_allow_ranges`, whatever the policy says (ADR-013 §7).
 #'
 #' **Credentials stay on the first origin.** A redirect hop on another origin
 #' (scheme, host or port) than the hop before it gets no `auth`, no custom
@@ -162,6 +191,22 @@ fetch_total_timeout <- function(timeout) {
 #'   Values above 1 are accepted and also run one at a time, until the
 #'   `ssrfr` transport fetches concurrently (ADR-013 §5). The output does not
 #'   depend on it.
+#' @param safety_level A single string: what a fetch may do on the network.
+#'   `"strict"`, the default, refuses an `https` to `http` redirect and every
+#'   address the guard refuses. `"crawler"` fetches as a public crawler does:
+#'   it follows an `https` to `http` redirect as an ordinary hop within the
+#'   redirect budget, and still refuses every address the guard refuses. The
+#'   `http` hop is another origin, so it carries no credentials. Any other
+#'   value is an error when the policy is built.
+#' @param fetch_allow_ranges A character vector of CIDR ranges, such as
+#'   `"10.0.0.0/8"` or `"fd00::/8"`, whose addresses are fetched although the
+#'   guard would refuse them, at either safety level: for example to read the
+#'   sitemaps of a staging host on a private network. Defaults to
+#'   `character()`, which reopens nothing. Each entry is an address and a
+#'   prefix length with no host bits set. The metadata host names are never
+#'   reopened, and an entry naming exactly one cloud-metadata endpoint (such
+#'   as `"169.254.169.254/32"`) is an error, as is `NA`, an empty string or
+#'   any other entry the guard cannot read.
 #' @return An object of class `sitemapr_request_policy`.
 #' @examples
 #' # (1) A custom header (e.g. to satisfy a staging gateway).
@@ -179,6 +224,11 @@ fetch_total_timeout <- function(timeout) {
 #'   throttle = request_throttle(min_interval = 1),
 #'   retry = request_retry(max_tries = 3L)
 #' )
+#'
+#' # (5) Follow https -> http redirects as a crawler does, and reach one
+#' # internal range.
+#' request_policy(safety_level = "crawler")
+#' request_policy(fetch_allow_ranges = "10.20.0.0/16")
 #' @family request-policy
 #' @export
 request_policy <- function(
@@ -187,7 +237,9 @@ request_policy <- function(
   retry = NULL,
   throttle = NULL,
   max_active = NULL,
-  carry = character()
+  carry = character(),
+  safety_level = "strict",
+  fetch_allow_ranges = character()
 ) {
   request_policy_check_auth(auth)
   headers <- request_policy_check_headers(headers)
@@ -198,7 +250,11 @@ request_policy <- function(
       carry = request_policy_check_carry(carry, headers),
       retry = request_policy_check_retry(retry),
       throttle = request_policy_check_throttle(throttle),
-      max_active = policy_check_max_active(max_active)
+      max_active = policy_check_max_active(max_active),
+      safety_level = request_policy_check_safety_level(safety_level),
+      fetch_allow_ranges = request_policy_check_fetch_allow_ranges(
+        fetch_allow_ranges
+      )
     ),
     class = "sitemapr_request_policy"
   )
@@ -949,7 +1005,8 @@ fetch_chain_hop <- function(
   throttle_state,
   deadline = NULL,
   limits = NULL,
-  user_agent = NULL
+  user_agent = NULL,
+  policy = NULL
 ) {
   attempt <- 1L
   repeat {
@@ -975,7 +1032,12 @@ fetch_chain_hop <- function(
     }
     retry_sleep(delay)
     if (is.null(from) && !is.null(limits)) {
-      ssrf <- fetch_ssrf_policy(limits, user_agent, total = floor(left))
+      ssrf <- fetch_ssrf_policy(
+        limits,
+        user_agent,
+        total = floor(left),
+        policy = policy
+      )
     }
     attempt <- attempt + 1L
   }
@@ -1139,7 +1201,7 @@ fetch_chain <- function(
   }
   start <- Sys.time()
   user_agent <- fetch_user_agent(policy, user_agent)
-  ssrf <- fetch_ssrf_policy(limits, user_agent)
+  ssrf <- fetch_ssrf_policy(limits, user_agent, policy = policy)
   deadline <- start + fetch_total_timeout(limits$timeout)
   request <- fetch_request_plan(policy, url, origin_url)
   chain <- list(url = url, current = url, chain = character(0), crossed = FALSE)
@@ -1155,7 +1217,8 @@ fetch_chain <- function(
       throttle_state,
       deadline = deadline,
       limits = limits,
-      user_agent = user_agent
+      user_agent = user_agent,
+      policy = policy
     )
     ssrf <- hop$ssrf
     if (!is.null(capture)) {
@@ -1461,8 +1524,7 @@ fetch_terminal_record <- function(out, url) {
 # at a time (ADR-013 §5): each is a plain fetch_source() call, so a child
 # fetched here is indistinguishable from one fetched by the sequential path,
 # and the output stays byte-identical (ADR-008 §0). Returns a list parallel to
-# `urls`: a one-row source_metadata() record, or NULL where the fetch aborted
-# (a refusal, the redirect limit, a transport failure, the body ceiling).
+# `urls`, each element as fetch_child_source() returns it.
 fetch_batch_follow <- function(
   urls,
   limits,
@@ -1473,17 +1535,45 @@ fetch_batch_follow <- function(
 ) {
   lapply(urls, function(url) {
     inflight_probe_note(1L)
-    tryCatch(
-      fetch_source(
-        url,
-        limits = limits,
-        user_agent = user_agent,
-        policy = policy,
-        throttle_state = throttle_state
-      ),
-      error = function(cnd) NULL
-    )
+    fetch_child_source(url, limits, user_agent, policy, throttle_state)
   })
+}
+
+# One index child's fetch: a one-row source_metadata() record; the
+# `sitemapr_ssrf_blocked` condition when the fetch policy refused it, so the
+# child is reported as refused rather than unfetchable (ADR-013 §3); or NULL
+# where the fetch aborted otherwise (a URL ssrfr could not parse, the redirect
+# limit, a transport failure, the body ceiling).
+fetch_child_source <- function(
+  url,
+  limits,
+  user_agent,
+  policy = request_policy(),
+  throttle_state = NULL
+) {
+  tryCatch(
+    fetch_source(
+      url,
+      limits = limits,
+      user_agent = user_agent,
+      policy = policy,
+      throttle_state = throttle_state
+    ),
+    error = function(cnd) if (fetch_policy_refusal(cnd)) cnd else NULL
+  )
+}
+
+# ssrfr reason codes that say the URL could not be read, not that the policy
+# refused it: a syntax failure or a host the two parsers disagree on, and an
+# address that could not be decoded. They stay `sitemapr_ssrf_blocked`
+# conditions, but are reported as a failed fetch, not a refused one.
+fetch_unreadable_reasons <- c("parse", "malformed-address")
+
+# TRUE when `cnd` is a refusal by the fetch policy: an address, scheme,
+# downgrade, credential, port or caller rule (ADR-013 §3).
+fetch_policy_refusal <- function(cnd) {
+  inherits(cnd, "sitemapr_ssrf_blocked") &&
+    !isTRUE(cnd$reason %in% fetch_unreadable_reasons)
 }
 
 # ---- page-inspection capture loop (Layer E, Contract A) ----------------------

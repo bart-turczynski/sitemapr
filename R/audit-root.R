@@ -106,8 +106,9 @@ audit_cross_host_finding <- function(url, site_host, declared_in) {
 
 # The fetch finding for a robots-declared sitemap discovery rejected: the code a
 # submitted sitemap would get for the same outcome (fetch_failure_code()), so a
-# timeout is FETCH_TIMEOUT and a non-2xx status, an unreachable host or an SSRF
-# block FETCH_FAILED, all `fatal` in the fetch layer. The robots provenance
+# timeout is FETCH_TIMEOUT, an SSRF refusal FETCH_SSRF_BLOCKED, and a non-2xx
+# status or an unreachable host FETCH_FAILED, all `fatal` in the fetch layer.
+# The robots provenance
 # rides in the message and the evidence excerpt.
 audit_declared_fetch_finding <- function(
   url,

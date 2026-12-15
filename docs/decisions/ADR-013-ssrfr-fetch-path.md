@@ -192,6 +192,27 @@ Open, for SITE-oxymkxdw:
   lists a staging host gets its sitemaps fetched while its robots rows stay
   refused.
 
+Built by SITE-oxymkxdw (2026-12-15), pending the owner's review of the first
+item; the other two stay open:
+
+- Both settings are `request_policy()` fields, `safety_level = "strict"` and
+  `fetch_allow_ranges = character()`. Every fetching entry point already
+  takes a policy and threads it to `fetch_chain()`, so the two reach sitemap
+  documents, index children, `probe_url()`, discovery and page inspection
+  through one argument, and `fetch_ssrf_policy()` reads them. Validation
+  follows robotstxtr's (`R/fetch-safety.R`), with sitemapr's
+  `sitemapr_invalid_safety_level` and `sitemapr_invalid_fetch_allow_ranges`
+  classes under `sitemapr_invalid_request_policy`. An entry naming exactly one
+  provider endpoint is refused as such, under ssrfr 1.1.0 as before it
+  (robotstxtr ROBO-yecdcaqx).
+- `FETCH_SSRF_BLOCKED` is `active` and `fatal`, like the other source fetch
+  codes: `fetch_failure_code()` returns it for every `sitemapr_ssrf_blocked`,
+  a strict downgrade included, for a submitted sitemap and a robots-declared
+  one. A refused index child is a rejected tree row with reason `blocked`,
+  discovery's word, rather than `unfetchable`.
+- The robots facts still get neither setting (§7), so the third item is
+  unchanged: a listed range reopens sitemapr's own fetches only.
+
 ### 4. `fetch_limits(timeout)` is a whole-chain limit
 
 `timeout` is passed to ssrfr's `total_timeout` and covers the whole redirect

@@ -656,10 +656,10 @@ audit_combine_trees <- function(parts) {
 #'
 #' \itemize{
 #'   \item a robots-declared sitemap is always audited. One that fails to fetch
-#'     is the fetch finding a submitted sitemap would get (`FETCH_TIMEOUT`, or
-#'     `FETCH_FAILED` for a non-2xx status, an unreachable host or a blocked
-#'     address), and its source-level findings (those, and
-#'     `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT`,
+#'     is the fetch finding a submitted sitemap would get (`FETCH_TIMEOUT`,
+#'     `FETCH_SSRF_BLOCKED` for a fetch the policy refused, or `FETCH_FAILED`
+#'     for a non-2xx status or an unreachable host), and its source-level
+#'     findings (those, and `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT`,
 #'     `UNSUPPORTED_MALFORMED_GZIP`) name the robots.txt that declared it;
 #'   \item a robots-declared sitemap on another host than the robots.txt that
 #'     declares it yields the info finding

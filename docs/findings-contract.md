@@ -193,6 +193,11 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
 - `FETCH_FAILED` — the submitted source could not be fetched or read for a
   reason not covered by a more specific fetch code; in batched validation this
   lets other submitted sources continue. `fatal`.
+- `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
+  guard refused an address, a scheme or an embedded credential, or an
+  `https` to `http` redirect under `safety_level = "strict"`. The sitemap
+  was not read, so this says nothing about its content. `fatal`. (See
+  ADR-013 §3.)
 - `FETCH_BODY_CEILING_EXCEEDED` — the per-resource safety ceiling (default
   500 MB of decompressed/effective bytes) was exceeded; the body is discarded
   and the source returns a partial result. `fatal`. (See ADR-003 §3.)
@@ -325,8 +330,8 @@ Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`
 
 A robots-declared sitemap that fails during root discovery reuses the codes a
 submitted sitemap would get, at their registered severity and layer:
-`FETCH_TIMEOUT` for a timeout, `FETCH_FAILED` for a non-2xx status, an
-unreachable host or a blocked address;
+`FETCH_TIMEOUT` for a timeout, `FETCH_SSRF_BLOCKED` for a refused fetch,
+`FETCH_FAILED` for a non-2xx status or an unreachable host;
 `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
 `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. `subject_ref`
 stays the sitemap URL, and the message names the robots.txt that declared it.
@@ -664,7 +669,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-11-15` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-15` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-07-16` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
@@ -794,16 +799,16 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 93 rows:
+Two values occur in the registry today, across 94 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**76 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today (**78 codes**). Some fire
   only under an opt-in: the three `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one
   `ruleset = overlay` code needs *any* engine overlay selected. "Active"
   means an emitter exists and is reachable, not that a default call produces it.
 - `validator-only` — exists in `sitemap-validator` with no sitemapr equivalent
-  yet (**17 codes**); carried so the contract is complete and to guide future
+  yet (**16 codes**); carried so the contract is complete and to guide future
   adoption.
 
 `status` has **two consumers**, which is why a row's value is load-bearing
@@ -838,7 +843,16 @@ status to sit in:
 
 ## Open reconciliation items
 
-None. Every registry row reconciles or is documented below.
+Every registry row reconciles or is documented below, except one:
+
+- **`FETCH_SSRF_BLOCKED`** (`reconcile = open`; sitemapr `fatal` vs validator
+  `error`). sitemapr activated the code at `fatal` (SITE-oxymkxdw, ADR-013 §3),
+  its convention for a source-level abort, as for `FETCH_FAILED`,
+  `FETCH_TIMEOUT` and `FETCH_BODY_CEILING_EXCEEDED`: the refused source was
+  not read. The sibling validator still emits it at `error`
+  (`docs/findings-metadata.tsv` there). The name and the event agree; only the
+  severity differs, until the validator adopts `fatal` or sitemapr's choice is
+  revisited.
 
 ### Resolved reconciliations
 

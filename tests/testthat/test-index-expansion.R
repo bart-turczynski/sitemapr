@@ -260,10 +260,11 @@ test_that("the per-index child-count cap truncates and records one event", {
   expect_true(any(grepl("cap", res$problems$message, fixed = TRUE)))
 })
 
-test_that("a child the SSRF guard blocks is recorded as unfetchable", {
+test_that("a child the SSRF guard blocks is recorded as blocked", {
   # fetch_source aborts (sitemapr_ssrf_blocked) before any network call when a
   # child resolves to a blocked address; expansion catches it, records a fetch
-  # problem, and marks the tree node rejected/unfetchable rather than crashing.
+  # problem, and marks the tree node rejected/blocked rather than crashing: a
+  # refusal, not an unfetchable or invalid child (ADR-013 §3).
   root <- "https://example.com/sitemap.xml"
   blocked <- "http://127.0.0.1/child.xml"
   local_index_server(list()) # child never reaches the network
@@ -272,10 +273,10 @@ test_that("a child the SSRF guard blocks is recorded as unfetchable", {
 
   expect_identical(nrow(res$tree), 1L)
   expect_identical(res$tree$status, "rejected")
-  expect_identical(res$tree$reason, "unfetchable")
+  expect_identical(res$tree$reason, "blocked")
   expect_true(any(
     res$problems$category == "fetch" &
-      grepl("could not be fetched", res$problems$message, fixed = TRUE)
+      grepl("refused by the fetch policy", res$problems$message, fixed = TRUE)
   ))
   expect_identical(nrow(res$rows), 0L)
 })

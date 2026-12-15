@@ -1,0 +1,596 @@
+# request_policy(safety_level =, fetch_allow_ranges =) and the reporting of a
+# refused fetch apart from an invalid sitemap (ADR-013 §3, SITE-oxymkxdw).
+#
+# Offline: every hop goes through the fake ssrfr (helper-fake-ssrfr.R), which
+# checks each URL with ssrfr's own ssrf_inspect_url() under the policy the
+# engine built, so the downgrade and the private-address refusals are
+# ssrfr's. One test reaches a loopback server through the real ssrfr.
+
+skip_if_not_installed("httr2")
+
+safety_urlset <- function(...) {
+  paste0(
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    paste0("<url><loc>", c(...), "</loc></url>", collapse = ""),
+    "</urlset>"
+  )
+}
+
+safety_index <- function(...) {
+  paste0(
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    paste0("<sitemap><loc>", c(...), "</loc></sitemap>", collapse = ""),
+    "</sitemapindex>"
+  )
+}
+
+# A server: `redirect` maps a URL to its 301 Location, `bodies` a URL to its
+# body; anything else is a 404. Every requested URL lands in `seen$urls`.
+safety_server <- function(bodies = list(), redirect = list(), seen = NULL) {
+  function(req) {
+    if (!is.null(seen)) {
+      seen$urls <- c(seen$urls, req$url)
+    }
+    to <- redirect[[req$url]]
+    if (!is.null(to)) {
+      return(httr2::response(
+        status_code = 301L,
+        url = req$url,
+        headers = list(Location = to)
+      ))
+    }
+    body <- bodies[[req$url]]
+    if (is.null(body)) {
+      return(httr2::response(status_code = 404L, url = req$url))
+    }
+    ct <- if (endsWith(req$url, ".txt")) "text/plain" else "application/xml"
+    if (endsWith(req$url, ".html") || endsWith(req$url, "/page")) {
+      ct <- "text/html"
+    }
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list("Content-Type" = ct),
+      body = charToRaw(body)
+    )
+  }
+}
+
+downgrade_server <- function(seen = NULL) {
+  safety_server(
+    bodies = list(
+      "http://ex.com/new.xml" = safety_urlset("https://ex.com/a")
+    ),
+    redirect = list("https://ex.com/old.xml" = "http://ex.com/new.xml"),
+    seen = seen
+  )
+}
+
+# ---- the arguments -----------------------------------------------------------
+
+test_that("the defaults are strict with no reopened range", {
+  policy <- request_policy()
+  expect_identical(policy$safety_level, "strict")
+  expect_identical(policy$fetch_allow_ranges, character())
+  ssrf <- fetch_ssrf_policy(fetch_limits(), "bot/1.0", policy = policy)
+  expect_false(ssrf$allow_downgrade)
+  # A policy built before the fields existed fetches as strict.
+  legacy <- policy
+  legacy$safety_level <- NULL
+  legacy$fetch_allow_ranges <- NULL
+  expect_identical(policy_safety_level(legacy), "strict")
+  expect_identical(policy_allow_ranges(legacy), character())
+})
+
+test_that("crawler is ssrfr's allow_downgrade, and ranges its allow_ranges", {
+  policy <- request_policy(
+    safety_level = "crawler",
+    fetch_allow_ranges = c(lan = "10.20.0.0/16")
+  )
+  # Returned as passed, without names.
+  expect_identical(policy$fetch_allow_ranges, "10.20.0.0/16")
+  ssrf <- fetch_ssrf_policy(fetch_limits(), "bot/1.0", policy = policy)
+  expect_true(ssrf$allow_downgrade)
+  expect_true(is.na(
+    ssrfr::ssrf_inspect_url("https://10.20.3.4/s.xml", ssrf)$code
+  ))
+  expect_identical(
+    ssrfr::ssrf_inspect_url("https://10.21.3.4/s.xml", ssrf)$code,
+    "private"
+  )
+  # The ssrfr policy cache keys on both settings.
+  strict <- fetch_ssrf_policy(fetch_limits(), "bot/1.0")
+  expect_false(strict$allow_downgrade)
+  expect_identical(
+    ssrfr::ssrf_inspect_url("https://10.20.3.4/s.xml", strict)$code,
+    "private"
+  )
+})
+
+test_that("a bad safety_level is an error when the policy is built", {
+  for (bad in list("trusted", NA_character_, c("strict", "crawler"), 1, "")) {
+    expect_error(
+      request_policy(safety_level = bad),
+      class = "sitemapr_invalid_safety_level"
+    )
+  }
+  cnd <- rlang::catch_cnd(request_policy(safety_level = "Strict"))
+  expect_s3_class(cnd, "sitemapr_invalid_request_policy")
+  expect_identical(
+    conditionMessage(cnd),
+    "`safety_level` must be one of \"strict\", \"crawler\"."
+  )
+})
+
+test_that("a bad fetch_allow_ranges entry is an error when built", {
+  for (bad in list(
+    10,
+    NA_character_,
+    "",
+    "not-a-range",
+    "10.0.0.1/8",
+    "10.0.0.0/8 ",
+    "10.é.0.0/8"
+  )) {
+    expect_error(
+      request_policy(fetch_allow_ranges = bad),
+      class = "sitemapr_invalid_fetch_allow_ranges"
+    )
+  }
+  cnd <- rlang::catch_cnd(
+    request_policy(fetch_allow_ranges = c("10.0.0.0/8", "bogus"))
+  )
+  expect_s3_class(cnd, "sitemapr_invalid_request_policy")
+  expect_match(conditionMessage(cnd), "Entry 2 is not a range.", fixed = TRUE)
+})
+
+test_that("an exact cloud-metadata endpoint is refused, not 'not a range'", {
+  # ssrfr 1.1.0 refuses such an entry while building the policy; older ones
+  # admit it. Either way the caller hears it is an endpoint (ROBO-yecdcaqx).
+  for (entry in c("169.254.169.254/32", "fd00:ec2::254/128")) {
+    cnd <- rlang::catch_cnd(request_policy(fetch_allow_ranges = entry))
+    expect_s3_class(cnd, "sitemapr_invalid_fetch_allow_ranges")
+    expect_match(
+      conditionMessage(cnd),
+      "would reopen a cloud provider metadata endpoint",
+      fixed = TRUE
+    )
+  }
+  # A wider range holding an endpoint is accepted: ssrfr keeps the endpoint
+  # refused under it.
+  policy <- request_policy(fetch_allow_ranges = "169.254.0.0/16")
+  ssrf <- fetch_ssrf_policy(fetch_limits(), "bot/1.0", policy = policy)
+  expect_identical(
+    ssrfr::ssrf_inspect_url("http://169.254.169.254/", ssrf)$code,
+    "cloud-metadata"
+  )
+})
+
+# ---- safety_level: the downgrade hop -----------------------------------------
+
+test_that("strict refuses an https to http redirect; crawler follows it", {
+  seen <- new.env(parent = emptyenv())
+  httr2::local_mocked_responses(downgrade_server(seen))
+
+  cnd <- rlang::catch_cnd(
+    fetch_source("https://ex.com/old.xml"),
+    classes = "sitemapr_scheme_downgrade"
+  )
+  expect_s3_class(cnd, "sitemapr_ssrf_blocked")
+  expect_false("http://ex.com/new.xml" %in% seen$urls)
+
+  meta <- fetch_source(
+    "https://ex.com/old.xml",
+    policy = request_policy(safety_level = "crawler")
+  )
+  expect_identical(meta$status, 200L)
+  expect_identical(meta$final_url, "http://ex.com/new.xml")
+  expect_identical(
+    meta$redirect_chain[[1L]],
+    c("https://ex.com/old.xml", "http://ex.com/new.xml")
+  )
+})
+
+test_that("crawler drops credentials on the downgrade hop", {
+  seen <- new.env(parent = emptyenv())
+  seen$auth <- list()
+  httr2::local_mocked_responses(function(req) {
+    seen$auth[[req$url]] <- req$headers[["Authorization"]]
+    downgrade_server()(req)
+  })
+  fetch_source(
+    "https://ex.com/old.xml",
+    policy = request_policy(
+      safety_level = "crawler",
+      auth = request_auth_bearer("t")
+    )
+  )
+  expect_false(is.null(seen$auth[["https://ex.com/old.xml"]]))
+  expect_null(seen$auth[["http://ex.com/new.xml"]])
+})
+
+test_that("crawler still counts the downgrade hop against the budget", {
+  httr2::local_mocked_responses(downgrade_server())
+  expect_error(
+    fetch_source(
+      "https://ex.com/old.xml",
+      limits = fetch_limits(max_redirects = 0L),
+      policy = request_policy(safety_level = "crawler")
+    ),
+    class = "sitemapr_redirect_limit"
+  )
+})
+
+test_that("safety_level reaches sitemaps, probes and index children", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index("https://ex.com/old.xml"),
+      "http://ex.com/new.xml" = safety_urlset("https://ex.com/a")
+    ),
+    redirect = list("https://ex.com/old.xml" = "http://ex.com/new.xml")
+  ))
+  crawler <- request_policy(safety_level = "crawler")
+
+  expect_error(
+    read_sitemap("https://ex.com/old.xml"),
+    class = "sitemapr_scheme_downgrade"
+  )
+  rows <- read_sitemap("https://ex.com/old.xml", policy = crawler)
+  expect_identical(rows$loc, "https://ex.com/a")
+
+  expect_identical(
+    probe_url("https://ex.com/old.xml")$detected_type,
+    "fetch_error"
+  )
+  expect_identical(
+    probe_url("https://ex.com/old.xml", policy = crawler)$detected_type,
+    "sitemap"
+  )
+
+  strict_tree <- audit_tree(suppressWarnings(
+    audit_sitemap("https://ex.com/index.xml")
+  ))
+  child <- strict_tree[strict_tree$sitemap_url == "https://ex.com/old.xml", ]
+  expect_identical(child$status, "rejected")
+  expect_identical(child$reason, "blocked")
+
+  crawler_audit <- audit_sitemap("https://ex.com/index.xml", policy = crawler)
+  expect_identical(audit_urls(crawler_audit)$loc, "https://ex.com/a")
+})
+
+test_that("safety_level reaches the robots.txt discovery fetch", {
+  seen <- new.env(parent = emptyenv())
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "http://ex.com/robots.txt" = "Sitemap: https://ex.com/s.xml",
+      "https://ex.com/s.xml" = safety_urlset("https://ex.com/a")
+    ),
+    redirect = list("https://ex.com/robots.txt" = "http://ex.com/robots.txt"),
+    seen = seen
+  ))
+  strict <- sitemap_tree("https://ex.com", use_known_paths = FALSE)
+  expect_false("https://ex.com/s.xml" %in% strict$sitemap_url)
+
+  crawler <- sitemap_tree(
+    "https://ex.com",
+    use_known_paths = FALSE,
+    policy = request_policy(safety_level = "crawler")
+  )
+  expect_true("https://ex.com/s.xml" %in% crawler$sitemap_url)
+})
+
+test_that("safety_level reaches page inspection", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/s.xml" = safety_urlset("https://ex.com/page"),
+      "http://ex.com/page" = "<!doctype html><html><head></head></html>"
+    ),
+    redirect = list("https://ex.com/page" = "http://ex.com/page")
+  ))
+  strict <- suppressWarnings(validate_sitemap(
+    "https://ex.com/s.xml",
+    inspect_pages = TRUE
+  ))
+  expect_true("PAGE_SSRF_BLOCKED" %in% strict$code)
+
+  crawler <- suppressWarnings(validate_sitemap(
+    "https://ex.com/s.xml",
+    inspect_pages = TRUE,
+    policy = request_policy(safety_level = "crawler")
+  ))
+  expect_false("PAGE_SSRF_BLOCKED" %in% crawler$code)
+})
+
+# ---- fetch_allow_ranges: a listed private range ------------------------------
+
+test_that("a private address is reached only when its range is listed", {
+  seen <- new.env(parent = emptyenv())
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://10.20.1.1/s.xml" = safety_urlset("https://10.20.1.1/a"),
+      "https://10.30.1.1/s.xml" = safety_urlset("https://10.30.1.1/a")
+    ),
+    seen = seen
+  ))
+  listed <- request_policy(fetch_allow_ranges = "10.20.0.0/16")
+
+  cnd <- rlang::catch_cnd(
+    read_sitemap("https://10.20.1.1/s.xml"),
+    classes = "sitemapr_ssrf_blocked"
+  )
+  expect_identical(cnd$reason, "private")
+  expect_null(seen$urls)
+
+  rows <- read_sitemap("https://10.20.1.1/s.xml", policy = listed)
+  expect_identical(rows$loc, "https://10.20.1.1/a")
+
+  # Another private range stays refused under the same policy.
+  expect_error(
+    read_sitemap("https://10.30.1.1/s.xml", policy = listed),
+    class = "sitemapr_ssrf_blocked"
+  )
+  expect_identical(seen$urls, "https://10.20.1.1/s.xml")
+})
+
+test_that("a listed range reaches index children and declared sitemaps", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index("https://10.20.1.1/s.xml"),
+      "https://ex.com/robots.txt" = "Sitemap: https://10.20.1.1/s.xml",
+      "https://10.20.1.1/s.xml" = safety_urlset("https://10.20.1.1/a")
+    )
+  ))
+  listed <- request_policy(fetch_allow_ranges = "10.20.0.0/16")
+
+  tree <- audit_tree(suppressWarnings(
+    audit_sitemap("https://ex.com/index.xml")
+  ))
+  expect_identical(tree$reason[tree$depth == 1L], "blocked")
+  a <- audit_sitemap("https://ex.com/index.xml", policy = listed)
+  expect_identical(audit_urls(a)$loc, "https://10.20.1.1/a")
+
+  root <- suppressWarnings(audit_sitemap(
+    "https://ex.com",
+    from = "root",
+    use_known_paths = FALSE
+  ))
+  f <- audit_findings(root)
+  expect_true("FETCH_SSRF_BLOCKED" %in% f$code)
+  root <- audit_sitemap(
+    "https://ex.com",
+    from = "root",
+    use_known_paths = FALSE,
+    policy = listed
+  )
+  expect_false("FETCH_SSRF_BLOCKED" %in% audit_findings(root)$code)
+  expect_identical(audit_urls(root)$loc, "https://10.20.1.1/a")
+})
+
+test_that("a listed loopback range reaches a server through the real ssrfr", {
+  skip_if_not_installed("webfakes")
+  app <- webfakes::new_app()
+  app$get("/s.xml", function(req, res) {
+    res$set_type("application/xml")
+    res$send(safety_urlset("https://ex.com/a"))
+  })
+  server <- webfakes::local_app_process(app)
+  url <- server$url("/s.xml")
+
+  cnd <- rlang::catch_cnd(read_sitemap(url), classes = "sitemapr_ssrf_blocked")
+  expect_identical(cnd$reason, "loopback")
+
+  rows <- read_sitemap(
+    url,
+    policy = request_policy(fetch_allow_ranges = "127.0.0.0/8")
+  )
+  expect_identical(rows$loc, "https://ex.com/a")
+})
+
+# ---- refused is not invalid --------------------------------------------------
+
+test_that("a refused fetch and an invalid sitemap are told apart", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/invalid.xml" = safety_urlset("/relative-path"),
+      "http://ex.com/new.xml" = safety_urlset("https://ex.com/a")
+    ),
+    redirect = list("https://ex.com/old.xml" = "http://ex.com/new.xml")
+  ))
+  out <- suppressWarnings(validate_sitemaps(c(
+    "https://ex.com/old.xml",
+    "https://10.20.1.1/s.xml",
+    "https://ex.com/invalid.xml"
+  )))
+  refused <- out[out$code == "FETCH_SSRF_BLOCKED", ]
+  expect_setequal(
+    refused$subject_ref,
+    vapply(
+      c("https://ex.com/old.xml", "https://10.20.1.1/s.xml"),
+      sitemap_subject_ref,
+      character(1)
+    )
+  )
+  expect_identical(unique(refused$layer), "fetch")
+  expect_identical(unique(refused$severity), "fatal")
+
+  invalid <- out[
+    out$subject_ref != refused$subject_ref[[1L]] &
+      out$subject_ref != refused$subject_ref[[2L]],
+  ]
+  expect_gt(nrow(invalid), 0L)
+  expect_false(any(invalid$layer == "fetch"))
+
+  # A refusal is never FETCH_FAILED.
+  expect_false("FETCH_FAILED" %in% out$code)
+
+  # The audit reports it the same way.
+  a <- suppressWarnings(audit_sitemap(c(
+    "https://10.20.1.1/s.xml",
+    "https://ex.com/invalid.xml"
+  )))
+  f <- audit_findings(a)
+  blocked <- f[f$code == "FETCH_SSRF_BLOCKED", ]
+  expect_identical(
+    blocked$subject_ref,
+    sitemap_subject_ref("https://10.20.1.1/s.xml")
+  )
+  invalid_ref <- sitemap_subject_ref("https://ex.com/invalid.xml")
+  expect_false("FETCH_SSRF_BLOCKED" %in% f$code[f$subject_ref == invalid_ref])
+})
+
+test_that("every refusal maps to FETCH_SSRF_BLOCKED, the rest do not", {
+  blocked <- rlang::catch_cnd(rlang::abort(
+    "x",
+    class = "sitemapr_ssrf_blocked",
+    reason = "private"
+  ))
+  downgrade <- rlang::catch_cnd(rlang::abort(
+    "x",
+    class = c("sitemapr_scheme_downgrade", "sitemapr_ssrf_blocked")
+  ))
+  timeout <- rlang::catch_cnd(rlang::abort("x", class = "sitemapr_timeout"))
+  expect_identical(fetch_failure_code(blocked), "FETCH_SSRF_BLOCKED")
+  expect_identical(fetch_failure_code(downgrade), "FETCH_SSRF_BLOCKED")
+  expect_identical(fetch_failure_code(timeout), "FETCH_TIMEOUT")
+  expect_identical(fetch_failure_code(NULL), "FETCH_FAILED")
+  reg <- findings_registry()
+  row <- reg[reg$code == "FETCH_SSRF_BLOCKED", ]
+  expect_identical(row$status, "active")
+  expect_identical(row$severity, "fatal")
+  # The sibling still emits it at `error`: an open reconciliation item.
+  expect_identical(row$reconcile, "open")
+})
+
+test_that("a URL ssrfr cannot read is a failed fetch, not a refusal", {
+  # ssrfr's `parse` and `malformed-address` reasons say the URL could not be
+  # read; they are not the fetch policy refusing it.
+  for (reason in c("parse", "malformed-address")) {
+    cnd <- rlang::catch_cnd(rlang::abort(
+      "x",
+      class = "sitemapr_ssrf_blocked",
+      reason = reason
+    ))
+    expect_false(fetch_policy_refusal(cnd))
+    expect_identical(fetch_failure_code(cnd), "FETCH_FAILED")
+  }
+  for (url in c("sitemap2.xml", "http://exa mple.com/x")) {
+    expect_null(fetch_child_source(url, fetch_limits(), "bot/1.0"))
+    cnd <- rlang::catch_cnd(
+      fetch_source(url),
+      classes = "sitemapr_ssrf_blocked"
+    )
+    expect_identical(cnd$reason, "parse")
+    expect_identical(fetch_failure_code(cnd), "FETCH_FAILED")
+  }
+})
+
+test_that("an index child with a relative or malformed loc is unfetchable", {
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(
+        "sitemap2.xml",
+        "http://exa mple.com/x"
+      )
+    )
+  ))
+  v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
+  expect_false("FETCH_SSRF_BLOCKED" %in% v$code)
+  a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
+  tree <- audit_tree(a)
+  expect_true(all(tree$reason[tree$depth == 1L] == "unfetchable"))
+  expect_false("FETCH_SSRF_BLOCKED" %in% audit_findings(a)$code)
+})
+
+test_that("a refused index child is a FETCH_SSRF_BLOCKED finding", {
+  child <- "https://10.20.1.1/s.xml"
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(
+        child,
+        "https://ex.com/ok.xml"
+      ),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
+  hit <- v[v$code == "FETCH_SSRF_BLOCKED", ]
+  expect_identical(nrow(hit), 1L)
+  expect_identical(hit$subject_ref, sitemap_subject_ref(child))
+  expect_identical(hit$layer, "fetch")
+  expect_identical(hit$severity, "fatal")
+
+  # The report cannot call the check passed for that run.
+  a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  state <- states$state[states$code == "FETCH_SSRF_BLOCKED"]
+  expect_identical(state, "fired")
+
+  # Listing the range clears it.
+  listed <- suppressWarnings(validate_sitemap(
+    "https://ex.com/index.xml",
+    policy = request_policy(fetch_allow_ranges = "10.20.0.0/16")
+  ))
+  expect_false("FETCH_SSRF_BLOCKED" %in% listed$code)
+})
+
+test_that("a retried first hop keeps the policy's allowed ranges", {
+  testthat::local_mocked_bindings(retry_sleep = function(seconds) invisible())
+  state <- new.env(parent = emptyenv())
+  state$n <- 0L
+  httr2::local_mocked_responses(function(req) {
+    state$n <- state$n + 1L
+    if (state$n == 1L) {
+      return(httr2::response(status_code = 503L, url = req$url))
+    }
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list("Content-Type" = "application/xml"),
+      body = charToRaw(safety_urlset("https://10.20.1.1/a"))
+    )
+  })
+  meta <- fetch_source(
+    "https://10.20.1.1/s.xml",
+    policy = request_policy(
+      retry = request_retry(max_tries = 2L),
+      fetch_allow_ranges = "10.20.0.0/16"
+    )
+  )
+  expect_identical(state$n, 2L)
+  expect_identical(meta$status, 200L)
+})
+
+test_that("a policy edited after it was built is checked again", {
+  policy <- request_policy()
+  policy$fetch_allow_ranges <- "169.254.169.254/32"
+  expect_error(
+    fetch_ssrf_policy(fetch_limits(), "bot/1.0", policy = policy),
+    class = "sitemapr_invalid_fetch_allow_ranges"
+  )
+  policy <- request_policy()
+  policy$safety_level <- "trusted"
+  expect_error(
+    fetch_ssrf_policy(fetch_limits(), "bot/1.0", policy = policy),
+    class = "sitemapr_invalid_safety_level"
+  )
+  # A checked set is remembered, and still passes.
+  policy <- request_policy(fetch_allow_ranges = "10.20.0.0/16")
+  ssrf <- fetch_ssrf_policy(fetch_limits(), "bot/1.0", policy = policy)
+  expect_identical(
+    fetch_checked_allow_ranges("10.20.0.0/16"),
+    "10.20.0.0/16"
+  )
+  expect_s3_class(ssrf, "ssrfr_policy")
+})
+
+# ---- the robots facts stay strict (ADR-013 §7) -------------------------------
+
+test_that("the robots facts take no request policy", {
+  # robotstxtr is called without `safety_level` or `fetch_allow_ranges`, so
+  # its rows are always "strict" whatever the caller's policy says.
+  expect_named(formals(robots_evaluate_facts), c("locs", "context"))
+})

@@ -320,8 +320,8 @@ test_that("read_sitemap(max_active=) is accepted and fetches one at a time", {
 # ---- the batch path (SITE-hxzmvlkn, ADR-013 §5) ------------------------------
 #
 # fetch_batch_follow() fetches each URL in catalog order through the same
-# fetch_source() path, and retires a URL that fails with no record rather than
-# aborting its siblings.
+# fetch_source() path, and retires a URL that fails with no record (a refused
+# one with its refusal) rather than aborting its siblings.
 
 test_that("records come back in catalog order", {
   local_index_server(list(
@@ -347,7 +347,8 @@ test_that("records come back in catalog order", {
 
 test_that("an SSRF-blocked child retires alone, siblings still fetched", {
   # ssrfr checks every hop. In a batch its refusal must retire only the
-  # blocked child -- it must not tear down the whole batch.
+  # blocked child -- it must not tear down the whole batch. The child comes
+  # back as its refusal, so it is reported as refused (ADR-013 §3).
   local_index_server(list(
     "https://example.com/ok.xml" = urlset_xml("https://example.com/a")
   ))
@@ -359,7 +360,7 @@ test_that("an SSRF-blocked child retires alone, siblings still fetched", {
     max_active = 2L
   )
 
-  expect_null(records[[1]])
+  expect_s3_class(records[[1]], "sitemapr_ssrf_blocked")
   expect_identical(records[[2]]$status, 200L)
 })
 
@@ -373,7 +374,12 @@ test_that("a batch of only blocked children dispatches nothing", {
   )
 
   expect_length(records, 2L)
-  expect_true(all(vapply(records, is.null, logical(1))))
+  expect_true(all(vapply(
+    records,
+    inherits,
+    logical(1),
+    "sitemapr_ssrf_blocked"
+  )))
 })
 
 test_that("a redirect is followed across rounds, chain recorded", {

@@ -328,14 +328,22 @@ index_budget_subject_ref <- function(base) {
 # (the ordinal is `-` because the child may sit arbitrarily deep below `base`,
 # so its position in the base document does not exist), while the
 # aggregate-budget events are report-scoped (see `index_budget_codes`).
-# Non-traversal problems are skipped. Returns a zero-row tibble when there is
-# nothing to map.
+# Non-traversal problems are skipped, except a child the fetch policy refused,
+# which is FETCH_SSRF_BLOCKED in the fetch layer. Returns a zero-row tibble when
+# there is nothing to map.
 index_findings_from_problems <- function(problems, base) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
   }
   out <- list()
   for (i in seq_len(nrow(problems))) {
+    if (index_child_refused(problems$category[i], problems$message[i])) {
+      out[[length(out) + 1L]] <- index_child_refused_finding(
+        problems$subject_ref[i],
+        problems$message[i]
+      )
+      next
+    }
     code <- index_problem_code(problems$category[i], problems$message[i])
     if (is.na(code)) {
       next
@@ -359,6 +367,29 @@ index_findings_from_problems <- function(problems, base) {
     return(empty_index_findings())
   }
   do.call(rbind, out)
+}
+
+# TRUE for the problem `index_blocked_child()` records: an index child the
+# fetch policy refused (ADR-013 §3).
+index_child_refused <- function(category, message) {
+  identical(category, "fetch") &&
+    grepl("refused by the fetch policy", message, fixed = TRUE)
+}
+
+# The finding for a refused index child: FETCH_SSRF_BLOCKED on the child, in
+# the fetch layer, as a refused submitted sitemap gets it, so a run that
+# refused a child never reports that check as passed.
+index_child_refused_finding <- function(child_url, message) {
+  tibble::tibble(
+    code = "FETCH_SSRF_BLOCKED",
+    severity = "fatal",
+    layer = "fetch",
+    subject_type = "source",
+    subject_ref = sitemap_subject_ref(child_url),
+    message = message,
+    evidence = list(finding_evidence(excerpt = child_url)),
+    is_strict_only = FALSE
+  )
 }
 
 # Construct an index-expansion findings tibble (the same 8-column contract
@@ -699,11 +730,16 @@ validate_failure_finding <- function(source, cnd) {
 }
 
 # The fetch code for a condition that ended a source's fetch: the specific
-# timeout and body-ceiling codes, else FETCH_FAILED (a non-2xx status, a
-# transport failure, an SSRF block). NULL, a fetch that returned a non-2xx
-# record without aborting, is FETCH_FAILED too. Every one is `fatal`.
+# refusal, timeout and body-ceiling codes, else FETCH_FAILED (a non-2xx status,
+# a transport failure, a URL ssrfr could not parse). A fetch the policy
+# refused, a downgrade under "strict" included, is FETCH_SSRF_BLOCKED, never a
+# defect of the sitemap (ADR-013 §3; fetch_policy_refusal()). NULL, a fetch
+# that returned a non-2xx record without aborting, is FETCH_FAILED too. Every
+# one is `fatal`.
 fetch_failure_code <- function(cnd) {
-  if (inherits(cnd, "sitemapr_timeout")) {
+  if (fetch_policy_refusal(cnd)) {
+    "FETCH_SSRF_BLOCKED"
+  } else if (inherits(cnd, "sitemapr_timeout")) {
     "FETCH_TIMEOUT"
   } else if (inherits(cnd, "sitemapr_body_ceiling")) {
     "FETCH_BODY_CEILING_EXCEEDED"
