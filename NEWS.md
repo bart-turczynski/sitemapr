@@ -81,7 +81,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Every request, each redirect hop included, now goes through the `ssrfr` guard, which makes the checks below (ADR-013).
 * A refusal's `reason` can now also be `userinfo`, `port`, `parse`, `multicast`, or `reserved`.
 * An `https` sitemap that redirects to `http` is now refused as `sitemapr_scheme_downgrade`, also a `sitemapr_ssrf_blocked`, rather than followed.
-* `request_policy(safety_level = "crawler")` follows an `https` to `http` redirect, `fetch_allow_ranges` reopens listed private ranges, and a refused fetch reports `FETCH_SSRF_BLOCKED`, not `FETCH_FAILED` (ADR-013).
+* A sitemap or index child the guard refuses now reports `FETCH_SSRF_BLOCKED` rather than `FETCH_FAILED`, and a refused child's tree row says `blocked` (ADR-013).
 * `probe_url()` no longer takes `ssrf_guard`: the guard cannot be switched off (ADR-013).
 * A connection failure now raises `sitemapr_transport_error` and reports `FETCH_FAILED`; only a timeout reports `FETCH_TIMEOUT`.
 * An SSRF guard blocks requests to private, loopback, link-local, and cloud-metadata addresses, including NAT64, IPv4-translated, and IPv4-compatible IPv6 embeddings.
@@ -103,6 +103,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * A redirect to another origin, and the `http` retry of a URL given without a scheme, carry no `auth`, `Authorization`, `Proxy-Authorization` or `Cookie` header from the request policy (SITE-vquagswr).
 * A redirect to another origin also drops every other policy header unless `request_policy(carry =)` names it, and a chain returning to the first origin does not get them back (ADR-013).
 * `request_policy()` now refuses an invalid header name or value, a metadata-service header, or a malformed `User-Agent` when it is built.
+* `request_policy(safety_level = "crawler")` follows an `https` to `http` redirect as an ordinary hop; the default `"strict"` refuses it (ADR-013).
+* `request_policy(fetch_allow_ranges =)` lets a fetch reach private addresses in the CIDR ranges it lists, never a cloud-metadata endpoint (ADR-013).
 * 300, 304 and 305 responses are no longer followed as redirects.
 * A 401 or 407 after a redirect that left the first origin now says the policy's credentials were not sent.
 * A sitemap index child or a robots.txt `Sitemap:` URL on another origin than the URL passed is fetched without those credentials too.
