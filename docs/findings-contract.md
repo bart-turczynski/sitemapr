@@ -351,9 +351,11 @@ finding.
   parsed as XML (not well-formed, empty or binary), so nothing in it could be
   checked; the message and `evidence.excerpt` carry the parser's error. Single
   and batched validation and `audit_sitemap()` all report it, never
-  `FETCH_FAILED`. An index child with an absolute URL that fetched but could
-  not be parsed gets one too, on the child, and a sitemap that failed as both
-  is one finding. A `.tar.gz` with a member that is not well-formed reports it
+  `FETCH_FAILED`. An index child with an absolute URL that fetched but is not
+  well-formed XML gets one too, on the child (its message carries the parser's
+  error, its excerpt the child URL), and a sitemap that failed as both is one
+  finding. A child that failed to parse for another reason (HTML, an
+  unsupported root, a bad gzip) gets no finding yet (SITE-eycxhdkj). A `.tar.gz` with a member that is not well-formed reports it
   on the whole archive, for now (SITE-losarcuj). `error`, matching
   `sitemap-validator`, which emits the same code for a fatal XML parse error
 - `UNSUPPORTED_FEED` — sitemap index child points at a feed in an unrecognized

@@ -354,15 +354,29 @@ index_http_error_child <- function(acc, crec, child_depth, parent_url) {
   )
 }
 
-# `index_child_unparseable()` (R/validate-sitemap.R) reads this message to map
-# the child to UNSUPPORTED_FORMAT: keep the wording in step.
-index_unparseable_child <- function(acc, final_url, child_depth, parent_url) {
-  add_index_problem(
-    acc,
-    "classification",
-    final_url,
+# A child that fetched but could not be parsed. `detail` is the XML parser's
+# message when the body is not well-formed XML, and only then:
+# `index_child_not_well_formed()` (R/validate-sitemap.R) reads that wording to
+# map the child to UNSUPPORTED_FORMAT, so keep the two in step. Any other parse
+# failure (HTML, an unsupported root, a bad gzip) keeps the generic message and
+# gets no finding here (SITE-ogrmneaq).
+index_unparseable_child <- function(
+  acc,
+  final_url,
+  child_depth,
+  parent_url,
+  detail = NULL
+) {
+  message <- if (is.null(detail)) {
     sprintf("Child sitemap %s could not be parsed; skipped.", final_url)
-  )
+  } else {
+    sprintf(
+      "Child sitemap %s could not be parsed as XML: %s; skipped.",
+      final_url,
+      detail
+    )
+  }
+  add_index_problem(acc, "classification", final_url, message)
   add_tree_row(
     acc,
     child_depth,
@@ -589,10 +603,23 @@ fetch_and_parse_child <- function(
   cparsed <- tryCatch(
     parse_dispatch(attr(crec, "body"), source_sitemap = crec$final_url),
     sitemapr_unsupported_feed = function(e) "unsupported-feed",
+    sitemapr_xml_parse_error = function(e) {
+      structure(list(detail = xml_parse_detail(e)), class = "child_not_xml")
+    },
     error = function(e) NULL
   )
   if (identical(cparsed, "unsupported-feed")) {
     index_unsupported_feed_child(acc, crec$final_url, child_depth, parent_url)
+    return(NULL)
+  }
+  if (inherits(cparsed, "child_not_xml")) {
+    index_unparseable_child(
+      acc,
+      crec$final_url,
+      child_depth,
+      parent_url,
+      detail = cparsed$detail
+    )
     return(NULL)
   }
   if (is.null(cparsed)) {

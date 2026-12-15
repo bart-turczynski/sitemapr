@@ -330,9 +330,9 @@ index_budget_subject_ref <- function(base) {
 # aggregate-budget events are report-scoped (see `index_budget_codes`).
 # Non-traversal problems are skipped, except a child the fetch policy refused,
 # which is FETCH_SSRF_BLOCKED in the fetch layer, a child that failed to
-# fetch, which is FETCH_FAILED there, and a child that fetched but could not be
-# parsed, which is UNSUPPORTED_FORMAT in the classification layer. Returns a
-# zero-row tibble when there is nothing to map.
+# fetch, which is FETCH_FAILED there, and a child that fetched but is not
+# well-formed XML, which is UNSUPPORTED_FORMAT in the classification layer.
+# Returns a zero-row tibble when there is nothing to map.
 index_findings_from_problems <- function(problems, base) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
@@ -359,7 +359,7 @@ index_findings_from_problems <- function(problems, base) {
       next
     }
     if (
-      index_child_unparseable(problems$category[i], problems$message[i]) &&
+      index_child_not_well_formed(problems$category[i], problems$message[i]) &&
         index_child_absolute(problems$subject_ref[i])
     ) {
       out[[length(out) + 1L]] <- index_child_fetch_finding(
@@ -412,11 +412,13 @@ index_child_fetch_failed <- function(category, message) {
       grepl("returned HTTP", message, fixed = TRUE))
 }
 
-# TRUE for the problem `index_unparseable_child()` records: an index child that
-# fetched but that `parse_dispatch()` could not parse (SITE-ogrmneaq).
-index_child_unparseable <- function(category, message) {
+# TRUE for the problem `index_unparseable_child()` records for an index child
+# that fetched but is not well-formed XML (SITE-ogrmneaq). A child that failed
+# to parse for another reason (HTML, an unsupported root, a bad gzip) is not
+# matched: it gets no finding here rather than the wrong code.
+index_child_not_well_formed <- function(category, message) {
   identical(category, "classification") &&
-    grepl("could not be parsed; skipped.", message, fixed = TRUE)
+    grepl("could not be parsed as XML: ", message, fixed = TRUE)
 }
 
 # TRUE when a child's loc is an absolute http(s) URL. A missing or relative
@@ -1311,9 +1313,11 @@ validate_sitemap_core <- function(
 #' RSS 2.0 or Atom 0.3/1.0 feed is parsed into rows and protocol-validated; an
 #' XML document is dispatched on its root element. An XML root that is neither
 #' `urlset` nor `sitemapindex` yields an `UNSUPPORTED_ROOT` finding rather than
-#' an error. A `urlset` is schema- and protocol-validated; a `sitemapindex` is
-#' schema-validated and recursively expanded (cycle-, depth-, and count-capped),
-#' with the traversal events surfaced as `INDEX_*` findings.
+#' an error, and a document that cannot be parsed as XML an
+#' `UNSUPPORTED_FORMAT` finding. A `urlset` is schema- and protocol-validated;
+#' a `sitemapindex` is schema-validated and recursively expanded (cycle-,
+#' depth-, and count-capped), with the traversal events surfaced as `INDEX_*`
+#' findings.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Per-source failures

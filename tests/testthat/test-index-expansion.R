@@ -574,7 +574,7 @@ test_that("a child that fetches but does not parse is rejected, not fatal", {
   root <- "https://example.com/sitemap.xml"
   broken <- "https://example.com/broken.xml"
   # A urlset whose closing tag is missing: it sniffs as a urlset, then fails to
-  # parse — the one shape that reaches the unparseable-child path.
+  # parse — the shape that reaches the not-well-formed child path.
   truncated <- paste0(
     "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
     "<url><loc>https://example.com/a</loc></url>"
@@ -584,7 +584,11 @@ test_that("a child that fetches but does not parse is rejected, not fatal", {
   res <- expand_root(root, index_xml(broken))
 
   expect_identical(res$problems$category, "classification")
-  expect_match(res$problems$message, "could not be parsed", fixed = TRUE)
+  expect_match(
+    res$problems$message,
+    "could not be parsed as XML: ",
+    fixed = TRUE
+  )
   expect_identical(res$tree$reason, "unparseable")
   expect_identical(res$tree$status, "rejected")
   # The traversal completes and simply contributes no rows.
