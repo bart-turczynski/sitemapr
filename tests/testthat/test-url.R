@@ -164,6 +164,23 @@ test_that("a 0x hex last label is not a fast-path DNS name", {
   )
 })
 
+# SITE-xuhfmlvu: today the fast path keeps any port of digits and calls every
+# row "ok", whatever rurl would say.
+test_that("the fast path keeps an out-of-range port as ok", {
+  fast <- sitemapr_test_ns$parse_url_adapter(
+    c("http://a.com:65536/", "http://a.com:99999/")
+  )
+  expect_identical(fast$port, c(65536L, 99999L))
+  expect_identical(fast$parse_status, c("ok", "ok"))
+})
+
+test_that("the fast path calls a host with no TLD ok", {
+  expect_identical(
+    sitemapr_test_ns$parse_url_adapter("http://localhost/")$parse_status,
+    "ok"
+  )
+})
+
 test_that("parse_url_adapter fast path matches rurl on read columns", {
   read_cols <- c(
     "original_url",

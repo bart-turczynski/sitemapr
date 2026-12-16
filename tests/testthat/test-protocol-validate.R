@@ -73,6 +73,24 @@ test_that("an absolute URL with no host produces PROTOCOL_URL_NO_HOST", {
   expect_true("PROTOCOL_URL_NO_HOST" %in% codes_for("https://"))
 })
 
+# SITE-xuhfmlvu: a <loc> whose port is out of range or not a number.
+port_locs <- c(
+  "https://example.com:99999/",
+  "https://example.com:65536/",
+  "https://example.com:00080/",
+  "https://example.com:80x/",
+  "https://:80/"
+)
+
+test_that("a <loc> with a bad port is reported as today", {
+  got <- lapply(port_locs, codes_for)
+  expect_identical(got[[1L]], character(0))
+  expect_identical(got[[2L]], character(0))
+  expect_identical(got[[3L]], character(0))
+  expect_identical(got[[4L]], "PROTOCOL_URL_NO_HOST")
+  expect_identical(got[[5L]], "PROTOCOL_URL_NO_HOST")
+})
+
 test_that("a loc of 2048+ chars produces PROTOCOL_URL_TOO_LONG (warning)", {
   long <- paste0("https://example.com/", strrep("a", 2100L))
   out <- validate_protocol(rows_for(long), sitemap_url = sm_url)
@@ -1675,6 +1693,15 @@ test_that("a non-http(s) scheme line is PROTOCOL_URL_NOT_ABSOLUTE", {
 
 test_that("an absolute line with no host is PROTOCOL_URL_NO_HOST", {
   expect_identical(txt_codes("http://"), "PROTOCOL_URL_NO_HOST")
+})
+
+test_that("a text line with a bad port is reported as today", {
+  got <- lapply(port_locs, txt_codes)
+  expect_identical(got[[1L]], character(0))
+  expect_identical(got[[2L]], character(0))
+  expect_identical(got[[3L]], character(0))
+  expect_identical(got[[4L]], "PROTOCOL_URL_NO_HOST")
+  expect_identical(got[[5L]], "PROTOCOL_URL_NO_HOST")
 })
 
 test_that("a >2048-char URL is PROTOCOL_TEXT_URL_TOO_LONG (warning)", {
