@@ -167,9 +167,12 @@ wording. URL encoding **conformance** (§2) still follows RFC 3986/3987, and §4
 no-op invariant stands.
 
 The key is not whatever the installed `rurl` defaults to. sitemapr pins the
-parse and fixes up the parts where `rurl` releases differ, so each rule below
-holds under CRAN `rurl` 3.0.1 and 3.1.0 and under `rurl` main alike. Each rule
-names the code that guarantees it and the `tests/testthat/` test that pins it.
+parse and fixes up the query where `rurl` releases differ. The rules below cover
+the scheme, host, port, path and query of the key, and they hold under CRAN
+`rurl` 3.1.0 (whose query handling the old-`rurl` tests emulate) and under the
+installed development `rurl` alike; userinfo is not covered (see "Known gaps").
+Each rule names the code that guarantees it and the `tests/testthat/` test
+that pins it.
 
 1. **Identity follows the WHATWG URL standard.** `rurl_parse()` (`R/url.R`)
    calls `rurl::safe_parse_urls()` with `url_standard = "whatwg"`. An encoded
@@ -195,21 +198,23 @@ names the code that guarantees it and the `tests/testthat/` test that pins it.
    test-url.R "keys keep the RFC 3986 equivalences and the WHATWG distinctions"
    and "PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants".
 4. **A scheme's default port is NA.** `url_drop_default_port()` (`R/url.R`)
-   reports `:80` for http and ws, `:443` for https and wss, and `:21` for ftp as
-   NA on the `rurl` path (`rurl_parse()`) and the fast path
-   (`url_fast_components_vec()`) alike, so it is not part of the key; a
-   non-default port (`:8443`, or `:443` on http) is kept. Pinned by test-url.R
+   reports `:80` for http, `:443` for https and `:21` for ftp as NA on the
+   `rurl` path (`rurl_parse()`) and the fast path (`url_fast_rows()`) alike, so
+   it is not part of the key; a non-default port (`:8443`, or `:443` on http)
+   is kept. Pinned by test-url.R
    "a default port is NA on the fast path and the rurl path alike",
    "build_loc_key collapses the scheme's default port to identity" and "a
    mismatched default port (http:443) is not collapsed".
-5. **A malformed escape keeps its case as written** (WHATWG). In the query,
-   `url_query_keep_malformed()` (`R/url.R`, called from `rurl_parse()`) takes
-   the case of the bytes after a malformed `%` from the input, undoing older
-   `rurl`'s upper-casing; WHATWG's tab and newline stripping applies first. In a
-   redirect target, `fetch_redirect_target()` (`R/fetch.R`) applies the same
-   rule through `url_serialized_keep_malformed()`. In the path, a malformed
-   escape is left as written. So `?q=%zz` and `?q=%ZZ` are different keys and
-   never `PROTOCOL_URL_EQUIVALENT`. Either one still raises
+5. **A malformed escape in the path or query keeps its case as written**
+   (WHATWG). In the query, `url_query_keep_malformed()` (`R/url.R`, called
+   from `rurl_parse()`) takes the case of the bytes after a malformed `%` from
+   the input, undoing `rurl` 3.1.0's upper-casing; WHATWG's tab and newline
+   stripping applies first. In a redirect target, `fetch_redirect_target()`
+   (`R/fetch.R`) applies the same rule through
+   `url_serialized_keep_malformed()` (`R/url.R`). In the path, `rurl` itself
+   leaves a malformed escape as written (seen under CRAN 3.1.0 and the
+   installed `rurl`); sitemapr adds no code there. So `?q=%zz` and `?q=%ZZ` are
+   different keys and never `PROTOCOL_URL_EQUIVALENT`. Either one still raises
    `PROTOCOL_URL_INVALID_ESCAPE` (§2, unchanged: `has_invalid_escape()` reads
    the raw bytes). Pinned by test-url.R "a malformed query escape keys the same
    under any rurl", "a malformed query escape keys as written under installed
@@ -219,5 +224,14 @@ names the code that guarantees it and the `tests/testthat/` test that pins it.
    test-protocol-validate.R "invalid percent-escaping produces
    PROTOCOL_URL_INVALID_ESCAPE".
 
-Rules 1 and 2 come from `rurl`'s parser under the pinned options; rules 3-5 are
-sitemapr's own code, so they do not move when `rurl` does.
+Rules 1 and 2, and rule 5's path clause, come from `rurl`'s parser under the
+pinned options. Rules 3 and 4 and rule 5's query and redirect-target clauses
+are sitemapr's own code, so they do not move when `rurl` does.
+
+**Known gaps.** `build_loc_key()` (`R/url.R`) puts the userinfo user name in the
+key, but `rurl_parse()` runs neither `url_normalize_triplets()` nor
+`url_query_keep_malformed()` on it, so its escapes follow the installed `rurl`:
+`http://u%zz@example.com/` keys as `u%ZZ@` under CRAN `rurl` 3.1.0 and as
+`u%zz@` under the installed `rurl`, and `u%c3@` and `u%C3@` likewise differ
+under the latter only (SITE-turazwyj). The password is not part of the key:
+`http://u:p1@h/` and `http://u:p2@h/` share one.
