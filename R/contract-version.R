@@ -39,11 +39,19 @@ contract_versions <- function() {
 # advances whenever docs/findings-registry.csv changes in a way a consumer can
 # observe (a code added, a severity or subject_type changed, a status flipped).
 #
-# Kept honest by `tools/check-findings-registry.R`, which compares the
-# registry's bytes against `findings_registry_digest()` below: editing the CSV
-# without bumping BOTH values fails the verify gate. Without that guard the
-# revision would be a string nobody is obliged to maintain, which is worse than
-# publishing nothing.
+# Form: `YYYY-MM-DD`, or `YYYY-MM-DD.N` for the Nth change of one day. A bare
+# date is change 1 of its day, so the second change publishes `.2`, the tenth
+# `.10` (SITE-hqngpguh: on 2026-12-15 three registries shipped under one bare
+# date, and a sibling pinning the string could not tell them apart). The same
+# `.N` form as robotstxtr's engine schema revisions, minus its always-on `.1`.
+#
+# Kept honest twice. `tools/check-findings-registry.R` compares the registry's
+# bytes against `findings_registry_digest()` below, so editing the CSV without
+# a new digest fails the gate; and `tools/check-registry-revision.R`, a push
+# host gate, refuses a CSV that differs from the merge base's while this
+# revision does not advance past the base's. Without them the revision would
+# be a string nobody is obliged to maintain, which is worse than publishing
+# nothing.
 findings_registry_revision <- function() {
   "2026-12-15"
 }
@@ -52,6 +60,73 @@ findings_registry_revision <- function() {
 # read on its own; see `findings_registry_revision()` for why it exists.
 findings_registry_digest <- function() {
   "e50517987a9c825c6b32e60424019cc0"
+}
+
+# TRUE where `revision` has the published form: a real ISO date, optionally
+# followed by `.N` with N >= 1 and no leading zero (so `.0`, `.02`, `-2` and a
+# bare trailing dot are refused).
+is_registry_revision <- function(revision) {
+  ok <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}([.][1-9][0-9]*)?$", revision)
+  ok[ok] <- !is.na(as.Date(substr(revision[ok], 1L, 10L), "%Y-%m-%d"))
+  ok
+}
+
+# Orders two well-formed registry revisions: -1, 0 or 1 as `a` is older than,
+# equal to or newer than `b`. The date part compares as text (ISO dates sort
+# that way); the suffix compares as a NUMBER, a bare date being 1, so `.10`
+# follows `.9`.
+compare_registry_revisions <- function(a, b) {
+  key <- function(r) {
+    n <- if (nchar(r) > 10L) as.numeric(substring(r, 12L)) else 1
+    list(date = substr(r, 1L, 10L), n = n)
+  }
+  ka <- key(a)
+  kb <- key(b)
+  if (ka$date != kb$date) {
+    return(if (ka$date < kb$date) -1L else 1L)
+  }
+  as.integer(sign(ka$n - kb$n))
+}
+
+# The push host gate's rule (tools/check-registry-revision.R), kept here as a
+# pure function so the package tests can exercise it. Returns NULL when the
+# change is acceptable, else the reason it is refused. `registry_changed`:
+# whether the registry bytes differ from the merge base's. A revision change
+# with an untouched registry is allowed; a registry change must advance the
+# revision past the base's.
+registry_revision_problem <- function(
+  registry_changed,
+  head_revision,
+  base_revision
+) {
+  if (!registry_changed) {
+    return(NULL)
+  }
+  if (!is_registry_revision(head_revision)) {
+    return(sprintf(
+      "revision %s is not YYYY-MM-DD or YYYY-MM-DD.N",
+      head_revision
+    ))
+  }
+  if (identical(head_revision, base_revision)) {
+    return(sprintf(
+      "the registry changed but the revision is still main's %s",
+      base_revision
+    ))
+  }
+  # `<= 0`, not `< 0`: `2026-12-15.1` is the same change as a bare
+  # `2026-12-15`, so it does not advance past it either.
+  if (
+    is_registry_revision(base_revision) &&
+      compare_registry_revisions(head_revision, base_revision) <= 0L
+  ) {
+    return(sprintf(
+      "the registry changed but revision %s does not advance past main's %s",
+      head_revision,
+      base_revision
+    ))
+  }
+  NULL
 }
 
 # Supported sibling-version ranges (ADR-009 §7). Ranges this build is KNOWN to
@@ -98,7 +173,9 @@ contract_sibling_versions <- function() {
 #'     \item{`legacy_contract_version`}{Length-1 character. The older generation
 #'       still accepted by consumers.}
 #'     \item{`registry_revision`}{Length-1 character. Date-stamped revision of
-#'       `findings-registry.csv`.}
+#'       `findings-registry.csv`: `"YYYY-MM-DD"`, or `"YYYY-MM-DD.N"` for the
+#'       Nth change of one day (a bare date is the first). Compare the suffix
+#'       as a number: `.10` is newer than `.9`.}
 #'     \item{`ruleset_revisions`}{Named character. Per-ruleset revisions; the
 #'       same values [ruleset_revision()] returns one at a time.}
 #'     \item{`sibling_versions`}{Named character. Supported version range per

@@ -80,9 +80,68 @@ test_that("the published registry revision stays 2026-12-15", {
   expect_identical(sitemap_contract()$registry_revision, "2026-12-15")
 })
 
-test_that("the registry revision is a plain ISO date", {
+test_that("the registry revision is an ISO date with an optional .N", {
+  is_rev <- sitemapr_test_internal("is_registry_revision")
+
+  expect_true(is_rev(sitemap_contract()$registry_revision))
+  expect_identical(
+    is_rev(c("2026-12-15", "2026-12-15.2", "2026-12-15.10")),
+    c(TRUE, TRUE, TRUE)
+  )
+  expect_identical(
+    is_rev(c(
+      "2026-12-15.0",
+      "2026-12-15.",
+      "2026-12-15.02",
+      "2026-12-15-2",
+      "2026-13-40",
+      "x2026-12-15"
+    )),
+    rep(FALSE, 6L)
+  )
+})
+
+test_that("registry revisions order by date, then by numeric suffix", {
+  cmp <- sitemapr_test_internal("compare_registry_revisions")
+
+  # A bare date is change 1 of its day.
+  expect_identical(cmp("2026-12-15", "2026-12-15.2"), -1L)
+  expect_identical(cmp("2026-12-15.1", "2026-12-15"), 0L)
+  # Numeric, not lexical: ".10" sorts before ".9" as text.
+  expect_identical(cmp("2026-12-15.10", "2026-12-15.9"), 1L)
+  expect_identical(cmp("2026-12-15.2", "2026-12-15.10"), -1L)
+  # The date outranks any suffix.
+  expect_identical(cmp("2026-12-16", "2026-12-15.10"), 1L)
+})
+
+test_that("a registry edit must advance the revision past main's", {
+  problem <- sitemapr_test_internal("registry_revision_problem")
+
+  # Registry unchanged: any revision passes, a moved one included.
+  expect_null(problem(FALSE, "2026-12-15", "2026-12-15"))
+  expect_null(problem(FALSE, "2026-12-16", "2026-12-15"))
+  # Registry changed: the revision has to advance.
   expect_match(
-    sitemap_contract()$registry_revision,
-    "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    problem(TRUE, "2026-12-15", "2026-12-15"),
+    "still main's 2026-12-15",
+    fixed = TRUE
+  )
+  expect_null(problem(TRUE, "2026-12-15.2", "2026-12-15"))
+  expect_null(problem(TRUE, "2026-12-16", "2026-12-15.3"))
+  expect_null(problem(TRUE, "2026-12-15.10", "2026-12-15.9"))
+  expect_match(
+    problem(TRUE, "2026-12-15.9", "2026-12-15.10"),
+    "does not advance",
+    fixed = TRUE
+  )
+  expect_match(
+    problem(TRUE, "2026-12-15.1", "2026-12-15"),
+    "does not advance",
+    fixed = TRUE
+  )
+  expect_match(
+    problem(TRUE, "2026-12-15-2", "2026-12-15"),
+    "is not YYYY-MM-DD",
+    fixed = TRUE
   )
 })

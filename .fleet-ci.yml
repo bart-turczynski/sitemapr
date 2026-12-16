@@ -45,6 +45,15 @@ cheap_gates:
   - sh scripts/check-readme-drift.sh
   - Rscript scripts/check-news-version.R
 
+# T1 only, on the host, in a worktree of the pushed commit, with history and
+# FLEET_GATE_BASE (its merge base with main) set. The registry-revision check
+# needs main's copy of the registry and revision, which the cheap gates'
+# history-less export cannot see: it refuses a registry edit that does not
+# advance findings_registry_revision() past main's (SITE-hqngpguh), and skips
+# with a notice when the base is empty.
+host_gates:
+  - Rscript tools/check-registry-revision.R
+
 # test-ascii.R switches LC_CTYPE to tr_TR.UTF-8 (the dotless-i case fold)
 # and skips when the locale is missing. The gate runs as the invoking user
 # and reads compiled locales from its own LOCPATH only (fleet-ci README, "A

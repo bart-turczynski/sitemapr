@@ -708,10 +708,18 @@ Three decisions are embedded in that table and are the contract, not incidental:
    reciprocal, and each repo remains the authority on its own.
 
 `registry_revision` is a value a sibling pins against, so it must not be allowed
-to go stale. `tools/check-findings-registry.R` compares the committed CSV's md5
-against `findings_registry_digest()`: editing the registry without advancing both
-the revision and the digest fails the verify gate. A revision string nobody is
-obliged to maintain is worse than publishing none.
+to go stale. Its form is `YYYY-MM-DD`, or `YYYY-MM-DD.N` for the Nth registry
+change of one day: a bare date is the first, so a second change on
+2026-12-15 publishes `2026-12-15.2`, and the suffix compares as a number (`.10`
+follows `.9`). Values already published keep their bare date. Two guards keep
+it honest. `tools/check-findings-registry.R` compares the committed CSV's md5
+against `findings_registry_digest()`, so editing the registry without a new
+digest fails the gate. `tools/check-registry-revision.R`, a host gate of the
+full tier, compares the pushed commit with its merge base on main and refuses
+a registry whose bytes changed while `findings_registry_revision()` did not
+advance past main's; with no merge base it skips with a notice
+(SITE-hqngpguh). A revision string nobody is obliged to maintain is worse than
+publishing none.
 
 ### Naming conventions (canonical)
 - **Protocol semantic codes** use the `PROTOCOL_` prefix (not the validator's

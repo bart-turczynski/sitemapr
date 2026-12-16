@@ -100,6 +100,14 @@ change it in seor) on the gate's export of the pushed commit.
 `registry` (`tools/check-findings-registry.R`) holds
 `inst/findings-registry.csv` byte-identical to `docs/findings-registry.csv`.
 
+One check is not a cheap gate but a `host_gates` entry in `.fleet-ci.yml`:
+`tools/check-registry-revision.R`. It needs main's copy of the registry, and
+the cheap gates run on an export with no history, so the full tier runs it on
+the host, in a worktree of the pushed commit, with `FLEET_GATE_BASE` set to
+the merge base. It refuses a registry edit that leaves
+`findings_registry_revision()` at or below main's, and skips with a notice
+when the base is empty.
+
 `linewidth` (`tools/check-line-width.R`) compares `air.toml`'s `line-width`
 against the width `.lintr` passes to `line_length_linter()`. Both files claim
 in comments to mirror the other, and nothing enforced it: lintr never reads

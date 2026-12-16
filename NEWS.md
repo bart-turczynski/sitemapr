@@ -68,6 +68,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `ENCODING_NOT_UTF8` reports a sitemap that is not UTF-8, judged from its encoding signals, and `ENCODING_BOM_DETECTED` reports a byte-order mark.
 * `ruleset_revision()` returns a ruleset's published revision string.
 * `sitemap_contract()` reports the findings-contract generation, the registry revision, and the supported `sitemap-validator` and `robotstxtr` version ranges (ADR-009).
+* `sitemap_contract()$registry_revision` may carry a `.N` suffix (`2026-12-15.2`) for a second registry change on one day; compare the suffix numerically.
 * Three Yandex-only codes ship: `PROTOCOL_URL_DECODED_TOO_LONG`, `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, and `ENGINE_UNSUPPORTED_SITEMAP_FORMAT`.
 
 ## Reporting
