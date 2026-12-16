@@ -406,6 +406,32 @@ test_that("a not-well-formed XML member is skipped; the others still parse", {
   expect_identical(res$rows$source_sitemap, "arc#archive-member:good.xml")
   expect_identical(nrow(res$problems), 1L)
   expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml")
+  # The member and the parser's detail are carried as data, not in the message.
+  nwf <- res$not_well_formed
+  expect_identical(nwf$member, "bad.xml")
+  expect_identical(
+    res$problems$message,
+    sprintf(
+      "Member bad.xml could not be parsed as XML: %s; skipped.",
+      nwf$detail
+    )
+  )
+})
+
+test_that("only a parse failure is recorded as not well-formed", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = "could not be parsed as XML: x.md", content = "# notes"),
+      list(name = "../evil.xml", content = urlset_xml("https://e/1")),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(nrow(res$problems), 2L)
+  expect_identical(nrow(res$not_well_formed), 0L)
+  expect_named(res$not_well_formed, c("member", "detail"))
 })
 
 test_that("read_sitemap() keeps the good rows and does not raise", {

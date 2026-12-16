@@ -251,8 +251,10 @@ archive_parse_member <- function(
 #'   `path`. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
 #' @param limits Extraction bounds, as from `archive_limits()`.
 #' @return A list with `rows` (combined tidy row tibble; empty when no member
-#'   contributed rows) and `problems` (the `parse_problems()` table of
-#'   skipped/rejected members).
+#'   contributed rows), `problems` (the `parse_problems()` table of
+#'   skipped/rejected members) and `not_well_formed` (the
+#'   `archive_not_well_formed()` table of members that are not well-formed
+#'   XML).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -316,22 +318,39 @@ archive_unsafe_problem <- function(member_ref, name) {
 }
 
 # A member that sniffs as a sitemap but is not well-formed XML (SITE-losarcuj):
-# skipped on its own so the other members still parse. The wording carries the
-# "could not be parsed as XML: " marker that `index_child_not_well_formed()`
-# matches, and the severity is `warning` so that
+# skipped on its own so the other members still parse. Besides the problem row
+# it returns `not_well_formed`, one row of (member, detail) carried as data:
+# `validate_archive_parts()` maps that row, never the problem's message (which
+# holds the member name, attacker-chosen in a tar header), to UNSUPPORTED_FORMAT
+# on the member. The severity is `warning` so that
 # `decompression_findings_from_problems()` does not also report it as
-# DECOMPRESS_NOT_SITEMAP; `validate_archive_parts()` maps it to
-# UNSUPPORTED_FORMAT on the member.
-archive_not_xml_problem <- function(member_ref, name, cnd) {
-  parse_problems(
-    severity = "warning",
-    category = "classification",
-    subject_ref = member_ref,
-    message = sprintf(
-      "Member %s could not be parsed as XML: %s; skipped.",
-      name,
-      xml_parse_detail(cnd)
-    )
+# DECOMPRESS_NOT_SITEMAP.
+archive_not_xml_result <- function(member_ref, name, cnd) {
+  detail <- xml_parse_detail(cnd)
+  list(
+    problem = parse_problems(
+      severity = "warning",
+      category = "classification",
+      subject_ref = member_ref,
+      message = sprintf(
+        "Member %s could not be parsed as XML: %s; skipped.",
+        name,
+        detail
+      )
+    ),
+    not_well_formed = archive_not_well_formed(name, detail)
+  )
+}
+
+# The not-well-formed members of an archive: the member path as in the tar and
+# the parser's diagnostic.
+archive_not_well_formed <- function(
+  member = character(0),
+  detail = character(0)
+) {
+  tibble::tibble(
+    member = as.character(member),
+    detail = as.character(detail)
   )
 }
 
@@ -344,7 +363,7 @@ archive_member_result <- function(entry, source_ref, limits) {
   member <- tryCatch(
     archive_parse_member(entry$content, entry$name, member_ref, limits),
     sitemapr_xml_parse_error = function(cnd) {
-      list(problem = archive_not_xml_problem(member_ref, entry$name, cnd))
+      archive_not_xml_result(member_ref, entry$name, cnd)
     }
   )
   if (!is.null(member$problem)) {
@@ -396,6 +415,7 @@ parse_sitemap_archive <- function(
 
   rows_parts <- list()
   problem_parts <- list()
+  nwf_parts <- list(archive_not_well_formed())
   file_count <- 0L
 
   for (e in entries) {
@@ -409,6 +429,7 @@ parse_sitemap_archive <- function(
     result <- archive_member_result(e, source_ref, limits)
     if (!is.null(result$problem)) {
       problem_parts[[length(problem_parts) + 1L]] <- result$problem
+      nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
     } else {
       rows_parts[[length(rows_parts) + 1L]] <- result$rows
     }
@@ -423,6 +444,7 @@ parse_sitemap_archive <- function(
 
   list(
     rows = archive_rows(rows_parts),
-    problems = combine_problems(problem_parts)
+    problems = combine_problems(problem_parts),
+    not_well_formed = do.call(rbind, nwf_parts)
   )
 }
