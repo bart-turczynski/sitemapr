@@ -377,6 +377,28 @@ test_that("a .txt member with non-text content is skipped", {
   expect_identical(out$reason, "non-text content in .txt member")
 })
 
+# ---- a member that is not well-formed XML (SITE-losarcuj) ---------------------
+
+nwf_member_archive <- function(path) {
+  write_tar_gz(
+    list(
+      list(name = "bad.xml", content = "<urlset><oops"),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+}
+
+test_that("a not-well-formed XML member aborts the whole archive (today)", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  nwf_member_archive(path)
+  expect_error(
+    parse_sitemap_archive(path, source_ref = "arc"),
+    class = "sitemapr_xml_parse_error"
+  )
+  expect_error(read_sitemap(path), class = "sitemapr_xml_parse_error")
+})
+
 test_that("an archive whose only members are skipped yields zero rows", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   write_tar_gz(
