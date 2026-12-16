@@ -355,8 +355,11 @@ finding.
   well-formed XML gets one too, on the child (its message carries the parser's
   error, its excerpt the child URL), and a sitemap that failed as both is one
   finding. A child that failed to parse for another reason (HTML, an
-  unsupported root, a bad gzip) gets no finding yet (SITE-eycxhdkj). A `.tar.gz` with a member that is not well-formed reports it
-  on the whole archive, for now (SITE-losarcuj). `error`, matching
+  unsupported root, a bad gzip) gets no finding yet (SITE-eycxhdkj). A
+  `.tar.gz` member that is not well-formed XML gets one on that member alone
+  (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
+  excerpt the parser's error), and the archive's other members are still read
+  and validated. `error`, matching
   `sitemap-validator`, which emits the same code for a fatal XML parse error
 - `UNSUPPORTED_FEED` — sitemap index child points at a feed in an unrecognized
   dialect (a `<feed>` in a non-Atom namespace); supported feeds (RSS 2.0 /
@@ -376,7 +379,9 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
 - `UNSUPPORTED_MALFORMED_GZIP` — gzip stream is corrupt or truncated (`error`,
   `subject_type = source`)
 - `UNSUPPORTED_MALFORMED_ARCHIVE` — tar.gz extraction failed on a truncated /
-  garbage tar (`error`, `subject_type = archive-member`)
+  garbage tar (`error`, `subject_type = archive-member`). A member whose name is
+  not valid UTF-8 gets one on that member alone (the name percent-encoded in
+  the ref and the excerpt); the other members are still read and validated.
 - `DECOMPRESS_TOO_MANY_FILES` — the archive exceeds the 100-file cap (ADR-003;
   `error`, `subject_type = source`)
 - `DECOMPRESS_NOT_SITEMAP` — an archive member is not a parseable sitemap and was
@@ -708,10 +713,19 @@ Three decisions are embedded in that table and are the contract, not incidental:
    reciprocal, and each repo remains the authority on its own.
 
 `registry_revision` is a value a sibling pins against, so it must not be allowed
-to go stale. `tools/check-findings-registry.R` compares the committed CSV's md5
-against `findings_registry_digest()`: editing the registry without advancing both
-the revision and the digest fails the verify gate. A revision string nobody is
-obliged to maintain is worse than publishing none.
+to go stale. Its form is `YYYY-MM-DD`, or `YYYY-MM-DD.N` for the Nth registry
+change of one day: a bare date is the first, so a second change on
+2026-12-15 publishes `2026-12-15.2` (never `.1`), and the suffix compares as a
+number (`.10` follows `.9`). Values already published keep their bare date.
+Two guards keep it honest. `tools/check-findings-registry.R` compares the
+committed CSV's md5 against `findings_registry_digest()`, so editing the
+registry without a new digest fails the gate. `tools/check-registry-revision.R`,
+a host gate of the full tier, compares the pushed commit with its merge base on
+main and refuses a registry whose bytes changed while
+`findings_registry_revision()` did not advance past main's, and any revision
+older than main's or dated after tomorrow; given no base it skips with a notice
+(SITE-hqngpguh). A revision string nobody is obliged to maintain is worse than
+publishing none.
 
 ### Naming conventions (canonical)
 - **Protocol semantic codes** use the `PROTOCOL_` prefix (not the validator's

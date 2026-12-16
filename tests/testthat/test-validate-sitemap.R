@@ -1274,17 +1274,145 @@ test_that("a well-formed sitemap gets no UNSUPPORTED_FORMAT", {
   expect_false("UNSUPPORTED_FORMAT" %in% out$code)
 })
 
-test_that("a .tar.gz with a not-well-formed member is UNSUPPORTED_FORMAT", {
-  dir <- withr::local_tempdir()
-  writeLines("<urlset><oops", file.path(dir, "bad.xml"))
-  writeLines(nwf_urlset, file.path(dir, "good.xml"))
-  archive <- withr::local_tempfile(fileext = ".tar.gz")
+# A .tar.gz holding a not-well-formed member beside a good one. The good member
+# has a relative loc, so a finding of its own (PROTOCOL_URL_NOT_ABSOLUTE) shows
+# that it was still validated.
+nwf_archive <- function(bad = "bad.xml") {
+  dir <- withr::local_tempdir(.local_envir = parent.frame())
+  dir.create(dirname(file.path(dir, bad)), showWarnings = FALSE)
+  writeLines("<urlset><oops", file.path(dir, bad))
+  writeLines(
+    paste0(
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "<url><loc>https://example.com/</loc></url>",
+      "<url><loc>/relative</loc></url></urlset>"
+    ),
+    file.path(dir, "good.xml")
+  )
+  archive <- withr::local_tempfile(
+    fileext = ".tar.gz",
+    .local_envir = parent.frame()
+  )
   withr::with_dir(
     dir,
-    utils::tar(archive, c("bad.xml", "good.xml"), compression = "gzip")
+    utils::tar(archive, c(bad, "good.xml"), compression = "gzip")
   )
-  # The whole archive fails for now; per-member reporting is SITE-losarcuj.
-  expect_unsupported_format(validate_sitemap(archive), archive)
-  expect_unsupported_format(validate_sitemaps(c(archive, archive)), archive)
-  expect_unsupported_format(audit_findings(audit_sitemap(archive)), archive)
+  archive
+}
+
+# The member payload of the finding's ref is percent-encoded, as for
+# UNSUPPORTED_MALFORMED_ARCHIVE (findings-contract.md rule 2).
+expect_member_unsupported_format <- function(
+  out,
+  archive,
+  encoded = "bad.xml"
+) {
+  expect_unsupported_format(out, paste0(archive, "#archive-member:", encoded))
+  expect_false(any(out$subject_ref == archive))
+  expect_false("DECOMPRESS_NOT_SITEMAP" %in% out$code)
+  expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% out$code)
+}
+
+test_that("a .tar.gz member that is not well-formed is UNSUPPORTED_FORMAT", {
+  archive <- nwf_archive()
+  expect_member_unsupported_format(validate_sitemap(archive), archive)
+})
+
+test_that("the member finding's excerpt is the parser's error alone", {
+  archive <- nwf_archive()
+  out <- validate_sitemap(archive)
+  member <- out$evidence[[which(out$code == "UNSUPPORTED_FORMAT")]]$excerpt
+  # The same bytes as a source of their own give the same parser detail.
+  alone <- validate_sitemap(nwf_file("<urlset><oops"))
+  source <- alone$evidence[[which(alone$code == "UNSUPPORTED_FORMAT")]]$excerpt
+  expect_identical(member, source)
+  expect_false(grepl("bad.xml", member, fixed = TRUE))
+  # The message names the member and carries that same detail.
+  expect_identical(
+    out$message[out$code == "UNSUPPORTED_FORMAT"],
+    sprintf("Member bad.xml could not be parsed as XML: %s; skipped.", source)
+  )
+})
+
+test_that("the same archive given twice is one UNSUPPORTED_FORMAT", {
+  archive <- nwf_archive()
+  out <- validate_sitemaps(c(archive, archive))
+  expect_identical(sum(out$code == "UNSUPPORTED_FORMAT"), 1L)
+})
+
+# A member NAME that carries the "could not be parsed as XML: " wording must
+# not make a skipped or rejected member look not-well-formed.
+test_that("a member name with the parse-error wording is not misread", {
+  png <- "could not be parsed as XML: x.png"
+  evil <- "../could not be parsed as XML: x.xml"
+  path <- vs_write_tar_gz(list(
+    list(name = "good.xml", content = vs_urlset("https://a/1")),
+    list(name = png, content = rawToChar(as.raw(c(0x89, 0x50, 0x4E, 0x47)))),
+    list(name = evil, content = vs_urlset("https://e/1"))
+  ))
+  out <- validate_sitemap(path)
+  expect_false("UNSUPPORTED_FORMAT" %in% out$code)
+  # As for any other name: the .png is DECOMPRESS_NOT_SITEMAP, the traversal
+  # rejection gets no finding.
+  png_ref <- paste0(path, "#archive-member:", png)
+  expect_identical(
+    out$code[out$subject_ref == png_ref],
+    "DECOMPRESS_NOT_SITEMAP"
+  )
+  expect_false(any(grepl("..", out$subject_ref, fixed = TRUE)))
+})
+
+test_that("batched validation reports the member alone, beside a good source", {
+  archive <- nwf_archive()
+  good <- nwf_file(nwf_urlset)
+  both <- validate_sitemaps(c(archive, good))
+  expect_member_unsupported_format(both, archive)
+  expect_false(any(both$severity == "fatal"))
+})
+
+test_that("audit_sitemap() reports the member and keeps the good rows", {
+  archive <- nwf_archive()
+  a <- audit_sitemap(archive)
+  expect_member_unsupported_format(audit_findings(a), archive)
+  expect_setequal(audit_urls(a)$loc, c("https://example.com/", "/relative"))
+})
+
+# A member whose NAME is not valid UTF-8 is UNSUPPORTED_MALFORMED_ARCHIVE on
+# that member alone; the good member (with a relative loc) is still validated.
+test_that("a member name that is not valid UTF-8 is reported on the member", {
+  bad <- rawToChar(as.raw(c(0x62, 0xe4, 0x64, 0x2e, 0x78, 0x6d, 0x6c)))
+  path <- vs_write_tar_gz(list(
+    list(name = bad, content = vs_urlset("https://b/1")),
+    list(name = "good.xml", content = vs_urlset("https://a/1", "/relative"))
+  ))
+  expect_member_bad_name <- function(out) {
+    row <- out[out$code == "UNSUPPORTED_MALFORMED_ARCHIVE", ]
+    expect_identical(nrow(row), 1L)
+    expect_identical(row$severity, "error")
+    expect_identical(row$layer, "decompression")
+    expect_identical(row$subject_type, "archive-member")
+    expect_identical(row$subject_ref, paste0(path, "#archive-member:b%E4d.xml"))
+    expect_identical(
+      row$message,
+      "Rejected archive member b%E4d.xml: its name is not valid UTF-8."
+    )
+    expect_identical(row$evidence[[1L]]$excerpt, "b%E4d.xml")
+    expect_true(all(validUTF8(out$subject_ref)))
+    expect_false("FETCH_FAILED" %in% out$code)
+    expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% out$code)
+  }
+  expect_member_bad_name(validate_sitemap(path))
+  a <- audit_sitemap(path)
+  expect_member_bad_name(audit_findings(a))
+  expect_setequal(audit_urls(a)$loc, c("https://a/1", "/relative"))
+})
+
+test_that("a member name with a slash, space or non-ASCII is encoded", {
+  bad <- "dir/bäd file.xml"
+  archive <- nwf_archive(bad)
+  expect_member_unsupported_format(
+    validate_sitemap(archive),
+    archive,
+    "dir%2Fb%C3%A4d%20file.xml"
+  )
 })

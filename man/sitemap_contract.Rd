@@ -15,7 +15,9 @@ findings-contract generation, e.g. \code{"sitemapr.findings/v2"}.}
 \item{\code{legacy_contract_version}}{Length-1 character. The older generation
 still accepted by consumers.}
 \item{\code{registry_revision}}{Length-1 character. Date-stamped revision of
-\code{findings-registry.csv}.}
+\code{findings-registry.csv}: \code{"YYYY-MM-DD"}, or \code{"YYYY-MM-DD.N"} for the
+Nth change of one day (a bare date is the first). Compare the suffix
+as a number: \code{.10} is newer than \code{.9}.}
 \item{\code{ruleset_revisions}}{Named character. Per-ruleset revisions; the
 same values \code{\link[=ruleset_revision]{ruleset_revision()}} returns one at a time.}
 \item{\code{sibling_versions}}{Named character. Supported version range per

@@ -377,6 +377,183 @@ test_that("a .txt member with non-text content is skipped", {
   expect_identical(out$reason, "non-text content in .txt member")
 })
 
+# ---- a member that is not well-formed XML (SITE-losarcuj) --------------------
+
+nwf_member_archive <- function(path) {
+  write_tar_gz(
+    list(
+      list(name = "bad.xml", content = "<urlset><oops"),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+}
+
+expect_nwf_member_problem <- function(problems, ref) {
+  row <- problems[problems$subject_ref == ref, ]
+  expect_identical(nrow(row), 1L)
+  expect_identical(row$severity, "warning")
+  expect_identical(row$category, "classification")
+  expect_match(row$message, "could not be parsed as XML: ", fixed = TRUE)
+  expect_match(row$message, "; skipped.", fixed = TRUE)
+}
+
+test_that("a not-well-formed XML member is skipped; the others still parse", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  nwf_member_archive(path)
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(res$rows$loc, "https://g/1")
+  expect_identical(res$rows$source_sitemap, "arc#archive-member:good.xml")
+  expect_identical(nrow(res$problems), 1L)
+  expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml")
+  # The member and the parser's detail are carried as data, not in the message.
+  nwf <- res$not_well_formed
+  expect_identical(nwf$member, "bad.xml")
+  expect_identical(
+    res$problems$message,
+    sprintf(
+      "Member bad.xml could not be parsed as XML: %s; skipped.",
+      nwf$detail
+    )
+  )
+})
+
+test_that("only a parse failure is recorded as not well-formed", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = "could not be parsed as XML: x.md", content = "# notes"),
+      list(name = "../evil.xml", content = urlset_xml("https://e/1")),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(nrow(res$problems), 2L)
+  expect_identical(nrow(res$not_well_formed), 0L)
+  expect_named(res$not_well_formed, c("member", "detail"))
+})
+
+test_that("read_sitemap() keeps the good rows and does not raise", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  nwf_member_archive(path)
+  out <- read_sitemap(path)
+  expect_identical(out$loc, "https://g/1")
+  expect_nwf_member_problem(
+    attr(out, "problems"),
+    paste0(path, "#archive-member:bad.xml")
+  )
+})
+
+test_that("a broken inner .gz member is skipped under its own name", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = "bad.xml.gz", content = gz_bytes("<urlset><oops")),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(res$rows$loc, "https://g/1")
+  expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml.gz")
+})
+
+test_that("an archive whose only sitemap member is broken yields zero rows", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(list(list(name = "bad.xml", content = "<urlset><oops")), path)
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(nrow(res$rows), 0L)
+  expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml")
+})
+
+test_that("two broken members give two problems", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = "a.xml", content = "<urlset><oops"),
+      list(name = "b.xml", content = "<urlset><url></urlset>")
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(nrow(res$problems), 2L)
+  expect_nwf_member_problem(res$problems, "arc#archive-member:a.xml")
+  expect_nwf_member_problem(res$problems, "arc#archive-member:b.xml")
+})
+
+test_that("a member with invalid UTF-8 or a NUL takes the same path", {
+  bad_utf8 <- c(
+    charToRaw('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'),
+    charToRaw("<url><loc>https://a/"),
+    as.raw(c(0xffL, 0xfeL)),
+    charToRaw("</loc></url></urlset>")
+  )
+  nul <- c(
+    charToRaw('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'),
+    charToRaw("<url><loc>https://a/"),
+    as.raw(0x00L),
+    charToRaw("</loc></url></urlset>")
+  )
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = "utf8.xml", content = bad_utf8),
+      list(name = "nul.xml", content = nul),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(res$rows$loc, "https://g/1")
+  expect_nwf_member_problem(res$problems, "arc#archive-member:utf8.xml")
+  expect_nwf_member_problem(res$problems, "arc#archive-member:nul.xml")
+})
+
+# ---- a member name that is not valid UTF-8 -----------------------------------
+
+test_that("a member whose name is not valid UTF-8 is rejected on its own", {
+  # "b\xe4d.xml": a Latin-1 a-umlaut, which is not valid UTF-8.
+  bad <- rawToChar(as.raw(c(0x62, 0xe4, 0x64, 0x2e, 0x78, 0x6d, 0x6c)))
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = bad, content = urlset_xml("https://b/1")),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(res$rows$loc, "https://g/1")
+  expect_identical(nrow(res$problems), 1L)
+  # The name is written with its bytes percent-encoded, never raw.
+  expect_identical(res$problems$subject_ref, "arc#archive-member:b%E4d.xml")
+  expect_identical(res$problems$severity, "warning")
+  expect_identical(res$problems$category, "classification")
+  expect_identical(
+    res$problems$message,
+    "Rejected archive member b%E4d.xml: its name is not valid UTF-8."
+  )
+  expect_identical(res$undecodable_names, "b%E4d.xml")
+  expect_identical(nrow(res$not_well_formed), 0L)
+
+  out <- read_sitemap(path)
+  expect_identical(out$loc, "https://g/1")
+  expect_identical(
+    attr(out, "problems")$subject_ref,
+    paste0(path, "#archive-member:b%E4d.xml")
+  )
+})
+
+test_that("an archive with no undecodable member name lists none", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  nwf_member_archive(path)
+  expect_identical(
+    parse_sitemap_archive(path, source_ref = "arc")$undecodable_names,
+    character(0)
+  )
+})
+
 test_that("an archive whose only members are skipped yields zero rows", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   write_tar_gz(

@@ -235,7 +235,11 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   }
 
   res <- result$ok
-  parts <- list(decompression_findings_from_problems(res$problems))
+  parts <- list(
+    decompression_findings_from_problems(res$problems),
+    archive_member_format_findings(res$not_well_formed, src$base),
+    archive_member_name_findings(res$undecodable_names, src$base)
+  )
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -256,6 +260,65 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     )
   }
   parts
+}
+
+# UNSUPPORTED_FORMAT for each archive member that is not well-formed XML
+# (SITE-losarcuj): on the member alone, as an index child gets it, so the other
+# members are still validated. `nwf` is the extractor's `not_well_formed` table
+# (member path, parser detail), carried as data so a member name can never pass
+# for a parse error. The ref is `<base>#archive-member:<path>` with the path
+# percent-encoded, as for UNSUPPORTED_MALFORMED_ARCHIVE (findings-contract.md
+# rule 2); the parser's diagnostic is the excerpt. Returns a (possibly empty)
+# findings tibble.
+archive_member_format_findings <- function(nwf, base) {
+  if (is.null(nwf) || nrow(nwf) == 0L) {
+    return(empty_classification_findings())
+  }
+  refs <- protocol_ref_fragment(
+    base,
+    paste0("#archive-member:", ref_encode_payload(nwf$member))
+  )
+  rows <- lapply(seq_len(nrow(nwf)), function(i) {
+    classification_source_finding(
+      "UNSUPPORTED_FORMAT",
+      refs[i],
+      sprintf(
+        "Member %s could not be parsed as XML: %s; skipped.",
+        nwf$member[i],
+        nwf$detail[i]
+      ),
+      excerpt = nwf$detail[i]
+    )
+  })
+  do.call(rbind, rows)
+}
+
+# UNSUPPORTED_MALFORMED_ARCHIVE (error, archive-member) for each archive member
+# whose tar name is not valid UTF-8: a header field the reader cannot decode,
+# reported on that member alone so the other members are still validated.
+# `names` are the extractor's `undecodable_names`, already percent-encoded, so
+# they go into the ref and the excerpt as they are. Returns a (possibly empty)
+# decompression-findings tibble.
+archive_member_name_findings <- function(names, base) {
+  if (length(names) == 0L) {
+    return(empty_decompression_findings())
+  }
+  n <- length(names)
+  decompression_findings(
+    code = rep("UNSUPPORTED_MALFORMED_ARCHIVE", n),
+    severity = rep("error", n),
+    subject_type = rep("archive-member", n),
+    subject_ref = protocol_ref_fragment(
+      base,
+      paste0("#archive-member:", names)
+    ),
+    message = sprintf(
+      "Rejected archive member %s: its name is not valid UTF-8.",
+      names
+    ),
+    evidence = lapply(names, function(p) finding_evidence(excerpt = p)),
+    is_strict_only = rep(FALSE, n)
+  )
 }
 
 # Map one `expand_index()` problem row to its stable INDEX_* finding code from
@@ -1024,9 +1087,7 @@ validate_sitemap_source <- function(
       conditionMessage(src$cnd)
     ))
   } else if (identical(src$kind, "archive")) {
-    # A member that is not well-formed XML fails the whole archive for now:
-    # reporting it on the member alone is SITE-losarcuj.
-    xml_parts_or_format_finding(validate_archive_parts(src, ruleset), src$base)
+    validate_archive_parts(src, ruleset)
   } else if (identical(src$format, "html")) {
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {

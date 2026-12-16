@@ -67,10 +67,14 @@ tar_field_string <- function(header, offset, len) {
   if (length(nul) > 0L) {
     field <- field[seq_len(nul[[1L]] - 1L)]
   }
-  if (length(field) == 0L) {
+  # Trimmed as bytes, not with trimws(): a name that is not valid UTF-8 would
+  # make its regex raise and abort the whole archive.
+  space <- field %in% as.raw(c(0x20L, 0x09L, 0x0dL, 0x0aL))
+  keep <- which(!space)
+  if (length(keep) == 0L) {
     return("")
   }
-  trimws(rawToChar(field))
+  rawToChar(field[keep[[1L]]:keep[[length(keep)]]])
 }
 
 # Parse a space/NUL-padded octal numeric tar field to a numeric value.
@@ -251,8 +255,11 @@ archive_parse_member <- function(
 #'   `path`. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
 #' @param limits Extraction bounds, as from `archive_limits()`.
 #' @return A list with `rows` (combined tidy row tibble; empty when no member
-#'   contributed rows) and `problems` (the `parse_problems()` table of
-#'   skipped/rejected members).
+#'   contributed rows), `problems` (the `parse_problems()` table of
+#'   skipped/rejected members), `not_well_formed` (the
+#'   `archive_not_well_formed()` table of members that are not well-formed
+#'   XML) and `undecodable_names` (the escaped names of members whose name is
+#'   not valid UTF-8).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -315,13 +322,94 @@ archive_unsafe_problem <- function(member_ref, name) {
   )
 }
 
+# A member that sniffs as a sitemap but is not well-formed XML (SITE-losarcuj):
+# skipped on its own so the other members still parse. Besides the problem row
+# it returns `not_well_formed`, one row of (member, detail) carried as data:
+# `validate_archive_parts()` maps that row, never the problem's message (which
+# holds the member name, attacker-chosen in a tar header), to UNSUPPORTED_FORMAT
+# on the member. The severity is `warning` so that
+# `decompression_findings_from_problems()` does not also report it as
+# DECOMPRESS_NOT_SITEMAP.
+archive_not_xml_result <- function(member_ref, name, cnd) {
+  detail <- xml_parse_detail(cnd)
+  list(
+    problem = parse_problems(
+      severity = "warning",
+      category = "classification",
+      subject_ref = member_ref,
+      message = sprintf(
+        "Member %s could not be parsed as XML: %s; skipped.",
+        name,
+        detail
+      )
+    ),
+    not_well_formed = archive_not_well_formed(name, detail)
+  )
+}
+
+# The not-well-formed members of an archive: the member path as in the tar and
+# the parser's diagnostic.
+archive_not_well_formed <- function(
+  member = character(0),
+  detail = character(0)
+) {
+  tibble::tibble(
+    member = as.character(member),
+    detail = as.character(detail)
+  )
+}
+
+# A member name that is not valid UTF-8, with every byte outside the ref's
+# unreserved set percent-encoded, as `ref_encode_payload()` writes a valid one:
+# the raw bytes never reach a ref or a message.
+archive_escape_name <- function(name) {
+  bytes <- charToRaw(name)
+  keep <- bytes %in% charToRaw(paste(ref_unreserved_chars, collapse = ""))
+  chars <- character(length(bytes))
+  chars[keep] <- rawToChar(bytes[keep], multiple = TRUE)
+  chars[!keep] <- sprintf("%%%02X", as.integer(bytes[!keep]))
+  paste(chars, collapse = "")
+}
+
+# A member whose name is not valid UTF-8: rejected on its own, so the other
+# members still parse. `undecodable_name` (the escaped name) is carried as data
+# for `validate_archive_parts()`, which reports it as
+# UNSUPPORTED_MALFORMED_ARCHIVE on the member. `warning`, so that
+# `decompression_findings_from_problems()` does not also map it.
+archive_undecodable_result <- function(source_ref, name) {
+  escaped <- archive_escape_name(name)
+  list(
+    problem = parse_problems(
+      severity = "warning",
+      category = "classification",
+      subject_ref = sprintf("%s#archive-member:%s", source_ref, escaped),
+      message = sprintf(
+        "Rejected archive member %s: its name is not valid UTF-8.",
+        escaped
+      )
+    ),
+    undecodable_name = escaped
+  )
+}
+
 archive_member_result <- function(entry, source_ref, limits) {
+  if (!validUTF8(entry$name)) {
+    return(archive_undecodable_result(source_ref, entry$name))
+  }
   member_ref <- sprintf("%s#archive-member:%s", source_ref, entry$name)
   if (tar_is_unsafe_name(entry$name)) {
     return(list(problem = archive_unsafe_problem(member_ref, entry$name)))
   }
 
-  member <- archive_parse_member(entry$content, entry$name, member_ref, limits)
+  member <- tryCatch(
+    archive_parse_member(entry$content, entry$name, member_ref, limits),
+    sitemapr_xml_parse_error = function(cnd) {
+      archive_not_xml_result(member_ref, entry$name, cnd)
+    }
+  )
+  if (!is.null(member$problem)) {
+    return(member)
+  }
   if (is.null(member$rows)) {
     return(list(
       problem = parse_problems(
@@ -368,6 +456,8 @@ parse_sitemap_archive <- function(
 
   rows_parts <- list()
   problem_parts <- list()
+  nwf_parts <- list(archive_not_well_formed())
+  undecodable <- character(0)
   file_count <- 0L
 
   for (e in entries) {
@@ -381,6 +471,8 @@ parse_sitemap_archive <- function(
     result <- archive_member_result(e, source_ref, limits)
     if (!is.null(result$problem)) {
       problem_parts[[length(problem_parts) + 1L]] <- result$problem
+      nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
+      undecodable <- c(undecodable, result$undecodable_name)
     } else {
       rows_parts[[length(rows_parts) + 1L]] <- result$rows
     }
@@ -395,6 +487,8 @@ parse_sitemap_archive <- function(
 
   list(
     rows = archive_rows(rows_parts),
-    problems = combine_problems(problem_parts)
+    problems = combine_problems(problem_parts),
+    not_well_formed = do.call(rbind, nwf_parts),
+    undecodable_names = undecodable
   )
 }

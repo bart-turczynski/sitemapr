@@ -411,10 +411,7 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base,
       conditionMessage(artifact$cnd)
     )),
-    "archive" = xml_parts_or_format_finding(
-      validate_archive_parts(artifact),
-      artifact$base
-    ),
+    "archive" = validate_archive_parts(artifact),
     "document" = audit_findings_document(artifact),
     list(validate_failure_finding(artifact$source, artifact$cnd))
   )

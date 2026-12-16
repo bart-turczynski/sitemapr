@@ -75,7 +75,9 @@ if (
 # publishes a stale identity. The digest pairs the two: change the CSV and this
 # fails until both `findings_registry_revision()` and
 # `findings_registry_digest()` are updated together. Sourced rather than
-# imported so the guard runs without installing the package.
+# imported so the guard runs without installing the package. That the revision
+# moved past main's is not checked here (this export has no history): the host
+# gate tools/check-registry-revision.R does it.
 source("R/contract-version.R")
 actual_digest <- unname(tools::md5sum(registry_path))
 if (!identical(actual_digest, findings_registry_digest())) {
@@ -83,8 +85,10 @@ if (!identical(actual_digest, findings_registry_digest())) {
     sprintf(
       paste0(
         "%s changed (md5 %s) but R/contract-version.R still publishes digest ",
-        "%s for revision %s. Bump findings_registry_revision() to today and ",
-        "set findings_registry_digest() to the new md5."
+        "%s for revision %s. Set findings_registry_digest() to the new md5, ",
+        "and findings_registry_revision() to a revision newer than main's: ",
+        "a later date (no later than tomorrow), or main's date with a ",
+        "higher .N (a bare date is .1, so the next is .2)."
       ),
       registry_path,
       actual_digest,

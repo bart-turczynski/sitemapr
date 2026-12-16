@@ -354,6 +354,161 @@ test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
   )
 })
 
+# SITE-ufnqdmck: CRAN rurl 3.0.1 and 3.1.0 upper-case the two bytes after every
+# `%` of the query (and userinfo), valid or not, in a left-to-right scan that
+# consumes three bytes per `%` (rurl's `.web_uppercase_pct()`); rurl main keeps
+# a malformed escape as written. Emulate the old scan over the query of
+# whatever rurl is installed (it is idempotent), so these tests see CRAN rurl's
+# query anywhere. Real 3.1.0 encodes a high byte in lower case before its scan
+# (`%c3`, which the scan then upper-cases); keys are the same either way.
+old_rurl_scan <- function(x) {
+  vapply(
+    x,
+    function(s) {
+      if (is.na(s)) {
+        return(s)
+      }
+      b <- as.integer(charToRaw(s))
+      i <- 1L
+      while (i <= length(b)) {
+        if (b[i] == 0x25L && i + 2L <= length(b)) {
+          low <- b[i + 1:2] >= 0x61L & b[i + 1:2] <= 0x7AL
+          b[i + 1:2][low] <- b[i + 1:2][low] - 32L
+          i <- i + 3L
+        } else {
+          i <- i + 1L
+        }
+      }
+      rawToChar(as.raw(b))
+    },
+    "",
+    USE.NAMES = FALSE
+  )
+}
+
+local_old_rurl <- function(env = parent.frame()) {
+  real <- rurl::safe_parse_urls
+  testthat::local_mocked_bindings(
+    safe_parse_urls = function(url, ...) {
+      p <- real(url, ...)
+      p$query <- old_rurl_scan(p$query)
+      p
+    },
+    .package = "rurl",
+    .env = env
+  )
+}
+
+test_that("the old-rurl emulation upper-cases as rurl 3.1.0 does", {
+  expect_identical(
+    old_rurl_scan(c("q=%zz", "q=%%2e", "q=%z", "q=%z%41", "q=%%zz", NA)),
+    c("q=%ZZ", "q=%%2e", "q=%z", "q=%Z%41", "q=%%Zz", NA)
+  )
+})
+
+test_that("a malformed query escape keys the same under any rurl", {
+  local_old_rurl()
+  key <- function(p) {
+    u <- paste0("http://example.com", p)
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  # WHATWG: a malformed escape keeps its case; valid triplets are upper-cased.
+  expect_identical(key("/?q=%zz"), "http://example.com/?q=%zz")
+  expect_identical(key("/?q=%ZZ"), "http://example.com/?q=%ZZ")
+  expect_identical(key("/?q=%Zz"), "http://example.com/?q=%Zz")
+  expect_identical(key("/?q=%c3%zz"), "http://example.com/?q=%C3%zz")
+  expect_identical(key("/?q=%z%41"), "http://example.com/?q=%z%41")
+  expect_identical(key("/?q=%%zz"), "http://example.com/?q=%%zz")
+  expect_identical(key("/?q=%%2e"), "http://example.com/?q=%%2E")
+  expect_identical(key("/?q=%zü"), "http://example.com/?q=%z%C3%BC")
+  expect_identical(key("/?q=%zz x"), "http://example.com/?q=%zz%20x")
+  expect_identical(key("/?q=%zz#%zz"), "http://example.com/?q=%zz")
+  expect_identical(key("/?q=%z"), "http://example.com/?q=%z")
+  expect_identical(key("/?q=%"), "http://example.com/?q=%")
+  # WHATWG drops a tab or newline from the input before parsing.
+  expect_identical(key("/?q=%\tzz"), "http://example.com/?q=%zz")
+  expect_identical(key("/?q=%z\nz"), "http://example.com/?q=%zz")
+  # A malformed path escape is left as written under either rurl.
+  expect_identical(key("/a%zz"), "http://example.com/a%zz")
+})
+
+test_that("a malformed query escape keys as written under installed rurl", {
+  key <- function(p) {
+    u <- paste0("http://example.com", p)
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  expect_identical(key("/?q=%zz"), "http://example.com/?q=%zz")
+  expect_false(identical(key("/?q=%zz"), key("/?q=%ZZ")))
+})
+
+test_that("restoring a malformed escape's case leaves the rest alone", {
+  restore <- sitemapr_test_ns$url_query_keep_malformed
+  expect_identical(
+    restore(
+      c("q=%ZZ", "q=%ZZ", NA, "q=%ZZ", "q=%ZZ%ZZ", "q=%zz%zz"),
+      c(
+        "http://h/?q=%zz",
+        NA,
+        "http://h/?q=%zz",
+        "http://h/#?q=%zz",
+        "http://h/?q=%zz",
+        "http://h/?q=%zz"
+      )
+    ),
+    # The last two rows' counts disagree: both take rurl 3.1.0's spelling,
+    # which is the same whichever rurl gave the query.
+    c("q=%zz", "q=%ZZ", NA, "q=%ZZ", "q=%ZZ%ZZ", "q=%ZZ%ZZ")
+  )
+})
+
+test_that("a resolved URL keeps the malformed escapes of its source", {
+  restore <- sitemapr_test_ns$url_serialized_keep_malformed
+  expect_identical(
+    restore(
+      c(
+        "http://h/x?q=%ZZ#%ZZ",
+        "http://h/x?q=%ZZ",
+        "http://h/x?q=%ZZ",
+        "http://h/x",
+        NA
+      ),
+      c("/x?q=%zz#f", "#f", "http://h/a?q=%zz", "/x", NA),
+      c(
+        "http://h/a?q=%zz",
+        "http://h/a?q=%zz",
+        "http://h/a?q=%ZZ",
+        "http://h/a?q=%zz",
+        NA
+      )
+    ),
+    # A Location without a query (`#f`) keeps the base's, so its spelling.
+    c(
+      "http://h/x?q=%zz#%ZZ",
+      "http://h/x?q=%zz",
+      "http://h/x?q=%zz",
+      "http://h/x",
+      NA
+    )
+  )
+})
+
+test_that("PROTOCOL_URL_EQUIVALENT ignores a malformed escape's case", {
+  local_old_rurl()
+  f <- tempfile(fileext = ".xml")
+  on.exit(unlink(f))
+  writeLines(
+    c(
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "<url><loc>http://example.com/?q=%zz</loc></url>",
+      "<url><loc>http://example.com/?q=%ZZ</loc></url>",
+      "</urlset>"
+    ),
+    f
+  )
+  expect_false("PROTOCOL_URL_EQUIVALENT" %in% validate_sitemap(f)$code)
+})
+
 test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants", {
   codes <- function(paths) {
     f <- tempfile(fileext = ".xml")

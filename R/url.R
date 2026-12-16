@@ -90,6 +90,7 @@ rurl_parse <- function(urls) {
   )
   parsed <- parsed[, url_adapter_cols, drop = FALSE]
   parsed$path <- url_normalize_triplets(parsed$path)
+  parsed$query <- url_query_keep_malformed(parsed$query, parsed$original_url)
   parsed$query <- url_normalize_triplets(parsed$query, decode = FALSE)
   parsed$port <- url_drop_default_port(parsed$scheme, parsed$port)
   parsed
@@ -104,9 +105,8 @@ rurl_parse <- function(urls) {
 # The query only has its hex upper-cased (`decode = FALSE`), so `?q=%c3%bc` and
 # `?q=%C3%BC` share a key while `?q=%7E` and `?q=~` do not. rurl 3.0.1 and 3.1.0
 # upper-case it and rurl main keeps it as written; doing it here gives the same
-# key under each. A malformed escape such as `%zz` is left as rurl returns it
-# (older rurl upper-cases it to `%ZZ`); it already gets
-# `PROTOCOL_URL_INVALID_ESCAPE`.
+# key under each. A malformed escape such as `%zz` keeps its case as written
+# (WHATWG): `url_query_keep_malformed()` undoes older rurl's `%ZZ`.
 url_normalize_triplets <- function(x, decode = TRUE) {
   has <- !is.na(x) & grepl("%[0-9A-Fa-f]{2}", x)
   if (!any(has)) {
@@ -127,6 +127,100 @@ url_normalize_triplets <- function(x, decode = TRUE) {
     }
   )
   x
+}
+
+# rurl 3.0.1 and 3.1.0 upper-case the two bytes after every `%` of the query,
+# valid triplet or not, in a scan that consumes three bytes per `%`; rurl main
+# keeps a malformed escape as written. WHATWG keeps it as written, so `?q=%zz`
+# and `?q=%ZZ` are different queries: take the case of those bytes from the
+# input (`original`), which rurl's version cannot change. Each `%` of the input
+# query survives in rurl's query in order (WHATWG percent-encodes no `%`), and
+# rurl's own encoding adds only valid triplets, so the k-th malformed `%` of one
+# is the k-th of the other. Should the counts disagree, the query takes rurl
+# 3.1.0's spelling (`url_old_rurl_case()`), which is the same whichever rurl
+# gave it, so the key never depends on the installed rurl. WHATWG drops a tab
+# or newline from the input before parsing, so `src` does too. The path needs
+# none of this: rurl 3.1.0 already keeps `/a%zz` as written.
+url_query_keep_malformed <- function(query, original) {
+  todo <- which(
+    !is.na(query) &
+      !is.na(original) &
+      grepl("%", query, fixed = TRUE) &
+      grepl("^[^?#]*\\?", original, perl = TRUE, useBytes = TRUE)
+  )
+  for (i in todo) {
+    src <- sub("^[^?#]*\\?([^#]*).*$", "\\1", original[i], useBytes = TRUE)
+    src <- gsub("[\t\n\r]", "", src, useBytes = TRUE)
+    query[i] <- url_restore_malformed_case(query[i], src)
+  }
+  query
+}
+
+# Byte positions of each `%` that starts no valid percent-triplet.
+url_malformed_pct <- function(b) {
+  hex <- function(j) {
+    j <= length(b) &
+      b[pmin(j, length(b))] %in% charToRaw("0123456789ABCDEFabcdef")
+  }
+  pct <- which(b == charToRaw("%"))
+  pct[!(hex(pct + 1L) & hex(pct + 2L))]
+}
+
+# Lower-case again each byte after a malformed `%` (two at most, up to the next
+# `%`) that rurl upper-cased but `src` spells in lower case.
+url_restore_malformed_case <- function(query, src) {
+  b <- charToRaw(query)
+  s <- charToRaw(src)
+  mb <- url_malformed_pct(b)
+  ms <- url_malformed_pct(s)
+  if (length(mb) == 0L) {
+    return(query)
+  }
+  if (length(mb) != length(ms)) {
+    return(url_old_rurl_case(query))
+  }
+  for (k in seq_along(mb)) {
+    for (j in 1:2) {
+      pb <- mb[k] + j
+      ps <- ms[k] + j
+      if (pb > length(b) || ps > length(s) || b[pb] == charToRaw("%")) {
+        break
+      }
+      lower <- as.integer(s[ps])
+      upper <- as.integer(b[pb])
+      if (lower >= 0x61L && lower <= 0x7AL && upper == lower - 32L) {
+        b[pb] <- s[ps]
+      }
+    }
+  }
+  rawToChar(b)
+}
+
+# rurl 3.0.1 and 3.1.0's scan of one query: upper-case the two bytes after each
+# `%`, left to right, consuming three bytes per `%`. It only changes case, so
+# it gives one result for rurl main's spelling and for the old one's.
+url_old_rurl_case <- function(query) {
+  at <- gregexpr("%..", query, perl = TRUE, useBytes = TRUE)
+  regmatches(query, at) <- lapply(regmatches(query, at), ascii_upper)
+  query
+}
+
+# A serialized `url` whose query keeps the malformed escapes of `location`, the
+# text it was resolved from, or of `base` when `location` has no query of its
+# own (`#f`, which keeps the base's query): rurl 3.0.1 and 3.1.0's
+# `resolve_url()` upper-cases them (see url_query_keep_malformed()). Its other
+# parts are left as they are.
+url_serialized_keep_malformed <- function(url, location, base) {
+  has <- !is.na(url) & grepl("^[^#]*\\?", url, perl = TRUE, useBytes = TRUE)
+  own <- grepl("^[^#]*\\?", location, perl = TRUE, useBytes = TRUE)
+  src <- ifelse(own, location, base)
+  for (i in which(has)) {
+    m <- regexec("^([^?#]*\\?)([^#]*)(.*)$", url[i], useBytes = TRUE)
+    part <- regmatches(url[i], m)[[1L]]
+    query <- url_query_keep_malformed(part[[3L]], src[i])
+    url[i] <- paste0(part[[2L]], query, part[[4L]])
+  }
+  url
 }
 
 # A scheme's default port names the same origin as no port, so both paths
@@ -362,7 +456,8 @@ url_fast_rows <- function(urls, fc) {
 #'   \item \strong{userinfo, host, path} — kept (host already IDNA/lower-cased
 #'     and path dot-segment-normalized by `parse_url_adapter()`).
 #'   \item \strong{query} — kept, with the hex of a valid percent-escape
-#'     upper-cased and nothing decoded. A sitemap served from a dynamic route
+#'     upper-cased, a malformed one (`%zz`) kept as written, and nothing
+#'     decoded. A sitemap served from a dynamic route
 #'     (`sitemap.php?page=2`) or a query-parametrized index child is a distinct
 #'     resource; dropping the query would fetch the wrong document. Tracking-
 #'     parameter stripping is deliberately NOT attempted (the server is the
