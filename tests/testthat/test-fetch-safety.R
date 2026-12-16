@@ -51,7 +51,7 @@ safety_server <- function(bodies = list(), redirect = list(), seen = NULL) {
       status_code = 200L,
       url = req$url,
       headers = list("Content-Type" = ct),
-      body = charToRaw(body)
+      body = if (is.raw(body)) body else charToRaw(body)
     )
   }
 }
@@ -474,7 +474,9 @@ test_that("a URL ssrfr cannot read is a failed fetch, not a refusal", {
     expect_identical(fetch_failure_code(cnd), "FETCH_FAILED")
   }
   for (url in c("sitemap2.xml", "http://exa mple.com/x")) {
-    expect_null(fetch_child_source(url, fetch_limits(), "bot/1.0"))
+    child <- fetch_child_source(url, fetch_limits(), "bot/1.0")
+    expect_s3_class(child, "sitemapr_ssrf_blocked")
+    expect_false(fetch_policy_refusal(child))
     cnd <- rlang::catch_cnd(
       fetch_source(url),
       classes = "sitemapr_ssrf_blocked"
@@ -613,6 +615,256 @@ test_that("a child with no loc gets no FETCH_FAILED of its own", {
   }
 })
 
+# An index child with no loc (NA) or a blank one (empty, or only whitespace)
+# (SITE-brphivwe). The tests below assert that both are reported as a missing
+# loc: an unfetchable child, with no error and no FETCH_FAILED of its own.
+blank_loc_server <- function(entry) {
+  safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        entry,
+        "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  )
+}
+no_loc_child <- "<sitemap><lastmod>2024-01-01</lastmod></sitemap>"
+empty_loc_child <- "<sitemap><loc></loc></sitemap>"
+blank_loc_child <- "<sitemap><loc>   </loc></sitemap>"
+
+test_that("a child with no loc is read as unfetchable, with no error", {
+  httr2::local_mocked_responses(blank_loc_server(no_loc_child))
+  r <- suppressWarnings(read_sitemap("https://ex.com/index.xml"))
+  expect_true(any(attr(r, "problems")$category == "fetch"))
+  tree <- suppressWarnings(sitemap_tree(
+    "https://ex.com/index.xml",
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE
+  ))
+  missing <- is.na(tree$sitemap_url) & tree$depth == 1L
+  expect_identical(tree$status[missing], "rejected")
+  expect_identical(tree$reason[missing], "unfetchable")
+})
+
+# A blank loc is judged by the schema check and reported as a missing loc is:
+# an unfetchable child, with no fetch failure of its own (SITE-brphivwe).
+expect_blank_loc_findings <- function(entry, max_active) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(blank_loc_server(entry))
+  v <- suppressWarnings(validate_sitemap(
+    url,
+    policy = request_policy(max_active = max_active)
+  ))
+  expect_true(any(
+    v$code == "SCHEMA_INVALID" & grepl("#field:loc$", v$subject_ref)
+  ))
+  expect_false("FETCH_FAILED" %in% v$code)
+  expect_false("fatal" %in% v$severity)
+  a <- suppressWarnings(audit_sitemap(url, max_active = max_active))
+  expect_false("FETCH_FAILED" %in% audit_findings(a)$code)
+  expect_identical(audit_urls(a)$loc, "https://ex.com/a")
+}
+
+test_that("a blank index child loc returns findings, not a base-R error", {
+  for (entry in c(empty_loc_child, blank_loc_child)) {
+    for (ma in c(1L, 2L)) {
+      expect_blank_loc_findings(entry, ma)
+    }
+  }
+})
+
+# The read and the tree of a blank loc match those of a missing loc.
+blank_loc_read <- function(entry, max_active) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(blank_loc_server(entry))
+  r <- suppressWarnings(read_sitemap(url, max_active = max_active))
+  tree <- suppressWarnings(sitemap_tree(
+    url,
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE,
+    max_active = max_active
+  ))
+  list(loc = r$loc, problems = attr(r, "problems"), tree = tree)
+}
+
+test_that("a blank index child loc reads as a missing one does", {
+  for (ma in c(1L, 2L)) {
+    missing <- blank_loc_read(no_loc_child, ma)
+    for (entry in c(empty_loc_child, blank_loc_child)) {
+      got <- blank_loc_read(entry, ma)
+      expect_identical(got$loc, missing$loc)
+      expect_identical(got$problems, missing$problems)
+      expect_identical(got$tree, missing$tree)
+    }
+  }
+})
+
+test_that("repeated blank and missing child locs dedup to one row", {
+  for (entry in c(
+    paste0(empty_loc_child, blank_loc_child),
+    paste0(empty_loc_child, no_loc_child)
+  )) {
+    got <- blank_loc_read(entry, 1L)
+    expect_identical(
+      sum(!is.na(got$tree$reason) & got$tree$reason == "unfetchable"),
+      1L
+    )
+  }
+})
+
+test_that("a blank loc inside a nested index is reported, not aborted", {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index("https://ex.com/nested.xml"),
+      "https://ex.com/nested.xml" = safety_index("", "https://ex.com/ok.xml"),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  v <- suppressWarnings(validate_sitemap(url))
+  expect_false("FETCH_FAILED" %in% v$code)
+  expect_false("fatal" %in% v$severity)
+  a <- suppressWarnings(audit_sitemap(url))
+  expect_identical(audit_urls(a)$loc, "https://ex.com/a")
+  tree <- suppressWarnings(sitemap_tree(
+    url,
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE
+  ))
+  expect_true(any(
+    tree$depth == 2L & tree$status == "rejected" & tree$reason == "unfetchable"
+  ))
+})
+
+test_that("a missing or blank child loc is reported on its index", {
+  for (entry in c(no_loc_child, empty_loc_child, blank_loc_child)) {
+    r <- blank_loc_read(entry, 1L)
+    expect_identical(
+      r$problems$message[r$problems$category == "fetch"],
+      paste(
+        "Sitemap index https://ex.com/index.xml lists a child with an empty",
+        "or missing <loc>; skipped."
+      )
+    )
+  }
+})
+
+# Two indexes, each with a blank or missing loc: the blank child is reported
+# before the cycle and depth gates, so no key is recorded for it and no
+# INDEX_CYCLE_DETECTED or INDEX_DEPTH_EXCEEDED finding follows (SITE-brphivwe).
+nested_blank_server <- function(
+  root_entry,
+  nested_entry,
+  nested_open = NULL
+) {
+  ns <- '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+  safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        ns,
+        root_entry,
+        "<sitemap><loc>https://ex.com/nested.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/nested.xml" = paste0(
+        if (is.null(nested_open)) ns else nested_open,
+        nested_entry,
+        "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  )
+}
+nested_blank_pairs <- list(
+  c(empty_loc_child, empty_loc_child),
+  c(blank_loc_child, blank_loc_child),
+  c(no_loc_child, no_loc_child),
+  c(empty_loc_child, no_loc_child),
+  c(no_loc_child, blank_loc_child)
+)
+
+expect_nested_blank_clean <- function(pair) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(nested_blank_server(pair[[1]], pair[[2]]))
+  v <- suppressWarnings(validate_sitemap(url))
+  expect_false(any(
+    v$code %in%
+      c(
+        "INDEX_CYCLE_DETECTED",
+        "INDEX_DEPTH_EXCEEDED",
+        "FETCH_FAILED"
+      )
+  ))
+  a <- suppressWarnings(audit_sitemap(url))
+  expect_identical(audit_urls(a)$loc, "https://ex.com/a")
+  tree <- suppressWarnings(sitemap_tree(
+    url,
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE
+  ))
+  expect_equal(sort(tree$depth[which(tree$reason == "unfetchable")]), c(1, 2))
+}
+
+test_that("blank locs at two index levels make no cycle or depth finding", {
+  for (pair in nested_blank_pairs) {
+    expect_nested_blank_clean(pair)
+  }
+})
+
+# A spy on the cache lookup and on the prefetch dispatch, so a blank loc that
+# reaches either is recorded (SITE-brphivwe).
+blank_loc_spy <- function(entry, max_active) {
+  url <- "https://ex.com/index.xml"
+  rec <- new.env(parent = emptyenv())
+  rec$lookups <- character(0)
+  rec$dispatched <- character(0)
+  real_lookup <- child_fetch_cached
+  real_dispatch <- fetch_batch_into_cache
+  testthat::local_mocked_bindings(
+    child_fetch_cached = function(
+      child_url,
+      user_agent,
+      net_limits,
+      policy,
+      acc
+    ) {
+      rec$lookups <- c(rec$lookups, child_url)
+      real_lookup(child_url, user_agent, net_limits, policy, acc)
+    },
+    fetch_batch_into_cache = function(urls, ...) {
+      rec$dispatched <- c(rec$dispatched, urls)
+      real_dispatch(urls, ...)
+    }
+  )
+  httr2::local_mocked_responses(blank_loc_server(entry))
+  suppressWarnings(validate_sitemap(
+    url,
+    policy = request_policy(max_active = max_active)
+  ))
+  rec
+}
+
+test_that("a blank child loc never reaches the cache lookup or a fetch", {
+  for (entry in c(no_loc_child, empty_loc_child, blank_loc_child)) {
+    for (ma in c(1L, 2L)) {
+      rec <- blank_loc_spy(entry, ma)
+      expect_identical(rec$lookups, "https://ex.com/ok.xml")
+      expect_identical(
+        rec$dispatched,
+        if (ma > 1L) "https://ex.com/ok.xml" else character(0)
+      )
+    }
+  }
+})
+
 test_that("a sitemap that fails as a source and as a child is one finding", {
   gone <- "https://ex.com/gone.xml"
   httr2::local_mocked_responses(safety_server(
@@ -625,6 +877,371 @@ test_that("a sitemap that fails as a source and as a child is one finding", {
     v$subject_ref[v$code == "FETCH_FAILED"],
     sitemap_subject_ref(gone)
   )
+})
+
+# An index whose children time out, run over the body ceiling, loop past the
+# redirect limit, or fetch (SITE-dmpiqaum). The good child's body is exactly
+# `abort_ceiling` bytes, so a body at the ceiling is not over it.
+abort_slow <- "https://ex.com/slow.xml"
+abort_big <- "https://ex.com/big.xml"
+abort_loop <- "https://ex.com/loop.xml"
+abort_ok <- "https://ex.com/ok.xml"
+abort_ok_body <- safety_urlset(sprintf("https://ex.com/page-%02d", 1:12))
+abort_ceiling <- nchar(abort_ok_body, type = "bytes")
+abort_server <- function() {
+  serve <- safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(
+        abort_slow,
+        abort_big,
+        abort_loop,
+        abort_ok
+      ),
+      "https://ex.com/big.xml" = paste0(abort_ok_body, strrep(" ", 64L)),
+      "https://ex.com/ok.xml" = abort_ok_body
+    ),
+    redirect = list(
+      "https://ex.com/loop.xml" = "https://ex.com/loop2.xml",
+      "https://ex.com/loop2.xml" = "https://ex.com/loop.xml"
+    )
+  )
+  function(req) {
+    if (identical(req$url, abort_slow)) {
+      rlang::abort(
+        "Timeout was reached",
+        class = c("httr2_timeout", "httr2_failure", "httr2_error")
+      )
+    }
+    serve(req)
+  }
+}
+
+abort_validate <- function(max_active = 1L) {
+  suppressWarnings(validate_sitemap(
+    "https://ex.com/index.xml",
+    limits = fetch_limits(max_bytes = abort_ceiling),
+    policy = request_policy(max_active = max_active)
+  ))
+}
+
+abort_audit <- function(max_active = 1L) {
+  suppressWarnings(audit_sitemap(
+    "https://ex.com/index.xml",
+    limits = fetch_limits(max_bytes = abort_ceiling),
+    max_active = max_active
+  ))
+}
+
+# The fetch-layer findings on one child, as `code` values.
+child_fetch_codes <- function(f, child) {
+  f$code[f$layer == "fetch" & f$subject_ref == sitemap_subject_ref(child)]
+}
+
+test_that("an index child that times out or is over the ceiling is reported", {
+  httr2::local_mocked_responses(abort_server())
+  for (f in list(abort_validate(), audit_findings(abort_audit()))) {
+    expect_identical(child_fetch_codes(f, abort_slow), "FETCH_TIMEOUT")
+    expect_identical(
+      child_fetch_codes(f, abort_big),
+      "FETCH_BODY_CEILING_EXCEEDED"
+    )
+    expect_identical(child_fetch_codes(f, abort_loop), "FETCH_FAILED")
+    expect_identical(child_fetch_codes(f, abort_ok), character(0))
+    for (code in c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED")) {
+      hit <- f[f$code == code, ]
+      expect_identical(nrow(hit), 1L)
+      expect_identical(hit$severity, "fatal")
+      expect_identical(hit$subject_type, "source")
+    }
+  }
+  a <- abort_audit()
+  expect_identical(nrow(audit_urls(a)), 12L)
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  for (code in c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED")) {
+    expect_identical(states$state[states$code == code], "fired")
+  }
+})
+
+test_that("a child's fetch finding is the same under max_active = 2", {
+  httr2::local_mocked_responses(abort_server())
+  v <- abort_validate(2L)
+  expect_identical(child_fetch_codes(v, abort_slow), "FETCH_TIMEOUT")
+  expect_identical(
+    child_fetch_codes(v, abort_big),
+    "FETCH_BODY_CEILING_EXCEEDED"
+  )
+  expect_identical(v, abort_validate(1L))
+  expect_identical(
+    audit_findings(abort_audit(2L)),
+    audit_findings(abort_audit(1L))
+  )
+})
+
+test_that("a child that times out as a source and a child is one finding", {
+  httr2::local_mocked_responses(abort_server())
+  v <- suppressWarnings(
+    validate_sitemaps(c("https://ex.com/index.xml", abort_slow))
+  )
+  expect_identical(
+    v$code[v$subject_ref == sitemap_subject_ref(abort_slow)],
+    "FETCH_TIMEOUT"
+  )
+})
+
+# A blank or missing loc inside a nested index (SITE-dmpiqaum). The root's own
+# schema check sees only the root's entries; the nested entry gets what the
+# nested index's own XSD check gives it when that index is submitted.
+nested_loc_findings <- function(entry, nested_open = NULL) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(nested_blank_server("", entry, nested_open))
+  list(
+    suppressWarnings(validate_sitemap(url)),
+    audit_findings(suppressWarnings(audit_sitemap(url)))
+  )
+}
+
+# SCHEMA_INVALID rows on the nested index, in the columns a finding is judged
+# by, and the nested index's own rows when it is submitted alone.
+nested_loc_cols <- c(
+  "code",
+  "severity",
+  "layer",
+  "subject_type",
+  "subject_ref",
+  "message",
+  "evidence"
+)
+nested_loc_rows <- function(f) {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  hit <- f$code == "SCHEMA_INVALID" & startsWith(f$subject_ref, nested)
+  as.data.frame(f[hit, nested_loc_cols])
+}
+nested_loc_own <- function(entry, nested_open = NULL) {
+  httr2::local_mocked_responses(nested_blank_server("", entry, nested_open))
+  nested_loc_rows(suppressWarnings(
+    validate_sitemap("https://ex.com/nested.xml")
+  ))
+}
+empty_entry_child <- "<sitemap></sitemap>"
+no_ns_index <- "<sitemapindex>"
+
+test_that("a blank or missing loc in a nested index is as its own XSD says", {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  cases <- list(
+    list(entry = empty_loc_child, field = "#field:loc"),
+    list(entry = blank_loc_child, field = "#field:loc"),
+    list(entry = no_loc_child, field = "#field:lastmod"),
+    list(entry = empty_entry_child, field = "#field:sitemap")
+  )
+  for (case in cases) {
+    own <- nested_loc_own(case$entry)
+    expect_identical(own$subject_ref, paste0(nested, case$field))
+    for (f in nested_loc_findings(case$entry)) {
+      expect_identical(nested_loc_rows(f), own)
+      expect_false("FETCH_FAILED" %in% f$code)
+    }
+  }
+})
+
+# Through the root, a nested index gets only the rows its no-loc entries cause
+# in its own XSD check: the rows that check gives the whole index and not the
+# index without those entries. Its other faults are its own check's alone.
+nested_rows_via_root <- function(body) {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        sitemaps_open,
+        "<sitemap><loc>https://ex.com/nested.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/nested.xml" = body,
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  url <- "https://ex.com/index.xml"
+  lapply(
+    list(
+      suppressWarnings(validate_sitemap(url)),
+      audit_findings(suppressWarnings(audit_sitemap(url)))
+    ),
+    function(f) f[startsWith(f$subject_ref, nested), nested_loc_cols]
+  )
+}
+nested_index_body <- function(open, ...) {
+  paste0(open, ..., "</sitemapindex>")
+}
+sitemaps_open <-
+  '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+ok_entry <- "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>"
+
+test_that("a nested index outside the sitemaps namespace is its own fault", {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  own <- nested_loc_own(empty_loc_child, no_ns_index)
+  expect_identical(own$subject_ref, nested)
+  expect_identical(own$subject_type, "document")
+  for (f in nested_loc_findings(empty_loc_child, no_ns_index)) {
+    expect_identical(nrow(nested_loc_rows(f)), 0L)
+  }
+})
+
+test_that("a nested no-loc entry does not report a sibling's fault", {
+  body <- nested_index_body(
+    sitemaps_open,
+    empty_entry_child,
+    "<sitemap><loc>https://ex.com/ok.xml</loc>",
+    "<lastmod>notadate</lastmod></sitemap>"
+  )
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(f$subject_ref, paste0(nested, "#field:sitemap"))
+  }
+})
+
+test_that("a nested no-loc entry does not report a stray element", {
+  body <- nested_index_body(sitemaps_open, empty_loc_child, ok_entry, "<foo/>")
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(f$subject_ref, paste0(nested, "#field:loc"))
+  }
+})
+
+test_that("a nested index whose own check stops at a namespace adds no row", {
+  body <- nested_index_body(
+    sitemaps_open,
+    '<sitemap xmlns:z="urn:zzz"><loc>https://ex.com/ok.xml</loc>',
+    "<z:x>1</z:x></sitemap>",
+    empty_loc_child
+  )
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(nrow(f), 0L)
+  }
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        sitemaps_open,
+        "<sitemap><loc>https://ex.com/nested.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/nested.xml" = body,
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  own <- suppressWarnings(validate_sitemap("https://ex.com/nested.xml"))
+  both <- suppressWarnings(validate_sitemaps(
+    c("https://ex.com/index.xml", "https://ex.com/nested.xml")
+  ))
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  pick <- function(f) {
+    as.data.frame(f[startsWith(f$subject_ref, nested), nested_loc_cols])
+  }
+  expect_identical(pick(own)$code, "SCHEMA_UNKNOWN_NAMESPACE")
+  expect_identical(pick(both), pick(own))
+})
+
+test_that("a gzipped nested index with a blank loc is reported", {
+  path <- withr::local_tempfile(fileext = ".gz")
+  con <- gzfile(path, "wb")
+  writeLines(
+    nested_index_body(sitemaps_open, empty_loc_child, ok_entry),
+    con,
+    sep = ""
+  )
+  close(con)
+  body <- readBin(path, "raw", file.size(path))
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(f$subject_ref, paste0(nested, "#field:loc"))
+  }
+})
+
+test_that("a nested index that fails to parse again gets no loc finding", {
+  acc <- new.env()
+  acc$missing_loc_docs <- list()
+  crec <- tibble::tibble(final_url = "https://ex.com/nested.xml")
+  attr(crec, "body") <- charToRaw("<sitemapindex><sitemap>")
+  cparsed <- list(children = tibble::tibble(loc = NA_character_))
+  expect_no_error(index_note_missing_locs(acc, crec, cparsed))
+  expect_identical(acc$missing_loc_docs, list())
+})
+
+test_that("a blank loc in a nested index names that index", {
+  httr2::local_mocked_responses(nested_blank_server("", empty_loc_child))
+  r <- suppressWarnings(read_sitemap("https://ex.com/index.xml"))
+  p <- attr(r, "problems")
+  expect_identical(
+    p$message[p$category == "fetch"],
+    paste(
+      "Sitemap index https://ex.com/nested.xml lists a child with an empty",
+      "or missing <loc>; skipped."
+    )
+  )
+})
+
+# The root's own entries are left to its schema check, which names the element
+# it stopped at: `loc` when empty, the next one when the loc is missing.
+test_that("a blank or missing loc in the root index is left to its schema", {
+  url <- "https://ex.com/index.xml"
+  cases <- list(
+    list(entry = empty_loc_child, field = "#field:loc"),
+    list(entry = no_loc_child, field = "#field:lastmod")
+  )
+  for (case in cases) {
+    httr2::local_mocked_responses(blank_loc_server(case$entry))
+    for (f in list(
+      suppressWarnings(validate_sitemap(url)),
+      audit_findings(suppressWarnings(audit_sitemap(url)))
+    )) {
+      expect_identical(
+        f$subject_ref[f$code == "SCHEMA_INVALID"],
+        paste0(sitemap_subject_ref(url), case$field)
+      )
+    }
+  }
+})
+
+test_that("a nested index submitted too has its loc finding once", {
+  cases <- list(
+    list(entry = empty_loc_child, open = NULL),
+    list(entry = no_loc_child, open = NULL),
+    list(entry = empty_entry_child, open = NULL),
+    list(entry = empty_loc_child, open = no_ns_index)
+  )
+  for (case in cases) {
+    own <- nested_loc_own(case$entry, case$open)
+    httr2::local_mocked_responses(
+      nested_blank_server("", case$entry, case$open)
+    )
+    v <- suppressWarnings(validate_sitemaps(
+      c("https://ex.com/index.xml", "https://ex.com/nested.xml")
+    ))
+    expect_identical(nested_loc_rows(v), own)
+  }
+})
+
+# The problem for an entry with no loc names its index; an index URL that is
+# not valid UTF-8 must not make the finding mapper warn (SITE-dmpiqaum).
+test_that("a no-loc entry under a non-UTF-8 index URL maps without warning", {
+  parent <- "https://ex.com/\xff\xfe.xml"
+  for (depth in c(1L, 2L)) {
+    acc <- new.env()
+    acc$problems <- list()
+    acc$tree <- list()
+    acc$child_codes <- list()
+    acc$missing_loc_docs <- list()
+    acc$root_depth <- 0L
+    index_unfetchable_child(acc, NA_character_, depth, parent)
+    problems <- combine_problems(acc$problems)
+    codes <- do.call(rbind, acc$child_codes)
+    expect_no_warning(
+      f <- index_findings_from_problems(problems, parent, codes)
+    )
+    expect_identical(nrow(f), 0L)
+  }
 })
 
 test_that("an index whose children all fetch has no FETCH_FAILED", {

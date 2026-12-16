@@ -1543,11 +1543,12 @@ fetch_batch_follow <- function(
   })
 }
 
-# One index child's fetch: a one-row source_metadata() record; the
-# `sitemapr_ssrf_blocked` condition when the fetch policy refused it, so the
-# child is reported as refused rather than unfetchable (ADR-013 §3); or NULL
-# where the fetch aborted otherwise (a URL ssrfr could not parse, the redirect
-# limit, a transport failure, the body ceiling).
+# One index child's fetch: a one-row source_metadata() record, or the
+# condition that aborted it. A refusal by the fetch policy is reported as
+# refused (ADR-013 §3); any other abort (a URL ssrfr could not parse, the
+# redirect limit, a transport failure, a timeout, the body ceiling) as
+# unfetchable, with the code fetch_failure_code() gives the condition
+# (SITE-dmpiqaum).
 fetch_child_source <- function(
   url,
   limits,
@@ -1563,7 +1564,7 @@ fetch_child_source <- function(
       policy = policy,
       throttle_state = throttle_state
     ),
-    error = function(cnd) if (fetch_policy_refusal(cnd)) cnd else NULL
+    error = function(cnd) cnd
   )
 }
 

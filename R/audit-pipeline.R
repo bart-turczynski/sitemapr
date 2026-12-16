@@ -534,7 +534,11 @@ audit_validate_xml_parts <- function(artifact) {
   parts <- c(
     list(schema),
     local_parts,
-    list(index_findings_from_problems(ex$problems, artifact$base))
+    list(index_findings_from_problems(
+      ex$problems,
+      artifact$base,
+      ex$child_codes
+    ))
   )
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {

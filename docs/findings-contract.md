@@ -176,7 +176,8 @@ these rules derive the mode-specific value:
 
 `SCHEMA_INVALID` is emitted with `subject_type = "field"` for a located element
 failure and `"document"` for a document-generic failure; the CSV records
-`"field"` as its base.
+`"field"` as its base. A nested index entry with a blank or missing `<loc>`
+takes the subject type its own XSD check gives (see Schema codes).
 
 ---
 
@@ -196,8 +197,7 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   that fails to fetch (a non-2xx status, a transport failure, a URL `ssrfr`
   cannot parse) gets one too, on the child, and its siblings are still read;
   a sitemap that failed as both is one finding. A child that times out or
-  exceeds the body ceiling reports `FETCH_FAILED` as well, for now
-  (SITE-dmpiqaum). `fatal`.
+  exceeds the body ceiling gets the specific code below instead. `fatal`.
 - `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
   guard refused an address, a scheme or an embedded credential, or an
   `https` to `http` redirect under `safety_level = "strict"`. The sitemap
@@ -205,9 +205,11 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   ADR-013 §3.)
 - `FETCH_BODY_CEILING_EXCEEDED` — the per-resource safety ceiling (default
   500 MB of decompressed/effective bytes) was exceeded; the body is discarded
-  and the source returns a partial result. `fatal`. (See ADR-003 §3.)
+  and the source returns a partial result. An index child over the ceiling
+  gets it on the child, as `FETCH_FAILED` above. `fatal`. (See ADR-003 §3.)
 - `FETCH_TIMEOUT` — the request exceeded the wall-clock timeout (default 30 s);
-  no usable body. `fatal`.
+  no usable body. An index child that times out gets it on the child, as
+  `FETCH_FAILED` above. `fatal`.
 
 Scalar `read_sitemap()` / `validate_sitemap()` calls and parse APIs still
 surface these as classed conditions where that was the historical behavior.
@@ -216,7 +218,14 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 `read_sitemaps()` records the failed source in the `problems` attribute.
 
 ### Schema codes (`SCHEMA_*`)
-- `SCHEMA_INVALID` — document fails XSD validation (Layer C)
+- `SCHEMA_INVALID` — document fails XSD validation (Layer C). The XSD check
+  runs on the submitted document only, never on a nested index reached through
+  it, with one exception: for nested index entries whose `<loc>` is blank or
+  missing, sitemapr reports the rows that the index's own XSD check gives
+  and that the same check gives no longer once those entries are removed
+  (same `subject_ref`, message and evidence), so submitting both gives one
+  finding. The index's other faults are left to its own check, and nothing
+  is added when that check stops at an unknown namespace either way.
 - `SCHEMA_UNKNOWN_NAMESPACE` — namespace not recognized and not imported into
   the runtime-generated profile
 
