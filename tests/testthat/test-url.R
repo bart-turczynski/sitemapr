@@ -354,6 +354,69 @@ test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
   )
 })
 
+# SITE-ufnqdmck: CRAN rurl 3.0.1 and 3.1.0 upper-case the two bytes after every
+# `%` of the query and userinfo, valid or not, in a left-to-right scan that
+# consumes three bytes per `%` (rurl's `.web_uppercase_pct()`); rurl main keeps
+# a malformed escape as written. Emulate the old scan over whatever rurl is
+# installed (it is idempotent), so these tests see CRAN rurl's output anywhere.
+old_rurl_scan <- function(x) {
+  vapply(
+    x,
+    function(s) {
+      if (is.na(s)) {
+        return(s)
+      }
+      b <- as.integer(charToRaw(s))
+      i <- 1L
+      while (i <= length(b)) {
+        if (b[i] == 0x25L && i + 2L <= length(b)) {
+          low <- b[i + 1:2] >= 0x61L & b[i + 1:2] <= 0x7AL
+          b[i + 1:2][low] <- b[i + 1:2][low] - 32L
+          i <- i + 3L
+        } else {
+          i <- i + 1L
+        }
+      }
+      rawToChar(as.raw(b))
+    },
+    "",
+    USE.NAMES = FALSE
+  )
+}
+
+local_old_rurl <- function(env = parent.frame()) {
+  real <- rurl::safe_parse_urls
+  testthat::local_mocked_bindings(
+    safe_parse_urls = function(url, ...) {
+      p <- real(url, ...)
+      p$query <- old_rurl_scan(p$query)
+      p
+    },
+    .package = "rurl",
+    .env = env
+  )
+}
+
+test_that("the old-rurl emulation upper-cases as rurl 3.1.0 does", {
+  expect_identical(
+    old_rurl_scan(c("q=%zz", "q=%%2e", "q=%z", "q=%z%41", "q=%%zz", NA)),
+    c("q=%ZZ", "q=%%2e", "q=%z", "q=%Z%41", "q=%%Zz", NA)
+  )
+})
+
+test_that("a malformed query escape keys the same under any rurl", {
+  local_old_rurl()
+  key <- function(p) {
+    u <- paste0("http://example.com", p)
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(u))
+  }
+  # Today: the key takes rurl's spelling, so old rurl gives `%ZZ`.
+  expect_identical(key("/?q=%zz"), "http://example.com/?q=%ZZ")
+  expect_identical(key("/?q=%c3%zz"), "http://example.com/?q=%C3%ZZ")
+  # A malformed path escape is left as written under either rurl.
+  expect_identical(key("/a%zz"), "http://example.com/a%zz")
+})
+
 test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants", {
   codes <- function(paths) {
     f <- tempfile(fileext = ".xml")
