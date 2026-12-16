@@ -22,6 +22,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
+* `PROTOCOL_URL_EQUIVALENT` no longer treats query escapes `%zz` and `%ZZ` as the same, under any installed rurl.
 * A missing or unreadable local file given as the only source aborts with a classed `sitemapr_local_read_error` naming the path; with several sources it is a `FETCH_FAILED` finding.
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 
