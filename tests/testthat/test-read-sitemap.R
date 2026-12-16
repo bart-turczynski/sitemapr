@@ -222,6 +222,46 @@ test_that("source failure problems classify decompression and fetch errors", {
   expect_identical(fetch$category, "fetch")
 })
 
+test_that("source failure problems classify parse-side failures", {
+  source <- create_source_records("https://example.com/sitemap.xml")
+  category_of <- function(class) {
+    cnd <- rlang::error_cnd(class, message = "parse failed")
+    read_source_failure_problem(source, cnd)$category
+  }
+
+  expect_identical(category_of("sitemapr_xml_parse_error"), "classification")
+  expect_identical(category_of("sitemapr_unsupported_root"), "classification")
+  expect_identical(category_of("sitemapr_text_parse_error"), "classification")
+  expect_identical(category_of("sitemapr_empty_archive"), "decompression")
+  expect_identical(category_of("sitemapr_local_read_error"), "fetch")
+  expect_identical(category_of("sitemapr_timeout"), "fetch")
+})
+
+test_that("a not-well-formed source in a batch is a classification problem", {
+  good <- write_tempfile(urlset_xml("https://ok/1"), ".xml")
+  bad <- write_tempfile("<urlset><oops", ".xml")
+
+  res <- read_sitemaps(c(bad, good))
+
+  expect_identical(res$loc, "https://ok/1")
+  problems <- attr(res, "problems")
+  expect_identical(nrow(problems), 1L)
+  expect_identical(problems$category, "classification")
+  expect_identical(problems$subject_ref, bad)
+})
+
+test_that("a missing source in a batch stays a fetch problem", {
+  good <- write_tempfile(urlset_xml("https://ok/1"), ".xml")
+  missing <- withr::local_tempfile(fileext = ".xml")
+
+  res <- read_sitemaps(c(missing, good))
+
+  expect_identical(res$loc, "https://ok/1")
+  problems <- attr(res, "problems")
+  expect_identical(nrow(problems), 1L)
+  expect_identical(problems$category, "fetch")
+})
+
 # ---- URL sources -------------------------------------------------------------
 
 test_that("a fetched urlset is parsed with provenance from the final URL", {

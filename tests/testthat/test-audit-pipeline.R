@@ -232,6 +232,16 @@ test_that("a missing single local file yields FETCH_FAILED, not an abort", {
   }
 })
 
+test_that("a not-well-formed audit source is a classification problem", {
+  bad <- withr::local_tempfile(fileext = ".xml")
+  writeBin(charToRaw("<urlset><oops"), bad)
+
+  a <- suppressWarnings(audit_sitemap(bad))
+
+  expect_identical(nrow(audit_problems(a)), 1L)
+  expect_identical(audit_problems(a)$category, "classification")
+})
+
 test_that("a missing local audit source reports the read error, unwarned", {
   # SITE-mrwvuchg: the finding carries sitemapr_local_read_error's message,
   # not base R's bare "cannot open the connection", and no file() warning
