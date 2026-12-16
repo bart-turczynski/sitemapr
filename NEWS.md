@@ -26,7 +26,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A missing or unreadable local file given as the only source aborts with a classed `sitemapr_local_read_error` naming the path; with several sources it is a `FETCH_FAILED` finding.
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
-* An index child with an empty or blank `<loc>` is reported as a missing one instead of aborting validation; a missing `<loc>` now reads "has no <loc>", not "NA".
+* An index child with an empty or blank `<loc>` is reported as a missing one, not an error; its problem names the index, and a nested index reports `SCHEMA_INVALID`.
 
 ## Page and robots checking (Layer E)
 
@@ -89,6 +89,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * An `https` sitemap that redirects to `http` is now refused as `sitemapr_scheme_downgrade`, also a `sitemapr_ssrf_blocked`, rather than followed.
 * A sitemap or index child the guard refuses now reports `FETCH_SSRF_BLOCKED` rather than `FETCH_FAILED`, and a refused child's tree row says `blocked` (ADR-013).
 * An index child that fails to fetch now reports `FETCH_FAILED`, so the report no longer lists that check as passed.
+* An index child that times out or exceeds the body ceiling now reports `FETCH_TIMEOUT` or `FETCH_BODY_CEILING_EXCEEDED` instead of `FETCH_FAILED`.
 * `probe_url()` no longer takes `ssrf_guard`: the guard cannot be switched off (ADR-013).
 * A connection failure now raises `sitemapr_transport_error` and reports `FETCH_FAILED`; only a timeout reports `FETCH_TIMEOUT`.
 * An SSRF guard blocks requests to private, loopback, link-local, and cloud-metadata addresses, including NAT64, IPv4-translated, and IPv4-compatible IPv6 embeddings.

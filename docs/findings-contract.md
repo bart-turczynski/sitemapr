@@ -196,8 +196,7 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   that fails to fetch (a non-2xx status, a transport failure, a URL `ssrfr`
   cannot parse) gets one too, on the child, and its siblings are still read;
   a sitemap that failed as both is one finding. A child that times out or
-  exceeds the body ceiling reports `FETCH_FAILED` as well, for now
-  (SITE-dmpiqaum). `fatal`.
+  exceeds the body ceiling gets the specific code below instead. `fatal`.
 - `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
   guard refused an address, a scheme or an embedded credential, or an
   `https` to `http` redirect under `safety_level = "strict"`. The sitemap
@@ -205,9 +204,11 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   ADR-013 §3.)
 - `FETCH_BODY_CEILING_EXCEEDED` — the per-resource safety ceiling (default
   500 MB of decompressed/effective bytes) was exceeded; the body is discarded
-  and the source returns a partial result. `fatal`. (See ADR-003 §3.)
+  and the source returns a partial result. An index child over the ceiling
+  gets it on the child, as `FETCH_FAILED` above. `fatal`. (See ADR-003 §3.)
 - `FETCH_TIMEOUT` — the request exceeded the wall-clock timeout (default 30 s);
-  no usable body. `fatal`.
+  no usable body. An index child that times out gets it on the child, as
+  `FETCH_FAILED` above. `fatal`.
 
 Scalar `read_sitemap()` / `validate_sitemap()` calls and parse APIs still
 surface these as classed conditions where that was the historical behavior.

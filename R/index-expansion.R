@@ -290,17 +290,66 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   NA_character_
 }
 
-# index_child_fetch_failed() (R/validate-sitemap.R) reads this message and
-# index_http_error_child()'s to emit FETCH_FAILED: keep the wording in step. A
-# child with no loc (NA) is worded apart: the predicate does not match it, so it
-# gets no FETCH_FAILED of its own (SITE-brphivwe).
-index_unfetchable_child <- function(acc, child_url, child_depth, parent_url) {
-  text <- if (is.na(child_url)) {
-    "Child sitemap entry has no <loc>; skipped."
+# Record the finding code for the problem just added to `acc$problems`, on
+# `subject` (a sitemap URL). This side table is the channel by which
+# index_findings_from_problems() (R/validate-sitemap.R) learns a child's code
+# without reading it from the message, since problems carry no code (file
+# header). Call it right after add_index_problem(): `problem` is that row.
+add_child_code <- function(acc, code, subject) {
+  acc$child_codes[[length(acc$child_codes) + 1L]] <- tibble::tibble(
+    problem = length(acc$problems),
+    code = code,
+    subject = subject
+  )
+}
+
+# The child-code side table: one row per coded problem.
+empty_child_codes <- function() {
+  tibble::tibble(
+    problem = integer(0),
+    code = character(0),
+    subject = character(0)
+  )
+}
+
+# A child that could not be fetched. index_child_fetch_failed()
+# (R/validate-sitemap.R) reads this message and index_http_error_child()'s to
+# emit a fetch finding, whose code `code` records (fetch_failure_code(): a
+# timeout, the body ceiling, else FETCH_FAILED). A child with an empty or
+# missing loc (NA) is worded apart, naming the index that lists it, and gets
+# no fetch finding (SITE-brphivwe). In a nested index it
+# is SCHEMA_INVALID on that index, as the root's schema check reports it on
+# the root; the root's own entries are left to that check (SITE-dmpiqaum).
+index_unfetchable_child <- function(
+  acc,
+  child_url,
+  child_depth,
+  parent_url,
+  code = "FETCH_FAILED"
+) {
+  if (is.na(child_url)) {
+    add_index_problem(
+      acc,
+      "fetch",
+      child_url,
+      sprintf(
+        "Sitemap index %s lists a child with an empty or missing <loc>; %s",
+        parent_url,
+        "skipped."
+      )
+    )
+    if (isTRUE(child_depth > acc$root_depth + 1L)) {
+      add_child_code(acc, "SCHEMA_INVALID", parent_url)
+    }
   } else {
-    sprintf("Child sitemap %s could not be fetched; skipped.", child_url)
+    add_index_problem(
+      acc,
+      "fetch",
+      child_url,
+      sprintf("Child sitemap %s could not be fetched; skipped.", child_url)
+    )
+    add_child_code(acc, code, child_url)
   }
-  add_index_problem(acc, "fetch", child_url, text)
   add_tree_row(
     acc,
     child_depth,
@@ -468,8 +517,8 @@ inflight_probe_note <- function(n) {
 # prefetch. A cache hit is consumed (removed) so a body is used once; a miss
 # falls back to an inline fetch -- exactly the sequential path, so the default
 # (`max_active <= 1`, empty cache) is byte-identical. Returns what
-# fetch_child_source() returns: the fetch record, the refusal condition, or
-# NULL when the fetch aborted otherwise (unfetchable).
+# fetch_child_source() returns: the fetch record, or the condition that
+# aborted the fetch.
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   cache <- acc$fetch_cache
   if (!is.null(cache) && !is.null(cache[[child_url]])) {
@@ -490,8 +539,8 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
 # The batch is handed to `fetch_batch_follow()`, which fetches the children one
 # at a time through ssrfr until ssrfr fetches concurrently (ADR-013 §5). Each
 # hop rides the shared throttle and the ssrfr guard; a child that aborts is
-# cached as the sequential path's caught abort is: its refusal condition, or a
-# NULL record (unfetchable).
+# cached as the sequential path's caught abort is: the condition that aborted
+# it.
 #
 # `urls` is reordered by the completion-order seam before dispatch, so a test
 # can force children to be requested (and therefore to complete) in a permuted
@@ -588,12 +637,20 @@ fetch_and_parse_child <- function(
   acc
 ) {
   crec <- child_fetch_cached(child_url, user_agent, net_limits, policy, acc)
-  if (inherits(crec, "sitemapr_ssrf_blocked")) {
+  # A URL ssrfr could not read is a `sitemapr_ssrf_blocked` condition too, but
+  # not a refusal: it is unfetchable (fetch_policy_refusal()).
+  if (fetch_policy_refusal(crec)) {
     index_blocked_child(acc, crec, child_url, child_depth, parent_url)
     return(NULL)
   }
-  if (is.null(crec)) {
-    index_unfetchable_child(acc, child_url, child_depth, parent_url)
+  if (is.null(crec) || inherits(crec, "condition")) {
+    index_unfetchable_child(
+      acc,
+      child_url,
+      child_depth,
+      parent_url,
+      code = fetch_failure_code(crec)
+    )
     return(NULL)
   }
   acc$sources[[length(acc$sources) + 1L]] <- crec
@@ -931,12 +988,16 @@ expand_index_node <- function(
 # identity key seeds the visited set, so a child pointing back at the root is a
 # cycle.
 #
-# Returns `list(rows, sources, problems, tree)`:
-#   rows     tidy URL rows from every reachable leaf (urlset/text), with
-#            per-child `source_sitemap` provenance.
-#   sources  fetch-metadata records for every fetched child (not the root).
-#   problems index-expansion / fetch / classification events (warnings).
-#   tree     one `sitemap_tree` row per visited child node (depth >= depth + 1).
+# Returns `list(rows, sources, problems, tree, child_codes)`:
+#   rows        tidy URL rows from every reachable leaf (urlset/text), with
+#               per-child `source_sitemap` provenance.
+#   sources     fetch-metadata records for every fetched child (not the root).
+#   problems    index-expansion / fetch / classification events (warnings).
+#   tree        one `sitemap_tree` row per visited child node (depth >=
+#               depth + 1).
+#   child_codes the finding code of a coded problem (`problem` is its row in
+#               `problems`) and the sitemap it is on (`subject`); see
+#               add_child_code().
 expand_index <- function(
   root_url,
   root_children,
@@ -956,7 +1017,9 @@ expand_index <- function(
   acc$rows <- list()
   acc$sources <- list()
   acc$problems <- list()
+  acc$child_codes <- list()
   acc$tree <- list()
+  acc$root_depth <- depth
   acc$visited <- if (is.null(visited)) index_loc_key(root_url) else visited
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
@@ -1010,6 +1073,11 @@ expand_index <- function(
     rows = rows,
     sources = sources,
     problems = combine_problems(acc$problems),
-    tree = tree
+    tree = tree,
+    child_codes = if (length(acc$child_codes) > 0L) {
+      do.call(rbind, acc$child_codes)
+    } else {
+      empty_child_codes()
+    }
   )
 }

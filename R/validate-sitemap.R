@@ -393,15 +393,20 @@ index_budget_subject_ref <- function(base) {
 # aggregate-budget events are report-scoped (see `index_budget_codes`).
 # Non-traversal problems are skipped, except a child the fetch policy refused,
 # which is FETCH_SSRF_BLOCKED in the fetch layer, a child that failed to
-# fetch, which is FETCH_FAILED there, and a child that fetched but is not
-# well-formed XML, which is UNSUPPORTED_FORMAT in the classification layer.
-# Returns a zero-row tibble when there is nothing to map.
-index_findings_from_problems <- function(problems, base) {
+# fetch, which is FETCH_TIMEOUT, FETCH_BODY_CEILING_EXCEEDED or FETCH_FAILED
+# there, a nested index entry with no loc, which is SCHEMA_INVALID on that
+# index, and a child that fetched but is not well-formed XML, which is
+# UNSUPPORTED_FORMAT in the classification layer. `child_codes` is
+# expand_index()'s side table: the code of a problem row, which the problem
+# itself does not carry (R/problems.R). Returns a zero-row tibble when there
+# is nothing to map.
+index_findings_from_problems <- function(problems, base, child_codes = NULL) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
   }
   out <- list()
   for (i in seq_len(nrow(problems))) {
+    coded <- index_problem_child_code(child_codes, i)
     if (index_child_refused(problems$category[i], problems$message[i])) {
       out[[length(out) + 1L]] <- index_child_fetch_finding(
         "FETCH_SSRF_BLOCKED",
@@ -415,9 +420,15 @@ index_findings_from_problems <- function(problems, base) {
         index_child_absolute(problems$subject_ref[i])
     ) {
       out[[length(out) + 1L]] <- index_child_fetch_finding(
-        "FETCH_FAILED",
+        if (is.null(coded)) "FETCH_FAILED" else coded$code,
         problems$subject_ref[i],
         problems$message[i]
+      )
+      next
+    }
+    if (!is.null(coded) && identical(coded$code, "SCHEMA_INVALID")) {
+      out[[length(out) + 1L]] <- index_nested_missing_loc_finding(
+        coded$subject
       )
       next
     }
@@ -466,9 +477,29 @@ index_child_refused <- function(category, message) {
     grepl("refused by the fetch policy", message, fixed = TRUE)
 }
 
+# The `child_codes` row (see add_child_code(), R/index-expansion.R) for
+# problem row `i`, as a list of `code` and `subject`, or NULL when that
+# problem has none.
+index_problem_child_code <- function(child_codes, i) {
+  if (is.null(child_codes)) {
+    return(NULL)
+  }
+  hit <- which(child_codes$problem == i)
+  if (length(hit) == 0L) {
+    return(NULL)
+  }
+  list(
+    code = child_codes$code[[hit[[1L]]]],
+    subject = child_codes$subject[[hit[[1L]]]]
+  )
+}
+
 # TRUE for the problems `index_unfetchable_child()` and
-# `index_http_error_child()` record: an index child whose fetch aborted (a
-# transport failure, a loc ssrfr could not parse) or returned a non-2xx status.
+# `index_http_error_child()` record for an index child whose fetch aborted (a
+# transport failure, a timeout, the body ceiling, a loc ssrfr could not parse)
+# or returned a non-2xx status. The code comes from the child-code side table,
+# not from this wording. A child entry with an empty or missing loc is worded
+# apart and not matched (SITE-brphivwe).
 index_child_fetch_failed <- function(category, message) {
   identical(category, "fetch") &&
     (grepl("could not be fetched; skipped.", message, fixed = TRUE) ||
@@ -512,6 +543,17 @@ index_child_fetch_finding <- function(
     message = message,
     evidence = list(finding_evidence(excerpt = child_url)),
     is_strict_only = FALSE
+  )
+}
+
+# A nested index entry with no loc, or a blank one: SCHEMA_INVALID on that
+# index at `#field:loc`, in the form the root's own schema check gives an empty
+# root entry (schema_invalid_row()), since no schema check runs on a nested
+# index (SITE-dmpiqaum).
+index_nested_missing_loc_finding <- function(index_url) {
+  schema_invalid_row(
+    sprintf("Element '{%s}loc': no value.", schema_core_namespace),
+    sitemap_subject_ref(index_url)
   )
 }
 
@@ -698,7 +740,7 @@ validate_index_parts <- function(
   )
 
   parts[[length(parts) + 1L]] <-
-    index_findings_from_problems(ex$problems, src$base)
+    index_findings_from_problems(ex$problems, src$base, ex$child_codes)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
     src$final_url,
