@@ -1387,18 +1387,133 @@ parse_child_codes <- function(f) {
   })
 }
 
-test_that("a child that fails to parse otherwise gets no finding yet", {
+test_that("a child that fails to parse gets its source form's finding", {
   local_parse_server()
-  today <- as.list(stats::setNames(
-    rep("UNSUPPORTED_FORMAT", 2L),
-    c("nwf", "nwf_gz")
-  ))
   for (f in list(parse_validate(), audit_findings(parse_audit()))) {
     codes <- parse_child_codes(f)
     for (k in names(parse_children)) {
-      want <- if (is.null(today[[k]])) character(0) else today[[k]]
-      expect_identical(codes[[k]], want, label = k)
+      expect_identical(codes[[k]], parse_code[[k]], label = k)
     }
+    expect_identical(
+      f$code[f$subject_ref == sitemap_subject_ref(parse_ok)],
+      character(0)
+    )
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
+})
+
+# The columns a finding is judged by; the message too, unless `message` is
+# FALSE.
+parse_row <- function(f, child, message = TRUE) {
+  cols <- c("code", "severity", "layer", "subject_type", "subject_ref")
+  if (message) {
+    cols <- c(cols, "message", "evidence")
+  }
+  hit <- f$subject_ref == sitemap_subject_ref(child) &
+    f$code == parse_code[[names(parse_children)[parse_children == child]]]
+  out <- as.data.frame(f[hit, cols])
+  attributes(out) <- attributes(out)[c("names", "class", "row.names")]
+  out
+}
+
+test_that("a child that fails to parse is the row its source form gets", {
+  local_parse_server()
+  v <- parse_validate()
+  a <- audit_findings(parse_audit())
+  for (k in setdiff(names(parse_children), "big_gz")) {
+    child <- parse_children[[k]]
+    own <- parse_row(suppressWarnings(validate_sitemap(child)), child)
+    expect_identical(nrow(own), 1L, label = k)
+    expect_identical(parse_row(v, child), own, label = k)
+    expect_identical(parse_row(a, child), own, label = k)
+  }
+  # Over the ceiling, a submitted source aborts, and batched validation
+  # reports the fetch code; its message is not part of the dedup key.
+  big <- parse_children[["big_gz"]]
+  own <- parse_row(
+    suppressWarnings(validate_sitemaps(c(big, parse_ok))),
+    big,
+    FALSE
+  )
+  expect_identical(nrow(own), 1L)
+  expect_identical(own$severity, "fatal")
+  expect_identical(parse_row(v, big, FALSE), own)
+  expect_identical(parse_row(a, big, FALSE), own)
+})
+
+test_that("a child that fails to parse as source and child is one row", {
+  local_parse_server()
+  index <- "https://ex.com/index.xml"
+  for (order in list(
+    c(index, parse_children),
+    c(rev(parse_children), index)
+  )) {
+    v <- suppressWarnings(validate_sitemaps(unname(order)))
+    # The source form may add rows of its own (the binary body is also
+    # ENCODING_NOT_UTF8); the child's code is there once.
+    for (k in names(parse_children)) {
+      on_child <- v$subject_ref == sitemap_subject_ref(parse_children[[k]])
+      expect_identical(sum(on_child & v$code == parse_code[[k]]), 1L, label = k)
+    }
+  }
+})
+
+test_that("each parse failure code a child gets is fired, not passed", {
+  local_parse_server()
+  a <- parse_audit()
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  for (code in unique(parse_code)) {
+    expect_identical(states$state[states$code == code], "fired", label = code)
+  }
+})
+
+test_that("a child that fails to parse is the same under max_active = 2", {
+  local_parse_server()
+  expect_identical(parse_validate(2L), parse_validate(1L))
+  expect_identical(
+    audit_findings(parse_audit(2L)),
+    audit_findings(parse_audit(1L))
+  )
+})
+
+test_that("each child's code lands on its own subject among other faults", {
+  root <- "https://ex.com/root.xml"
+  html <- "https://ex.com/page.html"
+  httr2::local_mocked_responses(function(req) {
+    if (identical(req$url, abort_slow)) {
+      rlang::abort(
+        "Timeout was reached",
+        class = c("httr2_timeout", "httr2_failure", "httr2_error")
+      )
+    }
+    safety_server(
+      bodies = list(
+        "https://ex.com/index.xml" = safety_index(
+          abort_slow,
+          root,
+          "",
+          html,
+          abort_ok
+        ),
+        "https://ex.com/root.xml" = "<foo/>",
+        "https://ex.com/page.html" = parse_html,
+        "https://ex.com/ok.xml" = abort_ok_body
+      )
+    )(req)
+  })
+  for (f in list(
+    suppressWarnings(validate_sitemap("https://ex.com/index.xml")),
+    audit_findings(suppressWarnings(audit_sitemap("https://ex.com/index.xml")))
+  )) {
+    on <- function(url) f$code[f$subject_ref == sitemap_subject_ref(url)]
+    expect_identical(on(abort_slow), "FETCH_TIMEOUT")
+    expect_identical(on(root), "UNSUPPORTED_ROOT")
+    expect_identical(on(html), "UNSUPPORTED_HTML_MASQUERADE")
+    expect_identical(on(abort_ok), character(0))
     expect_false("FETCH_FAILED" %in% f$code)
   }
 })

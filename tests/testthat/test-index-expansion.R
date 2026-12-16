@@ -595,7 +595,7 @@ test_that("a child that fetches but does not parse is rejected, not fatal", {
   expect_identical(nrow(res$rows), 0L)
 })
 
-test_that("a child that fails to parse records no child code yet", {
+test_that("a child that fails to parse records its code on its problem", {
   root <- "https://example.com/sitemap.xml"
   map <- list(
     "https://example.com/page.xml" = "<html><body>gone</body></html>",
@@ -607,7 +607,29 @@ test_that("a child that fails to parse records no child code yet", {
   res <- expand_root(root, do.call(index_xml, as.list(names(map))))
 
   expect_identical(res$problems$category, rep("classification", 3L))
-  expect_identical(nrow(res$child_codes), 0L)
+  # One side-table row per problem, keyed to it by row, on the child, with
+  # what the mapper needs: nothing, the root name, the XML parser's message.
+  codes <- res$child_codes
+  expect_identical(codes$problem, 1:3)
+  expect_identical(
+    codes$code,
+    c("UNSUPPORTED_HTML_MASQUERADE", "UNSUPPORTED_ROOT", "UNSUPPORTED_FORMAT")
+  )
+  expect_identical(codes$subject, names(map))
+  expect_null(codes$detail[[1L]])
+  expect_identical(codes$detail[[2L]], "foo")
+  empty_detail <- tryCatch(
+    read_sitemap_xml(raw(0L)),
+    sitemapr_xml_parse_error = xml_parse_detail
+  )
+  expect_identical(codes$detail[[3L]], empty_detail)
+  # The problem keeps the generic wording; only a not-well-formed body is
+  # worded with the parser's message.
+  expect_match(
+    res$problems$message,
+    "could not be parsed; skipped.",
+    fixed = TRUE
+  )
 })
 
 # A stand-in accumulator carrying only the fields the pre-fetch scheduler reads.

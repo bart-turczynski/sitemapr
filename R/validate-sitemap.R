@@ -395,8 +395,9 @@ index_budget_subject_ref <- function(base) {
 # which is FETCH_SSRF_BLOCKED in the fetch layer, a child that failed to
 # fetch, which is FETCH_TIMEOUT, FETCH_BODY_CEILING_EXCEEDED or FETCH_FAILED
 # there, a nested index entry with no loc, which is SCHEMA_INVALID on that
-# index, and a child that fetched but is not well-formed XML, which is
-# UNSUPPORTED_FORMAT in the classification layer. `child_codes` is
+# index, and a child that fetched but failed to parse, which gets the finding
+# its body gets when submitted alone (index_child_parse_finding()), read from
+# the side table and never from the message. `child_codes` is
 # expand_index()'s side table: the code of a problem row, which the problem
 # itself does not carry (R/problems.R). Returns a zero-row tibble when there
 # is nothing to map.
@@ -421,6 +422,13 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
       }
       next
     }
+    if (!is.null(coded) && identical(problems$category[i], "classification")) {
+      out[[length(out) + 1L]] <- index_child_parse_finding(
+        coded,
+        problems$message[i]
+      )
+      next
+    }
     if (index_child_refused(problems$category[i], problems$message[i])) {
       out[[length(out) + 1L]] <- index_child_fetch_finding(
         "FETCH_SSRF_BLOCKED",
@@ -437,19 +445,6 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
         if (is.null(coded)) "FETCH_FAILED" else coded$code,
         problems$subject_ref[i],
         problems$message[i]
-      )
-      next
-    }
-    if (
-      index_child_not_well_formed(problems$category[i], problems$message[i]) &&
-        index_child_absolute(problems$subject_ref[i])
-    ) {
-      out[[length(out) + 1L]] <- index_child_fetch_finding(
-        "UNSUPPORTED_FORMAT",
-        problems$subject_ref[i],
-        problems$message[i],
-        severity = "error",
-        layer = "classification"
       )
       next
     }
@@ -515,13 +510,35 @@ index_child_fetch_failed <- function(category, message) {
       grepl("returned HTTP", message, fixed = TRUE))
 }
 
-# TRUE for the problem `index_unparseable_child()` records for an index child
-# that fetched but is not well-formed XML (SITE-ogrmneaq). A child that failed
-# to parse for another reason (HTML, an unsupported root, a bad gzip) is not
-# matched: it gets no finding here rather than the wrong code.
-index_child_not_well_formed <- function(category, message) {
-  identical(category, "classification") &&
-    grepl("could not be parsed as XML: ", message, fixed = TRUE)
+# The row for an index child that fetched but failed to parse
+# (index_unparseable_child(), R/index-expansion.R): the one the same body gets
+# when submitted alone (validate_sitemap_source()), built by the same producers
+# on the child's URL from its side-table row `coded`, so findings_dedup() keeps
+# one when both are reported (SITE-eycxhdkj). A gzip over the decompression
+# ceiling is a fetch finding, as in batched validation.
+index_child_parse_finding <- function(coded, message) {
+  ref <- sitemap_subject_ref(coded$subject)
+  switch(
+    coded$code,
+    UNSUPPORTED_HTML_MASQUERADE = validate_classification(
+      source_meta(html_masquerade = TRUE),
+      ref
+    ),
+    UNSUPPORTED_ROOT = validate_classification(
+      source_meta(unsupported_root = coded$detail),
+      ref
+    ),
+    UNSUPPORTED_FORMAT = validate_classification(
+      source_meta(not_well_formed = coded$detail),
+      ref
+    ),
+    UNSUPPORTED_MALFORMED_GZIP = decompression_source_finding(
+      coded$code,
+      ref,
+      coded$detail
+    ),
+    index_child_fetch_finding(coded$code, coded$subject, message)
+  )
 }
 
 # TRUE when a child's loc is an absolute http(s) URL. A missing or relative
@@ -533,9 +550,10 @@ index_child_absolute <- function(loc) {
 }
 
 # The finding for an index child that was refused (FETCH_SSRF_BLOCKED), failed
-# to fetch (FETCH_FAILED) or could not be parsed (UNSUPPORTED_FORMAT): on the
-# child, as a submitted sitemap gets it, so a run that lost a child never
-# reports that check as passed.
+# to fetch (FETCH_FAILED and the specific fetch codes) or inflated past the
+# decompression ceiling (FETCH_BODY_CEILING_EXCEEDED): on the child, as a
+# submitted sitemap gets it, so a run that lost a child never reports that
+# check as passed.
 index_child_fetch_finding <- function(
   code,
   child_url,

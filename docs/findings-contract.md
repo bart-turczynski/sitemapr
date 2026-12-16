@@ -365,11 +365,14 @@ finding.
   parsed as XML (not well-formed, empty or binary), so nothing in it could be
   checked; the message and `evidence.excerpt` carry the parser's error. Single
   and batched validation and `audit_sitemap()` all report it, never
-  `FETCH_FAILED`. An index child with an absolute URL that fetched but is not
-  well-formed XML gets one too, on the child (its message carries the parser's
-  error, its excerpt the child URL), and a sitemap that failed as both is one
-  finding. A child that failed to parse for another reason (HTML, an
-  unsupported root, a bad gzip) gets no finding yet (SITE-eycxhdkj). A
+  `FETCH_FAILED`. An index child that fetched but failed to parse gets, on the
+  child, the finding the same body gets when submitted alone, with the same
+  message and excerpt, so a sitemap that failed as both is one finding: this
+  code for a body that is not well-formed XML, empty, binary or a `.tar.gz`
+  over the network; `UNSUPPORTED_HTML_MASQUERADE` for HTML, gzipped or not;
+  `UNSUPPORTED_ROOT` for another root; `UNSUPPORTED_MALFORMED_GZIP` for a
+  corrupt gzip; `FETCH_BODY_CEILING_EXCEEDED` for a gzip that inflates past
+  the decompression ceiling. A text child that fails to decode gets none. A
   `.tar.gz` member that is not well-formed XML gets one on that member alone
   (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
   excerpt the parser's error), and the archive's other members are still read
