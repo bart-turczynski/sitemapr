@@ -1327,6 +1327,11 @@ test_that("the member finding's excerpt is the parser's error alone", {
   source <- alone$evidence[[which(alone$code == "UNSUPPORTED_FORMAT")]]$excerpt
   expect_identical(member, source)
   expect_false(grepl("bad.xml", member, fixed = TRUE))
+  # The message names the member and carries that same detail.
+  expect_identical(
+    out$message[out$code == "UNSUPPORTED_FORMAT"],
+    sprintf("Member bad.xml could not be parsed as XML: %s; skipped.", source)
+  )
 })
 
 test_that("the same archive given twice is one UNSUPPORTED_FORMAT", {
