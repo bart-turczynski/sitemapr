@@ -614,8 +614,8 @@ test_that("a child with no loc gets no FETCH_FAILED of its own", {
 })
 
 # An index child with no loc (NA) or a blank one (empty, or only whitespace)
-# (SITE-brphivwe). The missing loc reports cleanly today and is pinned; the
-# blank loc aborts today and is documented as that abort, which the fix flips.
+# (SITE-brphivwe). The tests below assert that both are reported as a missing
+# loc: an unfetchable child, with no error and no FETCH_FAILED of its own.
 blank_loc_server <- function(entry) {
   safety_server(
     bodies = list(
@@ -738,6 +738,122 @@ test_that("a blank loc inside a nested index is reported, not aborted", {
   expect_true(any(
     tree$depth == 2L & tree$status == "rejected" & tree$reason == "unfetchable"
   ))
+})
+
+test_that("a missing or blank child loc is reported as having no <loc>", {
+  for (entry in c(no_loc_child, empty_loc_child, blank_loc_child)) {
+    r <- blank_loc_read(entry, 1L)
+    expect_identical(
+      r$problems$message[r$problems$category == "fetch"],
+      "Child sitemap entry has no <loc>; skipped."
+    )
+  }
+})
+
+# Two indexes, each with a blank or missing loc: the blank child is reported
+# before the cycle and depth gates, so no key is recorded for it and no
+# INDEX_CYCLE_DETECTED or INDEX_DEPTH_EXCEEDED finding follows (SITE-brphivwe).
+nested_blank_server <- function(root_entry, nested_entry) {
+  ns <- '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+  safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        ns,
+        root_entry,
+        "<sitemap><loc>https://ex.com/nested.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/nested.xml" = paste0(
+        ns,
+        nested_entry,
+        "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  )
+}
+nested_blank_pairs <- list(
+  c(empty_loc_child, empty_loc_child),
+  c(blank_loc_child, blank_loc_child),
+  c(no_loc_child, no_loc_child),
+  c(empty_loc_child, no_loc_child),
+  c(no_loc_child, blank_loc_child)
+)
+
+expect_nested_blank_clean <- function(pair) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(nested_blank_server(pair[[1]], pair[[2]]))
+  v <- suppressWarnings(validate_sitemap(url))
+  expect_false(any(
+    v$code %in%
+      c(
+        "INDEX_CYCLE_DETECTED",
+        "INDEX_DEPTH_EXCEEDED",
+        "FETCH_FAILED"
+      )
+  ))
+  a <- suppressWarnings(audit_sitemap(url))
+  expect_identical(audit_urls(a)$loc, "https://ex.com/a")
+  tree <- suppressWarnings(sitemap_tree(
+    url,
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE
+  ))
+  expect_equal(sort(tree$depth[which(tree$reason == "unfetchable")]), c(1, 2))
+}
+
+test_that("blank locs at two index levels make no cycle or depth finding", {
+  for (pair in nested_blank_pairs) {
+    expect_nested_blank_clean(pair)
+  }
+})
+
+# A spy on the cache lookup and on the prefetch dispatch, so a blank loc that
+# reaches either is recorded (SITE-brphivwe).
+blank_loc_spy <- function(entry, max_active) {
+  url <- "https://ex.com/index.xml"
+  rec <- new.env(parent = emptyenv())
+  rec$lookups <- character(0)
+  rec$dispatched <- character(0)
+  real_lookup <- child_fetch_cached
+  real_dispatch <- fetch_batch_into_cache
+  testthat::local_mocked_bindings(
+    child_fetch_cached = function(
+      child_url,
+      user_agent,
+      net_limits,
+      policy,
+      acc
+    ) {
+      rec$lookups <- c(rec$lookups, child_url)
+      real_lookup(child_url, user_agent, net_limits, policy, acc)
+    },
+    fetch_batch_into_cache = function(urls, ...) {
+      rec$dispatched <- c(rec$dispatched, urls)
+      real_dispatch(urls, ...)
+    }
+  )
+  httr2::local_mocked_responses(blank_loc_server(entry))
+  suppressWarnings(validate_sitemap(
+    url,
+    policy = request_policy(max_active = max_active)
+  ))
+  rec
+}
+
+test_that("a blank child loc never reaches the cache lookup or a fetch", {
+  for (entry in c(no_loc_child, empty_loc_child, blank_loc_child)) {
+    for (ma in c(1L, 2L)) {
+      rec <- blank_loc_spy(entry, ma)
+      expect_identical(rec$lookups, "https://ex.com/ok.xml")
+      expect_identical(
+        rec$dispatched,
+        if (ma > 1L) "https://ex.com/ok.xml" else character(0)
+      )
+    }
+  }
 })
 
 test_that("a sitemap that fails as a source and as a child is one finding", {

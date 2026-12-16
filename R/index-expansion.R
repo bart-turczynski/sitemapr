@@ -291,14 +291,16 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
 }
 
 # index_child_fetch_failed() (R/validate-sitemap.R) reads this message and
-# index_http_error_child()'s to emit FETCH_FAILED: keep the wording in step.
+# index_http_error_child()'s to emit FETCH_FAILED: keep the wording in step. A
+# child with no loc (NA) is worded apart: the predicate does not match it, so it
+# gets no FETCH_FAILED of its own (SITE-brphivwe).
 index_unfetchable_child <- function(acc, child_url, child_depth, parent_url) {
-  add_index_problem(
-    acc,
-    "fetch",
-    child_url,
+  text <- if (is.na(child_url)) {
+    "Child sitemap entry has no <loc>; skipped."
+  } else {
     sprintf("Child sitemap %s could not be fetched; skipped.", child_url)
-  )
+  }
+  add_index_problem(acc, "fetch", child_url, text)
   add_tree_row(
     acc,
     child_depth,
@@ -881,11 +883,13 @@ expand_index_node <- function(
     }
     child_url <- locs[[i]]
     key <- keys[[i]]
-    # A blank loc is a missing one: it is reported as an NA loc is, and never
+    # A blank or NA loc is a missing one (SITE-brphivwe). It is reported before
+    # the cycle and depth gates, so its key never enters `acc$visited` (every
+    # such loc keys alike, and a second one would read as a cycle), and it never
     # reaches the fetch-cache lookup, which cannot take an empty name.
-    blank <- is.na(child_url) || !nzchar(trimws(child_url))
-    if (blank) {
-      child_url <- NA_character_
+    if (is.na(child_url) || !nzchar(trimws(child_url))) {
+      index_unfetchable_child(acc, NA_character_, child_depth, parent_url)
+      next
     }
 
     reason <- index_child_reject(child_url, key, child_depth, limits, acc)
@@ -902,11 +906,6 @@ expand_index_node <- function(
     }
 
     acc$visited <- c(acc$visited, key)
-
-    if (blank) {
-      index_unfetchable_child(acc, child_url, child_depth, parent_url)
-      next
-    }
 
     expand_index_child(
       child_url,
