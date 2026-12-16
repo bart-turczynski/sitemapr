@@ -973,6 +973,10 @@ fetch_redirect_target <- function(result, binding, base) {
   target <- resolved
   if (length(resolved) != 1L || is.na(resolved)) {
     target <- location
+  } else {
+    # A malformed query escape keeps its case as the Location wrote it, under
+    # any rurl (SITE-ufnqdmck).
+    target <- url_serialized_keep_malformed(resolved, location, base)
   }
   # The URL ssrfr requests: the fragment is never sent.
   sub("#.*$", "", target)

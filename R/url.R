@@ -136,8 +136,11 @@ url_normalize_triplets <- function(x, decode = TRUE) {
 # input (`original`), which rurl's version cannot change. Each `%` of the input
 # query survives in rurl's query in order (WHATWG percent-encodes no `%`), and
 # rurl's own encoding adds only valid triplets, so the k-th malformed `%` of one
-# is the k-th of the other. A query whose counts disagree is left as rurl gave
-# it. The path needs none of this: rurl 3.1.0 already keeps `/a%zz` as written.
+# is the k-th of the other. Should the counts disagree, the query takes rurl
+# 3.1.0's spelling (`url_old_rurl_case()`), which is the same whichever rurl
+# gave it, so the key never depends on the installed rurl. WHATWG drops a tab
+# or newline from the input before parsing, so `src` does too. The path needs
+# none of this: rurl 3.1.0 already keeps `/a%zz` as written.
 url_query_keep_malformed <- function(query, original) {
   todo <- which(
     !is.na(query) &
@@ -170,8 +173,11 @@ url_restore_malformed_case <- function(query, src) {
   s <- charToRaw(src)
   mb <- url_malformed_pct(b)
   ms <- url_malformed_pct(s)
-  if (length(mb) == 0L || length(mb) != length(ms)) {
+  if (length(mb) == 0L) {
     return(query)
+  }
+  if (length(mb) != length(ms)) {
+    return(url_old_rurl_case(query))
   }
   for (k in seq_along(mb)) {
     for (j in 1:2) {
@@ -188,6 +194,33 @@ url_restore_malformed_case <- function(query, src) {
     }
   }
   rawToChar(b)
+}
+
+# rurl 3.0.1 and 3.1.0's scan of one query: upper-case the two bytes after each
+# `%`, left to right, consuming three bytes per `%`. It only changes case, so
+# it gives one result for rurl main's spelling and for the old one's.
+url_old_rurl_case <- function(query) {
+  at <- gregexpr("%..", query, perl = TRUE, useBytes = TRUE)
+  regmatches(query, at) <- lapply(regmatches(query, at), ascii_upper)
+  query
+}
+
+# A serialized `url` whose query keeps the malformed escapes of `location`, the
+# text it was resolved from, or of `base` when `location` has no query of its
+# own (`#f`, which keeps the base's query): rurl 3.0.1 and 3.1.0's
+# `resolve_url()` upper-cases them (see url_query_keep_malformed()). Its other
+# parts are left as they are.
+url_serialized_keep_malformed <- function(url, location, base) {
+  has <- !is.na(url) & grepl("^[^#]*\\?", url, perl = TRUE, useBytes = TRUE)
+  own <- grepl("^[^#]*\\?", location, perl = TRUE, useBytes = TRUE)
+  src <- ifelse(own, location, base)
+  for (i in which(has)) {
+    m <- regexec("^([^?#]*\\?)([^#]*)(.*)$", url[i], useBytes = TRUE)
+    part <- regmatches(url[i], m)[[1L]]
+    query <- url_query_keep_malformed(part[[3L]], src[i])
+    url[i] <- paste0(part[[2L]], query, part[[4L]])
+  }
+  url
 }
 
 # A scheme's default port names the same origin as no port, so both paths
