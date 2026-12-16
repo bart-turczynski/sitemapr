@@ -870,6 +870,128 @@ test_that("a sitemap that fails as a source and as a child is one finding", {
   )
 })
 
+# An index whose children time out, run over the body ceiling, loop past the
+# redirect limit, or fetch (SITE-dmpiqaum). The good child's body is exactly
+# `abort_ceiling` bytes, so a body at the ceiling is not over it.
+abort_slow <- "https://ex.com/slow.xml"
+abort_big <- "https://ex.com/big.xml"
+abort_loop <- "https://ex.com/loop.xml"
+abort_ok <- "https://ex.com/ok.xml"
+abort_ok_body <- safety_urlset(sprintf("https://ex.com/page-%02d", 1:12))
+abort_ceiling <- nchar(abort_ok_body, type = "bytes")
+abort_server <- function() {
+  serve <- safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(
+        abort_slow,
+        abort_big,
+        abort_loop,
+        abort_ok
+      ),
+      "https://ex.com/big.xml" = paste0(abort_ok_body, strrep(" ", 64L)),
+      "https://ex.com/ok.xml" = abort_ok_body
+    ),
+    redirect = list(
+      "https://ex.com/loop.xml" = "https://ex.com/loop2.xml",
+      "https://ex.com/loop2.xml" = "https://ex.com/loop.xml"
+    )
+  )
+  function(req) {
+    if (identical(req$url, abort_slow)) {
+      rlang::abort(
+        "Timeout was reached",
+        class = c("httr2_timeout", "httr2_failure", "httr2_error")
+      )
+    }
+    serve(req)
+  }
+}
+
+abort_validate <- function(max_active = 1L) {
+  suppressWarnings(validate_sitemap(
+    "https://ex.com/index.xml",
+    limits = fetch_limits(max_bytes = abort_ceiling),
+    policy = request_policy(max_active = max_active)
+  ))
+}
+
+abort_audit <- function(max_active = 1L) {
+  suppressWarnings(audit_sitemap(
+    "https://ex.com/index.xml",
+    limits = fetch_limits(max_bytes = abort_ceiling),
+    max_active = max_active
+  ))
+}
+
+# The fetch-layer findings on one child, as `code` values.
+child_fetch_codes <- function(f, child) {
+  f$code[f$layer == "fetch" & f$subject_ref == sitemap_subject_ref(child)]
+}
+
+test_that("an index child that times out or is over the ceiling is reported", {
+  httr2::local_mocked_responses(abort_server())
+  for (f in list(abort_validate(), audit_findings(abort_audit()))) {
+    expect_identical(child_fetch_codes(f, abort_slow), "FETCH_FAILED")
+    expect_identical(child_fetch_codes(f, abort_big), "FETCH_FAILED")
+    expect_identical(child_fetch_codes(f, abort_loop), "FETCH_FAILED")
+    expect_identical(child_fetch_codes(f, abort_ok), character(0))
+    expect_false(any(
+      c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED") %in% f$code
+    ))
+  }
+  a <- abort_audit()
+  expect_identical(nrow(audit_urls(a)), 12L)
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  for (code in c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED")) {
+    expect_false(identical(states$state[states$code == code], "fired"))
+  }
+})
+
+test_that("a child's fetch finding is the same under max_active = 2", {
+  httr2::local_mocked_responses(abort_server())
+  expect_identical(abort_validate(2L), abort_validate(1L))
+  expect_identical(
+    audit_findings(abort_audit(2L)),
+    audit_findings(abort_audit(1L))
+  )
+})
+
+test_that("a child that times out as a source and a child is reported", {
+  httr2::local_mocked_responses(abort_server())
+  v <- suppressWarnings(
+    validate_sitemaps(c("https://ex.com/index.xml", abort_slow))
+  )
+  expect_setequal(
+    v$code[v$subject_ref == sitemap_subject_ref(abort_slow)],
+    c("FETCH_TIMEOUT", "FETCH_FAILED")
+  )
+})
+
+# A blank or missing loc inside a nested index (SITE-dmpiqaum). The root's own
+# schema check sees only the root's entries.
+nested_loc_findings <- function(entry) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(nested_blank_server("", entry))
+  list(
+    suppressWarnings(validate_sitemap(url)),
+    audit_findings(suppressWarnings(audit_sitemap(url)))
+  )
+}
+
+test_that("a blank or missing loc in a nested index is SCHEMA_INVALID", {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (entry in c(no_loc_child, empty_loc_child, blank_loc_child)) {
+    for (f in nested_loc_findings(entry)) {
+      expect_false(any(startsWith(f$subject_ref, nested)))
+      expect_false("SCHEMA_INVALID" %in% f$code)
+    }
+  }
+})
+
 test_that("an index whose children all fetch has no FETCH_FAILED", {
   httr2::local_mocked_responses(safety_server(
     bodies = list(
