@@ -74,6 +74,12 @@ test_that("the published registry digest matches the shipped registry", {
   )
 })
 
+test_that("the published registry revision stays 2026-12-15", {
+  # SITE-hqngpguh adds the `.N` same-day suffix without renumbering history:
+  # the value already published stays as it is.
+  expect_identical(sitemap_contract()$registry_revision, "2026-12-15")
+})
+
 test_that("the registry revision is a plain ISO date", {
   expect_match(
     sitemap_contract()$registry_revision,
