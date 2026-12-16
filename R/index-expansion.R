@@ -316,31 +316,45 @@ empty_child_codes <- function() {
   )
 }
 
-# A nested index's entries with a blank or missing loc, for its schema finding
-# (SITE-dmpiqaum): the index document parsed again from the bytes already
-# fetched, keeping only those `<sitemap>` entries, matched as
-# parse_sitemapindex() matches them. Kept on `acc` by index URL until its
-# entries are reported; nothing is kept for an index with none.
+# A nested index's entries with a blank or missing loc, for their schema
+# finding (SITE-dmpiqaum): the index document parsed twice from the bytes
+# already fetched (never refetched), as `full` and as `stripped`, the latter
+# without those `<sitemap>` entries, matched as parse_sitemapindex() matches
+# them. index_nested_missing_loc_findings() (R/validate-sitemap.R) keeps what
+# the XSD check gives `full` and not `stripped`. Kept on `acc` by index URL
+# until its entries are reported; nothing is kept for an index with none, or
+# whose bytes fail to parse again (no finding, never an abort).
 index_note_missing_locs <- function(acc, crec, cparsed) {
   loc <- cparsed$children$loc
   if (!any(is.na(loc) | !nzchar(loc))) {
     return(invisible(NULL))
   }
-  bytes <- attr(crec, "body")
+  docs <- tryCatch(
+    index_missing_loc_docs(attr(crec, "body")),
+    error = function(cnd) NULL
+  )
+  if (!is.null(docs)) {
+    acc$missing_loc_docs[[crec$final_url]] <- docs
+  }
+  invisible(NULL)
+}
+
+# The `full` and `stripped` documents of index_note_missing_locs() from an
+# index body, gzip or not.
+index_missing_loc_docs <- function(bytes) {
   if (identical(sniff_format(bytes), "gzip")) {
     bytes <- gzip_decompress(bytes)
   }
-  doc <- read_sitemap_xml(bytes)
+  stripped <- read_sitemap_xml(bytes)
   entries <- xml2::xml_find_all(
-    xml2::xml_root(doc),
+    xml2::xml_root(stripped),
     xpath_child_local("sitemap")
   )
   entry_loc <- trimws(xml2::xml_text(
     xml2::xml_find_first(entries, xpath_child_local("loc"))
   ))
-  xml2::xml_remove(entries[!is.na(entry_loc) & nzchar(entry_loc)])
-  acc$missing_loc_docs[[crec$final_url]] <- doc
-  invisible(NULL)
+  xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
+  list(full = read_sitemap_xml(bytes), stripped = stripped)
 }
 
 # A child that could not be fetched. index_child_fetch_failed()
@@ -350,9 +364,9 @@ index_note_missing_locs <- function(acc, crec, cparsed) {
 # missing loc (NA) is worded apart, naming the index that lists it, and gets
 # no fetch finding (SITE-brphivwe). The root's own entries are left to the
 # root's XSD check (code NA: no finding). In a nested index the entry is
-# SCHEMA_INVALID as that index's own XSD check reports it: the first such
-# entry carries the index's blank-loc document (index_note_missing_locs()),
-# which the mapper validates once for all of them (SITE-dmpiqaum).
+# reported as that index's own XSD check reports it: the first such entry
+# carries the index's two documents (index_note_missing_locs()), which the
+# mapper validates once for all of them (SITE-dmpiqaum).
 index_unfetchable_child <- function(
   acc,
   child_url,
@@ -372,9 +386,11 @@ index_unfetchable_child <- function(
       )
     )
     if (isTRUE(child_depth > acc$root_depth + 1L)) {
-      doc <- acc$missing_loc_docs[[parent_url]]
+      docs <- acc$missing_loc_docs[[parent_url]]
+      # Released once taken: the index's later no-loc entries carry nothing,
+      # so its rows are built once, and the documents are not held further.
       acc$missing_loc_docs[[parent_url]] <- NULL
-      add_child_code(acc, "SCHEMA_INVALID", parent_url, detail = doc)
+      add_child_code(acc, "SCHEMA_INVALID", parent_url, detail = docs)
     } else {
       add_child_code(acc, NA_character_, parent_url)
     }

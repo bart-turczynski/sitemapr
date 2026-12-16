@@ -556,14 +556,25 @@ index_child_fetch_finding <- function(
 }
 
 # A nested index's entries with no loc, or a blank one: no schema check runs
-# on a nested index, so its document holding only those entries
-# (index_note_missing_locs(), R/index-expansion.R) is put through the XSD check
-# a submitted index gets, and its SCHEMA_INVALID rows are kept. They are what
-# that check gives the entries on the index itself, so findings_dedup()
-# collapses the two when both are submitted (SITE-dmpiqaum).
-index_nested_missing_loc_findings <- function(doc, index_url) {
-  rows <- validate_schema(doc, sitemap_subject_ref(index_url))
-  rows[rows$code == "SCHEMA_INVALID", , drop = FALSE]
+# on a nested index, so the XSD check a submitted index gets is run on its
+# `full` document and on the `stripped` one, without those entries
+# (index_note_missing_locs(), R/index-expansion.R). The rows of `full` that
+# `stripped` lacks, by code, ref, message and evidence, are what the entries
+# cause in that check: never the index's other faults, and none when it stops
+# at an unknown namespace either way. They are rows the check gives the index
+# itself, so findings_dedup() collapses the two when both are submitted
+# (SITE-dmpiqaum).
+index_nested_missing_loc_findings <- function(docs, index_url) {
+  ref <- sitemap_subject_ref(index_url)
+  full <- validate_schema(docs$full, ref)
+  stripped <- validate_schema(docs$stripped, ref)
+  full[!schema_row_keys(full) %in% schema_row_keys(stripped), , drop = FALSE]
+}
+
+# One string per schema finding row, from its code, ref, message and evidence.
+schema_row_keys <- function(rows) {
+  evidence <- vapply(rows$evidence, deparse1, character(1))
+  paste(rows$code, rows$subject_ref, rows$message, evidence, sep = "\r")
 }
 
 # Construct an index-expansion findings tibble (the same 8-column contract

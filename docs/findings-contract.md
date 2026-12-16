@@ -220,10 +220,12 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 ### Schema codes (`SCHEMA_*`)
 - `SCHEMA_INVALID` — document fails XSD validation (Layer C). The XSD check
   runs on the submitted document only, never on a nested index reached through
-  it, with one exception: a nested index entry whose `<loc>` is blank or
-  missing is reported exactly as that index's own XSD check reports the entry
-  when the index is submitted (same `subject_ref`, message and evidence), so
-  submitting both gives one finding.
+  it, with one exception: for nested index entries whose `<loc>` is blank or
+  missing, sitemapr reports the rows that the index's own XSD check gives
+  and that the same check gives no longer once those entries are removed
+  (same `subject_ref`, message and evidence), so submitting both gives one
+  finding. The index's other faults are left to its own check, and nothing
+  is added when that check stops at an unknown namespace either way.
 - `SCHEMA_UNKNOWN_NAMESPACE` — namespace not recognized and not imported into
   the runtime-generated profile
 

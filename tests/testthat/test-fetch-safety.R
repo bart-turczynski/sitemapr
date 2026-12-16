@@ -51,7 +51,7 @@ safety_server <- function(bodies = list(), redirect = list(), seen = NULL) {
       status_code = 200L,
       url = req$url,
       headers = list("Content-Type" = ct),
-      body = charToRaw(body)
+      body = if (is.raw(body)) body else charToRaw(body)
     )
   }
 }
@@ -1047,14 +1047,126 @@ test_that("a blank or missing loc in a nested index is as its own XSD says", {
   }
 })
 
-test_that("a nested index outside the sitemaps namespace is as its XSD says", {
+# Through the root, a nested index gets only the rows its no-loc entries cause
+# in its own XSD check: the rows that check gives the whole index and not the
+# index without those entries. Its other faults are its own check's alone.
+nested_rows_via_root <- function(body) {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        sitemaps_open,
+        "<sitemap><loc>https://ex.com/nested.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/nested.xml" = body,
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  url <- "https://ex.com/index.xml"
+  lapply(
+    list(
+      suppressWarnings(validate_sitemap(url)),
+      audit_findings(suppressWarnings(audit_sitemap(url)))
+    ),
+    function(f) f[startsWith(f$subject_ref, nested), nested_loc_cols]
+  )
+}
+nested_index_body <- function(open, ...) {
+  paste0(open, ..., "</sitemapindex>")
+}
+sitemaps_open <-
+  '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+ok_entry <- "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>"
+
+test_that("a nested index outside the sitemaps namespace is its own fault", {
   nested <- sitemap_subject_ref("https://ex.com/nested.xml")
   own <- nested_loc_own(empty_loc_child, no_ns_index)
   expect_identical(own$subject_ref, nested)
   expect_identical(own$subject_type, "document")
   for (f in nested_loc_findings(empty_loc_child, no_ns_index)) {
-    expect_identical(nested_loc_rows(f), own)
+    expect_identical(nrow(nested_loc_rows(f)), 0L)
   }
+})
+
+test_that("a nested no-loc entry does not report a sibling's fault", {
+  body <- nested_index_body(
+    sitemaps_open,
+    empty_entry_child,
+    "<sitemap><loc>https://ex.com/ok.xml</loc>",
+    "<lastmod>notadate</lastmod></sitemap>"
+  )
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(f$subject_ref, paste0(nested, "#field:sitemap"))
+  }
+})
+
+test_that("a nested no-loc entry does not report a stray element", {
+  body <- nested_index_body(sitemaps_open, empty_loc_child, ok_entry, "<foo/>")
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(f$subject_ref, paste0(nested, "#field:loc"))
+  }
+})
+
+test_that("a nested index whose own check stops at a namespace adds no row", {
+  body <- nested_index_body(
+    sitemaps_open,
+    '<sitemap xmlns:z="urn:zzz"><loc>https://ex.com/ok.xml</loc>',
+    "<z:x>1</z:x></sitemap>",
+    empty_loc_child
+  )
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(nrow(f), 0L)
+  }
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        sitemaps_open,
+        "<sitemap><loc>https://ex.com/nested.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/nested.xml" = body,
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  own <- suppressWarnings(validate_sitemap("https://ex.com/nested.xml"))
+  both <- suppressWarnings(validate_sitemaps(
+    c("https://ex.com/index.xml", "https://ex.com/nested.xml")
+  ))
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  pick <- function(f) {
+    as.data.frame(f[startsWith(f$subject_ref, nested), nested_loc_cols])
+  }
+  expect_identical(pick(own)$code, "SCHEMA_UNKNOWN_NAMESPACE")
+  expect_identical(pick(both), pick(own))
+})
+
+test_that("a gzipped nested index with a blank loc is reported", {
+  path <- withr::local_tempfile(fileext = ".gz")
+  con <- gzfile(path, "wb")
+  writeLines(
+    nested_index_body(sitemaps_open, empty_loc_child, ok_entry),
+    con,
+    sep = ""
+  )
+  close(con)
+  body <- readBin(path, "raw", file.size(path))
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  for (f in nested_rows_via_root(body)) {
+    expect_identical(f$subject_ref, paste0(nested, "#field:loc"))
+  }
+})
+
+test_that("a nested index that fails to parse again gets no loc finding", {
+  acc <- new.env()
+  acc$missing_loc_docs <- list()
+  crec <- tibble::tibble(final_url = "https://ex.com/nested.xml")
+  attr(crec, "body") <- charToRaw("<sitemapindex><sitemap>")
+  cparsed <- list(children = tibble::tibble(loc = NA_character_))
+  expect_no_error(index_note_missing_locs(acc, crec, cparsed))
+  expect_identical(acc$missing_loc_docs, list())
 })
 
 test_that("a blank loc in a nested index names that index", {
