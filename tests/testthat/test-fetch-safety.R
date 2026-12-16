@@ -613,6 +613,73 @@ test_that("a child with no loc gets no FETCH_FAILED of its own", {
   }
 })
 
+# An index child with no loc (NA) or a blank one (empty, or only whitespace)
+# (SITE-brphivwe). The missing loc reports cleanly today and is pinned; the
+# blank loc aborts today and is documented as that abort, which the fix flips.
+blank_loc_server <- function(entry) {
+  safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = paste0(
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        entry,
+        "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>",
+        "</sitemapindex>"
+      ),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  )
+}
+no_loc_child <- "<sitemap><lastmod>2024-01-01</lastmod></sitemap>"
+empty_loc_child <- "<sitemap><loc></loc></sitemap>"
+blank_loc_child <- "<sitemap><loc>   </loc></sitemap>"
+
+test_that("a child with no loc is read as unfetchable, with no error", {
+  httr2::local_mocked_responses(blank_loc_server(no_loc_child))
+  r <- suppressWarnings(read_sitemap("https://ex.com/index.xml"))
+  expect_true(any(attr(r, "problems")$category == "fetch"))
+  tree <- suppressWarnings(sitemap_tree(
+    "https://ex.com/index.xml",
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE
+  ))
+  missing <- is.na(tree$sitemap_url) & tree$depth == 1L
+  expect_identical(tree$status[missing], "rejected")
+  expect_identical(tree$reason[missing], "unfetchable")
+})
+
+# Today a blank loc aborts validation in the fetch-cache lookup, sequential or
+# prefetched. Audit does not abort: it catches that base-R error and reports the
+# whole submitted index as a fatal FETCH_FAILED, its message carrying the text.
+expect_blank_loc_today <- function(entry, max_active) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(blank_loc_server(entry))
+  expect_error(
+    suppressWarnings(validate_sitemap(
+      url,
+      policy = request_policy(max_active = max_active)
+    )),
+    "zero-length variable name",
+    fixed = TRUE
+  )
+  a <- suppressWarnings(audit_sitemap(url, max_active = max_active))
+  findings <- audit_findings(a)
+  expect_identical(findings$code, "FETCH_FAILED")
+  expect_match(
+    findings$message,
+    "zero-length variable name",
+    fixed = TRUE
+  )
+}
+
+test_that("a blank index child loc fails today, sequential or prefetched", {
+  for (entry in c(empty_loc_child, blank_loc_child)) {
+    for (ma in c(1L, 2L)) {
+      expect_blank_loc_today(entry, ma)
+    }
+  }
+})
+
 test_that("a sitemap that fails as a source and as a child is one finding", {
   gone <- "https://ex.com/gone.xml"
   httr2::local_mocked_responses(safety_server(
