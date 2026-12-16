@@ -2010,34 +2010,37 @@ loc_decoded_over_limit <- function(l, ruleset) {
   loc_decoded_length(l) > 1024L
 }
 
-# TRUE where an absolute URL that parsed with no host (`no_host`) has a host
-# and lost it only to an invalid port: out of range (`:99999`) or not a
-# number (`:80x`). The authority runs from after `scheme://` to the first `/`,
-# `\`, `?` or `#`, and from after its last `@`; its port follows the first
-# `:` outside an IPv6 literal's brackets, as in the WHATWG host parser. The
-# host part and the port must both be non-empty (`https://:80/` has no host),
-# and the URL with the port removed must parse with a host, so rurl decides
-# what is valid: `:00080` parses and never reaches here. Vectorized over `l`.
+# TRUE where an absolute http(s) URL that parsed with no host (`no_host`) has
+# a host and lost it only to an invalid port: out of range (`:99999`) or not a
+# number (`:80x`). As in the WHATWG parser for a special scheme, any run of `/`
+# or `\` follows `scheme:` (`https:///a.com:99999/` has host `a.com`), and the
+# authority runs from there to the first `/`, `\`, `?` or `#`, and from after
+# its last `@`; its port follows the first `:` outside an IPv6 literal's
+# brackets. The host part and the port must both be non-empty (`https://:80/`
+# has no host), and the URL with the port removed must parse with a host, so
+# rurl decides what is valid: `:00080` parses and never reaches here.
+# Vectorized over `l`, the absolute locs (never NA).
 loc_bad_port <- function(l, no_host) {
   out <- rep(FALSE, length(l))
-  idx <- which(no_host & !is.na(l))
+  idx <- which(no_host)
   if (length(idx) == 0L) {
     return(out)
   }
   parts <- regmatches(
     l[idx],
-    regexec("^([A-Za-z][A-Za-z0-9+.-]*://)([^/\\\\?#]*)(.*)$", l[idx])
+    regexec("^([A-Za-z][A-Za-z0-9+.-]*:[/\\\\]*)([^/\\\\?#]*)(.*)$", l[idx])
   )
   matched <- lengths(parts) == 4L
+  # Every absolute loc starts `http(s):` and so matches; this guards the
+  # `do.call(rbind, ...)` below, which gives NULL for an empty list.
   if (!any(matched)) {
     return(out)
   }
   idx <- idx[matched]
   parts <- do.call(rbind, parts[matched])
-  auth <- parts[, 3L]
-  # Up to and including the last `@`; "" when there is none.
-  userinfo <- sub("[^@]*$", "", auth)
-  hostport <- sub("^.*@", "", auth)
+  # The host and port, after the authority's last `@`. Userinfo is dropped
+  # from the reparse below: it never decides whether the host parses.
+  hostport <- sub("^.*@", "", parts[, 3L])
   hp <- regmatches(
     hostport,
     regexec("^(\\[[^\\]]*\\]|[^:\\[]*):(.*)$", hostport, perl = TRUE)
@@ -2054,7 +2057,7 @@ loc_bad_port <- function(l, no_host) {
     return(out)
   }
   reparsed <- parse_url_adapter(
-    paste0(parts[cand, 2L], userinfo[cand], host_part[cand], parts[cand, 4L])
+    paste0(parts[cand, 2L], host_part[cand], parts[cand, 4L])
   )
   host <- as.character(reparsed$host)
   out[idx[cand]] <- !is.na(host) & nzchar(host)
@@ -2076,7 +2079,7 @@ loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
 
   list(
     bad_port = bad_port,
-    no_host = no_host & !bad_port,
+    no_host = no_host,
     too_long = applies & nchar(l) >= 2048L,
     decoded_too_long = applies & loc_decoded_over_limit(l, ruleset),
     invalid_escape = applies & has_invalid_escape(l),

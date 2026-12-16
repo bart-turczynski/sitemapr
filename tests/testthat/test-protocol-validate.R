@@ -113,6 +113,29 @@ test_that("BAD_PORT covers userinfo, IPv6 and non-ASCII hosts", {
   }
 })
 
+# A backslash ends the authority as `/` does (WHATWG, special schemes), so
+# the `@` after it is path: the host is example.com with port 99999. Extra
+# slashes after `https:` are skipped as WHATWG does; with no host left, the
+# line stays NO_HOST.
+slash_locs <- c(
+  "https://example.com:99999\\@b.com/",
+  "https:///example.com:99999/",
+  "https:////example.com:99999/",
+  "https://\\example.com:99999/",
+  "https:///"
+)
+slash_codes <- c(rep("PROTOCOL_URL_BAD_PORT", 4L), "PROTOCOL_URL_NO_HOST")
+
+test_that("BAD_PORT reads the authority as WHATWG does (backslash, slashes)", {
+  for (k in seq_along(slash_locs)) {
+    expect_identical(
+      codes_for(slash_locs[[k]]),
+      slash_codes[[k]],
+      info = slash_locs[[k]]
+    )
+  }
+})
+
 test_that("an empty port is no finding and never BAD_PORT", {
   expect_identical(codes_for("https://example.com:/"), character(0))
   # The host itself is bad: without the port it still has none.
@@ -1758,6 +1781,16 @@ test_that("a text line with a bad port is PROTOCOL_URL_BAD_PORT", {
   )
   expect_identical(out$severity, "error")
   expect_identical(out$subject_ref, paste0(base, "#line:2"))
+})
+
+test_that("a text line's bad port reads the authority as WHATWG does", {
+  for (k in seq_along(slash_locs)) {
+    expect_identical(
+      txt_codes(slash_locs[[k]]),
+      slash_codes[[k]],
+      info = slash_locs[[k]]
+    )
+  }
 })
 
 test_that("a >2048-char URL is PROTOCOL_TEXT_URL_TOO_LONG (warning)", {
