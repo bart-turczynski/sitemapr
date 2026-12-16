@@ -49,9 +49,10 @@ contract_versions <- function() {
 # bytes against `findings_registry_digest()` below, so editing the CSV without
 # a new digest fails the gate; and `tools/check-registry-revision.R`, a push
 # host gate, refuses a CSV that differs from the merge base's while this
-# revision does not advance past the base's. Without them the revision would
-# be a string nobody is obliged to maintain, which is worse than publishing
-# nothing.
+# revision does not advance past the base's, and a revision that goes back or
+# is dated in the future. Without them the revision would be a string nobody
+# is obliged to maintain, which is worse than publishing nothing. Keep it a
+# literal string: the host gate reads the base's value from the parse tree.
 findings_registry_revision <- function() {
   "2026-12-15"
 }
@@ -63,10 +64,14 @@ findings_registry_digest <- function() {
 }
 
 # TRUE where `revision` has the published form: a real ISO date, optionally
-# followed by `.N` with N >= 1 and no leading zero (so `.0`, `.02`, `-2` and a
-# bare trailing dot are refused).
+# followed by `.N` with N >= 2 and no leading zero. A bare date is change 1, so
+# `.1` would be a second spelling of it and is refused, as are `.0`, `.02`,
+# `-2` and a bare trailing dot.
 is_registry_revision <- function(revision) {
-  ok <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}([.][1-9][0-9]*)?$", revision)
+  ok <- grepl(
+    "^[0-9]{4}-[0-9]{2}-[0-9]{2}([.]([2-9]|[1-9][0-9]+))?$",
+    revision
+  )
   ok[ok] <- !is.na(as.Date(substr(revision[ok], 1L, 10L), "%Y-%m-%d"))
   ok
 }
@@ -91,20 +96,28 @@ compare_registry_revisions <- function(a, b) {
 # The push host gate's rule (tools/check-registry-revision.R), kept here as a
 # pure function so the package tests can exercise it. Returns NULL when the
 # change is acceptable, else the reason it is refused. `registry_changed`:
-# whether the registry bytes differ from the merge base's. A revision change
-# with an untouched registry is allowed; a registry change must advance the
-# revision past the base's.
+# whether the registry bytes differ from the merge base's; `today`: the
+# gate's date, injected so tests do not depend on the clock.
+#
+# The rule: keeping main's revision is fine while the registry is untouched.
+# Any other revision must be well formed, dated no later than tomorrow (one
+# day of slack for time zones), and never older than main's; a changed
+# registry must take one strictly newer than main's. Refusing an older one
+# even with the registry untouched matters: otherwise a push could lower the
+# revision and a later registry edit would only need to beat the lowered
+# value, republishing an already-published revision on different bytes.
 registry_revision_problem <- function(
   registry_changed,
   head_revision,
-  base_revision
+  base_revision,
+  today = Sys.Date()
 ) {
-  if (!registry_changed) {
+  if (!registry_changed && identical(head_revision, base_revision)) {
     return(NULL)
   }
   if (!is_registry_revision(head_revision)) {
     return(sprintf(
-      "revision %s is not YYYY-MM-DD or YYYY-MM-DD.N",
+      "revision %s is not YYYY-MM-DD or YYYY-MM-DD.N (N >= 2)",
       head_revision
     ))
   }
@@ -114,12 +127,26 @@ registry_revision_problem <- function(
       base_revision
     ))
   }
-  # `<= 0`, not `< 0`: `2026-12-15.1` is the same change as a bare
-  # `2026-12-15`, so it does not advance past it either.
-  if (
-    is_registry_revision(base_revision) &&
-      compare_registry_revisions(head_revision, base_revision) <= 0L
-  ) {
+  latest <- as.Date(today) + 1L
+  if (as.Date(substr(head_revision, 1L, 10L)) > latest) {
+    return(sprintf(
+      "revision %s is dated after %s (today, plus a day for time zones)",
+      head_revision,
+      format(latest)
+    ))
+  }
+  if (!is_registry_revision(base_revision)) {
+    return(NULL)
+  }
+  step <- compare_registry_revisions(head_revision, base_revision)
+  if (step < 0L) {
+    return(sprintf(
+      "revision %s is older than main's %s; a revision never goes back",
+      head_revision,
+      base_revision
+    ))
+  }
+  if (registry_changed && step == 0L) {
     return(sprintf(
       "the registry changed but revision %s does not advance past main's %s",
       head_revision,

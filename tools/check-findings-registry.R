@@ -85,9 +85,10 @@ if (!identical(actual_digest, findings_registry_digest())) {
     sprintf(
       paste0(
         "%s changed (md5 %s) but R/contract-version.R still publishes digest ",
-        "%s for revision %s. Advance findings_registry_revision() (today's ",
-        "date, or today's date plus .N when main already holds today's) and ",
-        "set findings_registry_digest() to the new md5."
+        "%s for revision %s. Set findings_registry_digest() to the new md5, ",
+        "and findings_registry_revision() to a revision newer than main's: ",
+        "a later date (no later than tomorrow), or main's date with a ",
+        "higher .N (a bare date is .1, so the next is .2)."
       ),
       registry_path,
       actual_digest,

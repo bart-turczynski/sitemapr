@@ -12,13 +12,18 @@
 # This one runs on the host, in a worktree of the pushed commit, where the gate
 # sets FLEET_GATE_BASE to the commit's merge base with main. It refuses a push
 # whose docs/findings-registry.csv differs from the base's (byte for byte)
-# while `findings_registry_revision()` does not advance past the base's. The
-# rule itself is `registry_revision_problem()` in R/contract-version.R, where
-# the package tests exercise it.
+# while `findings_registry_revision()` does not advance past the base's, and a
+# revision that goes back or is dated after tomorrow. The rule itself is
+# `registry_revision_problem()` in R/contract-version.R, where the package
+# tests exercise it. The base is only as fresh as the local origin/main: two
+# branches cut from one main can each pass with the same `.2`, and only the
+# second one's gate against a fetched origin/main refuses it.
 #
-# It skips, with a notice, when there is no base to compare with (an empty
-# FLEET_GATE_BASE) or the base predates the published revision; the digest
-# guard still holds then. Run from the package root, e.g. by hand:
+# It skips, with a notice, when it is given no base (`gate full` without
+# --base, or no origin/main to take a merge base with) or the base predates
+# the published revision; the digest guard still holds then. A base whose
+# revision is not a literal string fails: this check reads it from the parse
+# tree. Run from the package root, e.g. by hand:
 #   FLEET_GATE_BASE=origin/main Rscript tools/check-registry-revision.R
 
 registry_path <- "docs/findings-registry.csv"
@@ -31,7 +36,10 @@ skip <- function(why) {
 
 base <- Sys.getenv("FLEET_GATE_BASE")
 if (!nzchar(base)) {
-  skip("FLEET_GATE_BASE is empty (no merge base with main)")
+  skip(paste0(
+    "this run was given no base (FLEET_GATE_BASE is empty: `gate full` ",
+    "without --base, or no origin/main to take a merge base with)"
+  ))
 }
 
 # The base's copy of `path` as raw bytes, or NULL when the base lacks it.
@@ -52,22 +60,47 @@ base_blob <- function(path) {
 
 # The literal `findings_registry_revision()` returns in a copy of
 # R/contract-version.R, read from the parse tree rather than by running the
-# base's code. NULL when that copy defines no such literal.
+# base's code. NULL when that copy does not define the function at all (a
+# base from before the revision existed); an error when it defines it some
+# other way than `function() "<literal>"`, since skipping then would pass a
+# registry edit unchecked.
 revision_literal <- function(lines) {
+  assign_ops <- list(as.name("<-"), as.name("="))
   for (e in parse(text = lines, keep.source = FALSE)) {
     if (
-      is.call(e) &&
-        identical(e[[1L]], as.name("<-")) &&
-        identical(e[[2L]], as.name("findings_registry_revision"))
+      !is.call(e) ||
+        length(e) != 3L ||
+        !any(vapply(assign_ops, identical, logical(1L), e[[1L]])) ||
+        !identical(e[[2L]], as.name("findings_registry_revision"))
     ) {
-      body <- e[[3L]][[3L]]
-      if (is.call(body) && identical(body[[1L]], as.name("{"))) {
-        body <- body[[length(body)]]
-      }
-      if (is.character(body) && length(body) == 1L) {
-        return(body)
+      next
+    }
+    rhs <- e[[3L]]
+    body <- NULL
+    if (is.call(rhs) && identical(rhs[[1L]], as.name("function"))) {
+      body <- rhs[[3L]]
+      if (
+        is.call(body) &&
+          identical(body[[1L]], as.name("{")) &&
+          length(body) == 2L
+      ) {
+        body <- body[[2L]]
       }
     }
+    if (is.character(body) && length(body) == 1L && !is.na(body)) {
+      return(body)
+    }
+    stop(
+      sprintf(
+        paste0(
+          "the base's findings_registry_revision() in %s does not return a ",
+          "literal string; this check reads the base's revision from the ",
+          "parse tree and needs function() \"YYYY-MM-DD[.N]\""
+        ),
+        contract_path
+      ),
+      call. = FALSE
+    )
   }
   NULL
 }
@@ -91,7 +124,10 @@ base_text <- rawToChar(base_contract)
 Encoding(base_text) <- "UTF-8"
 base_revision <- revision_literal(base_text)
 if (is.null(base_revision)) {
-  skip(sprintf("the base %s publishes no registry revision", base))
+  skip(sprintf(
+    "the base %s defines no findings_registry_revision()",
+    base
+  ))
 }
 
 head_env <- new.env()
@@ -105,19 +141,23 @@ registry_changed <- !identical(
 problem <- head_env$registry_revision_problem(
   registry_changed,
   head_revision,
-  base_revision
+  base_revision,
+  Sys.Date()
 )
 if (!is.null(problem)) {
   stop(
     sprintf(
       paste0(
-        "%s: %s. Advance findings_registry_revision() in %s: today's date, ",
-        "or today's date plus .N (the Nth change today) when main already ",
-        "holds today's."
+        "%s: %s. The rule, in findings_registry_revision() in %s: a ",
+        "registry change takes a revision newer than main's %s; no revision ",
+        "goes back or is dated after tomorrow. Newer means a later date, or ",
+        "the same date with a higher .N (a bare date is .1, so the next is ",
+        ".2)."
       ),
       registry_path,
       problem,
-      contract_path
+      contract_path,
+      base_revision
     ),
     call. = FALSE
   )

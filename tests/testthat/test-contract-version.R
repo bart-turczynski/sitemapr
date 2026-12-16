@@ -74,30 +74,37 @@ test_that("the published registry digest matches the shipped registry", {
   )
 })
 
-test_that("the published registry revision stays 2026-12-15", {
-  # SITE-hqngpguh adds the `.N` same-day suffix without renumbering history:
-  # the value already published stays as it is.
-  expect_identical(sitemap_contract()$registry_revision, "2026-12-15")
+test_that("the published registry revision is well formed and not older", {
+  # SITE-hqngpguh adds the `.N` same-day suffix without renumbering history,
+  # so the value published then never goes back; later bumps need no edit.
+  is_rev <- sitemapr_test_internal("is_registry_revision")
+  cmp <- sitemapr_test_internal("compare_registry_revisions")
+  published <- sitemap_contract()$registry_revision
+
+  expect_true(is_rev(published))
+  expect_gte(cmp(published, "2026-12-15"), 0L)
 })
 
 test_that("the registry revision is an ISO date with an optional .N", {
   is_rev <- sitemapr_test_internal("is_registry_revision")
 
-  expect_true(is_rev(sitemap_contract()$registry_revision))
   expect_identical(
     is_rev(c("2026-12-15", "2026-12-15.2", "2026-12-15.10")),
     c(TRUE, TRUE, TRUE)
   )
+  # `.1` is refused: a bare date is change 1, and one revision gets one
+  # spelling.
   expect_identical(
     is_rev(c(
       "2026-12-15.0",
+      "2026-12-15.1",
       "2026-12-15.",
       "2026-12-15.02",
       "2026-12-15-2",
       "2026-13-40",
       "x2026-12-15"
     )),
-    rep(FALSE, 6L)
+    rep(FALSE, 7L)
   )
 })
 
@@ -106,7 +113,7 @@ test_that("registry revisions order by date, then by numeric suffix", {
 
   # A bare date is change 1 of its day.
   expect_identical(cmp("2026-12-15", "2026-12-15.2"), -1L)
-  expect_identical(cmp("2026-12-15.1", "2026-12-15"), 0L)
+  expect_identical(cmp("2026-12-15", "2026-12-15"), 0L)
   # Numeric, not lexical: ".10" sorts before ".9" as text.
   expect_identical(cmp("2026-12-15.10", "2026-12-15.9"), 1L)
   expect_identical(cmp("2026-12-15.2", "2026-12-15.10"), -1L)
@@ -115,9 +122,11 @@ test_that("registry revisions order by date, then by numeric suffix", {
 })
 
 test_that("a registry edit must advance the revision past main's", {
-  problem <- sitemapr_test_internal("registry_revision_problem")
+  rule <- sitemapr_test_internal("registry_revision_problem")
+  today <- as.Date("2026-12-16")
+  problem <- function(changed, head, base) rule(changed, head, base, today)
 
-  # Registry unchanged: any revision passes, a moved one included.
+  # Registry unchanged: main's revision may stay, or move forward.
   expect_null(problem(FALSE, "2026-12-15", "2026-12-15"))
   expect_null(problem(FALSE, "2026-12-16", "2026-12-15"))
   # Registry changed: the revision has to advance.
@@ -131,12 +140,12 @@ test_that("a registry edit must advance the revision past main's", {
   expect_null(problem(TRUE, "2026-12-15.10", "2026-12-15.9"))
   expect_match(
     problem(TRUE, "2026-12-15.9", "2026-12-15.10"),
-    "does not advance",
+    "older than main's",
     fixed = TRUE
   )
   expect_match(
     problem(TRUE, "2026-12-15.1", "2026-12-15"),
-    "does not advance",
+    "is not YYYY-MM-DD",
     fixed = TRUE
   )
   expect_match(
@@ -144,4 +153,56 @@ test_that("a registry edit must advance the revision past main's", {
     "is not YYYY-MM-DD",
     fixed = TRUE
   )
+})
+
+test_that("a revision never goes back, registry changed or not", {
+  rule <- sitemapr_test_internal("registry_revision_problem")
+  today <- as.Date("2026-12-16")
+  problem <- function(changed, head, base) rule(changed, head, base, today)
+
+  # Lowering main's revision with the registry untouched is refused: else
+  # push 1 lowers 2026-12-15.2 to 2026-12-15, and push 2 edits the registry
+  # and republishes 2026-12-15.2 on different bytes, each passing alone.
+  expect_match(
+    problem(FALSE, "2026-12-15", "2026-12-15.2"),
+    "older than main's 2026-12-15.2",
+    fixed = TRUE
+  )
+  expect_match(
+    problem(FALSE, "2026-12-14", "2026-12-15"),
+    "older than main's",
+    fixed = TRUE
+  )
+  expect_match(
+    problem(TRUE, "2026-12-14", "2026-12-15"),
+    "older than main's",
+    fixed = TRUE
+  )
+  # Push 2 of that sequence is checked against the lowered value only if
+  # push 1 lands, which the refusal above prevents.
+  expect_null(problem(TRUE, "2026-12-15.2", "2026-12-15"))
+})
+
+test_that("a revision dated after tomorrow is refused", {
+  rule <- sitemapr_test_internal("registry_revision_problem")
+  today <- as.Date("2026-12-16")
+
+  # Today and tomorrow (time-zone slack) pass.
+  expect_null(rule(TRUE, "2026-12-16", "2026-12-15", today))
+  expect_null(rule(TRUE, "2026-12-17.2", "2026-12-15", today))
+  # A typo'd year would force every later revision above it.
+  for (typo in c("2026-12-18", "2062-12-15", "2099-01-01")) {
+    expect_match(
+      rule(TRUE, typo, "2026-12-15", today),
+      "is dated after 2026-12-17",
+      fixed = TRUE
+    )
+    expect_match(
+      rule(FALSE, typo, "2026-12-15", today),
+      "is dated after 2026-12-17",
+      fixed = TRUE
+    )
+  }
+  # A base already dated ahead does not block a push that keeps it.
+  expect_null(rule(FALSE, "2099-01-01", "2099-01-01", today))
 })
