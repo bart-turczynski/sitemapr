@@ -379,7 +379,9 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
 - `UNSUPPORTED_MALFORMED_GZIP` — gzip stream is corrupt or truncated (`error`,
   `subject_type = source`)
 - `UNSUPPORTED_MALFORMED_ARCHIVE` — tar.gz extraction failed on a truncated /
-  garbage tar (`error`, `subject_type = archive-member`)
+  garbage tar (`error`, `subject_type = archive-member`). A member whose name is
+  not valid UTF-8 gets one on that member alone (the name percent-encoded in
+  the ref and the excerpt); the other members are still read and validated.
 - `DECOMPRESS_TOO_MANY_FILES` — the archive exceeds the 100-file cap (ADR-003;
   `error`, `subject_type = source`)
 - `DECOMPRESS_NOT_SITEMAP` — an archive member is not a parseable sitemap and was

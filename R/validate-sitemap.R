@@ -237,7 +237,8 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   res <- result$ok
   parts <- list(
     decompression_findings_from_problems(res$problems),
-    archive_member_format_findings(res$not_well_formed, src$base)
+    archive_member_format_findings(res$not_well_formed, src$base),
+    archive_member_name_findings(res$undecodable_names, src$base)
   )
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
@@ -290,6 +291,34 @@ archive_member_format_findings <- function(nwf, base) {
     )
   })
   do.call(rbind, rows)
+}
+
+# UNSUPPORTED_MALFORMED_ARCHIVE (error, archive-member) for each archive member
+# whose tar name is not valid UTF-8: a header field the reader cannot decode,
+# reported on that member alone so the other members are still validated.
+# `names` are the extractor's `undecodable_names`, already percent-encoded, so
+# they go into the ref and the excerpt as they are. Returns a (possibly empty)
+# decompression-findings tibble.
+archive_member_name_findings <- function(names, base) {
+  if (length(names) == 0L) {
+    return(empty_decompression_findings())
+  }
+  n <- length(names)
+  decompression_findings(
+    code = rep("UNSUPPORTED_MALFORMED_ARCHIVE", n),
+    severity = rep("error", n),
+    subject_type = rep("archive-member", n),
+    subject_ref = protocol_ref_fragment(
+      base,
+      paste0("#archive-member:", names)
+    ),
+    message = sprintf(
+      "Rejected archive member %s: its name is not valid UTF-8.",
+      names
+    ),
+    evidence = lapply(names, function(p) finding_evidence(excerpt = p)),
+    is_strict_only = rep(FALSE, n)
+  )
 }
 
 # Map one `expand_index()` problem row to its stable INDEX_* finding code from

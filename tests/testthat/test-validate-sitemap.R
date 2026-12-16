@@ -1377,6 +1377,36 @@ test_that("audit_sitemap() reports the member and keeps the good rows", {
   expect_setequal(audit_urls(a)$loc, c("https://example.com/", "/relative"))
 })
 
+# A member whose NAME is not valid UTF-8 is UNSUPPORTED_MALFORMED_ARCHIVE on
+# that member alone; the good member (with a relative loc) is still validated.
+test_that("a member name that is not valid UTF-8 is reported on the member", {
+  bad <- rawToChar(as.raw(c(0x62, 0xe4, 0x64, 0x2e, 0x78, 0x6d, 0x6c)))
+  path <- vs_write_tar_gz(list(
+    list(name = bad, content = vs_urlset("https://b/1")),
+    list(name = "good.xml", content = vs_urlset("https://a/1", "/relative"))
+  ))
+  expect_member_bad_name <- function(out) {
+    row <- out[out$code == "UNSUPPORTED_MALFORMED_ARCHIVE", ]
+    expect_identical(nrow(row), 1L)
+    expect_identical(row$severity, "error")
+    expect_identical(row$layer, "decompression")
+    expect_identical(row$subject_type, "archive-member")
+    expect_identical(row$subject_ref, paste0(path, "#archive-member:b%E4d.xml"))
+    expect_identical(
+      row$message,
+      "Rejected archive member b%E4d.xml: its name is not valid UTF-8."
+    )
+    expect_identical(row$evidence[[1L]]$excerpt, "b%E4d.xml")
+    expect_true(all(validUTF8(out$subject_ref)))
+    expect_false("FETCH_FAILED" %in% out$code)
+    expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% out$code)
+  }
+  expect_member_bad_name(validate_sitemap(path))
+  a <- audit_sitemap(path)
+  expect_member_bad_name(audit_findings(a))
+  expect_setequal(audit_urls(a)$loc, c("https://a/1", "/relative"))
+})
+
 test_that("a member name with a slash, space or non-ASCII is encoded", {
   bad <- "dir/bäd file.xml"
   archive <- nwf_archive(bad)

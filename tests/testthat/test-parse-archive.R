@@ -510,6 +510,50 @@ test_that("a member with invalid UTF-8 or a NUL takes the same path", {
   expect_nwf_member_problem(res$problems, "arc#archive-member:nul.xml")
 })
 
+# ---- a member name that is not valid UTF-8 -----------------------------------
+
+test_that("a member whose name is not valid UTF-8 is rejected on its own", {
+  # "b\xe4d.xml": a Latin-1 a-umlaut, which is not valid UTF-8.
+  bad <- rawToChar(as.raw(c(0x62, 0xe4, 0x64, 0x2e, 0x78, 0x6d, 0x6c)))
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = bad, content = urlset_xml("https://b/1")),
+      list(name = "good.xml", content = urlset_xml("https://g/1"))
+    ),
+    path
+  )
+  res <- parse_sitemap_archive(path, source_ref = "arc")
+  expect_identical(res$rows$loc, "https://g/1")
+  expect_identical(nrow(res$problems), 1L)
+  # The name is written with its bytes percent-encoded, never raw.
+  expect_identical(res$problems$subject_ref, "arc#archive-member:b%E4d.xml")
+  expect_identical(res$problems$severity, "warning")
+  expect_identical(res$problems$category, "classification")
+  expect_identical(
+    res$problems$message,
+    "Rejected archive member b%E4d.xml: its name is not valid UTF-8."
+  )
+  expect_identical(res$undecodable_names, "b%E4d.xml")
+  expect_identical(nrow(res$not_well_formed), 0L)
+
+  out <- read_sitemap(path)
+  expect_identical(out$loc, "https://g/1")
+  expect_identical(
+    attr(out, "problems")$subject_ref,
+    paste0(path, "#archive-member:b%E4d.xml")
+  )
+})
+
+test_that("an archive with no undecodable member name lists none", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  nwf_member_archive(path)
+  expect_identical(
+    parse_sitemap_archive(path, source_ref = "arc")$undecodable_names,
+    character(0)
+  )
+})
+
 test_that("an archive whose only members are skipped yields zero rows", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   write_tar_gz(
