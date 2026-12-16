@@ -1,6 +1,7 @@
 # ADR-005: `<loc>` equivalence is a sitemapr lint; URL encoding conformance follows RFC-3986/3987
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-16 (`<loc>` identity follows the WHATWG URL
+  standard — see the amendment at the end)
 - Date: 2026-06-29
 - Deciders: Bart Turczyński
 - Related: `docs/architecture.md` (§5 URL-stack contract); `docs/sitemap-spec.md`
@@ -152,3 +153,111 @@ for this ADR.
   equivalent) for scope or dedup would reopen decision 4's no-op invariant.
 - If `rurl` gains a vectorized (non-`lapply`) parse, the detector becomes a pure
   optimization that could be dropped without behavior change.
+
+---
+
+## Amendment (2026-12-16, SITE-gpmuzzwp)
+
+This amendment records changes that have already merged (SITE-vrqvqxph,
+SITE-ufnqdmck). It decides nothing new: no finding code, severity or registry
+entry changes. Above, the Context calls the canonical form "RFC-3986/3987" and
+the "full RFC-3986 equivalence key"; for `<loc>` **identity** (the key behind
+`PROTOCOL_URL_EQUIVALENT`, scoping and the fetch URL) this section replaces that
+wording. URL encoding **conformance** (§2) still follows RFC 3986/3987, and §4's
+no-op invariant stands.
+
+The key is not whatever the installed `rurl` defaults to. sitemapr pins the
+parse and fixes up the query where `rurl` releases differ. The rules below cover
+the scheme, host, port, path and query of the key, and they hold under CRAN
+`rurl` 3.1.0 (whose query handling the old-`rurl` tests emulate) and under the
+installed development `rurl` alike; userinfo, a stray `%` in the path and
+`rurl` 3.0.1 are not covered (see "Known gaps").
+Each rule names the code that guarantees it and the `tests/testthat/` test
+that pins it.
+
+1. **Identity follows the WHATWG URL standard.** `rurl_parse()` (`R/url.R`)
+   calls `rurl::safe_parse_urls()` with `url_standard = "whatwg"`. An encoded
+   slash is not a separator and an empty segment is kept, so `/a%2Fb` and
+   `/a//b` are each a different key from `/a/b`; a WHATWG IPv4 shorthand such as
+   `127.1` is read as `127.0.0.1`. Pinned by test-url.R "URL keys follow the
+   WHATWG standard whatever rurl's default is" and "keys keep the RFC 3986
+   equivalences and the WHATWG distinctions"; test-url.R
+   "PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants" checks that
+   `/a%2Fb` and `/a/b` raise no `PROTOCOL_URL_EQUIVALENT`.
+2. **Dot segments are resolved the WHATWG way.** `rurl_parse()` passes
+   `path_normalization = "dot_segments"`, and WHATWG also resolves an encoded
+   dot segment, so `/%2e%2e/x` keys as `/x`. Pinned by test-url.R "URL keys
+   follow the WHATWG standard whatever rurl's default is" and "parse_url_adapter
+   resolves dot-segments in the path".
+3. **RFC 3986 §6.2.2.1-2 triplet normalization applies on top.** WHATWG keeps
+   percent-triplets as written, so `url_normalize_triplets()` (`R/url.R`)
+   normalizes them after the parse. In the path it decodes unreserved octets
+   (ALPHA, DIGIT, `-`, `.`, `_`, `~`) and upper-cases the hex of the rest:
+   `/%41` ≡ `/A`, `/%7Eu` ≡ `/~u`, `/a%2fb` ≡ `/a%2Fb`. In the query
+   (`decode = FALSE`) it only upper-cases the hex of valid triplets:
+   `?q=%c3%bc` ≡ `?q=%C3%BC`, while `?q=%7E` and `?q=~` stay distinct. Pinned by
+   test-url.R "keys keep the RFC 3986 equivalences and the WHATWG distinctions"
+   and "PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants". It
+   matches every valid triplet, including one that directly follows a
+   malformed escape (`%%41`, `%4%31`); in the path that is a known gap (see
+   "Known gaps").
+4. **A scheme's default port is NA.** `url_drop_default_port()` (`R/url.R`)
+   reports `:80` for http, `:443` for https and `:21` for ftp as NA on the
+   `rurl` path (`rurl_parse()`) and the fast path (`url_fast_rows()`) alike, so
+   it is not part of the key; a non-default port (`:8443`, or `:443` on http)
+   is kept. Pinned by test-url.R
+   "a default port is NA on the fast path and the rurl path alike",
+   "build_loc_key collapses the scheme's default port to identity" and "a
+   mismatched default port (http:443) is not collapsed".
+5. **A malformed escape in the path or query keeps its case as written**
+   (WHATWG). In the query, `url_query_keep_malformed()` (`R/url.R`, called
+   from `rurl_parse()`) takes the case of the bytes after a malformed `%` from
+   the input, undoing `rurl` 3.1.0's upper-casing; WHATWG's tab and newline
+   stripping applies first. In a redirect target, `fetch_redirect_target()`
+   (`R/fetch.R`) applies the same rule through
+   `url_serialized_keep_malformed()` (`R/url.R`). In the path, `rurl` itself
+   leaves a malformed escape as written (seen under CRAN 3.1.0 and the
+   installed `rurl`, so `/a%zz` and `/a%ZZ` key apart), and rule 3 leaves the
+   malformed escape alone, except that it still decodes or upper-cases a valid
+   triplet that directly follows one (see "Known gaps"). So `?q=%zz` and
+   `?q=%ZZ` are different keys and never `PROTOCOL_URL_EQUIVALENT`. Either one
+   still raises `PROTOCOL_URL_INVALID_ESCAPE` (§2, unchanged:
+   `has_invalid_escape()` in `R/protocol-validate.R` reads the raw bytes).
+   Pinned by test-url.R "a malformed query escape keys the same under any
+   rurl", "a malformed query escape keys as written under installed rurl", "a
+   resolved URL keeps the malformed escapes of its source" and
+   "PROTOCOL_URL_EQUIVALENT ignores a malformed escape's case"; and by
+   test-fetch.R "a fetch keeps a malformed query escape as written". For the
+   finding, test-protocol-validate.R "invalid percent-escaping produces
+   PROTOCOL_URL_INVALID_ESCAPE" pins the path only (`/a%ZZb`, `/a%2`); that
+   `?q=%zz` and `?q=%ZZ` each raise it is `has_invalid_escape()` behavior seen
+   by probe under both `rurl`s, not pinned by a test.
+
+Rules 1 and 2, and rule 5's path clause, come from `rurl`'s parser under the
+pinned options; rule 3's code also runs on the path (see "Known gaps"). Rules 3
+and 4 and rule 5's query and redirect-target clauses are sitemapr's own code,
+so they do not move when `rurl` does.
+
+**Known gaps.** `build_loc_key()` (`R/url.R`) puts the userinfo user name in the
+key, but `rurl_parse()` runs neither `url_normalize_triplets()` nor
+`url_query_keep_malformed()` on it, so its escapes follow the installed `rurl`:
+`http://u%zz@example.com/` keys as `u%ZZ@` under CRAN `rurl` 3.1.0 and as
+`u%zz@` under the installed `rurl`, and `u%c3@` and `u%C3@` likewise differ
+under the latter only (SITE-turazwyj). The password is not part of the key:
+`http://u:p1@h/` and `http://u:p2@h/` share one.
+
+In the path, `url_normalize_triplets()` decodes a valid unreserved triplet
+that directly follows a malformed escape, and the decoded octet can join that
+escape into a new triplet. `/%%32%30` keys as `/%20`, the same key as `/%20`,
+so the two raise `PROTOCOL_URL_EQUIVALENT`; `/%%41%42` keys as `/%AB`; and
+`/%4%31` keys as `/%41`, which keys again as `/A`, so the key is not
+idempotent. Seen by probe under CRAN `rurl` 3.1.0 and the installed `rurl`;
+the code fix is SITE-ixxhtkis. The query (`decode = FALSE`) decodes nothing,
+so `?q=%%32%30` keys as written.
+
+`DESCRIPTION` allows `rurl (>= 3.0.1)`, but these rules were verified only
+under CRAN `rurl` 3.1.0 and the installed development `rurl`; `rurl` 3.0.1 is
+not verified. Its WHATWG host parse differs: since 3.1.0 a host whose UTS-46
+mapping yields a forbidden code point, such as a fullwidth `#` or `%` (U+FF03,
+U+FF05), fails the parse (RURL-crsrkcoh), so rule 1 can give a different key
+under 3.0.1.

@@ -27,6 +27,9 @@ service) stays out of scope.
 
 WHATWG URL behavior may guide parser edge cases where web reality diverges, but
 any conflict with the sitemap.org/RFC baseline is an explicit product decision.
+One such decision: `<loc>` identity follows the WHATWG URL standard, with
+RFC 3986 percent-triplet normalization on top (ADR-005 amendment); encoding
+conformance still follows RFC 3986/3987.
 
 Beyond this baseline and Google's extension semantics, **per-engine sitemap
 validation** (opt-in `sitemaps.org` / `google` / `bing` / `yandex` rulesets) is
@@ -79,7 +82,10 @@ Each slice corresponds to a tracer-bullet issue in the issue tracker.
 |---|---|
 | Parse URL into components | `rurl::safe_parse_urls()` |
 | IDNA host normalization | `rurl` (via `punycoder`) |
-| Path dot-segment / percent-encoding normalization | `rurl` |
+| WHATWG parse and dot-segment resolution (`url_standard = "whatwg"`, pinned) | `rurl` |
+| Malformed-escape case in the path (ADR-005 amendment; `sitemapr`'s triplet normalization still decodes a valid triplet that directly follows one, a known gap) | `rurl`, then `sitemapr` |
+| Percent-triplet normalization (path, query), default port, malformed-escape case in the query and redirect targets (ADR-005 amendment) | `sitemapr` |
+| Userinfo escapes in the key (not pinned; ADR-005 amendment, known gaps) | `rurl` (installed version) |
 | IP-host detection | `rurl` |
 | Public suffix / registered domain | `rurl` (via `pslr`) |
 | Sitemap entrypoint policy (bare domain → `https://`) | `sitemapr` |
