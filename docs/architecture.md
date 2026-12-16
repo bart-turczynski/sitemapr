@@ -83,7 +83,7 @@ Each slice corresponds to a tracer-bullet issue in the issue tracker.
 | Parse URL into components | `rurl::safe_parse_urls()` |
 | IDNA host normalization | `rurl` (via `punycoder`) |
 | WHATWG parse and dot-segment resolution (`url_standard = "whatwg"`, pinned) | `rurl` |
-| Malformed-escape case in the path (ADR-005 amendment) | `rurl` |
+| Malformed-escape case in the path (ADR-005 amendment; `sitemapr`'s triplet normalization still decodes a valid triplet that directly follows one, a known gap) | `rurl`, then `sitemapr` |
 | Percent-triplet normalization (path, query), default port, malformed-escape case in the query and redirect targets (ADR-005 amendment) | `sitemapr` |
 | Userinfo escapes in the key (not pinned; ADR-005 amendment, known gaps) | `rurl` (installed version) |
 | IP-host detection | `rurl` |
