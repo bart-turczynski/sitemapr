@@ -165,7 +165,8 @@ test_that("a 0x hex last label is not a fast-path DNS name", {
 })
 
 # SITE-xuhfmlvu: the fast path defers an out-of-range or over-long port to
-# rurl and reports rurl's own parse_status, so both paths agree on both.
+# rurl, so an invalid port is rurl's parse error on both paths. A URL the fast
+# path keeps reports "ok-fast", usable like rurl's ok and host warnings.
 test_that("an out-of-range port is a parse error on the fast path too", {
   urls <- c("http://a.com:65536/", "http://a.com:99999/")
   fast <- sitemapr_test_ns$parse_url_adapter(urls)
@@ -209,15 +210,19 @@ test_that("the fast and rurl paths agree on a port corpus", {
   )
   fast <- sitemapr_test_ns$parse_url_adapter(urls)
   slow <- sitemapr_test_ns$rurl_parse(urls)
-  for (col in c("host", "port", "parse_status")) {
+  for (col in c("host", "port")) {
     expect_identical(fast[[col]], slow[[col]], info = col)
   }
+  expect_identical(
+    sitemapr_test_ns$url_parse_usable(fast$parse_status),
+    sitemapr_test_ns$url_parse_usable(slow$parse_status)
+  )
   # A zero-padded valid port parses (WHATWG); it is not an error.
-  expect_identical(fast$parse_status[[6L]], "ok")
+  expect_identical(fast$parse_status[[6L]], "ok-fast")
   expect_identical(fast$port[[1L]], 65535L)
 })
 
-test_that("the fast path reports rurl's parse_status for each host", {
+test_that("the fast path reports ok-fast, usable like rurl, per host", {
   hosts <- c(
     "localhost",
     "example.test",
@@ -232,13 +237,16 @@ test_that("the fast path reports rurl's parse_status for each host", {
   fc <- sitemapr_test_ns$url_fast_components_vec(urls)
   expect_true(all(fc$resolved))
   fast <- sitemapr_test_ns$parse_url_adapter(urls)
+  expect_identical(fast$parse_status, rep("ok-fast", length(urls)))
+  slow <- sitemapr_test_ns$rurl_parse(urls)
+  # rurl classifies these hosts (ok, no-tld, invalid-tld, public suffix);
+  # every class is usable, so both paths accept the same hosts.
+  expect_true(all(sitemapr_test_ns$url_parse_usable(slow$parse_status)))
   expect_identical(
-    fast$parse_status,
-    sitemapr_test_ns$rurl_parse(urls)$parse_status
+    sitemapr_test_ns$url_parse_usable(fast$parse_status),
+    sitemapr_test_ns$url_parse_usable(slow$parse_status)
   )
-  expect_identical(fast$parse_status[[1L]], "warning-no-tld")
-  expect_identical(fast$parse_status[[2L]], "warning-invalid-tld")
-  expect_identical(fast$parse_status[[8L]], "warning-public-suffix")
+  expect_identical(fast$host, slow$host)
 })
 
 test_that("url_parse_usable accepts ok* and the host warnings only", {
@@ -246,6 +254,7 @@ test_that("url_parse_usable accepts ok* and the host warnings only", {
     "ok",
     "ok-ftp",
     "ok-scheme-relative",
+    "ok-fast",
     "warning-no-tld",
     "warning-invalid-tld",
     "warning-public-suffix",
@@ -255,9 +264,24 @@ test_that("url_parse_usable accepts ok* and the host warnings only", {
   )
   expect_identical(
     sitemapr_test_ns$url_parse_usable(status),
-    c(rep(TRUE, 6L), FALSE, FALSE, FALSE)
+    c(rep(TRUE, 7L), FALSE, FALSE, FALSE)
   )
 })
+
+# parse_status the adapter must report: "ok-fast" on the rows its fast path
+# keeps, rurl's own value on the rows it defers. A kept row's rurl status
+# must be usable too, so the fast path never accepts what rurl rejects.
+expect_fast_status <- function(urls, fast, slow) {
+  kept <- !sitemapr_test_ns$url_needs_rurl(urls)
+  kept[kept] <- sitemapr_test_ns$url_fast_components_vec(urls[kept])$resolved
+  expect_true(any(kept))
+  expect_false(all(kept))
+  expect_identical(
+    as.character(fast$parse_status),
+    ifelse(kept, "ok-fast", as.character(slow$parse_status))
+  )
+  expect_true(all(sitemapr_test_ns$url_parse_usable(slow$parse_status[kept])))
+}
 
 test_that("parse_url_adapter fast path matches rurl on read columns", {
   read_cols <- c(
@@ -268,8 +292,7 @@ test_that("parse_url_adapter fast path matches rurl on read columns", {
     "path",
     "query",
     "user",
-    "is_ip_host",
-    "parse_status"
+    "is_ip_host"
   )
   corpus <- c(
     # fast-eligible
@@ -310,6 +333,7 @@ test_that("parse_url_adapter fast path matches rurl on read columns", {
       info = col
     )
   }
+  expect_fast_status(corpus, fast, slow)
 })
 
 test_that("parse_url_adapter fast path is differentially equivalent to rurl", {
@@ -323,8 +347,7 @@ test_that("parse_url_adapter fast path is differentially equivalent to rurl", {
     "path",
     "query",
     "user",
-    "is_ip_host",
-    "parse_status"
+    "is_ip_host"
   )
   scheme <- c("https", "http", "HTTP", "ftp", "")
   host <- c(
@@ -388,6 +411,7 @@ test_that("parse_url_adapter fast path is differentially equivalent to rurl", {
       info = col
     )
   }
+  expect_fast_status(urls, fast, slow)
 })
 
 test_that("url_needs_rurl flags exactly the non-no-op URLs", {

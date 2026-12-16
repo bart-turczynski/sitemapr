@@ -20,13 +20,16 @@
 #' byte-for-byte unchanged, so `rurl` is invoked only for the URLs where it can
 #' actually change the answer (`url_needs_rurl()`); the rest are resolved from a
 #' cheap `curl` component split. The fast path is taken **only where `rurl` is a
-#' proven no-op**, so the merged result is identical to running `rurl` on every
-#' URL — see the equivalence test in `tests/testthat/test-url.R`.
+#' proven no-op**, so the merged components are identical to running `rurl` on
+#' every URL — see the equivalence test in `tests/testthat/test-url.R`. Only
+#' `parse_status` differs: a fast row reports `"ok-fast"` (a simple ASCII host,
+#' usable, its TLD and Public Suffix List class not evaluated), where `rurl`
+#' would say `ok` or a host warning. Test it with `url_parse_usable()`.
 #'
 #' @param urls Character vector of URL strings.
 #' @return A data.frame with one row per input URL, including at least
 #'   `original_url`, `scheme`, `host`, `port`, `path`, `query`, `fragment`,
-#'   `user`, `is_ip_host`, and `parse_status`.
+#'   `user`, `is_ip_host`, and `parse_status` (rurl's, or `"ok-fast"`).
 #' @keywords internal
 #' @noRd
 parse_url_adapter <- function(urls) {
@@ -423,25 +426,18 @@ url_fast_components_vec <- function(u) {
   )
 }
 
-# rurl's parse_status for fast rows, from their hosts. A fast row is http(s),
-# ASCII, with no userinfo, no `%`, a DNS-name host, an in-range port and a
-# no-op path and query, so its status turns only on the host's Public Suffix
-# List verdict (`ok`, `warning-no-tld`, `warning-invalid-tld`,
-# `warning-public-suffix`). rurl is asked once per distinct host, so a
-# one-host sitemap costs one parse, and the PSL stays rurl's alone.
-url_fast_status <- function(host) {
-  hosts <- unique(host)
-  status <- rurl_parse(paste0("http://", hosts, "/"))$parse_status
-  status[match(host, hosts)]
-}
-
 # Assemble the fast rows onto sitemapr's canonical column set
 # (`url_adapter_cols`) from the resolved-component frame
 # (`url_fast_components_vec()`, `resolved` rows only). The host is a confirmed
-# DNS name so is_ip_host is FALSE; parse_status is rurl's, from
-# `url_fast_status()`. The read columns (scheme, host, port, path, query,
-# user, is_ip_host, parse_status) are byte-identical to rurl by the no-op
-# invariant.
+# DNS name so is_ip_host is FALSE. The components (scheme, host, port, path,
+# query, user, is_ip_host) are byte-identical to rurl by the no-op invariant.
+#
+# parse_status is `"ok-fast"`, a sitemapr value and not a rurl verdict: a
+# simple ASCII host parsed by the fast path, usable, with its TLD and Public
+# Suffix List class not evaluated. rurl would say `ok` or one of the host
+# warnings (`warning-no-tld`, `warning-invalid-tld`, `warning-public-suffix`)
+# for it, all usable, so `url_parse_usable()` treats both paths alike.
+# Asking rurl per host would cost a full parse per distinct host.
 url_fast_rows <- function(urls, fc) {
   data.frame(
     original_url = as.character(urls),
@@ -453,13 +449,14 @@ url_fast_rows <- function(urls, fc) {
     fragment = fc$fragment,
     user = NA_character_,
     is_ip_host = FALSE,
-    parse_status = url_fast_status(fc$host),
+    parse_status = "ok-fast",
     stringsAsFactors = FALSE
   )[, url_adapter_cols, drop = FALSE]
 }
 
-# rurl statuses whose row still has a usable scheme and host: every `ok*`
-# (`ok`, `ok-ftp`, `ok-scheme-relative`) and the three host warnings, which
+# Statuses whose row still has a usable scheme and host: every `ok*` (rurl's
+# `ok`, `ok-ftp`, `ok-scheme-relative` and the fast path's `ok-fast`) and
+# rurl's three host warnings, which
 # flag a host with no or an unknown TLD or one that is itself a public
 # suffix (`localhost`, `example.test`, `co.uk`). Those hosts are real fetch
 # targets and parse, so a caller that needs a parsed URL accepts them; it
