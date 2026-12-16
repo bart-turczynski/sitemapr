@@ -11,7 +11,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * XML parsing is XXE-safe: external entities are never expanded.
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
-* Batched reads and audits file a source that fails to parse (not well-formed XML, an unsupported root element) as a classification problem, and an empty archive as a decompression problem.
+* Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 
 ## Validation
 
