@@ -26,7 +26,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A missing or unreadable local file given as the only source aborts with a classed `sitemapr_local_read_error` naming the path; with several sources it is a `FETCH_FAILED` finding.
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
-* An index child with an empty or blank `<loc>` is reported as a missing one, not an error; its problem names the index, and a nested index reports `SCHEMA_INVALID`.
+* An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 
 ## Page and robots checking (Layer E)
 

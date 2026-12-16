@@ -176,7 +176,8 @@ these rules derive the mode-specific value:
 
 `SCHEMA_INVALID` is emitted with `subject_type = "field"` for a located element
 failure and `"document"` for a document-generic failure; the CSV records
-`"field"` as its base.
+`"field"` as its base. A nested index entry with a blank or missing `<loc>`
+takes the subject type its own XSD check gives (see Schema codes).
 
 ---
 
@@ -217,7 +218,12 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 `read_sitemaps()` records the failed source in the `problems` attribute.
 
 ### Schema codes (`SCHEMA_*`)
-- `SCHEMA_INVALID` — document fails XSD validation (Layer C)
+- `SCHEMA_INVALID` — document fails XSD validation (Layer C). The XSD check
+  runs on the submitted document only, never on a nested index reached through
+  it, with one exception: a nested index entry whose `<loc>` is blank or
+  missing is reported exactly as that index's own XSD check reports the entry
+  when the index is submitted (same `subject_ref`, message and evidence), so
+  submitting both gives one finding.
 - `SCHEMA_UNKNOWN_NAMESPACE` — namespace not recognized and not imported into
   the runtime-generated profile
 
