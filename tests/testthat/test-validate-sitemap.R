@@ -1274,17 +1274,61 @@ test_that("a well-formed sitemap gets no UNSUPPORTED_FORMAT", {
   expect_false("UNSUPPORTED_FORMAT" %in% out$code)
 })
 
-test_that("a .tar.gz with a not-well-formed member is UNSUPPORTED_FORMAT", {
-  dir <- withr::local_tempdir()
-  writeLines("<urlset><oops", file.path(dir, "bad.xml"))
-  writeLines(nwf_urlset, file.path(dir, "good.xml"))
-  archive <- withr::local_tempfile(fileext = ".tar.gz")
+# A .tar.gz holding a not-well-formed member beside a good one. The good member
+# has a relative loc, so a finding of its own (PROTOCOL_URL_NOT_ABSOLUTE) shows
+# that it was still validated.
+nwf_archive <- function(bad = "bad.xml") {
+  dir <- withr::local_tempdir(.local_envir = parent.frame())
+  writeLines("<urlset><oops", file.path(dir, bad))
+  writeLines(
+    paste0(
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "<url><loc>https://example.com/</loc></url>",
+      "<url><loc>/relative</loc></url></urlset>"
+    ),
+    file.path(dir, "good.xml")
+  )
+  archive <- withr::local_tempfile(
+    fileext = ".tar.gz",
+    .local_envir = parent.frame()
+  )
   withr::with_dir(
     dir,
-    utils::tar(archive, c("bad.xml", "good.xml"), compression = "gzip")
+    utils::tar(archive, c(bad, "good.xml"), compression = "gzip")
   )
-  # The whole archive fails for now; per-member reporting is SITE-losarcuj.
-  expect_unsupported_format(validate_sitemap(archive), archive)
-  expect_unsupported_format(validate_sitemaps(c(archive, archive)), archive)
-  expect_unsupported_format(audit_findings(audit_sitemap(archive)), archive)
+  archive
+}
+
+expect_member_unsupported_format <- function(out, archive, bad = "bad.xml") {
+  expect_unsupported_format(out, paste0(archive, "#archive-member:", bad))
+  expect_false(any(out$subject_ref == archive))
+  member_rows <- grepl(bad, out$subject_ref, fixed = TRUE)
+  expect_false(any(out$code == "DECOMPRESS_NOT_SITEMAP" & member_rows))
+  expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% out$code)
+}
+
+test_that("a .tar.gz member that is not well-formed is UNSUPPORTED_FORMAT", {
+  archive <- nwf_archive()
+  expect_member_unsupported_format(validate_sitemap(archive), archive)
+})
+
+test_that("batched validation reports the member alone, beside a good source", {
+  archive <- nwf_archive()
+  good <- nwf_file(nwf_urlset)
+  both <- validate_sitemaps(c(archive, good))
+  expect_member_unsupported_format(both, archive)
+  expect_false(any(both$severity == "fatal"))
+})
+
+test_that("audit_sitemap() reports the member and keeps the good rows", {
+  archive <- nwf_archive()
+  a <- audit_sitemap(archive)
+  expect_member_unsupported_format(audit_findings(a), archive)
+  expect_setequal(audit_urls(a)$loc, c("https://example.com/", "/relative"))
+})
+
+test_that("a member name with a space or non-ASCII keeps one ref", {
+  bad <- "bäd file.xml"
+  archive <- nwf_archive(bad)
+  expect_member_unsupported_format(validate_sitemap(archive), archive, bad)
 })

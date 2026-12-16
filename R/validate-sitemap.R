@@ -235,7 +235,10 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   }
 
   res <- result$ok
-  parts <- list(decompression_findings_from_problems(res$problems))
+  parts <- list(
+    decompression_findings_from_problems(res$problems),
+    archive_member_format_findings(res$problems)
+  )
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -256,6 +259,43 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     )
   }
   parts
+}
+
+# UNSUPPORTED_FORMAT for each archive member that is not well-formed XML
+# (SITE-losarcuj): on the member alone, as an index child gets it, so the other
+# members are still validated. The problem's `<base>#archive-member:<path>` ref
+# is reused verbatim, as DECOMPRESS_NOT_SITEMAP does, and the parser's
+# diagnostic is the excerpt. Returns a (possibly empty) findings tibble.
+archive_member_format_findings <- function(problems) {
+  if (is.null(problems) || nrow(problems) == 0L) {
+    return(empty_classification_findings())
+  }
+  hit <- vapply(
+    seq_len(nrow(problems)),
+    function(i) {
+      index_child_not_well_formed(problems$category[i], problems$message[i])
+    },
+    logical(1L)
+  )
+  if (!any(hit)) {
+    return(empty_classification_findings())
+  }
+  rows <- lapply(which(hit), function(i) {
+    msg <- problems$message[i]
+    detail <- sub(
+      "^.*?could not be parsed as XML: (.*); skipped\\.$",
+      "\\1",
+      msg,
+      perl = TRUE
+    )
+    classification_source_finding(
+      "UNSUPPORTED_FORMAT",
+      problems$subject_ref[i],
+      msg,
+      excerpt = detail
+    )
+  })
+  do.call(rbind, rows)
 }
 
 # Map one `expand_index()` problem row to its stable INDEX_* finding code from
@@ -1024,9 +1064,7 @@ validate_sitemap_source <- function(
       conditionMessage(src$cnd)
     ))
   } else if (identical(src$kind, "archive")) {
-    # A member that is not well-formed XML fails the whole archive for now:
-    # reporting it on the member alone is SITE-losarcuj.
-    xml_parts_or_format_finding(validate_archive_parts(src, ruleset), src$base)
+    validate_archive_parts(src, ruleset)
   } else if (identical(src$format, "html")) {
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {

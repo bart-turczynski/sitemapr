@@ -315,13 +315,41 @@ archive_unsafe_problem <- function(member_ref, name) {
   )
 }
 
+# A member that sniffs as a sitemap but is not well-formed XML (SITE-losarcuj):
+# skipped on its own so the other members still parse. The wording carries the
+# "could not be parsed as XML: " marker that `index_child_not_well_formed()`
+# matches, and the severity is `warning` so that
+# `decompression_findings_from_problems()` does not also report it as
+# DECOMPRESS_NOT_SITEMAP; `validate_archive_parts()` maps it to
+# UNSUPPORTED_FORMAT on the member.
+archive_not_xml_problem <- function(member_ref, name, cnd) {
+  parse_problems(
+    severity = "warning",
+    category = "classification",
+    subject_ref = member_ref,
+    message = sprintf(
+      "Member %s could not be parsed as XML: %s; skipped.",
+      name,
+      xml_parse_detail(cnd)
+    )
+  )
+}
+
 archive_member_result <- function(entry, source_ref, limits) {
   member_ref <- sprintf("%s#archive-member:%s", source_ref, entry$name)
   if (tar_is_unsafe_name(entry$name)) {
     return(list(problem = archive_unsafe_problem(member_ref, entry$name)))
   }
 
-  member <- archive_parse_member(entry$content, entry$name, member_ref, limits)
+  member <- tryCatch(
+    archive_parse_member(entry$content, entry$name, member_ref, limits),
+    sitemapr_xml_parse_error = function(cnd) {
+      list(problem = archive_not_xml_problem(member_ref, entry$name, cnd))
+    }
+  )
+  if (!is.null(member$problem)) {
+    return(member)
+  }
   if (is.null(member$rows)) {
     return(list(
       problem = parse_problems(
