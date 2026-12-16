@@ -105,8 +105,14 @@ One check is not a cheap gate but a `host_gates` entry in `.fleet-ci.yml`:
 the cheap gates run on an export with no history, so the full tier runs it on
 the host, in a worktree of the pushed commit, with `FLEET_GATE_BASE` set to
 the merge base. It refuses a registry edit that leaves
-`findings_registry_revision()` at or below main's, and skips with a notice
-when the base is empty.
+`findings_registry_revision()` at or below main's, and any revision below
+main's or dated after tomorrow. It skips with a notice when given no base:
+`gate auto` and the pre-push hook pass the merge base with the local
+`origin/main`, `gate full` passes one only with `--base`. The check is only as
+fresh as that `origin/main`: two branches cut from one main that both bump to
+`.2` each pass on their own push, since each is compared with the main it was
+cut from. Fetch before gating the merge into `main`: the second merge's base is
+then the main that holds the first `.2`, and it fails until it takes `.3`.
 
 `linewidth` (`tools/check-line-width.R`) compares `air.toml`'s `line-width`
 against the width `.lintr` passes to `line_length_linter()`. Both files claim
