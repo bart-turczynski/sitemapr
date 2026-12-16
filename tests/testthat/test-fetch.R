@@ -285,6 +285,71 @@ test_that("a Location fragment is not part of the final URL", {
   )
 })
 
+# SITE-ufnqdmck: CRAN rurl 3.0.1 and 3.1.0 upper-case the two bytes after
+# every `%` of a query, malformed escape or not, in a scan that consumes three
+# bytes per `%`; rurl main keeps `%zz`. Emulate that scan over the installed
+# rurl's parsed and resolved queries (test-url.R tests the emulation).
+old_rurl_query_scan <- function(x) {
+  m <- regexpr("\\?[^#]*", x, perl = TRUE, useBytes = TRUE)
+  q <- regmatches(x, m)
+  g <- gregexpr("%..", q, perl = TRUE, useBytes = TRUE)
+  regmatches(q, g) <- lapply(regmatches(q, g), ascii_upper)
+  regmatches(x, m) <- q
+  x
+}
+
+local_old_rurl_fetch <- function(env = parent.frame()) {
+  parse <- rurl::safe_parse_urls
+  resolve <- rurl::resolve_url
+  testthat::local_mocked_bindings(
+    safe_parse_urls = function(url, ...) {
+      p <- parse(url, ...)
+      has <- !is.na(p$query)
+      p$query[has] <- sub(
+        "^\\?",
+        "",
+        old_rurl_query_scan(paste0("?", p$query[has]))
+      )
+      p
+    },
+    resolve_url = function(...) old_rurl_query_scan(resolve(...)),
+    .package = "rurl",
+    .env = env
+  )
+}
+
+test_that("a fetch keeps a malformed query escape as written", {
+  local_old_rurl_fetch()
+  key <- function(u) build_loc_key(parse_url_adapter(u))
+  httr2::local_mocked_responses(list(mock_ok()))
+  meta <- fetch_source("https://example.com/s.xml?q=%zz")
+  expect_identical(meta$final_url, "https://example.com/s.xml?q=%zz")
+
+  httr2::local_mocked_responses(list(
+    mock_redirect("https://example.com/s.xml?q=%zz", "/s.xml?q=%zz#x"),
+    mock_ok()
+  ))
+  meta <- fetch_source("https://example.com/s.xml?q=%zz")
+  expect_identical(meta$final_url, "https://example.com/s.xml?q=%zz")
+  expect_identical(
+    key(meta$final_url),
+    key("https://example.com/s.xml?q=%zz")
+  )
+  art <- list(
+    requested_url = "https://example.com/s.xml?q=%zz",
+    final_url = meta$final_url
+  )
+  expect_false(page_is_redirect(art))
+
+  # A Location with no query of its own keeps the requested URL's.
+  httr2::local_mocked_responses(list(
+    mock_redirect("https://example.com/s.xml?q=%zz", "#x"),
+    mock_ok()
+  ))
+  meta <- fetch_source("https://example.com/s.xml?q=%zz")
+  expect_identical(meta$final_url, "https://example.com/s.xml?q=%zz")
+})
+
 test_that("a non-policy object is refused at the chain entry", {
   expect_error(
     fetch_source("https://example.com/sitemap.xml", policy = list()),
