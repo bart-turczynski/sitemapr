@@ -41,6 +41,7 @@ PROTOCOL_NEWS_FIELD_INVALID,error,protocol,entry,FALSE,active,,PROTOCOL_NEWS_FIE
 PROTOCOL_NEWS_COUNT_EXCEEDED,error,protocol,document,FALSE,active,,PROTOCOL_NEWS_COUNT_EXCEEDED,baseline
 PROTOCOL_URL_NOT_ABSOLUTE,error,protocol,entry,FALSE,active,,PROTOCOL_URL_NOT_ABSOLUTE,baseline
 PROTOCOL_URL_NO_HOST,error,protocol,entry,FALSE,active,,PROTOCOL_URL_NO_HOST,baseline
+PROTOCOL_URL_BAD_PORT,error,protocol,entry,FALSE,active,,,baseline
 PROTOCOL_URL_TOO_LONG,warning,protocol,entry,FALSE,active,,PROTOCOL_URL_TOO_LONG,baseline
 PROTOCOL_URL_INVALID_ESCAPE,error,protocol,entry,FALSE,active,,PROTOCOL_URL_INVALID_ESCAPE,baseline
 PROTOCOL_URL_NOT_ESCAPED,warning,protocol,entry,FALSE,active,,PROTOCOL_URL_NOT_ESCAPED,baseline

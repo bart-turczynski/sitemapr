@@ -76,7 +76,7 @@ page_inspection_dedup <- function(locs, origins = NULL) {
   keys <- build_loc_key(parsed)
   eligible <- !is.na(locs) &
     nzchar(locs) &
-    status == "ok" &
+    url_parse_usable(status) &
     scheme %in% c("http", "https")
 
   entries <- list()

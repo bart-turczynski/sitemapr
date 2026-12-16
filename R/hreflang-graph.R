@@ -42,7 +42,7 @@ hreflang_graph_key <- function(urls) {
   }
   parsed <- parse_url_adapter(urls[keep])
   canon <- build_loc_key(parsed)
-  absolute <- parsed$parse_status == "ok" &
+  absolute <- url_parse_usable(parsed$parse_status) &
     !is.na(parsed$scheme) &
     nzchar(parsed$scheme) &
     !is.na(parsed$host) &

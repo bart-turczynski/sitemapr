@@ -202,6 +202,15 @@ test_that("it consumes real parser output (alternates list-column shape)", {
   expect_setequal(g$nodes$url_key, c("https://a.com/en", "https://a.com/de"))
 })
 
+test_that("a URL on a host rurl warns about is keyed canonically", {
+  # SITE-xuhfmlvu: warning-invalid-tld is a usable parse, so `%41` is decoded
+  # in the key rather than kept as the raw-bytes fallback.
+  expect_identical(
+    hreflang_graph_key(c("https://example.test/a%41", "https://localhost/b")),
+    c("https://example.test/aA", "https://localhost/b")
+  )
+})
+
 test_that("no usable URL yields all-NA keys without parsing", {
   expect_identical(hreflang_graph_key(c(NA, "  ")), c(NA_character_, NA))
 })

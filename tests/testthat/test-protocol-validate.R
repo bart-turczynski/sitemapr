@@ -82,13 +82,63 @@ port_locs <- c(
   "https://:80/"
 )
 
-test_that("a <loc> with a bad port is reported as today", {
+test_that("a <loc> with a bad port is PROTOCOL_URL_BAD_PORT, not NO_HOST", {
   got <- lapply(port_locs, codes_for)
-  expect_identical(got[[1L]], character(0))
-  expect_identical(got[[2L]], character(0))
+  expect_identical(got[[1L]], "PROTOCOL_URL_BAD_PORT")
+  expect_identical(got[[2L]], "PROTOCOL_URL_BAD_PORT")
   expect_identical(got[[3L]], character(0))
-  expect_identical(got[[4L]], "PROTOCOL_URL_NO_HOST")
+  expect_identical(got[[4L]], "PROTOCOL_URL_BAD_PORT")
   expect_identical(got[[5L]], "PROTOCOL_URL_NO_HOST")
+  expect_identical(codes_for("https:///"), "PROTOCOL_URL_NO_HOST")
+})
+
+test_that("PROTOCOL_URL_BAD_PORT is a terminal entry error", {
+  out <- validate_protocol(
+    rows_for(c("https://example.com/a", "https://example.com:99999/b#f")),
+    sitemap_url = sm_url
+  )
+  expect_identical(out$code, "PROTOCOL_URL_BAD_PORT")
+  expect_identical(out$severity, "error")
+  expect_identical(out$subject_type, "entry")
+})
+
+test_that("BAD_PORT covers userinfo, IPv6 and non-ASCII hosts", {
+  for (l in c(
+    "http://u@example.com:99999/",
+    "http://[::1]:99999/",
+    "http://bücher.de:99999/",
+    "http://example.com:99999\\x"
+  )) {
+    expect_identical(codes_for(l), "PROTOCOL_URL_BAD_PORT", info = l)
+  }
+})
+
+test_that("an empty port is no finding and never BAD_PORT", {
+  expect_identical(codes_for("https://example.com:/"), character(0))
+  # The host itself is bad: without the port it still has none.
+  expect_identical(
+    codes_for("https://ex ample.com:80/"),
+    "PROTOCOL_URL_NO_HOST"
+  )
+  bad <- loc_bad_port(
+    c("https://example.com:/", "https://:80/", "not a url", NA),
+    rep(TRUE, 4L)
+  )
+  expect_identical(bad, rep(FALSE, 4L))
+})
+
+test_that("an index child <loc> with a bad port is PROTOCOL_URL_BAD_PORT", {
+  out <- validate_index_locs(
+    tibble::tibble(
+      loc = c("https://example.com:99999/a.xml", "https://:80/b.xml"),
+      lastmod = c(NA_character_, NA_character_)
+    ),
+    base
+  )
+  expect_identical(
+    out$code,
+    c("PROTOCOL_URL_BAD_PORT", "PROTOCOL_URL_NO_HOST")
+  )
 })
 
 test_that("a loc of 2048+ chars produces PROTOCOL_URL_TOO_LONG (warning)", {
@@ -1695,13 +1745,19 @@ test_that("an absolute line with no host is PROTOCOL_URL_NO_HOST", {
   expect_identical(txt_codes("http://"), "PROTOCOL_URL_NO_HOST")
 })
 
-test_that("a text line with a bad port is reported as today", {
+test_that("a text line with a bad port is PROTOCOL_URL_BAD_PORT", {
   got <- lapply(port_locs, txt_codes)
-  expect_identical(got[[1L]], character(0))
-  expect_identical(got[[2L]], character(0))
+  expect_identical(got[[1L]], "PROTOCOL_URL_BAD_PORT")
+  expect_identical(got[[2L]], "PROTOCOL_URL_BAD_PORT")
   expect_identical(got[[3L]], character(0))
-  expect_identical(got[[4L]], "PROTOCOL_URL_NO_HOST")
+  expect_identical(got[[4L]], "PROTOCOL_URL_BAD_PORT")
   expect_identical(got[[5L]], "PROTOCOL_URL_NO_HOST")
+  out <- validate_text_protocol(
+    "https://example.com/a\nhttps://example.com:99999/b",
+    base
+  )
+  expect_identical(out$severity, "error")
+  expect_identical(out$subject_ref, paste0(base, "#line:2"))
 })
 
 test_that("a >2048-char URL is PROTOCOL_TEXT_URL_TOO_LONG (warning)", {

@@ -257,6 +257,11 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
 - `PROTOCOL_URL_NO_HOST` — `loc` has no host component
+- `PROTOCOL_URL_BAD_PORT` — `loc` has a host but an invalid port: above
+  65535 (`:99999`) or not a number (`:80x`). Terminal like
+  `PROTOCOL_URL_NO_HOST`, in XML and text sitemaps alike; `https://:80/`
+  stays `PROTOCOL_URL_NO_HOST`, and a zero-padded valid port (`:00080`) is
+  no finding
 - `PROTOCOL_URL_TOO_LONG` — `loc` exceeds 2 048 characters (XML; the
   text-sitemap variant is `PROTOCOL_TEXT_URL_TOO_LONG`)
 - `PROTOCOL_URL_DECODED_TOO_LONG` — **per-engine ruleset code**
@@ -699,7 +704,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-15` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-16` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-07-16` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
@@ -838,9 +843,9 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 94 rows:
+Two values occur in the registry today, across 95 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**79 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today (**80 codes**). Some fire
   only under an opt-in: the three `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one

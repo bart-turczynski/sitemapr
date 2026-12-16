@@ -283,7 +283,11 @@ normalize_one <- function(raw, as, provenance) {
 
   parsed <- parse_url_adapter(to_parse)
 
-  if (!identical(parsed$parse_status[[1L]], "ok")) {
+  # A usable parse includes `ok-ftp` and a host warning (`localhost`), so the
+  # input must also be http(s), as only a plain "ok" was before.
+  scheme <- ascii_lower(as.character(parsed$scheme[[1L]]))
+  usable <- url_parse_usable(parsed$parse_status[[1L]])
+  if (!usable || !scheme %in% c("http", "https")) {
     rlang::abort(
       sprintf("Could not parse input as a URL: %s", raw),
       class = "sitemapr_input_parse_error",

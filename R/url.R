@@ -291,11 +291,15 @@ url_host_is_dns_name <- function(host) {
   ok & grepl("[A-Za-z]", last) & !grepl("^0[xX][0-9a-fA-F]*$", last)
 }
 
+# A port is resolved here only when it has 1 to 5 digits and is at most 65535
+# (WHATWG's u16 range, the one `rurl_parse()` pins). A longer digit string
+# (`:00000000080`) or a larger value defers to rurl, which decides whether it
+# is valid; it is never passed to `as.integer()`, which would warn and give NA.
 url_fast_authority <- function(auth) {
   host <- auth
   port <- rep(NA_integer_, length(auth))
   has_colon <- grepl(":", auth, fixed = TRUE)
-  pm <- regmatches(auth, regexec("^([^:]+):([0-9]+)$", auth))
+  pm <- regmatches(auth, regexec("^([^:]+):([0-9]{1,5})$", auth))
   colon_ok <- lengths(pm) == 3L
   ci <- which(has_colon & colon_ok)
   if (length(ci)) {
@@ -303,10 +307,11 @@ url_fast_authority <- function(auth) {
     host[ci] <- cmat[, 2L]
     port[ci] <- as.integer(cmat[, 3L])
   }
+  in_range <- is.na(port) | port <= 65535L
   list(
     host = host,
     port = port,
-    colon_ok = !has_colon | colon_ok
+    colon_ok = !has_colon | (colon_ok & in_range)
   )
 }
 
@@ -418,12 +423,25 @@ url_fast_components_vec <- function(u) {
   )
 }
 
+# rurl's parse_status for fast rows, from their hosts. A fast row is http(s),
+# ASCII, with no userinfo, no `%`, a DNS-name host, an in-range port and a
+# no-op path and query, so its status turns only on the host's Public Suffix
+# List verdict (`ok`, `warning-no-tld`, `warning-invalid-tld`,
+# `warning-public-suffix`). rurl is asked once per distinct host, so a
+# one-host sitemap costs one parse, and the PSL stays rurl's alone.
+url_fast_status <- function(host) {
+  hosts <- unique(host)
+  status <- rurl_parse(paste0("http://", hosts, "/"))$parse_status
+  status[match(host, hosts)]
+}
+
 # Assemble the fast rows onto sitemapr's canonical column set
 # (`url_adapter_cols`) from the resolved-component frame
 # (`url_fast_components_vec()`, `resolved` rows only). The host is a confirmed
-# DNS name so is_ip_host is FALSE; parse_status is "ok". The read columns
-# (scheme, host, port, path, query, user, is_ip_host) are
-# byte-identical to rurl by the no-op invariant.
+# DNS name so is_ip_host is FALSE; parse_status is rurl's, from
+# `url_fast_status()`. The read columns (scheme, host, port, path, query,
+# user, is_ip_host, parse_status) are byte-identical to rurl by the no-op
+# invariant.
 url_fast_rows <- function(urls, fc) {
   data.frame(
     original_url = as.character(urls),
@@ -435,9 +453,24 @@ url_fast_rows <- function(urls, fc) {
     fragment = fc$fragment,
     user = NA_character_,
     is_ip_host = FALSE,
-    parse_status = "ok",
+    parse_status = url_fast_status(fc$host),
     stringsAsFactors = FALSE
   )[, url_adapter_cols, drop = FALSE]
+}
+
+# rurl statuses whose row still has a usable scheme and host: every `ok*`
+# (`ok`, `ok-ftp`, `ok-scheme-relative`) and the three host warnings, which
+# flag a host with no or an unknown TLD or one that is itself a public
+# suffix (`localhost`, `example.test`, `co.uk`). Those hosts are real fetch
+# targets and parse, so a caller that needs a parsed URL accepts them; it
+# still checks the scheme it needs. `error`, `warning-userinfo` and NA are
+# not usable. Vectorized over a character vector of statuses.
+url_parse_usable <- function(status) {
+  status <- as.character(status)
+  !is.na(status) &
+    (startsWith(status, "ok") |
+      status %in%
+        c("warning-no-tld", "warning-invalid-tld", "warning-public-suffix"))
 }
 
 #' Assemble sitemapr's canonical sitemap URL (fetch target and identity key)

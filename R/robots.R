@@ -29,7 +29,7 @@ robots_is_http_url <- function(url) {
   }
   parsed <- tryCatch(parse_url_adapter(url), error = function(e) NULL)
   !is.null(parsed) &&
-    identical(parsed$parse_status[[1L]], "ok") &&
+    url_parse_usable(parsed$parse_status[[1L]]) &&
     !is.na(parsed$host[[1L]]) &&
     nzchar(parsed$host[[1L]])
 }

@@ -164,20 +164,98 @@ test_that("a 0x hex last label is not a fast-path DNS name", {
   )
 })
 
-# SITE-xuhfmlvu: today the fast path keeps any port of digits and calls every
-# row "ok", whatever rurl would say.
-test_that("the fast path keeps an out-of-range port as ok", {
-  fast <- sitemapr_test_ns$parse_url_adapter(
-    c("http://a.com:65536/", "http://a.com:99999/")
-  )
-  expect_identical(fast$port, c(65536L, 99999L))
-  expect_identical(fast$parse_status, c("ok", "ok"))
+# SITE-xuhfmlvu: the fast path defers an out-of-range or over-long port to
+# rurl and reports rurl's own parse_status, so both paths agree on both.
+test_that("an out-of-range port is a parse error on the fast path too", {
+  urls <- c("http://a.com:65536/", "http://a.com:99999/")
+  fast <- sitemapr_test_ns$parse_url_adapter(urls)
+  expect_identical(fast$parse_status, c("error", "error"))
+  slow <- sitemapr_test_ns$rurl_parse(urls)
+  expect_identical(fast$parse_status, slow$parse_status)
+  expect_identical(fast$host, c(NA_character_, NA_character_))
 })
 
-test_that("the fast path calls a host with no TLD ok", {
+test_that("a port of more than 5 digits is never coerced on the fast path", {
+  expect_no_warning(
+    out <- sitemapr_test_ns$parse_url_adapter("http://a.com:99999999999/")
+  )
+  expect_identical(out$parse_status, "error")
+})
+
+test_that("the fast path resolves only ports of 1 to 5 digits in range", {
+  auth <- c("a.com:65535", "a.com:65536", "a.com:00080", "a.com:000080", "a.c")
   expect_identical(
-    sitemapr_test_ns$parse_url_adapter("http://localhost/")$parse_status,
-    "ok"
+    sitemapr_test_ns$url_fast_authority(auth)$colon_ok,
+    c(TRUE, FALSE, TRUE, FALSE, TRUE)
+  )
+})
+
+test_that("the fast and rurl paths agree on a port corpus", {
+  urls <- paste0(
+    "http://a.com",
+    c(
+      ":65535",
+      ":65536",
+      ":99999",
+      ":0",
+      ":080",
+      ":00080",
+      ":00000000080",
+      ":99999999999",
+      ":",
+      ":80x"
+    ),
+    "/"
+  )
+  fast <- sitemapr_test_ns$parse_url_adapter(urls)
+  slow <- sitemapr_test_ns$rurl_parse(urls)
+  for (col in c("host", "port", "parse_status")) {
+    expect_identical(fast[[col]], slow[[col]], info = col)
+  }
+  # A zero-padded valid port parses (WHATWG); it is not an error.
+  expect_identical(fast$parse_status[[6L]], "ok")
+  expect_identical(fast$port[[1L]], 65535L)
+})
+
+test_that("the fast path reports rurl's parse_status for each host", {
+  hosts <- c(
+    "localhost",
+    "example.test",
+    "a.local",
+    "a..b",
+    "-a.com",
+    "xn--a.com",
+    "example.com",
+    "co.uk"
+  )
+  urls <- paste0("https://", hosts, "/p")
+  fc <- sitemapr_test_ns$url_fast_components_vec(urls)
+  expect_true(all(fc$resolved))
+  fast <- sitemapr_test_ns$parse_url_adapter(urls)
+  expect_identical(
+    fast$parse_status,
+    sitemapr_test_ns$rurl_parse(urls)$parse_status
+  )
+  expect_identical(fast$parse_status[[1L]], "warning-no-tld")
+  expect_identical(fast$parse_status[[2L]], "warning-invalid-tld")
+  expect_identical(fast$parse_status[[8L]], "warning-public-suffix")
+})
+
+test_that("url_parse_usable accepts ok* and the host warnings only", {
+  status <- c(
+    "ok",
+    "ok-ftp",
+    "ok-scheme-relative",
+    "warning-no-tld",
+    "warning-invalid-tld",
+    "warning-public-suffix",
+    "error",
+    "warning-userinfo",
+    NA
+  )
+  expect_identical(
+    sitemapr_test_ns$url_parse_usable(status),
+    c(rep(TRUE, 6L), FALSE, FALSE, FALSE)
   )
 })
 
@@ -190,7 +268,8 @@ test_that("parse_url_adapter fast path matches rurl on read columns", {
     "path",
     "query",
     "user",
-    "is_ip_host"
+    "is_ip_host",
+    "parse_status"
   )
   corpus <- c(
     # fast-eligible
@@ -244,7 +323,8 @@ test_that("parse_url_adapter fast path is differentially equivalent to rurl", {
     "path",
     "query",
     "user",
-    "is_ip_host"
+    "is_ip_host",
+    "parse_status"
   )
   scheme <- c("https", "http", "HTTP", "ftp", "")
   host <- c(
@@ -259,7 +339,18 @@ test_that("parse_url_adapter fast path is differentially equivalent to rurl", {
     "a-b.example.io",
     "[::1]"
   )
-  port <- c("", ":80", ":443", ":8080", ":x")
+  port <- c(
+    "",
+    ":80",
+    ":443",
+    ":8080",
+    ":x",
+    ":65535",
+    ":65536",
+    ":99999",
+    ":00080",
+    ":00000000080"
+  )
   path <- c(
     "",
     "/",
