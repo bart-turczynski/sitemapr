@@ -122,6 +122,7 @@ registry_revision_problem <- function(
     ))
   }
   if (identical(head_revision, base_revision)) {
+    # Reached only with the registry changed: the case SITE-hqngpguh is about.
     return(sprintf(
       "the registry changed but the revision is still main's %s",
       base_revision
@@ -136,24 +137,129 @@ registry_revision_problem <- function(
     ))
   }
   if (!is_registry_revision(base_revision)) {
-    return(NULL)
+    return(sprintf(
+      paste0(
+        "main's revision \"%s\" is not a well-formed registry revision, so ",
+        "the ordering can't be checked"
+      ),
+      base_revision
+    ))
   }
-  step <- compare_registry_revisions(head_revision, base_revision)
-  if (step < 0L) {
+  # Two well-formed revisions that compare equal are the same string, which
+  # returned above; so here the head is either older or newer.
+  if (compare_registry_revisions(head_revision, base_revision) < 0L) {
     return(sprintf(
       "revision %s is older than main's %s; a revision never goes back",
       head_revision,
       base_revision
     ))
   }
-  if (registry_changed && step == 0L) {
-    return(sprintf(
-      "the registry changed but revision %s does not advance past main's %s",
-      head_revision,
-      base_revision
+  NULL
+}
+
+# The literal `findings_registry_revision()` returns in the text of a copy of
+# R/contract-version.R, read from the parse tree rather than by running that
+# copy's code. Where the file defines it more than once, the LAST top-level
+# definition is the one R keeps, so it is the one read. NULL when the copy
+# does not define it at all (a base from before the revision existed); an
+# error when the kept definition is anything but `function() "<literal>"`,
+# since a caller that skipped then would pass a registry edit unchecked.
+revision_literal <- function(text) {
+  is_definition <- function(e) {
+    is.call(e) &&
+      length(e) == 3L &&
+      (identical(e[[1L]], as.name("<-")) ||
+        identical(e[[1L]], as.name("="))) &&
+      identical(e[[2L]], as.name("findings_registry_revision"))
+  }
+  exprs <- as.list(parse(text = text, keep.source = FALSE))
+  defs <- Filter(is_definition, exprs)
+  if (length(defs) == 0L) {
+    return(NULL)
+  }
+  rhs <- defs[[length(defs)]][[3L]]
+  body <- NULL
+  if (is.call(rhs) && identical(rhs[[1L]], as.name("function"))) {
+    body <- rhs[[3L]]
+    if (
+      is.call(body) && identical(body[[1L]], as.name("{")) && length(body) == 2L
+    ) {
+      body <- body[[2L]]
+    }
+  }
+  if (is.character(body) && length(body) == 1L && !is.na(body)) {
+    return(body)
+  }
+  stop(
+    "the base's findings_registry_revision() does not return a literal ",
+    "string; the registry revision check reads the base's revision from ",
+    "the parse tree and needs function() \"YYYY-MM-DD[.N]\"",
+    call. = FALSE
+  )
+}
+
+# The whole decision of the push host gate (tools/check-registry-revision.R),
+# on in-memory inputs, so the package tests run it without git or tools/.
+# `base_contract`: the text of the merge base's R/contract-version.R;
+# `base_registry`, `head_registry`: the base's and the pushed commit's
+# docs/findings-registry.csv as raw bytes (compared byte for byte, so a
+# CRLF-only change counts; no digest is involved); `head_revision`: the pushed
+# commit's `findings_registry_revision()`; `today`: the gate's date.
+#
+# Returns a list: `status` is "ok", "skip" (the base predates the revision,
+# so there is nothing to compare against) or "refused", and `message` is the
+# line to print. A base whose revision is not a literal string is an error.
+registry_revision_check <- function(
+  base_contract,
+  base_registry,
+  head_registry,
+  head_revision,
+  today = Sys.Date()
+) {
+  base_revision <- revision_literal(base_contract)
+  if (is.null(base_revision)) {
+    return(list(
+      status = "skip",
+      message = "the base defines no findings_registry_revision()"
     ))
   }
-  NULL
+  registry_changed <- !identical(head_registry, base_registry)
+  problem <- registry_revision_problem(
+    registry_changed,
+    head_revision,
+    base_revision,
+    today
+  )
+  if (is.null(problem)) {
+    return(list(
+      status = "ok",
+      message = sprintf(
+        "registry revision OK (%s; main has %s; registry %s)",
+        head_revision,
+        base_revision,
+        if (registry_changed) "changed" else "unchanged"
+      )
+    ))
+  }
+  rule <- if (registry_changed) {
+    paste0(
+      "docs/findings-registry.csv: %s. The rule, in ",
+      "findings_registry_revision() in R/contract-version.R: a registry ",
+      "change takes a revision newer than main's %s; no revision goes back ",
+      "or is dated after tomorrow. Newer means a later date, or the same ",
+      "date with a higher .N (a bare date is .1, so the next is .2)."
+    )
+  } else {
+    paste0(
+      "findings_registry_revision() in R/contract-version.R: %s. The ",
+      "registry is unchanged, so main's %s may stay as it is; the revision ",
+      "may not go back, be malformed or be dated after tomorrow."
+    )
+  }
+  list(
+    status = "refused",
+    message = sprintf(rule, problem, base_revision)
+  )
 }
 
 # Supported sibling-version ranges (ADR-009 §7). Ranges this build is KNOWN to

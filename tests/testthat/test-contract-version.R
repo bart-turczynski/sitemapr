@@ -206,3 +206,147 @@ test_that("a revision dated after tomorrow is refused", {
   # A base already dated ahead does not block a push that keeps it.
   expect_null(rule(FALSE, "2099-01-01", "2099-01-01", today))
 })
+
+test_that("a malformed main revision fails closed", {
+  rule <- sitemapr_test_internal("registry_revision_problem")
+  today <- as.Date("2026-12-16")
+
+  # Without a well-formed base the order is unknown, so a changed registry
+  # under a lower revision must not pass as "OK".
+  for (base in c("2026-12-15.1", "2026-12-15-2", "15/12/2026")) {
+    expect_match(
+      rule(TRUE, "2026-12-14", base, today),
+      sprintf("main's revision \"%s\" is not a well-formed", base),
+      fixed = TRUE
+    )
+    expect_match(
+      rule(FALSE, "2026-12-16", base, today),
+      "the ordering can't be checked",
+      fixed = TRUE
+    )
+  }
+  # Keeping a malformed main value with the registry untouched still passes.
+  expect_null(rule(FALSE, "2026-12-15.1", "2026-12-15.1", today))
+})
+
+# In-memory fixtures for registry_revision_check(), the host gate's whole
+# decision: the base's contract file as text, the registries as raw bytes.
+contract_text <- function(revision) {
+  sprintf("findings_registry_revision <- function() {\n  \"%s\"\n}\n", revision)
+}
+registry_a <- charToRaw("code,severity\nX,error\n")
+registry_b <- charToRaw("code,severity\nX,warning\n")
+
+test_that("the host gate refuses a registry edit that keeps main's revision", {
+  check <- sitemapr_test_internal("registry_revision_check")
+  today <- as.Date("2026-12-16")
+  base <- contract_text("2026-12-15")
+
+  # Unchanged registry, same revision: OK.
+  ok <- check(base, registry_a, registry_a, "2026-12-15", today)
+  expect_identical(ok$status, "ok")
+  expect_match(ok$message, "registry unchanged", fixed = TRUE)
+  # Changed registry, same revision: refused, in either direction of change,
+  # so the base's bytes, not the head's, are what the head is compared to.
+  swaps <- list(list(registry_a, registry_b), list(registry_b, registry_a))
+  for (pair in swaps) {
+    out <- check(base, pair[[1L]], pair[[2L]], "2026-12-15", today)
+    expect_identical(out$status, "refused")
+    expect_match(
+      out$message,
+      "docs/findings-registry.csv: the registry changed but the revision is",
+      fixed = TRUE
+    )
+  }
+  # Changed registry, advanced revision: OK.
+  expect_identical(
+    check(base, registry_a, registry_b, "2026-12-15.2", today)$status,
+    "ok"
+  )
+  # The base's revision comes from the base's text: had main already
+  # published .2, the same head is refused.
+  expect_identical(
+    check(
+      contract_text("2026-12-15.2"),
+      registry_a,
+      registry_b,
+      "2026-12-15.2",
+      today
+    )$status,
+    "refused"
+  )
+})
+
+test_that("the host gate compares the registries byte for byte", {
+  check <- sitemapr_test_internal("registry_revision_check")
+  today <- as.Date("2026-12-16")
+  base <- contract_text("2026-12-15")
+  crlf <- charToRaw("code,severity\r\nX,error\r\n")
+
+  # A CRLF-only change is a change.
+  out <- check(base, registry_a, crlf, "2026-12-15", today)
+  expect_identical(out$status, "refused")
+  expect_identical(
+    check(base, registry_a, crlf, "2026-12-15.2", today)$status,
+    "ok"
+  )
+})
+
+test_that("the host gate refuses a lowered revision, worded for that case", {
+  check <- sitemapr_test_internal("registry_revision_check")
+  today <- as.Date("2026-12-16")
+
+  out <- check(
+    contract_text("2026-12-15.2"),
+    registry_a,
+    registry_a,
+    "2026-12-15",
+    today
+  )
+  expect_identical(out$status, "refused")
+  expect_match(
+    out$message,
+    paste0(
+      "findings_registry_revision() in R/contract-version.R: revision ",
+      "2026-12-15 is older than main's 2026-12-15.2"
+    ),
+    fixed = TRUE
+  )
+  expect_match(out$message, "the revision may not go back", fixed = TRUE)
+  expect_no_match(out$message, "a registry change takes", fixed = TRUE)
+})
+
+test_that("the host gate reads the base revision from the parse tree", {
+  check <- sitemapr_test_internal("registry_revision_check")
+  literal <- sitemapr_test_internal("revision_literal")
+  today <- as.Date("2026-12-16")
+
+  # No definition: a base from before the revision existed; skip.
+  out <- check("x <- 1\n", registry_a, registry_b, "2026-12-15", today)
+  expect_identical(out$status, "skip")
+  expect_null(literal("x <- 1\n"))
+  # A non-literal definition fails closed rather than skipping.
+  computed <- "findings_registry_revision <- function() format(Sys.Date())\n"
+  expect_error(
+    check(computed, registry_a, registry_b, "2026-12-15", today),
+    "does not return a literal string",
+    fixed = TRUE
+  )
+  # Defined twice: R keeps the last definition, so the check reads that one.
+  twice <- paste0(contract_text("2026-12-14"), contract_text("2026-12-15.2"))
+  expect_identical(literal(twice), "2026-12-15.2")
+  expect_identical(
+    check(twice, registry_a, registry_b, "2026-12-15.2", today)$status,
+    "refused"
+  )
+  # The last definition decides literalness too.
+  expect_error(
+    literal(paste0(contract_text("2026-12-15"), computed)),
+    "does not return a literal string",
+    fixed = TRUE
+  )
+  expect_identical(
+    literal(paste0(computed, contract_text("2026-12-15"))),
+    "2026-12-15"
+  )
+})
