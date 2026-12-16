@@ -648,36 +648,96 @@ test_that("a child with no loc is read as unfetchable, with no error", {
   expect_identical(tree$reason[missing], "unfetchable")
 })
 
-# Today a blank loc aborts validation in the fetch-cache lookup, sequential or
-# prefetched. Audit does not abort: it catches that base-R error and reports the
-# whole submitted index as a fatal FETCH_FAILED, its message carrying the text.
-expect_blank_loc_today <- function(entry, max_active) {
+# A blank loc is judged by the schema check and reported as a missing loc is:
+# an unfetchable child, with no fetch failure of its own (SITE-brphivwe).
+expect_blank_loc_findings <- function(entry, max_active) {
   url <- "https://ex.com/index.xml"
   httr2::local_mocked_responses(blank_loc_server(entry))
-  expect_error(
-    suppressWarnings(validate_sitemap(
-      url,
-      policy = request_policy(max_active = max_active)
-    )),
-    "zero-length variable name",
-    fixed = TRUE
-  )
+  v <- suppressWarnings(validate_sitemap(
+    url,
+    policy = request_policy(max_active = max_active)
+  ))
+  expect_true(any(
+    v$code == "SCHEMA_INVALID" & grepl("#field:loc$", v$subject_ref)
+  ))
+  expect_false("FETCH_FAILED" %in% v$code)
+  expect_false("fatal" %in% v$severity)
   a <- suppressWarnings(audit_sitemap(url, max_active = max_active))
-  findings <- audit_findings(a)
-  expect_identical(findings$code, "FETCH_FAILED")
-  expect_match(
-    findings$message,
-    "zero-length variable name",
-    fixed = TRUE
-  )
+  expect_false("FETCH_FAILED" %in% audit_findings(a)$code)
+  expect_identical(audit_urls(a)$loc, "https://ex.com/a")
 }
 
-test_that("a blank index child loc fails today, sequential or prefetched", {
+test_that("a blank index child loc returns findings, not a base-R error", {
   for (entry in c(empty_loc_child, blank_loc_child)) {
     for (ma in c(1L, 2L)) {
-      expect_blank_loc_today(entry, ma)
+      expect_blank_loc_findings(entry, ma)
     }
   }
+})
+
+# The read and the tree of a blank loc match those of a missing loc.
+blank_loc_read <- function(entry, max_active) {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(blank_loc_server(entry))
+  r <- suppressWarnings(read_sitemap(url, max_active = max_active))
+  tree <- suppressWarnings(sitemap_tree(
+    url,
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE,
+    max_active = max_active
+  ))
+  list(loc = r$loc, problems = attr(r, "problems"), tree = tree)
+}
+
+test_that("a blank index child loc reads as a missing one does", {
+  for (ma in c(1L, 2L)) {
+    missing <- blank_loc_read(no_loc_child, ma)
+    for (entry in c(empty_loc_child, blank_loc_child)) {
+      got <- blank_loc_read(entry, ma)
+      expect_identical(got$loc, missing$loc)
+      expect_identical(got$problems, missing$problems)
+      expect_identical(got$tree, missing$tree)
+    }
+  }
+})
+
+test_that("repeated blank and missing child locs dedup to one row", {
+  for (entry in c(
+    paste0(empty_loc_child, blank_loc_child),
+    paste0(empty_loc_child, no_loc_child)
+  )) {
+    got <- blank_loc_read(entry, 1L)
+    expect_identical(
+      sum(!is.na(got$tree$reason) & got$tree$reason == "unfetchable"),
+      1L
+    )
+  }
+})
+
+test_that("a blank loc inside a nested index is reported, not aborted", {
+  url <- "https://ex.com/index.xml"
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index("https://ex.com/nested.xml"),
+      "https://ex.com/nested.xml" = safety_index("", "https://ex.com/ok.xml"),
+      "https://ex.com/ok.xml" = safety_urlset("https://ex.com/a")
+    )
+  ))
+  v <- suppressWarnings(validate_sitemap(url))
+  expect_false("FETCH_FAILED" %in% v$code)
+  expect_false("fatal" %in% v$severity)
+  a <- suppressWarnings(audit_sitemap(url))
+  expect_identical(audit_urls(a)$loc, "https://ex.com/a")
+  tree <- suppressWarnings(sitemap_tree(
+    url,
+    from = "sitemap",
+    use_robots = FALSE,
+    use_known_paths = FALSE
+  ))
+  expect_true(any(
+    tree$depth == 2L & tree$status == "rejected" & tree$reason == "unfetchable"
+  ))
 })
 
 test_that("a sitemap that fails as a source and as a child is one finding", {

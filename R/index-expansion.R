@@ -554,6 +554,10 @@ prefetch_index_children <- function(
     if (keys[[i]] %in% acc$visited) {
       next
     }
+    # A blank or NA loc has no URL to fetch; the commit loop reports it.
+    if (is.na(locs[[i]]) || !nzchar(trimws(locs[[i]]))) {
+      next
+    }
     dispatch <- c(dispatch, locs[[i]])
   }
   fetch_batch_into_cache(
@@ -877,6 +881,12 @@ expand_index_node <- function(
     }
     child_url <- locs[[i]]
     key <- keys[[i]]
+    # A blank loc is a missing one: it is reported as an NA loc is, and never
+    # reaches the fetch-cache lookup, which cannot take an empty name.
+    blank <- is.na(child_url) || !nzchar(trimws(child_url))
+    if (blank) {
+      child_url <- NA_character_
+    }
 
     reason <- index_child_reject(child_url, key, child_depth, limits, acc)
     if (!is.na(reason)) {
@@ -892,6 +902,11 @@ expand_index_node <- function(
     }
 
     acc$visited <- c(acc$visited, key)
+
+    if (blank) {
+      index_unfetchable_child(acc, child_url, child_depth, parent_url)
+      next
+    }
 
     expand_index_child(
       child_url,
