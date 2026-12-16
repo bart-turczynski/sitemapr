@@ -1291,33 +1291,116 @@ test_that("an index child that does not parse is UNSUPPORTED_FORMAT", {
   expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
 })
 
-test_that("a child that fails to parse otherwise is not UNSUPPORTED_FORMAT", {
-  gz <- memCompress(charToRaw("not gzip at all"), "none")
-  httr2::local_mocked_responses(function(req) {
-    if (identical(req$url, "https://ex.com/bad.xml.gz")) {
-      return(httr2::response(
-        status_code = 200L,
-        url = req$url,
-        headers = list("Content-Type" = "application/gzip"),
-        body = c(as.raw(c(0x1f, 0x8b, 0x08, 0x00)), gz)
-      ))
-    }
-    safety_server(
-      bodies = list(
-        "https://ex.com/index.xml" = safety_index(
-          "https://ex.com/page.html",
-          "https://ex.com/root.xml",
-          "https://ex.com/bad.xml.gz"
-        ),
-        "https://ex.com/page.html" = "<html><body>Not found</body></html>",
-        "https://ex.com/root.xml" = "<foo/>"
-      )
-    )(req)
+# An index whose children fetch but fail to parse, one for each way a fetched
+# body can (SITE-eycxhdkj), and one good child. `parse_code` is the finding
+# each child gets when it is submitted alone.
+parse_gz <- function(bytes) {
+  tf <- withr::local_tempfile(fileext = ".gz")
+  con <- gzfile(tf, "wb")
+  writeBin(if (is.raw(bytes)) bytes else charToRaw(bytes), con)
+  close(con)
+  readBin(tf, what = "raw", n = file.info(tf)$size)
+}
+parse_tar_block <- function() {
+  block <- raw(512L)
+  block[258:262] <- charToRaw("ustar")
+  block
+}
+parse_ceiling <- 600
+parse_html <- "<html><body>Not found</body></html>"
+parse_children <- c(
+  html = "https://ex.com/page.html",
+  html_gz = "https://ex.com/page.xml.gz",
+  root = "https://ex.com/root.xml",
+  bad_gz = "https://ex.com/bad.xml.gz",
+  big_gz = "https://ex.com/big.xml.gz",
+  tar = "https://ex.com/site.tar.gz",
+  empty = "https://ex.com/empty.xml",
+  binary = "https://ex.com/bin.xml",
+  nwf = "https://ex.com/nwf.xml",
+  nwf_gz = "https://ex.com/nwf.xml.gz"
+)
+parse_ok <- "https://ex.com/ok.xml"
+parse_code <- c(
+  html = "UNSUPPORTED_HTML_MASQUERADE",
+  html_gz = "UNSUPPORTED_HTML_MASQUERADE",
+  root = "UNSUPPORTED_ROOT",
+  bad_gz = "UNSUPPORTED_MALFORMED_GZIP",
+  big_gz = "FETCH_BODY_CEILING_EXCEEDED",
+  tar = "UNSUPPORTED_FORMAT",
+  empty = "UNSUPPORTED_FORMAT",
+  binary = "UNSUPPORTED_FORMAT",
+  nwf = "UNSUPPORTED_FORMAT",
+  nwf_gz = "UNSUPPORTED_FORMAT"
+)
+parse_bodies <- function() {
+  bodies <- list(
+    html = parse_html,
+    html_gz = parse_gz(parse_html),
+    root = "<foo/>",
+    bad_gz = c(
+      as.raw(c(0x1f, 0x8b, 0x08, 0x00)),
+      charToRaw("not gzip at all")
+    ),
+    big_gz = parse_gz(safety_urlset(sprintf("https://ex.com/p-%03d", 1:40))),
+    tar = parse_gz(parse_tar_block()),
+    empty = raw(0L),
+    binary = as.raw(c(0x00, 0x01, 0x02, 0xfe, 0xff, 0x00, 0x7f)),
+    nwf = "<urlset><oops",
+    nwf_gz = parse_gz("<urlset><oops")
+  )
+  names(bodies) <- parse_children[names(bodies)]
+  bodies[["https://ex.com/index.xml"]] <- safety_index(
+    parse_children,
+    parse_ok
+  )
+  bodies[[parse_ok]] <- safety_urlset("https://ex.com/a")
+  bodies
+}
+# Serve parse_bodies() under a decompression ceiling that only big_gz exceeds.
+local_parse_server <- function(env = parent.frame()) {
+  withr::local_options(
+    sitemapr.max_decompressed = parse_ceiling,
+    .local_envir = env
+  )
+  httr2::local_mocked_responses(
+    safety_server(bodies = parse_bodies()),
+    env = env
+  )
+}
+parse_validate <- function(max_active = 1L) {
+  suppressWarnings(validate_sitemap(
+    "https://ex.com/index.xml",
+    policy = request_policy(max_active = max_active)
+  ))
+}
+parse_audit <- function(max_active = 1L) {
+  suppressWarnings(audit_sitemap(
+    "https://ex.com/index.xml",
+    max_active = max_active
+  ))
+}
+# The codes on each child's own subject, in parse_children order.
+parse_child_codes <- function(f) {
+  lapply(parse_children, function(child) {
+    f$code[f$subject_ref == sitemap_subject_ref(child)]
   })
-  # An HTML page, an unsupported root and a corrupt gzip are not "not
-  # well-formed XML"; mapping them is a follow-up (SITE-eycxhdkj).
-  v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
-  expect_false("UNSUPPORTED_FORMAT" %in% v$code)
+}
+
+test_that("a child that fails to parse otherwise gets no finding yet", {
+  local_parse_server()
+  today <- as.list(stats::setNames(
+    rep("UNSUPPORTED_FORMAT", 2L),
+    c("nwf", "nwf_gz")
+  ))
+  for (f in list(parse_validate(), audit_findings(parse_audit()))) {
+    codes <- parse_child_codes(f)
+    for (k in names(parse_children)) {
+      want <- if (is.null(today[[k]])) character(0) else today[[k]]
+      expect_identical(codes[[k]], want, label = k)
+    }
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
 })
 
 test_that("a sitemap that fails to parse as source and child is one finding", {

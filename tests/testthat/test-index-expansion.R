@@ -595,6 +595,21 @@ test_that("a child that fetches but does not parse is rejected, not fatal", {
   expect_identical(nrow(res$rows), 0L)
 })
 
+test_that("a child that fails to parse records no child code yet", {
+  root <- "https://example.com/sitemap.xml"
+  map <- list(
+    "https://example.com/page.xml" = "<html><body>gone</body></html>",
+    "https://example.com/root.xml" = "<foo/>",
+    "https://example.com/empty.xml" = ""
+  )
+  local_index_server(map)
+
+  res <- expand_root(root, do.call(index_xml, as.list(names(map))))
+
+  expect_identical(res$problems$category, rep("classification", 3L))
+  expect_identical(nrow(res$child_codes), 0L)
+})
+
 # A stand-in accumulator carrying only the fields the pre-fetch scheduler reads.
 ix_prefetch_acc <- function(visited = character(0), total = 0L) {
   acc <- new.env(parent = emptyenv())
