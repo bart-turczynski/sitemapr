@@ -407,6 +407,20 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
   out <- list()
   for (i in seq_len(nrow(problems))) {
     coded <- index_problem_child_code(child_codes, i)
+    # An entry with no loc is mapped from the side table alone: its message
+    # names the index, whose URL the wording predicates below need not read.
+    if (!is.null(coded) && is.na(coded$code)) {
+      next
+    }
+    if (!is.null(coded) && identical(coded$code, "SCHEMA_INVALID")) {
+      if (!is.null(coded$detail)) {
+        out[[length(out) + 1L]] <- index_nested_missing_loc_findings(
+          coded$detail,
+          coded$subject
+        )
+      }
+      next
+    }
     if (index_child_refused(problems$category[i], problems$message[i])) {
       out[[length(out) + 1L]] <- index_child_fetch_finding(
         "FETCH_SSRF_BLOCKED",
@@ -423,12 +437,6 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
         if (is.null(coded)) "FETCH_FAILED" else coded$code,
         problems$subject_ref[i],
         problems$message[i]
-      )
-      next
-    }
-    if (!is.null(coded) && identical(coded$code, "SCHEMA_INVALID")) {
-      out[[length(out) + 1L]] <- index_nested_missing_loc_finding(
-        coded$subject
       )
       next
     }
@@ -478,8 +486,8 @@ index_child_refused <- function(category, message) {
 }
 
 # The `child_codes` row (see add_child_code(), R/index-expansion.R) for
-# problem row `i`, as a list of `code` and `subject`, or NULL when that
-# problem has none.
+# problem row `i`, as a list of `code`, `subject` and `detail`, or NULL when
+# that problem has none.
 index_problem_child_code <- function(child_codes, i) {
   if (is.null(child_codes)) {
     return(NULL)
@@ -490,7 +498,8 @@ index_problem_child_code <- function(child_codes, i) {
   }
   list(
     code = child_codes$code[[hit[[1L]]]],
-    subject = child_codes$subject[[hit[[1L]]]]
+    subject = child_codes$subject[[hit[[1L]]]],
+    detail = child_codes$detail[[hit[[1L]]]]
   )
 }
 
@@ -546,15 +555,15 @@ index_child_fetch_finding <- function(
   )
 }
 
-# A nested index entry with no loc, or a blank one: SCHEMA_INVALID on that
-# index at `#field:loc`, in the form the root's own schema check gives an empty
-# root entry (schema_invalid_row()), since no schema check runs on a nested
-# index (SITE-dmpiqaum).
-index_nested_missing_loc_finding <- function(index_url) {
-  schema_invalid_row(
-    sprintf("Element '{%s}loc': no value.", schema_core_namespace),
-    sitemap_subject_ref(index_url)
-  )
+# A nested index's entries with no loc, or a blank one: no schema check runs
+# on a nested index, so its document holding only those entries
+# (index_note_missing_locs(), R/index-expansion.R) is put through the XSD check
+# a submitted index gets, and its SCHEMA_INVALID rows are kept. They are what
+# that check gives the entries on the index itself, so findings_dedup()
+# collapses the two when both are submitted (SITE-dmpiqaum).
+index_nested_missing_loc_findings <- function(doc, index_url) {
+  rows <- validate_schema(doc, sitemap_subject_ref(index_url))
+  rows[rows$code == "SCHEMA_INVALID", , drop = FALSE]
 }
 
 # Construct an index-expansion findings tibble (the same 8-column contract

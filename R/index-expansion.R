@@ -294,12 +294,15 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
 # `subject` (a sitemap URL). This side table is the channel by which
 # index_findings_from_problems() (R/validate-sitemap.R) learns a child's code
 # without reading it from the message, since problems carry no code (file
-# header). Call it right after add_index_problem(): `problem` is that row.
-add_child_code <- function(acc, code, subject) {
+# header). Call it right after add_index_problem(): `problem` is that row. An
+# NA `code` says the problem gets no finding; `detail` is what the mapper
+# needs to build the code's rows, if anything (see index_unfetchable_child()).
+add_child_code <- function(acc, code, subject, detail = NULL) {
   acc$child_codes[[length(acc$child_codes) + 1L]] <- tibble::tibble(
     problem = length(acc$problems),
     code = code,
-    subject = subject
+    subject = subject,
+    detail = list(detail)
   )
 }
 
@@ -308,8 +311,36 @@ empty_child_codes <- function() {
   tibble::tibble(
     problem = integer(0),
     code = character(0),
-    subject = character(0)
+    subject = character(0),
+    detail = list()
   )
+}
+
+# A nested index's entries with a blank or missing loc, for its schema finding
+# (SITE-dmpiqaum): the index document parsed again from the bytes already
+# fetched, keeping only those `<sitemap>` entries, matched as
+# parse_sitemapindex() matches them. Kept on `acc` by index URL until its
+# entries are reported; nothing is kept for an index with none.
+index_note_missing_locs <- function(acc, crec, cparsed) {
+  loc <- cparsed$children$loc
+  if (!any(is.na(loc) | !nzchar(loc))) {
+    return(invisible(NULL))
+  }
+  bytes <- attr(crec, "body")
+  if (identical(sniff_format(bytes), "gzip")) {
+    bytes <- gzip_decompress(bytes)
+  }
+  doc <- read_sitemap_xml(bytes)
+  entries <- xml2::xml_find_all(
+    xml2::xml_root(doc),
+    xpath_child_local("sitemap")
+  )
+  entry_loc <- trimws(xml2::xml_text(
+    xml2::xml_find_first(entries, xpath_child_local("loc"))
+  ))
+  xml2::xml_remove(entries[!is.na(entry_loc) & nzchar(entry_loc)])
+  acc$missing_loc_docs[[crec$final_url]] <- doc
+  invisible(NULL)
 }
 
 # A child that could not be fetched. index_child_fetch_failed()
@@ -317,9 +348,11 @@ empty_child_codes <- function() {
 # emit a fetch finding, whose code `code` records (fetch_failure_code(): a
 # timeout, the body ceiling, else FETCH_FAILED). A child with an empty or
 # missing loc (NA) is worded apart, naming the index that lists it, and gets
-# no fetch finding (SITE-brphivwe). In a nested index it
-# is SCHEMA_INVALID on that index, as the root's schema check reports it on
-# the root; the root's own entries are left to that check (SITE-dmpiqaum).
+# no fetch finding (SITE-brphivwe). The root's own entries are left to the
+# root's XSD check (code NA: no finding). In a nested index the entry is
+# SCHEMA_INVALID as that index's own XSD check reports it: the first such
+# entry carries the index's blank-loc document (index_note_missing_locs()),
+# which the mapper validates once for all of them (SITE-dmpiqaum).
 index_unfetchable_child <- function(
   acc,
   child_url,
@@ -339,7 +372,11 @@ index_unfetchable_child <- function(
       )
     )
     if (isTRUE(child_depth > acc$root_depth + 1L)) {
-      add_child_code(acc, "SCHEMA_INVALID", parent_url)
+      doc <- acc$missing_loc_docs[[parent_url]]
+      acc$missing_loc_docs[[parent_url]] <- NULL
+      add_child_code(acc, "SCHEMA_INVALID", parent_url, detail = doc)
+    } else {
+      add_child_code(acc, NA_character_, parent_url)
     }
   } else {
     add_index_problem(
@@ -643,7 +680,7 @@ fetch_and_parse_child <- function(
     index_blocked_child(acc, crec, child_url, child_depth, parent_url)
     return(NULL)
   }
-  if (is.null(crec) || inherits(crec, "condition")) {
+  if (inherits(crec, "condition")) {
     index_unfetchable_child(
       acc,
       child_url,
@@ -723,6 +760,7 @@ add_nested_index_child <- function(
     gzip = gzip,
     status = "accepted"
   )
+  index_note_missing_locs(acc, crec, cparsed)
   expand_index_node(
     crec$final_url,
     cparsed$children,
@@ -996,7 +1034,8 @@ expand_index_node <- function(
 #   tree        one `sitemap_tree` row per visited child node (depth >=
 #               depth + 1).
 #   child_codes the finding code of a coded problem (`problem` is its row in
-#               `problems`) and the sitemap it is on (`subject`); see
+#               `problems`; NA for none), the sitemap it is on (`subject`)
+#               and what the mapper needs to build it (`detail`); see
 #               add_child_code().
 expand_index <- function(
   root_url,
@@ -1018,6 +1057,7 @@ expand_index <- function(
   acc$sources <- list()
   acc$problems <- list()
   acc$child_codes <- list()
+  acc$missing_loc_docs <- list()
   acc$tree <- list()
   acc$root_depth <- depth
   acc$visited <- if (is.null(visited)) index_loc_key(root_url) else visited

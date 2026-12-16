@@ -758,7 +758,11 @@ test_that("a missing or blank child loc is reported on its index", {
 # Two indexes, each with a blank or missing loc: the blank child is reported
 # before the cycle and depth gates, so no key is recorded for it and no
 # INDEX_CYCLE_DETECTED or INDEX_DEPTH_EXCEEDED finding follows (SITE-brphivwe).
-nested_blank_server <- function(root_entry, nested_entry) {
+nested_blank_server <- function(
+  root_entry,
+  nested_entry,
+  nested_open = NULL
+) {
   ns <- '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
   safety_server(
     bodies = list(
@@ -769,7 +773,7 @@ nested_blank_server <- function(root_entry, nested_entry) {
         "</sitemapindex>"
       ),
       "https://ex.com/nested.xml" = paste0(
-        ns,
+        if (is.null(nested_open)) ns else nested_open,
         nested_entry,
         "<sitemap><loc>https://ex.com/ok.xml</loc></sitemap>",
         "</sitemapindex>"
@@ -989,35 +993,67 @@ test_that("a child that times out as a source and a child is one finding", {
 })
 
 # A blank or missing loc inside a nested index (SITE-dmpiqaum). The root's own
-# schema check sees only the root's entries.
-nested_loc_findings <- function(entry) {
+# schema check sees only the root's entries; the nested entry gets what the
+# nested index's own XSD check gives it when that index is submitted.
+nested_loc_findings <- function(entry, nested_open = NULL) {
   url <- "https://ex.com/index.xml"
-  httr2::local_mocked_responses(nested_blank_server("", entry))
+  httr2::local_mocked_responses(nested_blank_server("", entry, nested_open))
   list(
     suppressWarnings(validate_sitemap(url)),
     audit_findings(suppressWarnings(audit_sitemap(url)))
   )
 }
 
-test_that("a blank or missing loc in a nested index is SCHEMA_INVALID", {
+# SCHEMA_INVALID rows on the nested index, in the columns a finding is judged
+# by, and the nested index's own rows when it is submitted alone.
+nested_loc_cols <- c(
+  "code",
+  "severity",
+  "layer",
+  "subject_type",
+  "subject_ref",
+  "message",
+  "evidence"
+)
+nested_loc_rows <- function(f) {
   nested <- sitemap_subject_ref("https://ex.com/nested.xml")
-  for (entry in c(no_loc_child, empty_loc_child, blank_loc_child)) {
-    for (f in nested_loc_findings(entry)) {
-      hit <- f[startsWith(f$subject_ref, nested), ]
-      expect_identical(hit$code, "SCHEMA_INVALID")
-      expect_identical(hit$subject_ref, paste0(nested, "#field:loc"))
-      expect_identical(hit$layer, "schema")
-      expect_identical(hit$subject_type, "field")
-      expect_identical(hit$severity, "error")
-      expect_identical(
-        hit$message,
-        paste(
-          "Element <loc> in the core namespace scope failed XSD schema",
-          "validation."
-        )
-      )
+  hit <- f$code == "SCHEMA_INVALID" & startsWith(f$subject_ref, nested)
+  as.data.frame(f[hit, nested_loc_cols])
+}
+nested_loc_own <- function(entry, nested_open = NULL) {
+  httr2::local_mocked_responses(nested_blank_server("", entry, nested_open))
+  nested_loc_rows(suppressWarnings(
+    validate_sitemap("https://ex.com/nested.xml")
+  ))
+}
+empty_entry_child <- "<sitemap></sitemap>"
+no_ns_index <- "<sitemapindex>"
+
+test_that("a blank or missing loc in a nested index is as its own XSD says", {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  cases <- list(
+    list(entry = empty_loc_child, field = "#field:loc"),
+    list(entry = blank_loc_child, field = "#field:loc"),
+    list(entry = no_loc_child, field = "#field:lastmod"),
+    list(entry = empty_entry_child, field = "#field:sitemap")
+  )
+  for (case in cases) {
+    own <- nested_loc_own(case$entry)
+    expect_identical(own$subject_ref, paste0(nested, case$field))
+    for (f in nested_loc_findings(case$entry)) {
+      expect_identical(nested_loc_rows(f), own)
       expect_false("FETCH_FAILED" %in% f$code)
     }
+  }
+})
+
+test_that("a nested index outside the sitemaps namespace is as its XSD says", {
+  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
+  own <- nested_loc_own(empty_loc_child, no_ns_index)
+  expect_identical(own$subject_ref, nested)
+  expect_identical(own$subject_type, "document")
+  for (f in nested_loc_findings(empty_loc_child, no_ns_index)) {
+    expect_identical(nested_loc_rows(f), own)
   }
 })
 
@@ -1056,13 +1092,44 @@ test_that("a blank or missing loc in the root index is left to its schema", {
   }
 })
 
-test_that("a nested index submitted too has one SCHEMA_INVALID on its loc", {
-  httr2::local_mocked_responses(nested_blank_server("", empty_loc_child))
-  v <- suppressWarnings(validate_sitemaps(
-    c("https://ex.com/index.xml", "https://ex.com/nested.xml")
-  ))
-  ref <- paste0(sitemap_subject_ref("https://ex.com/nested.xml"), "#field:loc")
-  expect_identical(sum(v$code == "SCHEMA_INVALID" & v$subject_ref == ref), 1L)
+test_that("a nested index submitted too has its loc finding once", {
+  cases <- list(
+    list(entry = empty_loc_child, open = NULL),
+    list(entry = no_loc_child, open = NULL),
+    list(entry = empty_entry_child, open = NULL),
+    list(entry = empty_loc_child, open = no_ns_index)
+  )
+  for (case in cases) {
+    own <- nested_loc_own(case$entry, case$open)
+    httr2::local_mocked_responses(
+      nested_blank_server("", case$entry, case$open)
+    )
+    v <- suppressWarnings(validate_sitemaps(
+      c("https://ex.com/index.xml", "https://ex.com/nested.xml")
+    ))
+    expect_identical(nested_loc_rows(v), own)
+  }
+})
+
+# The problem for an entry with no loc names its index; an index URL that is
+# not valid UTF-8 must not make the finding mapper warn (SITE-dmpiqaum).
+test_that("a no-loc entry under a non-UTF-8 index URL maps without warning", {
+  parent <- "https://ex.com/\xff\xfe.xml"
+  for (depth in c(1L, 2L)) {
+    acc <- new.env()
+    acc$problems <- list()
+    acc$tree <- list()
+    acc$child_codes <- list()
+    acc$missing_loc_docs <- list()
+    acc$root_depth <- 0L
+    index_unfetchable_child(acc, NA_character_, depth, parent)
+    problems <- combine_problems(acc$problems)
+    codes <- do.call(rbind, acc$child_codes)
+    expect_no_warning(
+      f <- index_findings_from_problems(problems, parent, codes)
+    )
+    expect_identical(nrow(f), 0L)
+  }
 })
 
 test_that("an index whose children all fetch has no FETCH_FAILED", {
