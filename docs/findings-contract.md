@@ -353,9 +353,15 @@ submitted sitemap would get, at their registered severity and layer:
 `FETCH_FAILED` for a non-2xx status or an unreachable host;
 `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
 `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. `subject_ref`
-stays the sitemap URL, and the message names the robots.txt that declared it,
-also when the row comes from an index that lists the sitemap, so a declared
-sitemap that a declared index lists is still one finding.
+stays the sitemap URL, and the message names the robots.txt that declared it.
+For a declared sitemap that fetched, its `UNSUPPORTED_HTML_MASQUERADE`,
+`UNSUPPORTED_ROOT`, `UNSUPPORTED_MALFORMED_GZIP` and `UNSUPPORTED_FORMAT` rows,
+and its `FETCH_BODY_CEILING_EXCEEDED` row for a gzip that inflates past the
+decompression ceiling, name the robots.txt also when the row comes from an
+index that lists the sitemap, so a declared sitemap that a declared index
+lists is still one finding. A declared sitemap that fails to fetch and that a
+declared index lists is not yet attributed: its one row may not name the
+robots.txt.
 A guessed path that 404s, or that serves HTML or another XML root, is never a
 finding.
 

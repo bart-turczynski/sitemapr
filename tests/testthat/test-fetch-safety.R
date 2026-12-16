@@ -1513,6 +1513,26 @@ test_that("a child that fails to parse as source and child is one row", {
   }
 })
 
+test_that("a redirected child over the ceiling is one row on its listed URL", {
+  # A batched source over the ceiling is reported on the URL as submitted,
+  # before the redirect, so the child's row is too.
+  listed <- "https://ex.com/a.xml.gz"
+  index <- "https://ex.com/index.xml"
+  withr::local_options(sitemapr.max_decompressed = parse_ceiling)
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(listed),
+      "https://ex.com/t.xml.gz" = parse_bodies()[[parse_children[["big_gz"]]]]
+    ),
+    redirect = list("https://ex.com/a.xml.gz" = "https://ex.com/t.xml.gz")
+  ))
+  for (order in list(c(index, listed), c(listed, index))) {
+    v <- suppressWarnings(validate_sitemaps(order))
+    hit <- v$code == "FETCH_BODY_CEILING_EXCEEDED"
+    expect_identical(v$subject_ref[hit], sitemap_subject_ref(listed))
+  }
+})
+
 test_that("each parse failure code a child gets is fired, not passed", {
   local_parse_server()
   a <- parse_audit()

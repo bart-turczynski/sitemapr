@@ -491,7 +491,8 @@ index_unparseable_child <- function(
     )
   }
   add_index_problem(acc, "classification", final_url, message)
-  add_child_code(acc, failure$code, final_url, detail = failure$detail)
+  subject <- if (is.null(failure$subject)) final_url else failure$subject
+  add_child_code(acc, failure$code, subject, detail = failure$detail)
   add_tree_row(
     acc,
     child_depth,
@@ -504,12 +505,23 @@ index_unparseable_child <- function(
 
 # Why a fetched child failed to parse: its finding `code` (NA for none), the
 # `detail` the mapper needs to build that code's row (the root name, the gzip
-# or XML parser's message, the body-ceiling condition), and `xml_detail`, the
-# XML parser's message when the body is not well-formed XML, for the problem's
-# wording.
-child_parse_failure <- function(code, detail = NULL, xml_detail = NULL) {
+# or XML parser's message, the body-ceiling condition), `xml_detail`, the XML
+# parser's message when the body is not well-formed XML, for the problem's
+# wording, and `subject`, the URL the row names when it is not the child's
+# final URL (NULL).
+child_parse_failure <- function(
+  code,
+  detail = NULL,
+  xml_detail = NULL,
+  subject = NULL
+) {
   structure(
-    list(code = code, detail = detail, xml_detail = xml_detail),
+    list(
+      code = code,
+      detail = detail,
+      xml_detail = xml_detail,
+      subject = subject
+    ),
     class = "child_parse_failure"
   )
 }
@@ -787,9 +799,15 @@ fetch_and_parse_child <- function(
     sitemapr_decompression_error = function(e) {
       child_parse_failure("UNSUPPORTED_MALFORMED_GZIP", conditionMessage(e))
     },
-    # The condition itself is kept: its row is built as a batched source's is.
+    # The condition itself is kept: its row is built as a batched source's is,
+    # on the URL as listed, which a batched source's row names before any
+    # redirect (validate_failure_finding()).
     sitemapr_body_ceiling = function(e) {
-      child_parse_failure(fetch_failure_code(e), e)
+      child_parse_failure(
+        fetch_failure_code(e),
+        e,
+        subject = index_loc_key(child_url)
+      )
     },
     # A text body that fails to decode, or any other failure: uncoded. Its
     # source form gets no classification finding either; the follow-up is

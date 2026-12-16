@@ -226,6 +226,79 @@ test_that("a declared sitemap a declared index lists is one row naming it", {
   }
 })
 
+test_that("a declared redirected gzip over the ceiling is one row naming it", {
+  # Both the index child and the declared source report it on the URL as
+  # declared, before the redirect (SITE-eycxhdkj).
+  withr::local_options(sitemapr.max_decompressed = 600)
+  listed <- "https://ex.com/a.xml.gz"
+  index <- "https://ex.com/index.xml"
+  tf <- withr::local_tempfile(fileext = ".gz")
+  con <- gzfile(tf, "wb")
+  writeLines(root_urlset(sprintf("https://ex.com/p-%03d", 1:40)), con)
+  close(con)
+  big <- readBin(tf, what = "raw", n = file.info(tf)$size)
+  for (declared in list(c(index, listed), c(listed, index))) {
+    seen <- new.env(parent = emptyenv())
+    httr2::local_mocked_responses(root_mock(
+      list(
+        "https://ex.com/robots.txt" = paste0(
+          "Sitemap: ",
+          declared,
+          collapse = "\n"
+        ),
+        "https://ex.com/index.xml" = paste0(
+          '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+          "<sitemap><loc>https://ex.com/a.xml.gz</loc></sitemap>",
+          "</sitemapindex>"
+        ),
+        "https://ex.com/t.xml.gz" = big
+      ),
+      redirect = list("https://ex.com/a.xml.gz" = "https://ex.com/t.xml.gz"),
+      seen = seen
+    ))
+    audit <- suppressWarnings(audit_sitemap(
+      "https://ex.com",
+      from = "root",
+      use_known_paths = FALSE
+    ))
+    f <- audit_findings(audit)
+    f <- f[f$code == "FETCH_BODY_CEILING_EXCEEDED", , drop = FALSE]
+    label <- paste("index declared", match(index, declared))
+    expect_identical(f$subject_ref, sitemap_subject_ref(listed), label = label)
+    expect_match(
+      f$message,
+      paste0("Declared in ", robots_url),
+      fixed = TRUE,
+      label = label
+    )
+  }
+})
+
+test_that("each declared row names the robots.txt that declared it", {
+  a <- "https://ex.com/a.xml"
+  b <- "https://ex.com/b.xml"
+  findings <- tibble::tibble(
+    code = c("UNSUPPORTED_ROOT", "UNSUPPORTED_ROOT"),
+    severity = "error",
+    layer = "classification",
+    subject_type = "source",
+    subject_ref = c(sitemap_subject_ref(a), sitemap_subject_ref(b)),
+    message = c("A.", "B."),
+    evidence = list(finding_evidence(), finding_evidence()),
+    is_strict_only = FALSE
+  )
+  declared <- audit_declared_refs(character(0), a, "first robots.txt")
+  declared <- audit_declared_refs(declared, b, "second robots.txt")
+  out <- audit_attribute_robots(findings, declared)
+  expect_identical(
+    out$message,
+    c(
+      "A. (Declared in first robots.txt.)",
+      "B. (Declared in second robots.txt.)"
+    )
+  )
+})
+
 # ---- guessed paths -----------------------------------------------------------
 
 test_that("a soft-404 HTML or plain-text guess is a tree row, not a finding", {

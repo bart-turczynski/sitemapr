@@ -513,7 +513,8 @@ index_child_fetch_failed <- function(category, message) {
 # on the child's URL from its side-table row `coded`, so findings_dedup() keeps
 # one when both are reported (SITE-eycxhdkj). A gzip over the decompression
 # ceiling is the fetch finding batched validation gives the source
-# (validate_failure_finding()), built from the condition kept as `detail`.
+# (validate_failure_finding()), built from the condition kept as `detail` on
+# the URL as listed, which the source's row names before any redirect.
 index_child_parse_finding <- function(coded) {
   ref <- sitemap_subject_ref(coded$subject)
   switch(
