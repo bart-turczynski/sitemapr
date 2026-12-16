@@ -1308,6 +1308,14 @@ parse_tar_block <- function() {
 }
 parse_ceiling <- 600
 parse_html <- "<html><body>Not found</body></html>"
+# UTF-16LE with its byte-order mark: the sniffer reads these bytes as binary,
+# the XML parser reads the document.
+parse_utf16 <- function(text) {
+  c(
+    as.raw(c(0xff, 0xfe)),
+    iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1L]]
+  )
+}
 parse_children <- c(
   html = "https://ex.com/page.html",
   html_gz = "https://ex.com/page.xml.gz",
@@ -1318,7 +1326,8 @@ parse_children <- c(
   empty = "https://ex.com/empty.xml",
   binary = "https://ex.com/bin.xml",
   nwf = "https://ex.com/nwf.xml",
-  nwf_gz = "https://ex.com/nwf.xml.gz"
+  nwf_gz = "https://ex.com/nwf.xml.gz",
+  utf16_root = "https://ex.com/utf16.xml"
 )
 parse_ok <- "https://ex.com/ok.xml"
 parse_code <- c(
@@ -1331,7 +1340,8 @@ parse_code <- c(
   empty = "UNSUPPORTED_FORMAT",
   binary = "UNSUPPORTED_FORMAT",
   nwf = "UNSUPPORTED_FORMAT",
-  nwf_gz = "UNSUPPORTED_FORMAT"
+  nwf_gz = "UNSUPPORTED_FORMAT",
+  utf16_root = "UNSUPPORTED_ROOT"
 )
 parse_bodies <- function() {
   bodies <- list(
@@ -1347,7 +1357,8 @@ parse_bodies <- function() {
     empty = raw(0L),
     binary = as.raw(c(0x00, 0x01, 0x02, 0xfe, 0xff, 0x00, 0x7f)),
     nwf = "<urlset><oops",
-    nwf_gz = parse_gz("<urlset><oops")
+    nwf_gz = parse_gz("<urlset><oops"),
+    utf16_root = parse_utf16("<_foo/>")
   )
   names(bodies) <- parse_children[names(bodies)]
   bodies[["https://ex.com/index.xml"]] <- safety_index(
@@ -1428,17 +1439,61 @@ test_that("a child that fails to parse is the row its source form gets", {
     expect_identical(parse_row(a, child), own, label = k)
   }
   # Over the ceiling, a submitted source aborts, and batched validation
-  # reports the fetch code; its message is not part of the dedup key.
+  # reports the fetch code, with the same message as the child.
   big <- parse_children[["big_gz"]]
   own <- parse_row(
     suppressWarnings(validate_sitemaps(c(big, parse_ok))),
-    big,
-    FALSE
+    big
   )
   expect_identical(nrow(own), 1L)
   expect_identical(own$severity, "fatal")
-  expect_identical(parse_row(v, big, FALSE), own)
-  expect_identical(parse_row(a, big, FALSE), own)
+  expect_match(own$message, "ceiling", fixed = TRUE)
+  expect_identical(parse_row(v, big), own)
+  expect_identical(parse_row(a, big), own)
+})
+
+test_that("a child its source form gives no parse finding gets none", {
+  # A text body that fails to decode (a UTF-16 byte-order mark), and a
+  # UTF-16 urlset the sniffer reads as binary: neither is expanded, and
+  # neither is coded (the text case is SITE-bvoblkov).
+  text <- "https://ex.com/bad.txt"
+  utf16 <- "https://ex.com/utf16-urlset.xml"
+  bodies <- list(
+    "https://ex.com/index.xml" = safety_index(text, utf16, parse_ok),
+    "https://ex.com/bad.txt" = c(
+      as.raw(c(0xff, 0xfe)),
+      charToRaw("https://ex.com/a\n")
+    ),
+    "https://ex.com/utf16-urlset.xml" = parse_utf16(paste0(
+      "<\u00fc:urlset ",
+      "xmlns:\u00fc='http://www.sitemaps.org/schemas/sitemap/0.9'/>"
+    ))
+  )
+  bodies[[parse_ok]] <- safety_urlset("https://ex.com/a")
+  httr2::local_mocked_responses(safety_server(bodies = bodies))
+  for (f in list(parse_validate(), audit_findings(parse_audit()))) {
+    for (child in c(text, utf16)) {
+      expect_identical(
+        f$code[f$subject_ref == sitemap_subject_ref(child)],
+        character(0),
+        label = child
+      )
+    }
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
+  # The child is still a problem and a rejected tree row, with no code.
+  res <- expand_root(
+    "https://ex.com/index.xml",
+    bodies[["https://ex.com/index.xml"]]
+  )
+  lost <- c(text, utf16)
+  expect_identical(res$problems$subject_ref, lost)
+  expect_identical(res$problems$category, c("classification", "classification"))
+  expect_identical(res$child_codes$subject, lost)
+  expect_identical(res$child_codes$code, c(NA_character_, NA_character_))
+  rows <- res$tree[res$tree$sitemap_url %in% lost, ]
+  expect_identical(rows$status, c("rejected", "rejected"))
+  expect_identical(rows$reason, c("unparseable", "unparseable"))
 })
 
 test_that("a child that fails to parse as source and child is one row", {

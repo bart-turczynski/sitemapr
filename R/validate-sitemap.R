@@ -423,10 +423,7 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
       next
     }
     if (!is.null(coded) && identical(problems$category[i], "classification")) {
-      out[[length(out) + 1L]] <- index_child_parse_finding(
-        coded,
-        problems$message[i]
-      )
+      out[[length(out) + 1L]] <- index_child_parse_finding(coded)
       next
     }
     if (index_child_refused(problems$category[i], problems$message[i])) {
@@ -515,8 +512,9 @@ index_child_fetch_failed <- function(category, message) {
 # when submitted alone (validate_sitemap_source()), built by the same producers
 # on the child's URL from its side-table row `coded`, so findings_dedup() keeps
 # one when both are reported (SITE-eycxhdkj). A gzip over the decompression
-# ceiling is a fetch finding, as in batched validation.
-index_child_parse_finding <- function(coded, message) {
+# ceiling is the fetch finding batched validation gives the source
+# (validate_failure_finding()), built from the condition kept as `detail`.
+index_child_parse_finding <- function(coded) {
   ref <- sitemap_subject_ref(coded$subject)
   switch(
     coded$code,
@@ -537,7 +535,10 @@ index_child_parse_finding <- function(coded, message) {
       ref,
       coded$detail
     ),
-    index_child_fetch_finding(coded$code, coded$subject, message)
+    FETCH_BODY_CEILING_EXCEEDED = validate_failure_finding(
+      list(normalized_url = coded$subject),
+      coded$detail
+    )
   )
 }
 
@@ -550,8 +551,7 @@ index_child_absolute <- function(loc) {
 }
 
 # The finding for an index child that was refused (FETCH_SSRF_BLOCKED), failed
-# to fetch (FETCH_FAILED and the specific fetch codes) or inflated past the
-# decompression ceiling (FETCH_BODY_CEILING_EXCEEDED): on the child, as a
+# to fetch (FETCH_FAILED and the specific fetch codes): on the child, as a
 # submitted sitemap gets it, so a run that lost a child never reports that
 # check as passed.
 index_child_fetch_finding <- function(

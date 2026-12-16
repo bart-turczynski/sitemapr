@@ -353,7 +353,9 @@ submitted sitemap would get, at their registered severity and layer:
 `FETCH_FAILED` for a non-2xx status or an unreachable host;
 `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
 `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. `subject_ref`
-stays the sitemap URL, and the message names the robots.txt that declared it.
+stays the sitemap URL, and the message names the robots.txt that declared it,
+also when the row comes from an index that lists the sitemap, so a declared
+sitemap that a declared index lists is still one finding.
 A guessed path that 404s, or that serves HTML or another XML root, is never a
 finding.
 
@@ -372,7 +374,8 @@ finding.
   over the network; `UNSUPPORTED_HTML_MASQUERADE` for HTML, gzipped or not;
   `UNSUPPORTED_ROOT` for another root; `UNSUPPORTED_MALFORMED_GZIP` for a
   corrupt gzip; `FETCH_BODY_CEILING_EXCEEDED` for a gzip that inflates past
-  the decompression ceiling. A text child that fails to decode gets none. A
+  the decompression ceiling. A text child that fails to decode gets none, and
+  so does a body read as binary that parses to a supported root. A
   `.tar.gz` member that is not well-formed XML gets one on that member alone
   (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
   excerpt the parser's error), and the archive's other members are still read

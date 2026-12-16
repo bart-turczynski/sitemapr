@@ -173,6 +173,59 @@ test_that("a declared HTML, wrong-root or corrupt-gzip body is reported", {
   }
 })
 
+test_that("a declared sitemap a declared index lists is one row naming it", {
+  # The index reports each broken child with the row its source form gets
+  # (SITE-eycxhdkj); robots.txt names both, so the two rows are one, and it
+  # keeps the robots.txt whichever is declared first.
+  cases <- c(
+    "https://ex.com/page.xml" = "UNSUPPORTED_HTML_MASQUERADE",
+    "https://ex.com/other.xml" = "UNSUPPORTED_ROOT",
+    "https://ex.com/broken.xml.gz" = "UNSUPPORTED_MALFORMED_GZIP",
+    "https://ex.com/empty.xml" = "UNSUPPORTED_FORMAT"
+  )
+  index <- "https://ex.com/index.xml"
+  index_body <- paste0(
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    paste0("<sitemap><loc>", names(cases), "</loc></sitemap>", collapse = ""),
+    "</sitemapindex>"
+  )
+  for (declared in list(c(index, names(cases)), c(names(cases), index))) {
+    seen <- new.env(parent = emptyenv())
+    httr2::local_mocked_responses(root_mock(
+      list(
+        "https://ex.com/robots.txt" = paste0(
+          "Sitemap: ",
+          declared,
+          collapse = "\n"
+        ),
+        "https://ex.com/index.xml" = index_body,
+        "https://ex.com/page.xml" = html_page,
+        "https://ex.com/other.xml" = "<catalog><item/></catalog>",
+        "https://ex.com/broken.xml.gz" = bad_gzip,
+        "https://ex.com/empty.xml" = raw(0L)
+      ),
+      seen = seen
+    ))
+    audit <- suppressWarnings(audit_sitemap(
+      "https://ex.com",
+      from = "root",
+      use_known_paths = FALSE
+    ))
+    for (url in names(cases)) {
+      f <- source_findings(audit, url)
+      f <- f[f$code == cases[[url]], , drop = FALSE]
+      label <- paste(url, "declared", match(index, declared))
+      expect_identical(nrow(f), 1L, label = label)
+      expect_match(
+        f$message,
+        paste0("Declared in ", robots_url),
+        fixed = TRUE,
+        label = label
+      )
+    }
+  }
+})
+
 # ---- guessed paths -----------------------------------------------------------
 
 test_that("a soft-404 HTML or plain-text guess is a tree row, not a finding", {
