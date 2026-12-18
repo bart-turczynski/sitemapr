@@ -252,8 +252,8 @@ verify_url_self_test <- function() {
       list(row(profile, "403"), "red", FALSE),
       list(row(profile, "404"), "red", TRUE),
       list(row(profile, "403", new = br), "red", TRUE),
-      list(row(paste0(profile, "/other"), "403"), "red", TRUE),
-      list(row(sub("org", "org.example", profile), "403"), "red", TRUE),
+      list(row(sprintf("%s/other", profile), "403"), "red", TRUE),
+      list(row(sub("org", "orgx", profile, fixed = TRUE), "403"), "red", TRUE),
       list(row(ru, "403", "Forbidden"), "challenged", TRUE),
       list(row(paste0(ru, "/"), "403", "Forbidden"), "challenged", TRUE),
       list(row("https://o.r-universe.dev", "403"), "challenged", TRUE),
@@ -412,7 +412,7 @@ verify_urls <- function(dir = ".") {
   on.exit(options(old), add = TRUE)
   bad <- check_url_db(db)
 
-  # Ask the corresponding API only about eligible 403s; every other row stays as is.
+  # Ask the API only about eligible 403s.
   confirmed <- logical(nrow(bad))
   ask <- bad$Status == "403" & !is.na(verification_api_url(bad$URL))
   confirmed[ask] <- api_confirms(bad$URL[ask])
