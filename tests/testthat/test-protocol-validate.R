@@ -2408,7 +2408,7 @@ test_that("a fragment-only ref survives an absent base", {
   )
 })
 
-test_that("port recovery preserves host boundaries and removes tabs and breaks", {
+test_that("port recovery preserves host boundaries and strips line breaks", {
   expect_identical(codes_for("https://example.com :80"), "PROTOCOL_URL_NO_HOST")
   for (sep in c("\n", "\r", "\t")) {
     loc <- paste0("https://example.com:65", sep, "536/")
