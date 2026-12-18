@@ -125,11 +125,23 @@ test_that("dedup drops non-http(s) and unparseable locs from eligibility", {
     "https://example.com/a",
     "ftp://example.com/b",
     "not a url",
+    "index.html",
     ""
   )
   dedup <- page_inspection_dedup(locs)
   expect_identical(dedup$eligible, 1L)
   expect_named(dedup$entries, "https://example.com/a")
+})
+
+test_that("a loc on a host rurl warns about is still inspected", {
+  # SITE-xuhfmlvu: warning-invalid-tld is a usable parse on either path.
+  locs <- c("https://example.test/a%41", "https://example.test/b")
+  dedup <- page_inspection_dedup(locs)
+  expect_identical(dedup$eligible, 2L)
+  expect_named(
+    dedup$entries,
+    c("https://example.test/aA", "https://example.test/b")
+  )
 })
 
 test_that("a duplicate loc is fetched exactly once by the run", {

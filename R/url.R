@@ -20,13 +20,16 @@
 #' byte-for-byte unchanged, so `rurl` is invoked only for the URLs where it can
 #' actually change the answer (`url_needs_rurl()`); the rest are resolved from a
 #' cheap `curl` component split. The fast path is taken **only where `rurl` is a
-#' proven no-op**, so the merged result is identical to running `rurl` on every
-#' URL — see the equivalence test in `tests/testthat/test-url.R`.
+#' proven no-op**, so the merged components are identical to running `rurl` on
+#' every URL — see the equivalence test in `tests/testthat/test-url.R`. Only
+#' `parse_status` differs: a fast row reports `"ok-fast"` (a simple ASCII host,
+#' usable, its TLD and Public Suffix List class not evaluated), where `rurl`
+#' would say `ok` or a host warning. Test it with `url_parse_usable()`.
 #'
 #' @param urls Character vector of URL strings.
 #' @return A data.frame with one row per input URL, including at least
 #'   `original_url`, `scheme`, `host`, `port`, `path`, `query`, `fragment`,
-#'   `user`, `is_ip_host`, and `parse_status`.
+#'   `user`, `is_ip_host`, and `parse_status` (rurl's, or `"ok-fast"`).
 #' @keywords internal
 #' @noRd
 parse_url_adapter <- function(urls) {
@@ -291,11 +294,15 @@ url_host_is_dns_name <- function(host) {
   ok & grepl("[A-Za-z]", last) & !grepl("^0[xX][0-9a-fA-F]*$", last)
 }
 
+# A port is resolved here only when it has 1 to 5 digits and is at most 65535
+# (WHATWG's u16 range, the one `rurl_parse()` pins). A longer digit string
+# (`:00000000080`) or a larger value defers to rurl, which decides whether it
+# is valid; it is never passed to `as.integer()`, which would warn and give NA.
 url_fast_authority <- function(auth) {
   host <- auth
   port <- rep(NA_integer_, length(auth))
   has_colon <- grepl(":", auth, fixed = TRUE)
-  pm <- regmatches(auth, regexec("^([^:]+):([0-9]+)$", auth))
+  pm <- regmatches(auth, regexec("^([^:]+):([0-9]{1,5})$", auth))
   colon_ok <- lengths(pm) == 3L
   ci <- which(has_colon & colon_ok)
   if (length(ci)) {
@@ -303,10 +310,11 @@ url_fast_authority <- function(auth) {
     host[ci] <- cmat[, 2L]
     port[ci] <- as.integer(cmat[, 3L])
   }
+  in_range <- is.na(port) | port <= 65535L
   list(
     host = host,
     port = port,
-    colon_ok = !has_colon | colon_ok
+    colon_ok = !has_colon | (colon_ok & in_range)
   )
 }
 
@@ -421,9 +429,15 @@ url_fast_components_vec <- function(u) {
 # Assemble the fast rows onto sitemapr's canonical column set
 # (`url_adapter_cols`) from the resolved-component frame
 # (`url_fast_components_vec()`, `resolved` rows only). The host is a confirmed
-# DNS name so is_ip_host is FALSE; parse_status is "ok". The read columns
-# (scheme, host, port, path, query, user, is_ip_host) are
-# byte-identical to rurl by the no-op invariant.
+# DNS name so is_ip_host is FALSE. The components (scheme, host, port, path,
+# query, user, is_ip_host) are byte-identical to rurl by the no-op invariant.
+#
+# parse_status is `"ok-fast"`, a sitemapr value and not a rurl verdict: a
+# simple ASCII host parsed by the fast path, usable, with its TLD and Public
+# Suffix List class not evaluated. rurl would say `ok` or one of the host
+# warnings (`warning-no-tld`, `warning-invalid-tld`, `warning-public-suffix`)
+# for it, all usable, so `url_parse_usable()` treats both paths alike.
+# Asking rurl per host would cost a full parse per distinct host.
 url_fast_rows <- function(urls, fc) {
   data.frame(
     original_url = as.character(urls),
@@ -435,9 +449,25 @@ url_fast_rows <- function(urls, fc) {
     fragment = fc$fragment,
     user = NA_character_,
     is_ip_host = FALSE,
-    parse_status = "ok",
+    parse_status = "ok-fast",
     stringsAsFactors = FALSE
   )[, url_adapter_cols, drop = FALSE]
+}
+
+# Statuses whose row still has a usable scheme and host: every `ok*` (rurl's
+# `ok`, `ok-ftp`, `ok-scheme-relative` and the fast path's `ok-fast`) and
+# rurl's three host warnings, which
+# flag a host with no or an unknown TLD or one that is itself a public
+# suffix (`localhost`, `example.test`, `co.uk`). Those hosts are real fetch
+# targets and parse, so a caller that needs a parsed URL accepts them; it
+# still checks the scheme it needs. `error`, `warning-userinfo` and NA are
+# not usable. Vectorized over a character vector of statuses.
+url_parse_usable <- function(status) {
+  status <- as.character(status)
+  !is.na(status) &
+    (startsWith(status, "ok") |
+      status %in%
+        c("warning-no-tld", "warning-invalid-tld", "warning-public-suffix"))
 }
 
 #' Assemble sitemapr's canonical sitemap URL (fetch target and identity key)

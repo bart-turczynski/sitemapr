@@ -22,14 +22,15 @@ robots_txt_url <- function(origin) {
 
 # Is `url` an absolute http(s) URL with a parseable host? A `Sitemap:` directive
 # must be an absolute URL (sitemaps.org / robots.txt spec); a relative or
-# non-http value is not a usable sitemap location.
+# non-http value, or one that does not parse (an invalid port), is not a usable
+# sitemap location.
 robots_is_http_url <- function(url) {
   if (!grepl("^https?://", url, ignore.case = TRUE)) {
     return(FALSE)
   }
   parsed <- tryCatch(parse_url_adapter(url), error = function(e) NULL)
   !is.null(parsed) &&
-    identical(parsed$parse_status[[1L]], "ok") &&
+    url_parse_usable(parsed$parse_status[[1L]]) &&
     !is.na(parsed$host[[1L]]) &&
     nzchar(parsed$host[[1L]])
 }
@@ -52,7 +53,10 @@ parse_robots_sitemaps <- function(text) {
   if (!all(valid)) {
     rlang::warn(
       sprintf(
-        "Skipped %d non-absolute-http Sitemap: directive(s) in robots.txt: %s",
+        paste(
+          "Skipped %d Sitemap: directive(s) in robots.txt that are not usable",
+          "absolute http(s) URLs: %s"
+        ),
         sum(!valid),
         toString(vals[!valid])
       ),

@@ -1291,33 +1291,306 @@ test_that("an index child that does not parse is UNSUPPORTED_FORMAT", {
   expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
 })
 
-test_that("a child that fails to parse otherwise is not UNSUPPORTED_FORMAT", {
-  gz <- memCompress(charToRaw("not gzip at all"), "none")
+# An index whose children fetch but fail to parse, one for each way a fetched
+# body can (SITE-eycxhdkj), and one good child. `parse_code` is the finding
+# each child gets when it is submitted alone.
+parse_gz <- function(bytes) {
+  tf <- withr::local_tempfile(fileext = ".gz")
+  con <- gzfile(tf, "wb")
+  writeBin(if (is.raw(bytes)) bytes else charToRaw(bytes), con)
+  close(con)
+  readBin(tf, what = "raw", n = file.info(tf)$size)
+}
+parse_tar_block <- function() {
+  block <- raw(512L)
+  block[258:262] <- charToRaw("ustar")
+  block
+}
+parse_ceiling <- 600
+parse_html <- "<html><body>Not found</body></html>"
+# UTF-16LE with its byte-order mark: the sniffer reads these bytes as binary,
+# the XML parser reads the document.
+parse_utf16 <- function(text) {
+  c(
+    as.raw(c(0xff, 0xfe)),
+    iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1L]]
+  )
+}
+parse_children <- c(
+  html = "https://ex.com/page.html",
+  html_gz = "https://ex.com/page.xml.gz",
+  root = "https://ex.com/root.xml",
+  bad_gz = "https://ex.com/bad.xml.gz",
+  big_gz = "https://ex.com/big.xml.gz",
+  tar = "https://ex.com/site.tar.gz",
+  empty = "https://ex.com/empty.xml",
+  binary = "https://ex.com/bin.xml",
+  nwf = "https://ex.com/nwf.xml",
+  nwf_gz = "https://ex.com/nwf.xml.gz",
+  utf16_root = "https://ex.com/utf16.xml"
+)
+parse_ok <- "https://ex.com/ok.xml"
+parse_code <- c(
+  html = "UNSUPPORTED_HTML_MASQUERADE",
+  html_gz = "UNSUPPORTED_HTML_MASQUERADE",
+  root = "UNSUPPORTED_ROOT",
+  bad_gz = "UNSUPPORTED_MALFORMED_GZIP",
+  big_gz = "FETCH_BODY_CEILING_EXCEEDED",
+  tar = "UNSUPPORTED_FORMAT",
+  empty = "UNSUPPORTED_FORMAT",
+  binary = "UNSUPPORTED_FORMAT",
+  nwf = "UNSUPPORTED_FORMAT",
+  nwf_gz = "UNSUPPORTED_FORMAT",
+  utf16_root = "UNSUPPORTED_ROOT"
+)
+parse_bodies <- function() {
+  bodies <- list(
+    html = parse_html,
+    html_gz = parse_gz(parse_html),
+    root = "<foo/>",
+    bad_gz = c(
+      as.raw(c(0x1f, 0x8b, 0x08, 0x00)),
+      charToRaw("not gzip at all")
+    ),
+    big_gz = parse_gz(safety_urlset(sprintf("https://ex.com/p-%03d", 1:40))),
+    tar = parse_gz(parse_tar_block()),
+    empty = raw(0L),
+    binary = as.raw(c(0x00, 0x01, 0x02, 0xfe, 0xff, 0x00, 0x7f)),
+    nwf = "<urlset><oops",
+    nwf_gz = parse_gz("<urlset><oops"),
+    utf16_root = parse_utf16("<_foo/>")
+  )
+  names(bodies) <- parse_children[names(bodies)]
+  bodies[["https://ex.com/index.xml"]] <- safety_index(
+    parse_children,
+    parse_ok
+  )
+  bodies[[parse_ok]] <- safety_urlset("https://ex.com/a")
+  bodies
+}
+# Serve parse_bodies() under a decompression ceiling that only big_gz exceeds.
+local_parse_server <- function(env = parent.frame()) {
+  withr::local_options(
+    sitemapr.max_decompressed = parse_ceiling,
+    .local_envir = env
+  )
+  httr2::local_mocked_responses(
+    safety_server(bodies = parse_bodies()),
+    env = env
+  )
+}
+parse_validate <- function(max_active = 1L) {
+  suppressWarnings(validate_sitemap(
+    "https://ex.com/index.xml",
+    policy = request_policy(max_active = max_active)
+  ))
+}
+parse_audit <- function(max_active = 1L) {
+  suppressWarnings(audit_sitemap(
+    "https://ex.com/index.xml",
+    max_active = max_active
+  ))
+}
+# The codes on each child's own subject, in parse_children order.
+parse_child_codes <- function(f) {
+  lapply(parse_children, function(child) {
+    f$code[f$subject_ref == sitemap_subject_ref(child)]
+  })
+}
+
+test_that("a child that fails to parse gets its source form's finding", {
+  local_parse_server()
+  for (f in list(parse_validate(), audit_findings(parse_audit()))) {
+    codes <- parse_child_codes(f)
+    for (k in names(parse_children)) {
+      expect_identical(codes[[k]], parse_code[[k]], label = k)
+    }
+    expect_identical(
+      f$code[f$subject_ref == sitemap_subject_ref(parse_ok)],
+      character(0)
+    )
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
+})
+
+# The columns a finding is judged by; the message too, unless `message` is
+# FALSE.
+parse_row <- function(f, child, message = TRUE) {
+  cols <- c("code", "severity", "layer", "subject_type", "subject_ref")
+  if (message) {
+    cols <- c(cols, "message", "evidence")
+  }
+  hit <- f$subject_ref == sitemap_subject_ref(child) &
+    f$code == parse_code[[names(parse_children)[parse_children == child]]]
+  out <- as.data.frame(f[hit, cols])
+  attributes(out) <- attributes(out)[c("names", "class", "row.names")]
+  out
+}
+
+test_that("a child that fails to parse is the row its source form gets", {
+  local_parse_server()
+  v <- parse_validate()
+  a <- audit_findings(parse_audit())
+  for (k in setdiff(names(parse_children), "big_gz")) {
+    child <- parse_children[[k]]
+    own <- parse_row(suppressWarnings(validate_sitemap(child)), child)
+    expect_identical(nrow(own), 1L, label = k)
+    expect_identical(parse_row(v, child), own, label = k)
+    expect_identical(parse_row(a, child), own, label = k)
+  }
+  # Over the ceiling, a submitted source aborts, and batched validation
+  # reports the fetch code, with the same message as the child.
+  big <- parse_children[["big_gz"]]
+  own <- parse_row(
+    suppressWarnings(validate_sitemaps(c(big, parse_ok))),
+    big
+  )
+  expect_identical(nrow(own), 1L)
+  expect_identical(own$severity, "fatal")
+  expect_match(own$message, "ceiling", fixed = TRUE)
+  expect_identical(parse_row(v, big), own)
+  expect_identical(parse_row(a, big), own)
+})
+
+test_that("a child its source form gives no parse finding gets none", {
+  # A text body that fails to decode (a UTF-16 byte-order mark), and a
+  # UTF-16 urlset the sniffer reads as binary: neither is expanded, and
+  # neither is coded (the text case is SITE-bvoblkov).
+  text <- "https://ex.com/bad.txt"
+  utf16 <- "https://ex.com/utf16-urlset.xml"
+  bodies <- list(
+    "https://ex.com/index.xml" = safety_index(text, utf16, parse_ok),
+    "https://ex.com/bad.txt" = c(
+      as.raw(c(0xff, 0xfe)),
+      charToRaw("https://ex.com/a\n")
+    ),
+    "https://ex.com/utf16-urlset.xml" = parse_utf16(paste0(
+      "<\u00fc:urlset ",
+      "xmlns:\u00fc='http://www.sitemaps.org/schemas/sitemap/0.9'/>"
+    ))
+  )
+  bodies[[parse_ok]] <- safety_urlset("https://ex.com/a")
+  httr2::local_mocked_responses(safety_server(bodies = bodies))
+  for (f in list(parse_validate(), audit_findings(parse_audit()))) {
+    for (child in c(text, utf16)) {
+      expect_identical(
+        f$code[f$subject_ref == sitemap_subject_ref(child)],
+        character(0),
+        label = child
+      )
+    }
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
+  # The child is still a problem and a rejected tree row, with no code.
+  res <- expand_root(
+    "https://ex.com/index.xml",
+    bodies[["https://ex.com/index.xml"]]
+  )
+  lost <- c(text, utf16)
+  expect_identical(res$problems$subject_ref, lost)
+  expect_identical(res$problems$category, c("classification", "classification"))
+  expect_identical(res$child_codes$subject, lost)
+  expect_identical(res$child_codes$code, c(NA_character_, NA_character_))
+  rows <- res$tree[res$tree$sitemap_url %in% lost, ]
+  expect_identical(rows$status, c("rejected", "rejected"))
+  expect_identical(rows$reason, c("unparseable", "unparseable"))
+})
+
+test_that("a child that fails to parse as source and child is one row", {
+  local_parse_server()
+  index <- "https://ex.com/index.xml"
+  for (order in list(
+    c(index, parse_children),
+    c(rev(parse_children), index)
+  )) {
+    v <- suppressWarnings(validate_sitemaps(unname(order)))
+    # The source form may add rows of its own (the binary body is also
+    # ENCODING_NOT_UTF8); the child's code is there once.
+    for (k in names(parse_children)) {
+      on_child <- v$subject_ref == sitemap_subject_ref(parse_children[[k]])
+      expect_identical(sum(on_child & v$code == parse_code[[k]]), 1L, label = k)
+    }
+  }
+})
+
+test_that("a redirected child over the ceiling is one row on its listed URL", {
+  # A batched source over the ceiling is reported on the URL as submitted,
+  # before the redirect, so the child's row is too.
+  listed <- "https://ex.com/a.xml.gz"
+  index <- "https://ex.com/index.xml"
+  withr::local_options(sitemapr.max_decompressed = parse_ceiling)
+  httr2::local_mocked_responses(safety_server(
+    bodies = list(
+      "https://ex.com/index.xml" = safety_index(listed),
+      "https://ex.com/t.xml.gz" = parse_bodies()[[parse_children[["big_gz"]]]]
+    ),
+    redirect = list("https://ex.com/a.xml.gz" = "https://ex.com/t.xml.gz")
+  ))
+  for (order in list(c(index, listed), c(listed, index))) {
+    v <- suppressWarnings(validate_sitemaps(order))
+    hit <- v$code == "FETCH_BODY_CEILING_EXCEEDED"
+    expect_identical(v$subject_ref[hit], sitemap_subject_ref(listed))
+  }
+})
+
+test_that("each parse failure code a child gets is fired, not passed", {
+  local_parse_server()
+  a <- parse_audit()
+  states <- report_check_states(
+    audit_urls(a),
+    audit_sources(a),
+    audit_findings(a)
+  )
+  for (code in unique(parse_code)) {
+    expect_identical(states$state[states$code == code], "fired", label = code)
+  }
+})
+
+test_that("a child that fails to parse is the same under max_active = 2", {
+  local_parse_server()
+  expect_identical(parse_validate(2L), parse_validate(1L))
+  expect_identical(
+    audit_findings(parse_audit(2L)),
+    audit_findings(parse_audit(1L))
+  )
+})
+
+test_that("each child's code lands on its own subject among other faults", {
+  root <- "https://ex.com/root.xml"
+  html <- "https://ex.com/page.html"
   httr2::local_mocked_responses(function(req) {
-    if (identical(req$url, "https://ex.com/bad.xml.gz")) {
-      return(httr2::response(
-        status_code = 200L,
-        url = req$url,
-        headers = list("Content-Type" = "application/gzip"),
-        body = c(as.raw(c(0x1f, 0x8b, 0x08, 0x00)), gz)
-      ))
+    if (identical(req$url, abort_slow)) {
+      rlang::abort(
+        "Timeout was reached",
+        class = c("httr2_timeout", "httr2_failure", "httr2_error")
+      )
     }
     safety_server(
       bodies = list(
         "https://ex.com/index.xml" = safety_index(
-          "https://ex.com/page.html",
-          "https://ex.com/root.xml",
-          "https://ex.com/bad.xml.gz"
+          abort_slow,
+          root,
+          "",
+          html,
+          abort_ok
         ),
-        "https://ex.com/page.html" = "<html><body>Not found</body></html>",
-        "https://ex.com/root.xml" = "<foo/>"
+        "https://ex.com/root.xml" = "<foo/>",
+        "https://ex.com/page.html" = parse_html,
+        "https://ex.com/ok.xml" = abort_ok_body
       )
     )(req)
   })
-  # An HTML page, an unsupported root and a corrupt gzip are not "not
-  # well-formed XML"; mapping them is a follow-up (SITE-eycxhdkj).
-  v <- suppressWarnings(validate_sitemap("https://ex.com/index.xml"))
-  expect_false("UNSUPPORTED_FORMAT" %in% v$code)
+  for (f in list(
+    suppressWarnings(validate_sitemap("https://ex.com/index.xml")),
+    audit_findings(suppressWarnings(audit_sitemap("https://ex.com/index.xml")))
+  )) {
+    on <- function(url) f$code[f$subject_ref == sitemap_subject_ref(url)]
+    expect_identical(on(abort_slow), "FETCH_TIMEOUT")
+    expect_identical(on(root), "UNSUPPORTED_ROOT")
+    expect_identical(on(html), "UNSUPPORTED_HTML_MASQUERADE")
+    expect_identical(on(abort_ok), character(0))
+    expect_false("FETCH_FAILED" %in% f$code)
+  }
 })
 
 test_that("a sitemap that fails to parse as source and child is one finding", {

@@ -99,7 +99,17 @@ resolve_index_limits <- function(limits) {
 # the URL adapter, then build the identity key; see R/discovery.R) so an index
 # child and a discovery candidate that denote the same resource share a key.
 index_loc_key <- function(url) {
-  build_loc_key(parse_url_adapter(url))
+  parsed <- parse_url_adapter(url)
+  # A failed parse has no host. Keep distinct broken children separate from
+  # each other and from the shared key for missing locations.
+  if (
+    !is.na(url) &&
+      nzchar(trimws(url)) &&
+      (is.na(parsed$host) || !nzchar(parsed$host))
+  ) {
+    return(url)
+  }
+  build_loc_key(parsed)
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
@@ -458,29 +468,31 @@ index_http_error_child <- function(acc, crec, child_depth, parent_url) {
   )
 }
 
-# A child that fetched but could not be parsed. `detail` is the XML parser's
-# message when the body is not well-formed XML, and only then:
-# `index_child_not_well_formed()` (R/validate-sitemap.R) reads that wording to
-# map the child to UNSUPPORTED_FORMAT, so keep the two in step. Any other parse
-# failure (HTML, an unsupported root, a bad gzip) keeps the generic message and
-# gets no finding here (SITE-ogrmneaq).
+# A child that fetched but could not be parsed, and `failure`, the
+# child_parse_failure() that says why. The problem names the XML parser's
+# message when the body is not well-formed XML, else it is generic. The code is
+# the one the same body gets when submitted alone, kept in the side table with
+# what index_child_parse_finding() (R/validate-sitemap.R) needs to build that
+# row; NA (a text body that fails to decode) gets no finding (SITE-eycxhdkj).
 index_unparseable_child <- function(
   acc,
   final_url,
   child_depth,
   parent_url,
-  detail = NULL
+  failure
 ) {
-  message <- if (is.null(detail)) {
+  message <- if (is.null(failure$xml_detail)) {
     sprintf("Child sitemap %s could not be parsed; skipped.", final_url)
   } else {
     sprintf(
       "Child sitemap %s could not be parsed as XML: %s; skipped.",
       final_url,
-      detail
+      failure$xml_detail
     )
   }
   add_index_problem(acc, "classification", final_url, message)
+  subject <- if (is.null(failure$subject)) final_url else failure$subject
+  add_child_code(acc, failure$code, subject, detail = failure$detail)
   add_tree_row(
     acc,
     child_depth,
@@ -489,6 +501,59 @@ index_unparseable_child <- function(
     status = "rejected",
     reason = "unparseable"
   )
+}
+
+# Why a fetched child failed to parse: its finding `code` (NA for none), the
+# `detail` the mapper needs to build that code's row (the root name, the gzip
+# or XML parser's message, the body-ceiling condition), `xml_detail`, the XML
+# parser's message when the body is not well-formed XML, for the problem's
+# wording, and `subject`, the URL the row names when it is not the child's
+# final URL (NULL).
+child_parse_failure <- function(
+  code,
+  detail = NULL,
+  xml_detail = NULL,
+  subject = NULL
+) {
+  structure(
+    list(
+      code = code,
+      detail = detail,
+      xml_detail = xml_detail,
+      subject = subject
+    ),
+    class = "child_parse_failure"
+  )
+}
+
+# A body parse_dispatch() refuses by its sniffed format. HTML is
+# UNSUPPORTED_HTML_MASQUERADE, as a submitted source; any other format (an
+# empty or binary body, a tar over the network) reaches the XML parser as a
+# submitted source (validate_sitemap_source(), validate_xml_parts()), and the
+# same parse is run here for it: a body that is not well-formed is
+# UNSUPPORTED_FORMAT with the parser's message, and one that parses is checked
+# for its root as the source is, so another root is UNSUPPORTED_ROOT. A body
+# that parses to a supported root (one the sniffer took for binary) gets no
+# classification finding as a source, so none here either: NA.
+child_format_failure <- function(cnd, bytes) {
+  if (identical(cnd$format, "html")) {
+    return(child_parse_failure("UNSUPPORTED_HTML_MASQUERADE"))
+  }
+  if (identical(sniff_format(bytes), "gzip")) {
+    bytes <- gzip_decompress(bytes)
+  }
+  doc <- tryCatch(
+    read_sitemap_xml(bytes),
+    sitemapr_xml_parse_error = function(e) e
+  )
+  if (inherits(doc, "condition")) {
+    return(child_parse_failure("UNSUPPORTED_FORMAT", xml_parse_detail(doc)))
+  }
+  root <- xml2::xml_name(xml2::xml_root(doc))
+  if (is.na(schema_root_kind(root))) {
+    return(child_parse_failure("UNSUPPORTED_ROOT", root))
+  }
+  child_parse_failure(NA_character_)
 }
 
 # A child sniffed as a feed but rejected by `parse_feed()` as an unsupported
@@ -716,30 +781,51 @@ fetch_and_parse_child <- function(
     return(NULL)
   }
 
+  # Each parse failure is coded as the same body submitted alone is reported
+  # (validate_sitemap_source()); index_unparseable_child() records the code.
   cparsed <- tryCatch(
     parse_dispatch(attr(crec, "body"), source_sitemap = crec$final_url),
     sitemapr_unsupported_feed = function(e) "unsupported-feed",
     sitemapr_xml_parse_error = function(e) {
-      structure(list(detail = xml_parse_detail(e)), class = "child_not_xml")
+      detail <- xml_parse_detail(e)
+      child_parse_failure("UNSUPPORTED_FORMAT", detail, xml_detail = detail)
     },
-    error = function(e) NULL
+    sitemapr_unsupported_root = function(e) {
+      child_parse_failure("UNSUPPORTED_ROOT", e$root)
+    },
+    sitemapr_unsupported_format = function(e) {
+      child_format_failure(e, attr(crec, "body"))
+    },
+    sitemapr_decompression_error = function(e) {
+      child_parse_failure("UNSUPPORTED_MALFORMED_GZIP", conditionMessage(e))
+    },
+    # The condition itself is kept: its row is built as a batched source's is,
+    # on the URL as listed, which a batched source's row names before any
+    # redirect (validate_failure_finding()).
+    sitemapr_body_ceiling = function(e) {
+      child_parse_failure(
+        fetch_failure_code(e),
+        e,
+        subject = index_loc_key(child_url)
+      )
+    },
+    # A text body that fails to decode, or any other failure: uncoded. Its
+    # source form gets no classification finding either; the follow-up is
+    # SITE-bvoblkov.
+    error = function(e) child_parse_failure(NA_character_)
   )
   if (identical(cparsed, "unsupported-feed")) {
     index_unsupported_feed_child(acc, crec$final_url, child_depth, parent_url)
     return(NULL)
   }
-  if (inherits(cparsed, "child_not_xml")) {
+  if (inherits(cparsed, "child_parse_failure")) {
     index_unparseable_child(
       acc,
       crec$final_url,
       child_depth,
       parent_url,
-      detail = cparsed$detail
+      cparsed
     )
-    return(NULL)
-  }
-  if (is.null(cparsed)) {
-    index_unparseable_child(acc, crec$final_url, child_depth, parent_url)
     return(NULL)
   }
 

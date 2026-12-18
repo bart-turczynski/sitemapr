@@ -1633,11 +1633,22 @@ loc_not_absolute_findings <- function(loc, bad, base) {
 
 # URL-structure findings for one absolute http(s) `<loc>` at entry `j`, built
 # from the per-entry flags precomputed vectorized by `validate_loc_urls()`:
-# no-host (terminal), over-length, invalid escape, not-escaped (IRI/illegal
-# char), fragment, userinfo, out-of-scope. `f` is a named list for this one
-# entry; `canonical` is its RFC-3986 URI form (for the not-escaped `info`
-# message that names the resolved URL crawlers fetch).
+# bad port and no-host (both terminal), over-length, invalid escape,
+# not-escaped (IRI/illegal char), fragment, userinfo, out-of-scope. `f` is a
+# named list for this one entry; `canonical` is its RFC-3986 URI form (for the
+# not-escaped `info` message that names the resolved URL crawlers fetch).
 loc_single_url_findings <- function(l, j, f, sitemap_url, base, canonical) {
+  if (f$bad_port) {
+    return(list(protocol_url_finding(
+      "PROTOCOL_URL_BAD_PORT",
+      "error",
+      "entry",
+      base,
+      j,
+      l,
+      sprintf("<loc> '%s' has an invalid port.", l)
+    )))
+  }
   if (f$no_host) {
     return(list(protocol_url_finding(
       "PROTOCOL_URL_NO_HOST",
@@ -1999,6 +2010,62 @@ loc_decoded_over_limit <- function(l, ruleset) {
   loc_decoded_length(l) > 1024L
 }
 
+# TRUE where an absolute http(s) URL that parsed with no host (`no_host`) has
+# a host and lost it only to an invalid port: out of range (`:99999`) or not a
+# number (`:80x`). As in the WHATWG parser for a special scheme, any run of `/`
+# or `\` follows `scheme:` (`https:///a.com:99999/` has host `a.com`), and the
+# authority runs from there to the first `/`, `\`, `?` or `#`, and from after
+# its last `@`; its port follows the first `:` outside an IPv6 literal's
+# brackets. The host part and the port must both be non-empty (`https://:80/`
+# has no host), and the URL with the port removed must parse with a host, so
+# rurl decides what is valid: `:00080` parses and never reaches here.
+# Vectorized over `l`, the absolute locs (never NA).
+loc_bad_port <- function(l, no_host) {
+  out <- rep(FALSE, length(l))
+  idx <- which(no_host)
+  if (length(idx) == 0L) {
+    return(out)
+  }
+  # Match the parser's preprocessing without changing the reported loc.
+  clean <- gsub("[\t\r\n]", "", l[idx])
+  parts <- regmatches(
+    clean,
+    regexec("^([A-Za-z][A-Za-z0-9+.-]*:[/\\\\]*)([^/\\\\?#]*)(.*)$", clean)
+  )
+  matched <- lengths(parts) == 4L
+  # Every absolute loc starts `http(s):` and so matches; this guards the
+  # `do.call(rbind, ...)` below, which gives NULL for an empty list.
+  if (!any(matched)) {
+    return(out)
+  }
+  idx <- idx[matched]
+  parts <- do.call(rbind, parts[matched])
+  # The host and port, after the authority's last `@`. Userinfo is dropped
+  # from the reparse below: it never decides whether the host parses.
+  hostport <- sub("^.*@", "", parts[, 3L])
+  hp <- regmatches(
+    hostport,
+    regexec("^(\\[[^\\]]*\\]|[^:\\[]*):(.*)$", hostport, perl = TRUE)
+  )
+  split <- lengths(hp) == 3L
+  hp_mat <- matrix("", nrow = length(hp), ncol = 3L)
+  if (any(split)) {
+    hp_mat[split, ] <- do.call(rbind, hp[split])
+  }
+  host_part <- hp_mat[, 2L]
+  port_part <- hp_mat[, 3L]
+  cand <- split & nzchar(host_part) & nzchar(port_part)
+  if (!any(cand)) {
+    return(out)
+  }
+  # A slash keeps trailing host whitespace inside the authority, where it
+  # remains invalid even when the input ends immediately after the port.
+  reparsed <- parse_url_adapter(paste0(parts[cand, 2L], host_part[cand], "/"))
+  host <- as.character(reparsed$host)
+  out[idx[cand]] <- !is.na(host) & nzchar(host)
+  out
+}
+
 loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
   l <- loc[absolute]
   host <- as.character(parsed$host)
@@ -2007,11 +2074,13 @@ loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
   self <- loc_scope_self(sitemap_url)
 
   no_host <- is.na(host) | !nzchar(host)
+  bad_port <- loc_bad_port(l, no_host)
   applies <- !no_host
   not_escaped_warn <- applies & has_uri_illegal_char(l)
   out_of_scope <- loc_out_of_scope(parsed, path, applies, self, ruleset)
 
   list(
+    bad_port = bad_port,
     no_host = no_host,
     too_long = applies & nchar(l) >= 2048L,
     decoded_too_long = applies & loc_decoded_over_limit(l, ruleset),
@@ -2133,8 +2202,10 @@ protocol_text_finding <- function(
 #' Each line (split on `\n` / `\r\n` / `\r`, matching the parser, then trimmed)
 #' is checked: a blank/whitespace-only line emits a strict-only
 #' `PROTOCOL_TEXT_BLANK_LINE` `info`; a non-absolute line emits
-#' `PROTOCOL_URL_NOT_ABSOLUTE`; an absolute line missing a host emits
-#' `PROTOCOL_URL_NO_HOST`; an over-long line emits `PROTOCOL_TEXT_URL_TOO_LONG`;
+#' `PROTOCOL_URL_NOT_ABSOLUTE`; an absolute line whose host is lost only to an
+#' invalid port emits `PROTOCOL_URL_BAD_PORT`; any other absolute line missing
+#' a host emits `PROTOCOL_URL_NO_HOST`; an over-long line emits
+#' `PROTOCOL_TEXT_URL_TOO_LONG`;
 #' an absolute line byte-identical to an earlier one emits
 #' `PROTOCOL_DUPLICATE_LOC`. Findings are scoped to their 1-based line via the
 #' `#line:<n>` subject_ref and carry a ≤ 200-char excerpt. The document-level
@@ -2205,9 +2276,21 @@ text_absolute_hosts <- function(vals) {
 # `vals`/`url_idx`; `hosts` is `text_absolute_hosts(vals[abs_k])`).
 text_absolute_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
   out <- list()
+  bad_port <- loc_bad_port(vals[abs_k], !nzchar(hosts))
   for (m in seq_along(abs_k)) {
     i <- url_idx[abs_k[m]]
     l <- vals[abs_k[m]]
+    if (bad_port[m]) {
+      out[[length(out) + 1L]] <- protocol_text_finding(
+        "PROTOCOL_URL_BAD_PORT",
+        "error",
+        subject_ref,
+        i,
+        l,
+        sprintf("Line %d: '%s' has an invalid port.", i, l)
+      )
+      next
+    }
     if (!nzchar(hosts[m])) {
       out[[length(out) + 1L]] <- protocol_text_finding(
         "PROTOCOL_URL_NO_HOST",

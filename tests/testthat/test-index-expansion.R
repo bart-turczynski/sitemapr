@@ -595,6 +595,43 @@ test_that("a child that fetches but does not parse is rejected, not fatal", {
   expect_identical(nrow(res$rows), 0L)
 })
 
+test_that("a child that fails to parse records its code on its problem", {
+  root <- "https://example.com/sitemap.xml"
+  map <- list(
+    "https://example.com/page.xml" = "<html><body>gone</body></html>",
+    "https://example.com/root.xml" = "<foo/>",
+    "https://example.com/empty.xml" = ""
+  )
+  local_index_server(map)
+
+  res <- expand_root(root, do.call(index_xml, as.list(names(map))))
+
+  expect_identical(res$problems$category, rep("classification", 3L))
+  # One side-table row per problem, keyed to it by row, on the child, with
+  # what the mapper needs: nothing, the root name, the XML parser's message.
+  codes <- res$child_codes
+  expect_identical(codes$problem, 1:3)
+  expect_identical(
+    codes$code,
+    c("UNSUPPORTED_HTML_MASQUERADE", "UNSUPPORTED_ROOT", "UNSUPPORTED_FORMAT")
+  )
+  expect_identical(codes$subject, names(map))
+  expect_null(codes$detail[[1L]])
+  expect_identical(codes$detail[[2L]], "foo")
+  empty_detail <- tryCatch(
+    read_sitemap_xml(raw(0L)),
+    sitemapr_xml_parse_error = xml_parse_detail
+  )
+  expect_identical(codes$detail[[3L]], empty_detail)
+  # The problem keeps the generic wording; only a not-well-formed body is
+  # worded with the parser's message.
+  expect_match(
+    res$problems$message,
+    "could not be parsed; skipped.",
+    fixed = TRUE
+  )
+})
+
 # A stand-in accumulator carrying only the fields the pre-fetch scheduler reads.
 ix_prefetch_acc <- function(visited = character(0), total = 0L) {
   acc <- new.env(parent = emptyenv())
@@ -700,4 +737,16 @@ test_that("a leaf reference with no fetch record reports NA", {
   # absent or shaped without a final_url.
   expect_identical(stream_leaf_ref(NULL), NA_character_)
   expect_identical(stream_leaf_ref(list(requested_url = "x")), NA_character_)
+})
+
+test_that("invalid ports cannot hide another child or a missing loc", {
+  a <- "https://a.com:99999/a.xml"
+  b <- "https://b.com:65536/b.xml"
+  kept <- dedup_and_cap_children(
+    c(a, b, NA_character_, a),
+    "https://a.com/",
+    list(max_children = 10L),
+    NULL
+  )
+  expect_identical(kept$locs, c(a, b, NA_character_))
 })

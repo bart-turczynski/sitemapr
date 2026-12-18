@@ -143,25 +143,37 @@ audit_declared_fetch_finding <- function(
   )
 }
 
-# Name the robots.txt in the source-level findings of an audited declared
-# sitemap (fetch, classification, decompression), so a failure read from the
-# findings alone says where the sitemap was declared. Per-entry and protocol
-# findings keep their messages: they are about the document, not about how it
-# was found.
-# `urls` holds every spelling the audit may have used for the sitemap: the
-# declared URL, its normalized form and the post-redirect URL.
-audit_attribute_robots <- function(findings, urls, declared_in) {
-  refs <- vapply(urls, sitemap_subject_ref, character(1L), USE.NAMES = FALSE)
+# Name the robots.txt in the source-level findings on a declared sitemap
+# (fetch, classification, decompression), so a failure read from the findings
+# alone says where the sitemap was declared. Per-entry and protocol findings
+# keep their messages: they are about the document, not about how it was found.
+# `declared` maps each subject ref robots.txt declares to the robots.txt that
+# declares it (audit_declared_refs()). Every row on a declared subject is
+# attributed, whichever audited source produced it: a declared sitemap that a
+# declared index also lists gets the same row from both, so findings_dedup()
+# keeps one, with its robots.txt named (SITE-eycxhdkj).
+audit_attribute_robots <- function(findings, declared) {
   hit <- findings$subject_type == "source" &
     findings$layer %in% c("fetch", "classification", "decompression") &
-    findings$subject_ref %in% refs
+    findings$subject_ref %in% names(declared)
   if (any(hit)) {
     findings$message[hit] <- paste0(
       findings$message[hit],
-      sprintf(" (Declared in %s.)", declared_in)
+      sprintf(" (Declared in %s.)", declared[findings$subject_ref[hit]])
     )
   }
   findings
+}
+
+# Add a declared sitemap's subject refs to `declared` (ref -> robots.txt).
+# `urls` holds every spelling the audit may have used for the sitemap: the
+# declared URL, its normalized form and the post-redirect URL. A ref added
+# twice is looked up by name, so its first robots.txt is the one named.
+audit_declared_refs <- function(declared, urls, declared_in) {
+  refs <- vapply(urls, sitemap_subject_ref, character(1L), USE.NAMES = FALSE)
+  added <- rep(declared_in, length(refs))
+  names(added) <- refs
+  c(declared, added)
 }
 
 # Page count and gzip flag for a discovery row, from the body discovery fetched
@@ -231,6 +243,7 @@ audit_sitemap_root <- function(
 
   outs <- list()
   own <- list()
+  declared_refs <- character(0)
   n <- nrow(disc)
   page_count <- rep(NA_integer_, n)
   gzip <- rep(NA, n)
@@ -288,9 +301,9 @@ audit_sitemap_root <- function(
     ))
     final_url <- disc$final_url[[i]]
     if (declared) {
-      out$findings <- audit_attribute_robots(
-        out$findings,
-        unique(c(url, src$normalized_url[[1L]], final_url)),
+      declared_refs <- audit_declared_refs(
+        declared_refs,
+        c(url, src$normalized_url[[1L]], final_url),
         declared_in
       )
     }
@@ -308,6 +321,14 @@ audit_sitemap_root <- function(
     reason = disc$reason,
     provenance = disc$provenance
   )
+  # Attribute once every source is audited, before the outputs are combined
+  # and deduplicated: an index audited first lists a child declared later.
+  for (j in seq_along(outs)) {
+    outs[[j]]$findings <- audit_attribute_robots(
+      outs[[j]]$findings,
+      declared_refs
+    )
+  }
   combined <- audit_combine_outputs(outs)
   own <- Filter(Negate(is.null), own)
   if (length(own) > 0L) {

@@ -86,6 +86,25 @@ test_that("parse_robots_sitemaps skips non-http directives with a warning", {
   expect_identical(out, "https://ex.com/ok.xml")
 })
 
+test_that("a directive on a host rurl warns about is kept", {
+  # SITE-xuhfmlvu: warning-invalid-tld is a usable parse, not a bad directive.
+  expect_no_warning(
+    out <- parse_robots_sitemaps("Sitemap: https://example.test/a%41")
+  )
+  expect_length(out, 1L)
+})
+
+test_that("a directive with a bad port is skipped with a true warning", {
+  expect_warning(
+    out <- parse_robots_sitemaps(
+      "Sitemap: https://a.com:99999/s.xml\nSitemap: https://a.com/ok.xml"
+    ),
+    "not usable absolute http\\(s\\) URLs: https://a.com:99999/s.xml",
+    class = "sitemapr_robots_bad_directive"
+  )
+  expect_identical(out, "https://a.com/ok.xml")
+})
+
 test_that("parse_robots_sitemaps returns empty for only invalid directives", {
   expect_warning(
     out <- parse_robots_sitemaps("Sitemap: /relative/sitemap.xml"),

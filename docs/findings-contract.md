@@ -257,6 +257,11 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
 - `PROTOCOL_URL_NO_HOST` — `loc` has no host component
+- `PROTOCOL_URL_BAD_PORT` — `loc` has a host but an invalid port: above
+  65535 (`:99999`) or not a number (`:80x`). Terminal like
+  `PROTOCOL_URL_NO_HOST`, in XML and text sitemaps alike; `https://:80/`
+  stays `PROTOCOL_URL_NO_HOST`, and a zero-padded valid port (`:00080`) is
+  no finding
 - `PROTOCOL_URL_TOO_LONG` — `loc` exceeds 2 048 characters (XML; the
   text-sitemap variant is `PROTOCOL_TEXT_URL_TOO_LONG`)
 - `PROTOCOL_URL_DECODED_TOO_LONG` — **per-engine ruleset code**
@@ -349,6 +354,14 @@ submitted sitemap would get, at their registered severity and layer:
 `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
 `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. `subject_ref`
 stays the sitemap URL, and the message names the robots.txt that declared it.
+For a declared sitemap that fetched, its `UNSUPPORTED_HTML_MASQUERADE`,
+`UNSUPPORTED_ROOT`, `UNSUPPORTED_MALFORMED_GZIP` and `UNSUPPORTED_FORMAT` rows,
+and its `FETCH_BODY_CEILING_EXCEEDED` row for a gzip that inflates past the
+decompression ceiling, name the robots.txt also when the row comes from an
+index that lists the sitemap, so a declared sitemap that a declared index
+lists is still one finding. A declared sitemap that fails to fetch and that a
+declared index lists is not yet attributed: its one row may not name the
+robots.txt.
 A guessed path that 404s, or that serves HTML or another XML root, is never a
 finding.
 
@@ -360,11 +373,15 @@ finding.
   parsed as XML (not well-formed, empty or binary), so nothing in it could be
   checked; the message and `evidence.excerpt` carry the parser's error. Single
   and batched validation and `audit_sitemap()` all report it, never
-  `FETCH_FAILED`. An index child with an absolute URL that fetched but is not
-  well-formed XML gets one too, on the child (its message carries the parser's
-  error, its excerpt the child URL), and a sitemap that failed as both is one
-  finding. A child that failed to parse for another reason (HTML, an
-  unsupported root, a bad gzip) gets no finding yet (SITE-eycxhdkj). A
+  `FETCH_FAILED`. An index child that fetched but failed to parse gets, on the
+  child, the finding the same body gets when submitted alone, with the same
+  message and excerpt, so a sitemap that failed as both is one finding: this
+  code for a body that is not well-formed XML, empty, binary or a `.tar.gz`
+  over the network; `UNSUPPORTED_HTML_MASQUERADE` for HTML, gzipped or not;
+  `UNSUPPORTED_ROOT` for another root; `UNSUPPORTED_MALFORMED_GZIP` for a
+  corrupt gzip; `FETCH_BODY_CEILING_EXCEEDED` for a gzip that inflates past
+  the decompression ceiling. A text child that fails to decode gets none, and
+  so does a body read as binary that parses to a supported root. A
   `.tar.gz` member that is not well-formed XML gets one on that member alone
   (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
   excerpt the parser's error), and the archive's other members are still read
@@ -699,7 +716,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-15` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-16` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-07-16` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
@@ -838,9 +855,9 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 94 rows:
+Two values occur in the registry today, across 95 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**79 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today (**80 codes**). Some fire
   only under an opt-in: the three `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one

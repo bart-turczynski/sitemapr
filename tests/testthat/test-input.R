@@ -175,9 +175,28 @@ test_that("an empty character `x` raises sitemapr_input_empty_error", {
 
 test_that("an unparseable URL raises sitemapr_input_parse_error", {
   # "https://" carries an explicit scheme but no host, so parse_url_adapter()
-  # reports parse_status != "ok" and normalize_one() aborts.
+  # reports parse_status "error" and normalize_one() aborts.
   expect_error(
     source_records("https://"),
+    class = "sitemapr_input_parse_error"
+  )
+})
+
+test_that("a host rurl warns about is accepted on either parse path", {
+  # SITE-xuhfmlvu: `%41` sends this one to rurl (warning-invalid-tld); the
+  # fast path reports the same status for a plain URL on the same host.
+  for (x in c("https://example.test/a%41", "https://example.test/a")) {
+    rec <- source_records(x)
+    expect_identical(rec$host, "example.test", info = x)
+  }
+})
+
+test_that("an ftp input is still refused as unparseable", {
+  # rurl calls it ok-ftp, a usable parse; the http(s) check keeps the abort.
+  expect_error(
+    source_records("ftp://example.com/s.xml"),
+    "Could not parse input as a URL: ftp://example.com/s.xml",
+    fixed = TRUE,
     class = "sitemapr_input_parse_error"
   )
 })
