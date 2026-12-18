@@ -74,8 +74,7 @@ page_inspection_dedup <- function(locs, origins = NULL) {
   scheme <- ascii_lower(as.character(parsed$scheme))
   status <- as.character(parsed$parse_status)
   keys <- build_loc_key(parsed)
-  eligible <- !is.na(locs) &
-    nzchar(locs) &
+  eligible <- loc_absoluteness(locs) == "http(s)" &
     url_parse_usable(status) &
     scheme %in% c("http", "https")
 

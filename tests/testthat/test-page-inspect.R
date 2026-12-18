@@ -125,6 +125,7 @@ test_that("dedup drops non-http(s) and unparseable locs from eligibility", {
     "https://example.com/a",
     "ftp://example.com/b",
     "not a url",
+    "index.html",
     ""
   )
   dedup <- page_inspection_dedup(locs)

@@ -2407,3 +2407,15 @@ test_that("a fragment-only ref survives an absent base", {
     "#index-child:1:https%3A%2F%2Fa%2Fb.xml"
   )
 })
+
+test_that("port recovery preserves host boundaries and removes tabs and breaks", {
+  expect_identical(codes_for("https://example.com :80"), "PROTOCOL_URL_NO_HOST")
+  for (sep in c("\n", "\r", "\t")) {
+    loc <- paste0("https://example.com:65", sep, "536/")
+    expect_identical(codes_for(loc), "PROTOCOL_URL_BAD_PORT")
+  }
+  expect_identical(
+    codes_for("https://user:pw@u:p@example.com:80:90/"),
+    "PROTOCOL_URL_BAD_PORT"
+  )
+})

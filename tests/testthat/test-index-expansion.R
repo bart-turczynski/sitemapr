@@ -701,3 +701,15 @@ test_that("a leaf reference with no fetch record reports NA", {
   expect_identical(stream_leaf_ref(NULL), NA_character_)
   expect_identical(stream_leaf_ref(list(requested_url = "x")), NA_character_)
 })
+
+test_that("invalid ports cannot hide another child or a missing loc", {
+  a <- "https://a.com:99999/a.xml"
+  b <- "https://b.com:65536/b.xml"
+  kept <- dedup_and_cap_children(
+    c(a, b, NA_character_, a),
+    "https://a.com/",
+    list(max_children = 10L),
+    NULL
+  )
+  expect_identical(kept$locs, c(a, b, NA_character_))
+})

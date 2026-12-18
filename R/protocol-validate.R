@@ -2026,9 +2026,11 @@ loc_bad_port <- function(l, no_host) {
   if (length(idx) == 0L) {
     return(out)
   }
+  # Match the parser's preprocessing without changing the reported loc.
+  clean <- gsub("[\t\r\n]", "", l[idx])
   parts <- regmatches(
-    l[idx],
-    regexec("^([A-Za-z][A-Za-z0-9+.-]*:[/\\\\]*)([^/\\\\?#]*)(.*)$", l[idx])
+    clean,
+    regexec("^([A-Za-z][A-Za-z0-9+.-]*:[/\\\\]*)([^/\\\\?#]*)(.*)$", clean)
   )
   matched <- lengths(parts) == 4L
   # Every absolute loc starts `http(s):` and so matches; this guards the
@@ -2056,9 +2058,9 @@ loc_bad_port <- function(l, no_host) {
   if (!any(cand)) {
     return(out)
   }
-  reparsed <- parse_url_adapter(
-    paste0(parts[cand, 2L], host_part[cand], parts[cand, 4L])
-  )
+  # A slash keeps trailing host whitespace inside the authority, where it
+  # remains invalid even when the input ends immediately after the port.
+  reparsed <- parse_url_adapter(paste0(parts[cand, 2L], host_part[cand], "/"))
   host <- as.character(reparsed$host)
   out[idx[cand]] <- !is.na(host) & nzchar(host)
   out

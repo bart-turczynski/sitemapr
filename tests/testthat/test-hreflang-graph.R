@@ -229,3 +229,8 @@ test_that("an occurrence with an unkeyable endpoint drops out entirely", {
   expect_identical(nrow(g$nodes), 0L)
   expect_identical(nrow(g$edges), 0L)
 })
+
+test_that("an inferred scheme cannot turn a relative alternate into a self link", {
+  urls <- c("example.test/a", "http://example.test/a")
+  expect_identical(hreflang_graph_key(urls), urls)
+})

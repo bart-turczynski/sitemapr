@@ -99,7 +99,17 @@ resolve_index_limits <- function(limits) {
 # the URL adapter, then build the identity key; see R/discovery.R) so an index
 # child and a discovery candidate that denote the same resource share a key.
 index_loc_key <- function(url) {
-  build_loc_key(parse_url_adapter(url))
+  parsed <- parse_url_adapter(url)
+  # A failed parse has no host. Keep distinct broken children separate from
+  # each other and from the shared key for missing locations.
+  if (
+    !is.na(url) &&
+      nzchar(trimws(url)) &&
+      (is.na(parsed$host) || !nzchar(parsed$host))
+  ) {
+    return(url)
+  }
+  build_loc_key(parsed)
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
