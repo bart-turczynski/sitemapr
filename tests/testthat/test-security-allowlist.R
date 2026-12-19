@@ -200,6 +200,32 @@ test_that("a row with `reported_from` applies from that version on", {
   expect_equal(oss_index_rows_at(rows, unversioned), rows)
 })
 
+test_that("the live rows' `reported_from` split the audit by curl version", {
+  # The live rows, not fixtures: helper-security.R's WHICH curl table. A row
+  # that loses its `reported_from` fails here, offline, and not only in the
+  # credentialed audit at an older curl, as a stale row. Rule B removing a
+  # row is a decision this test makes someone record.
+  ids <- function(rows) vapply(rows, function(row) row$id, character(1))
+  dropped_at <- function(version) {
+    audit <- data.frame(package = "curl", version = version)
+    kept <- oss_index_rows_at(oss_index_allowlist, audit)
+    list(
+      kept = length(kept),
+      dropped = sort(setdiff(ids(oss_index_allowlist), ids(kept)))
+    )
+  }
+
+  expect_equal(
+    dropped_at("8.1.0"),
+    list(kept = 7L, dropped = c("CVE-2026-125700", "CVE-2026-87863"))
+  )
+  expect_equal(
+    dropped_at("8.2.0"),
+    list(kept = 8L, dropped = "CVE-2026-125700")
+  )
+  expect_equal(dropped_at("8.3.0"), list(kept = 9L, dropped = character()))
+})
+
 test_that("a row covers its advisory in its own package only", {
   rows <- list(oss_index_fixture_row("CVE-2026-18924"))
   found <- data.frame(
