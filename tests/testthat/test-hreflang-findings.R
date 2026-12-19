@@ -200,3 +200,45 @@ test_that("a key absent from the graph represents itself", {
     "https://example.com/zzz"
   )
 })
+
+test_that("rows without alternates leave findings unchanged", {
+  # Gapped: a NULL row before the first links, an empty list() between, and a
+  # whitespace href. The same corpus without those rows must give the same
+  # findings frame, attributes included.
+  loc <- c(
+    "https://a.com/a",
+    "https://a.com/en",
+    "https://a.com/b",
+    "https://a.com/de",
+    "https://a.com/fr"
+  )
+  alts <- list(
+    NULL,
+    list(
+      mk_link("en", "https://a.com/en"),
+      mk_link("de", "https://a.com/de")
+    ),
+    list(),
+    list(mk_link("de", " "), mk_link("en", "https://a.com/en")),
+    list(
+      mk_link("fr", "https://a.com/fr"),
+      mk_link("en", "https://a.com/en")
+    )
+  )
+  base <- "https://a.com/s.xml"
+  gapped <- validate_hreflang_graph(mk_rows(loc, alts), base = base)
+  keep <- c(2L, 4L, 5L)
+  dense <- validate_hreflang_graph(
+    mk_rows(loc[keep], alts[keep]),
+    base = base
+  )
+  expect_identical(
+    gapped$code,
+    c("HREFLANG_MISSING_SELF_REFERENCE", "HREFLANG_NON_RECIPROCAL")
+  )
+  expect_identical(
+    vapply(gapped$evidence, function(e) e$excerpt, character(1)),
+    c("https://a.com/de", "https://a.com/fr -> https://a.com/en")
+  )
+  expect_identical(gapped, dense)
+})
