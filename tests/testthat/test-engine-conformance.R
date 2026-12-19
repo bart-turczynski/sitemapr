@@ -606,6 +606,58 @@ test_that("a fired scope finding carries the row's provenance tag", {
   }
 })
 
+conf_bindings_absent <- paste(
+  "spec-section and references.md bindings not checked:",
+  "docs/ is absent (built package)"
+)
+
+# Check that the cited spec sections and evidence URLs still exist under
+# `root`/docs. docs/ is .Rbuildignore'd, so under R CMD check it is absent:
+# then this says so in one message, never silently. Returns whether it checked.
+expect_doc_bindings <- function(m, root = test_path("..", "..")) {
+  docs <- file.path(root, "docs")
+  if (!dir.exists(docs)) {
+    message(conf_bindings_absent)
+    return(invisible(FALSE))
+  }
+  spec <- readLines(file.path(docs, "sitemap-spec.md"), encoding = "UTF-8")
+  refs <- readLines(file.path(docs, "references.md"), encoding = "UTF-8")
+  headings <- c("### 12.2 ", "**(b) sitemap index", "### 12.3 ")
+  found <- vapply(headings, function(h) any(startsWith(spec, h)), logical(1))
+  urls <- unique(m$evidence[!is.na(m$evidence)])
+  cited <- vapply(
+    urls,
+    function(u) any(grepl(u, refs, fixed = TRUE)),
+    logical(1)
+  )
+  problems <- c(
+    sprintf("spec heading missing: %s", headings[!found]),
+    sprintf("evidence URL not in references.md: %s", urls[!cited])
+  )
+  expect_identical(problems, character(0))
+  invisible(TRUE)
+}
+
+# A stand-in source tree whose docs/ holds just the cited headings and URLs,
+# so both branches run in a built package too. `spec_lines` overrides the
+# spec headings.
+local_docs_tree <- function(
+  m,
+  spec_lines = c(
+    "### 12.2 Scope",
+    "**(b) sitemap index -> child**",
+    "### 12.3 Formats"
+  ),
+  env = parent.frame()
+) {
+  root <- withr::local_tempdir(.local_envir = env)
+  dir.create(file.path(root, "docs"))
+  writeLines(spec_lines, file.path(root, "docs", "sitemap-spec.md"))
+  urls <- unique(m$evidence[!is.na(m$evidence)])
+  writeLines(urls, file.path(root, "docs", "references.md"))
+  root
+}
+
 test_that("every row binds to a live spec section, evidence and revision", {
   m <- rbind(format_matrix(), scope_matrix())
   expect_true(all(m$provenance %in% conf_provenance_tags))
@@ -623,23 +675,33 @@ test_that("every row binds to a live spec section, evidence and revision", {
   )
   expect_identical(unname(m$revision), rep(conf_revision, nrow(m)))
 
-  # The cited section and URLs must still exist. docs/ is .Rbuildignore'd, so
-  # this half runs from a source tree only (devtools::test(), test_file()).
-  docs <- test_path("..", "..", "docs")
-  if (dir.exists(docs)) {
-    spec <- readLines(file.path(docs, "sitemap-spec.md"), encoding = "UTF-8")
-    refs <- readLines(file.path(docs, "references.md"), encoding = "UTF-8")
-    expect_true(any(startsWith(spec, "### 12.2 ")))
-    expect_true(any(startsWith(spec, "**(b) sitemap index")))
-    expect_true(any(startsWith(spec, "### 12.3 ")))
-    urls <- unique(m$evidence[!is.na(m$evidence)])
-    cited <- vapply(
-      urls,
-      function(u) any(grepl(u, refs, fixed = TRUE)),
-      logical(1)
-    )
-    expect_true(all(cited))
-  }
+  # The cited sections and URLs must still exist in the source tree's docs/.
+  # Under R CMD check docs/ is absent and this emits conf_bindings_absent.
+  expect_doc_bindings(m)
+})
+
+test_that("an absent docs/ says the bindings went unchecked", {
+  m <- rbind(format_matrix(), scope_matrix())
+  root <- withr::local_tempdir()
+  expect_message(
+    checked <- expect_doc_bindings(m, root),
+    conf_bindings_absent,
+    fixed = TRUE
+  )
+  expect_false(checked)
+})
+
+test_that("a present docs/ checks every cited heading and URL", {
+  m <- rbind(format_matrix(), scope_matrix())
+  expect_true(expect_doc_bindings(m, local_docs_tree(m)))
+  broken <- local_docs_tree(
+    m,
+    c("### 12.2 Scope", "**(b) sitemap index -> child**", "### 12.9 Formats")
+  )
+  expect_failure(expect_doc_bindings(m, broken))
+  uncited <- local_docs_tree(m)
+  writeLines("none", file.path(uncited, "docs", "references.md"))
+  expect_failure(expect_doc_bindings(m, uncited))
 })
 
 # ---- A wrong profile mapping must fail ---------------------------------------
