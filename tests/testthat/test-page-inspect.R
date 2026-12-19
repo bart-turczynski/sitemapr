@@ -431,3 +431,28 @@ test_that("an unexpected fetch error still yields a transport_fail artifact", {
   expect_identical(art$outcome, "transport_fail")
   expect_identical(art$requested_url, "https://example.com/a")
 })
+
+# ---- foreign-namespace locs (SITE-mhpogeou) ----------------------------------
+
+test_that("page inspection never requests a foreign loc", {
+  path <- withr::local_tempfile(fileext = ".xml")
+  writeLines(
+    paste0(
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      '<url><x:loc xmlns:x="urn:other">https://e.com/f1</x:loc>',
+      "<loc>https://e.com/r</loc></url>",
+      '<url><x:loc xmlns:x="urn:other">https://e.com/f2</x:loc></url>',
+      "</urlset>"
+    ),
+    path
+  )
+  log <- pi_new_log()
+  pi_install_mock(log, pi_mock_ok)
+  suppressWarnings(validate_sitemap(
+    path,
+    inspect_pages = TRUE,
+    page_mode = "full"
+  ))
+  # Only the core loc is inspected; the foreign-only entry has no loc.
+  expect_identical(log$urls, "https://e.com/r")
+})

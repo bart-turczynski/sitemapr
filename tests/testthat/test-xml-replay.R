@@ -27,11 +27,10 @@
 #   - required behavior: must keep passing through any consolidation;
 #   - mutation checks: the comparator catches a dropped repeat, a foreign loc
 #     at the same count and a removed finding;
-#   - known defect SITE-mhpogeou and known defect invalid UTF-8: today's wrong
-#     answer, asserted as observed, with the intended answer kept beside it as
-#     a constant that an assertion reads. Each owning fix flips its own
-#     section, and only that one, into a required section (SITE-cdtaemxi's
-#     oversize URL was the first).
+#   - known defect invalid UTF-8: today's wrong answer, asserted as observed,
+#     with the intended answer kept beside it as a constant that an assertion
+#     reads. Its owning fix flips it into a required section (SITE-cdtaemxi's
+#     oversize URL and SITE-mhpogeou's foreign loc were flipped this way).
 
 # ---- helpers -----------------------------------------------------------------
 
@@ -1103,6 +1102,87 @@ test_that("SITE-cdtaemxi: a hashed fetch-cache entry is hit and consumed", {
   expect_length(ls(acc$fetch_cache, all.names = TRUE), 0L)
 })
 
+# ---- required behavior: a foreign loc never displaces the core loc -----------
+
+# Core elements are read in their parent's namespace or the sitemaps.org one
+# (SITE-mhpogeou), so under a sitemaps.org root a foreign <x:loc> placed before
+# <loc> is not read, and an index never fetches the child it names.
+mhpogeou_intended_loc <- "https://example.org/real"
+mhpogeou_intended_index_requests <- c(
+  "https://example.org/d1-index.xml",
+  "https://example.org/real.xml"
+)
+
+mhpogeou_urlset <- rp_urlset(paste0(
+  "<url><x:loc xmlns:x=\"urn:other\">https://example.org/foreign</x:loc>",
+  "<loc>https://example.org/real</loc></url>"
+))
+
+mhpogeou_index_map <- list(
+  "https://example.org/d1-index.xml" = rp_index(paste0(
+    "<sitemap><x:loc xmlns:x=\"urn:other\">https://example.org/foreign.xml",
+    "</x:loc><loc>https://example.org/real.xml</loc></sitemap>"
+  )),
+  "https://example.org/real.xml" = rp_urlset(
+    "<url><loc>https://example.org/r</loc></url>"
+  ),
+  "https://example.org/foreign.xml" = rp_urlset(
+    "<url><loc>https://example.org/f</loc></url>"
+  )
+)
+
+test_that("SITE-mhpogeou: a foreign x:loc placed first does not win", {
+  observed <- rp_observe(rp_file(mhpogeou_urlset))
+  rp_expect_replay(
+    observed,
+    rp_expected(
+      rp_rows_of(loc = mhpogeou_intended_loc),
+      rp_found(
+        code = "SCHEMA_UNKNOWN_NAMESPACE",
+        excerpt = "urn:other",
+        detail = "20f87daf"
+      ),
+      state = "1/0/0 7325ac28"
+    )
+  )
+  expect_identical(observed$read$loc, mhpogeou_intended_loc)
+})
+
+test_that("SITE-mhpogeou: a gzipped or BOM urlset reads the core loc too", {
+  gz <- tempfile("replay-", fileext = ".xml.gz")
+  con <- gzfile(gz, "wb")
+  writeBin(charToRaw(mhpogeou_urlset), con)
+  close(con)
+  bom <- rp_file(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(mhpogeou_urlset)))
+  for (path in c(gz, bom)) {
+    observed <- rp_observe(path)
+    expect_identical(observed$read$loc, mhpogeou_intended_loc)
+    expect_identical(observed$audit_urls$loc, mhpogeou_intended_loc)
+    expect_false(any(grepl("foreign", observed$validate$excerpt, fixed = TRUE)))
+  }
+})
+
+test_that("SITE-mhpogeou: an index never fetches the foreign child", {
+  tracker <- rp_local_server(mhpogeou_index_map)
+  root <- "https://example.org/d1-index.xml"
+  real <- "https://example.org/real.xml"
+  rp_expect_replay(
+    rp_observe(root, src = NULL),
+    rp_expected(
+      rp_rows_of(loc = "https://example.org/r", source = real),
+      rp_found(
+        code = "SCHEMA_UNKNOWN_NAMESPACE",
+        subject_ref = root,
+        excerpt = "urn:other",
+        detail = "20f87daf"
+      ),
+      state = "2/0/1 34a18fdb"
+    )
+  )
+  expect_identical(tracker$urls, rep(mhpogeou_intended_index_requests, 3L))
+  expect_false("https://example.org/foreign.xml" %in% tracker$urls)
+})
+
 # ---- mutation checks: the comparator must see each change --------------------
 
 # Drop row or finding `i` from every vector of one observation part.
@@ -1137,76 +1217,6 @@ test_that("the comparator detects a removed finding", {
   removed$validate <- rp_drop(observed$validate, 6L) # the duplicate finding
   diffs <- rp_diff(removed, rp_extensions_expected)
   expect_true(any(startsWith(diffs, "$validate$code: 7 values, expected 8")))
-})
-
-# ---- known defect SITE-mhpogeou: a foreign loc displaces the core loc --------
-
-# Core elements are matched by local name only, so a foreign <x:loc> placed
-# before <loc> is the one read. Intended once SITE-mhpogeou lands:
-mhpogeou_intended_loc <- "https://example.org/real"
-mhpogeou_intended_index_requests <- c(
-  "https://example.org/d1-index.xml",
-  "https://example.org/real.xml"
-)
-
-mhpogeou_urlset <- rp_urlset(paste0(
-  "<url><x:loc xmlns:x=\"urn:other\">https://example.org/foreign</x:loc>",
-  "<loc>https://example.org/real</loc></url>"
-))
-
-mhpogeou_index_map <- list(
-  "https://example.org/d1-index.xml" = rp_index(paste0(
-    "<sitemap><x:loc xmlns:x=\"urn:other\">https://example.org/foreign.xml",
-    "</x:loc><loc>https://example.org/real.xml</loc></sitemap>"
-  )),
-  "https://example.org/real.xml" = rp_urlset(
-    "<url><loc>https://example.org/r</loc></url>"
-  ),
-  "https://example.org/foreign.xml" = rp_urlset(
-    "<url><loc>https://example.org/f</loc></url>"
-  )
-)
-
-test_that("SITE-mhpogeou: a foreign x:loc placed first wins today", {
-  observed <- rp_observe(rp_file(mhpogeou_urlset))
-  rp_expect_replay(
-    observed,
-    rp_expected(
-      rp_rows_of(loc = "https://example.org/foreign"),
-      rp_found(
-        code = "SCHEMA_UNKNOWN_NAMESPACE",
-        excerpt = "urn:other",
-        detail = "20f87daf"
-      ),
-      state = "1/0/0 7325ac28"
-    )
-  )
-  expect_false(identical(observed$read$loc, mhpogeou_intended_loc))
-})
-
-test_that("SITE-mhpogeou: an index fetches the foreign child today", {
-  tracker <- rp_local_server(mhpogeou_index_map)
-  root <- "https://example.org/d1-index.xml"
-  foreign <- "https://example.org/foreign.xml"
-  rp_expect_replay(
-    rp_observe(root, src = NULL),
-    rp_expected(
-      rp_rows_of(loc = "https://example.org/f", source = foreign),
-      rp_found(
-        code = "SCHEMA_UNKNOWN_NAMESPACE",
-        subject_ref = root,
-        excerpt = "urn:other",
-        detail = "20f87daf"
-      ),
-      state = "2/0/1 697554e6"
-    )
-  )
-  expect_identical(tracker$urls, rep(c(root, foreign), 3L))
-  expect_false("https://example.org/real.xml" %in% tracker$urls)
-  expect_false(identical(
-    tracker$urls,
-    rep(mhpogeou_intended_index_requests, 3L)
-  ))
 })
 
 # ---- known defect: invalid UTF-8 in a text sitemap is dropped silently -------

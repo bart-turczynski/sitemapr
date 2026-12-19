@@ -358,10 +358,10 @@ index_missing_loc_docs <- function(bytes) {
   stripped <- read_sitemap_xml(bytes)
   entries <- xml2::xml_find_all(
     xml2::xml_root(stripped),
-    xpath_child_local("sitemap")
+    xpath_child_core("sitemap")
   )
   entry_loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(entries, xpath_child_local("loc"))
+    xml2::xml_find_first(entries, xpath_child_core("loc"))
   ))
   xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
   list(full = read_sitemap_xml(bytes), stripped = stripped)

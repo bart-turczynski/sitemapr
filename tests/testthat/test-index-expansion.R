@@ -750,3 +750,222 @@ test_that("invalid ports cannot hide another child or a missing loc", {
   )
   expect_identical(kept$locs, c(a, b, NA_character_))
 })
+
+# ---- Foreign-namespace locs (SITE-mhpogeou) ----------------------------------
+#
+# A loc outside the index root's namespace is not the entry's loc, so it is
+# never fetched. These pin the mocked request log.
+
+mh_foreign_loc <- function(url) {
+  paste0('<x:loc xmlns:x="urn:other">', url, "</x:loc>")
+}
+mh_index_open <-
+  '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+mh_index_body <- function(...) {
+  paste0(mh_index_open, ..., "</sitemapindex>")
+}
+mh_root <- "https://ex.com/index.xml"
+mh_nested <- "https://ex.com/nested.xml"
+mh_ok <- "https://ex.com/ok.xml"
+mh_f <- "https://ex.com/f.xml"
+mh_r <- "https://ex.com/r.xml"
+mh_map <- function(root_body, nested_body = NULL) {
+  list(
+    "https://ex.com/index.xml" = root_body,
+    "https://ex.com/nested.xml" = nested_body,
+    "https://ex.com/ok.xml" = urlset_xml("https://ex.com/a"),
+    "https://ex.com/f.xml" = urlset_xml("https://ex.com/f"),
+    "https://ex.com/r.xml" = urlset_xml("https://ex.com/r")
+  )
+}
+
+test_that("an index entry's foreign loc, before or after, is never fetched", {
+  core_loc <- paste0("<loc>", mh_r, "</loc>")
+  for (entry in c(
+    paste0(mh_foreign_loc(mh_f), core_loc),
+    paste0(core_loc, mh_foreign_loc(mh_f))
+  )) {
+    body <- mh_index_body("<sitemap>", entry, "</sitemap>")
+    tracker <- local_index_server(mh_map(body))
+    res <- expand_root(mh_root, body)
+    expect_identical(tracker$urls, mh_r)
+    expect_identical(res$rows$loc, "https://ex.com/r")
+    rec <- suppressWarnings(read_sitemap(mh_root))
+    expect_identical(tracker$urls, c(mh_r, mh_root, mh_r))
+    expect_identical(rec$loc, "https://ex.com/r")
+  }
+})
+
+test_that("a foreign-only index entry is a missing loc, never fetched", {
+  body <- mh_index_body(
+    "<sitemap><loc>",
+    mh_ok,
+    "</loc></sitemap><sitemap>",
+    mh_foreign_loc(mh_f),
+    "</sitemap>"
+  )
+  tracker <- local_index_server(mh_map(body))
+  res <- expand_root(mh_root, body)
+  expect_identical(tracker$urls, mh_ok)
+  expect_identical(nrow(res$problems), 1L)
+  expect_match(res$problems$message, "empty or missing <loc>", fixed = TRUE)
+  rec <- suppressWarnings(read_sitemap(mh_root))
+  expect_identical(tracker$urls, c(mh_ok, mh_root, mh_ok))
+  expect_identical(rec$loc, "https://ex.com/a")
+  # urn:other stops the XSD check at the namespace, so the root's findings are
+  # that warning alone: the foreign loc is neither fetched nor a subject.
+  for (f in list(
+    suppressWarnings(validate_sitemap(mh_root)),
+    audit_findings(suppressWarnings(audit_sitemap(mh_root)))
+  )) {
+    expect_true("SCHEMA_UNKNOWN_NAMESPACE" %in% f$code)
+    expect_false(any(grepl(mh_f, f$subject_ref, fixed = TRUE)))
+  }
+  expect_false(mh_f %in% tracker$urls)
+})
+
+
+# A nested index with a good entry and an entry whose only loc is foreign:
+# in urn:other (where the XSD check stops at the namespace), in the image
+# namespace, or reset to no namespace (where the XSD check runs).
+mh_nested_body <- function(foreign_loc = mh_foreign_loc(mh_f)) {
+  mh_index_body(
+    "<sitemap><loc>",
+    mh_ok,
+    "</loc></sitemap><sitemap>",
+    foreign_loc,
+    "</sitemap>"
+  )
+}
+mh_nested_map <- function(foreign_loc) {
+  mh_map(
+    mh_index_body("<sitemap><loc>", mh_nested, "</loc></sitemap>"),
+    mh_nested_body(foreign_loc)
+  )
+}
+
+test_that("a foreign-only entry is stripped with the no-loc entries", {
+  # Matched as parse_sitemapindex() matches it: an entry with no core loc.
+  docs <- index_missing_loc_docs(charToRaw(mh_nested_body()))
+  expect_length(xml2::xml_children(xml2::xml_root(docs$full)), 2L)
+  expect_length(xml2::xml_children(xml2::xml_root(docs$stripped)), 1L)
+})
+
+test_that("a nested foreign-only entry is as the nested index's XSD says", {
+  nested <- sitemap_subject_ref(mh_nested)
+  cols <- c("code", "severity", "subject_ref", "message", "evidence")
+  rows_of <- function(f) {
+    hit <- f$code == "SCHEMA_INVALID" & startsWith(f$subject_ref, nested)
+    as.data.frame(f[hit, cols])
+  }
+  for (foreign_loc in c(
+    paste0(
+      '<i:loc xmlns:i="http://www.google.com/schemas/sitemap-image/1.1">',
+      mh_f,
+      "</i:loc>"
+    ),
+    paste0('<loc xmlns="">', mh_f, "</loc>")
+  )) {
+    tracker <- local_index_server(mh_nested_map(foreign_loc))
+    own <- rows_of(suppressWarnings(validate_sitemap(mh_nested)))
+    expect_identical(nrow(own), 1L)
+    for (f in list(
+      suppressWarnings(validate_sitemap(mh_root)),
+      audit_findings(suppressWarnings(audit_sitemap(mh_root)))
+    )) {
+      expect_identical(rows_of(f), own)
+      expect_false("FETCH_FAILED" %in% f$code)
+    }
+    expect_false(mh_f %in% tracker$urls)
+  }
+})
+
+# The index_missing_loc_docs() entry match is the core one: a foreign
+# <x:sitemap> wrapper is no entry, so it is never stripped as a no-loc entry.
+test_that("a foreign sitemap wrapper is not stripped as a no-loc entry", {
+  body <- mh_index_body(
+    "<sitemap><loc>",
+    mh_ok,
+    "</loc></sitemap>",
+    '<x:sitemap xmlns:x="urn:other">note</x:sitemap>',
+    "<sitemap>",
+    mh_foreign_loc(mh_f),
+    "</sitemap>"
+  )
+  docs <- index_missing_loc_docs(charToRaw(body))
+  kept <- xml2::xml_children(xml2::xml_root(docs$stripped))
+  expect_identical(xml2::xml_name(kept), c("sitemap", "sitemap"))
+  expect_identical(
+    xml2::xml_text(kept),
+    c(mh_ok, "note")
+  )
+})
+
+# A 0.9 entry is core under a root outside 0.9: read, audited and fetched
+# alongside the entries in the root's own namespace.
+mh_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+test_that("a 0.9 entry under a root outside 0.9 is read and audited", {
+  r <- "https://ex.com/r"
+  f <- "https://ex.com/f"
+  cases <- list(
+    list(
+      body = paste0(
+        '<urlset><url xmlns="',
+        mh_ns,
+        '"><loc>',
+        r,
+        "</loc></url></urlset>"
+      ),
+      locs = r
+    ),
+    list(
+      body = paste0(
+        '<urlset xmlns:sm="',
+        mh_ns,
+        '"><sm:url><sm:loc>',
+        r,
+        "</sm:loc></sm:url></urlset>"
+      ),
+      locs = r
+    ),
+    list(
+      body = paste0(
+        '<x:urlset xmlns:x="urn:other" xmlns="',
+        mh_ns,
+        '"><url><loc>',
+        r,
+        "</loc></url><x:url><x:loc>",
+        f,
+        "</x:loc></x:url></x:urlset>"
+      ),
+      locs = c(r, f)
+    )
+  )
+  for (case in cases) {
+    local_index_server(list("https://ex.com/index.xml" = case$body))
+    rec <- suppressWarnings(read_sitemap(mh_root))
+    expect_identical(rec$loc, case$locs)
+    a <- suppressWarnings(audit_sitemap(mh_root))
+    expect_identical(audit_urls(a)$loc, case$locs)
+  }
+})
+
+test_that("a foreign index root fetches its own and its 0.9 entries", {
+  body <- paste0(
+    '<x:sitemapindex xmlns:x="urn:other"><x:sitemap><x:loc>',
+    mh_f,
+    '</x:loc></x:sitemap><sitemap xmlns="',
+    mh_ns,
+    '"><loc>',
+    mh_r,
+    "</loc></sitemap></x:sitemapindex>"
+  )
+  both <- c("https://ex.com/f", "https://ex.com/r")
+  tracker <- local_index_server(mh_map(body))
+  res <- expand_root(mh_root, body)
+  expect_identical(tracker$urls, c(mh_f, mh_r))
+  expect_identical(res$rows$loc, both)
+  rec <- suppressWarnings(read_sitemap(mh_root))
+  expect_identical(rec$loc, both)
+})
