@@ -140,9 +140,10 @@ would inherit it.
   that every job on the protected `main` gets, and `NOT_CRAN=true` defeats
   its `skip_on_cran()`, so the live OSS Index audit runs in each of those
   legs as well as in `security-audit`, and an OSS Index outage or a new
-  advisory fails them too. Its offline allow-list tests run in the same
-  places. Splitting the live audit from them needs a `tests/` change, a
-  follow-up.
+  advisory fails them too. Only that credentialed audit stays in
+  `test-security.R`. Its offline allow-list tests live in
+  `test-security-allowlist.R`, which `exclude_tests` does not list, so the
+  local gate runs them.
 - **`pages` deploys from a `v*` tag only**, not on every push to `main`, so
   the site documents the release CRAN serves.
 - **No CI run of a branch.** The former web pipeline on any ref ran `check`

@@ -1,7 +1,7 @@
 # Allow-list and helpers for the OSS Index dependency audit in
-# test-security.R. The list lives here rather than in the test file because
-# more than one test block reads it -- the offline well-formedness check and
-# the network audit itself.
+# test-security.R. The list lives here rather than in a test file because
+# two files read it: the offline tests in test-security-allowlist.R and the
+# network audit itself in test-security.R.
 #
 # Narrowing the audit to hard dependencies cleared five of the seven repos in
 # this fleet. It does NOT clear sitemapr: `curl` is a genuine hard dependency
@@ -36,8 +36,9 @@
 # that version on it is an ordinary row, and stale once it is not reported.
 # Set it only from a measurement on both sides of the boundary.
 #
-# Three rules keep the list honest. test-security.R enforces them. Each matches
-# a row to a reported advisory on the pair (`package`, `id`), never on the id
+# Three rules keep the list honest. test-security.R enforces them against the
+# live audit, and test-security-allowlist.R tests them offline. Each matches a
+# row to a reported advisory on the pair (`package`, `id`), never on the id
 # alone, so a row covers its CVE in its own package and nowhere else:
 #
 #   A  UNEXPECTED  an advisory reported and not allow-listed FAILS. This is
