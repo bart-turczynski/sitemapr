@@ -81,7 +81,9 @@ conformance_problems <- function(m) {
   bad <- status == "fail"
   moved <- !is.na(m$gap) & m$observed != m$pinned
   closed <- !is.na(m$gap) & m$observed == m$expected
-  ne_as_pass <- m$observed == "not_evaluated" & status == "pass"
+  unevaluated <- is.na(m$gap) &
+    m$observed == "not_evaluated" &
+    m$expected != "not_evaluated"
   c(
     sprintf(
       "%s: expected %s, observed %s",
@@ -97,7 +99,11 @@ conformance_problems <- function(m) {
       m$pinned
     )[moved],
     sprintf("%s: gap %s closed; re-pin", label, m$gap)[closed],
-    sprintf("%s: not_evaluated counted as a pass", label)[ne_as_pass]
+    sprintf(
+      "%s: expected %s, not evaluated",
+      label,
+      m$expected
+    )[unevaluated]
   )
 }
 
@@ -262,6 +268,7 @@ test_that("yandex extracts feed rows yet rejects the feed format", {
 test_that("a yandex feed listed as an index child gets no format finding", {
   # Gap yandex-index-child-feed. Offline: the index and its feed child are
   # served by an httr2 mock through the fake ssrfr bridge.
+  skip_if_not_installed("httr2")
   root <- "https://example.com/sitemap.xml"
   child <- "https://example.com/feed.xml"
   bodies <- list()
@@ -564,6 +571,7 @@ test_that("an empty index URL flags every hosted child (gap pinned)", {
 # the public entry point, and return the INDEX_CHILD_OUT_OF_SCOPE rows the
 # assembler emitted (provenance column included).
 emitted_scope_findings <- function(ruleset, child) {
+  skip_if_not_installed("httr2")
   index_body <- paste0(
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
     "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
