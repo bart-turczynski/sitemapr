@@ -135,12 +135,12 @@ would inherit it.
   `test-osv.R` (network) and `test-security.R` (`.fleet-ci.yml`'s
   `exclude_tests`), so the gate runs neither. The T2 legs that run the
   suite with `NOT_CRAN=true` (`t2-check-release`, `t2-check-oldrel`,
-  `t2-check-devel`, `t2-locale`) run both, and `test-security.R` does not
-  skip there: `OSSINDEX_USER` and `OSSINDEX_TOKEN` are project variables
-  that every job on the protected `main` gets, and `NOT_CRAN=true` defeats
-  its `skip_on_cran()`, so the live OSS Index audit runs in each of those
-  legs as well as in `security-audit`, and an OSS Index outage or a new
-  advisory fails them too. Only that credentialed audit stays in
+  `t2-check-devel`, `t2-locale`) run both, but the audit in
+  `test-security.R` skips there: the template drops `OSSINDEX_USER` and
+  `OSSINDEX_TOKEN` in every job except `security-audit`, the one job that
+  sets `OSSINDEX_AUDIT_REQUIRED`. So the live OSS Index audit runs only in
+  `security-audit`, and only that job fails on an OSS Index outage or a
+  new advisory. Only that credentialed audit stays in
   `test-security.R`. Its offline allow-list tests live in
   `test-security-allowlist.R`, which `exclude_tests` does not list, so the
   local gate runs them.
