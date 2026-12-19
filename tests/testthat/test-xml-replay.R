@@ -27,10 +27,11 @@
 #   - required behavior: must keep passing through any consolidation;
 #   - mutation checks: the comparator catches a dropped repeat, a foreign loc
 #     at the same count and a removed finding;
-#   - known defect SITE-mhpogeou, known defect SITE-cdtaemxi and known defect
-#     invalid UTF-8: today's wrong answer, asserted as observed, with the
-#     intended answer kept beside it as a constant that an assertion reads.
-#     Each owning fix flips its own section, and only that one.
+#   - known defect SITE-mhpogeou and known defect invalid UTF-8: today's wrong
+#     answer, asserted as observed, with the intended answer kept beside it as
+#     a constant that an assertion reads. Each owning fix flips its own
+#     section, and only that one, into a required section (SITE-cdtaemxi's
+#     oversize URL was the first).
 
 # ---- helpers -----------------------------------------------------------------
 
@@ -844,6 +845,202 @@ test_that("two replays in one session give identical observations", {
   expect_identical(second, first)
 })
 
+# ---- required behavior: an oversize URL (SITE-cdtaemxi) ----------------------
+
+# An R symbol is capped at 10,000 bytes. The duplicate-loc passes and the index
+# fetch cache once named bindings after the URL, so a 10,001-byte loc aborted
+# validation before the entries after it were checked, and an index with such a
+# child aborted the read. Now each path reports the length finding and goes on.
+# The intended constants were derived before the fix by simulating it.
+cdtaemxi_long <- paste0("https://example.org/", strrep("a", 9981L))
+cdtaemxi_later <- "ftp://example.org/x"
+cdtaemxi_intended_xml <- rp_found(
+  code = c(
+    "SCHEMA_INVALID",
+    "PROTOCOL_URL_NOT_ABSOLUTE",
+    "PROTOCOL_URL_TOO_LONG"
+  ),
+  subject_ref = c("<src>#field:loc", "<src>#entry:2", "<src>#entry:1"),
+  excerpt = c(
+    paste0("{", rp_ns, "}loc"),
+    cdtaemxi_later,
+    substr(cdtaemxi_long, 1L, 500L)
+  ),
+  detail = "439d5b16"
+)
+cdtaemxi_intended_text <- rp_found(
+  code = c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG"),
+  subject_ref = c("<src>#line:2", "<src>#line:1"),
+  excerpt = c(cdtaemxi_later, substr(cdtaemxi_long, 1L, 200L)),
+  line = c(2L, 1L),
+  detail = "1701d47b",
+  layers_run = NULL
+)
+
+test_that("SITE-cdtaemxi: a 10,001-byte XML loc is reported, then the rest", {
+  expect_identical(nchar(cdtaemxi_long, type = "bytes"), 10001L)
+  path <- rp_file(rp_urlset(paste0(
+    "<url><loc>",
+    cdtaemxi_long,
+    "</loc></url><url><loc>",
+    cdtaemxi_later,
+    "</loc></url>"
+  )))
+  rp_expect_replay(
+    rp_observe(path),
+    rp_expected(
+      rp_rows_of(loc = c(cdtaemxi_long, cdtaemxi_later)),
+      cdtaemxi_intended_xml,
+      state = "1/0/0 7df7f35b"
+    )
+  )
+})
+
+test_that("SITE-cdtaemxi: a 10,001-byte text URL is reported, then the rest", {
+  path <- rp_file(paste0(cdtaemxi_long, "\n", cdtaemxi_later, "\n"), ".txt")
+  rp_expect_replay(
+    rp_observe(path),
+    rp_expected(
+      rp_rows_of(loc = c(cdtaemxi_long, cdtaemxi_later)),
+      cdtaemxi_intended_text,
+      state = "1/0/0 10aea0a1"
+    )
+  )
+})
+
+# The index case: both children are reported (the long one as unfetchable, the
+# ftp one as refused, neither requested), and validation reaches the index
+# entries.
+cdtaemxi_index_root <- "https://example.org/d2-index.xml"
+cdtaemxi_intended_index <- rp_found(
+  code = c(
+    "FETCH_SSRF_BLOCKED",
+    "FETCH_FAILED",
+    "SCHEMA_INVALID",
+    "PROTOCOL_URL_NOT_ABSOLUTE",
+    "PROTOCOL_URL_TOO_LONG"
+  ),
+  subject_ref = c(
+    cdtaemxi_later,
+    cdtaemxi_long,
+    paste0(cdtaemxi_index_root, "#field:loc"),
+    paste0(cdtaemxi_index_root, "#index-child:2:ftp%3A%2F%2Fexample.org%2Fx"),
+    paste0(
+      cdtaemxi_index_root,
+      "#index-child:1:",
+      utils::URLencode(cdtaemxi_long, reserved = TRUE)
+    )
+  ),
+  excerpt = c(
+    cdtaemxi_later,
+    substr(cdtaemxi_long, 1L, 500L),
+    paste0("{", rp_ns, "}loc"),
+    cdtaemxi_later,
+    substr(cdtaemxi_long, 1L, 500L)
+  ),
+  detail = "59eabf95"
+)
+
+test_that("SITE-cdtaemxi: a 10,001-byte index child is reported on read", {
+  root <- cdtaemxi_index_root
+  tracker <- rp_local_server(stats::setNames(
+    list(rp_index(paste0(
+      "<sitemap><loc>",
+      cdtaemxi_long,
+      "</loc></sitemap><sitemap><loc>",
+      cdtaemxi_later,
+      "</loc></sitemap>"
+    ))),
+    root
+  ))
+  observed <- rp_observe(root, src = NULL)
+  rp_expect_replay(
+    observed,
+    list(
+      read = c(
+        rp_rows_of(),
+        list(
+          problems = list(
+            category = c("fetch", "fetch"),
+            subject_ref = c(cdtaemxi_long, cdtaemxi_later)
+          )
+        )
+      ),
+      validate = cdtaemxi_intended_index,
+      audit_urls = rp_rows_of(),
+      audit_findings = cdtaemxi_intended_index,
+      audit_state = "1/2/2 00a9044a"
+    )
+  )
+  expect_identical(tracker$urls, rep(root, 3L))
+  # The warmed (max_active > 1) path looks the child up in the fetch cache too.
+  warmed <- suppressWarnings(read_sitemap(root, max_active = 3L))
+  expect_identical(rp_rows(warmed, NULL), rp_rows_of())
+  expect_identical(
+    rp_problems(attr(warmed, "problems"), NULL),
+    observed$read$problems
+  )
+})
+
+# The fetch cache must keep its fetch order, dedup and results for ordinary
+# URLs, with and without the warmed (max_active > 1) path and a permuted
+# completion order.
+cdtaemxi_dedup_root <- "https://example.org/d2-dedup.xml"
+cdtaemxi_c1 <- "https://example.org/c1.xml"
+cdtaemxi_c2 <- "https://example.org/c2.xml"
+cdtaemxi_dedup_map <- stats::setNames(
+  list(
+    rp_index(paste0(
+      "<sitemap><loc>",
+      c(cdtaemxi_c1, cdtaemxi_c2, cdtaemxi_c1, "https://EXAMPLE.org/c1.xml"),
+      "</loc></sitemap>",
+      collapse = ""
+    )),
+    rp_urlset("<url><loc>https://example.org/a</loc></url>"),
+    rp_urlset("<url><loc>https://example.org/b</loc></url>")
+  ),
+  c(cdtaemxi_dedup_root, cdtaemxi_c1, cdtaemxi_c2)
+)
+
+cdtaemxi_read_index <- function(tracker, max_active, order = NULL) {
+  tracker$urls <- character(0)
+  withr::local_options(sitemapr.completion_order = order)
+  r <- suppressWarnings(
+    read_sitemap(cdtaemxi_dedup_root, max_active = max_active)
+  )
+  list(
+    requests = tracker$urls,
+    rows = rp_rows(r, NULL),
+    sources = attr(r, "sources")$requested_url,
+    problems = rp_problems(attr(r, "problems"), NULL)
+  )
+}
+
+test_that("SITE-cdtaemxi: the index fetch cache keeps order and dedup", {
+  tracker <- rp_local_server(cdtaemxi_dedup_map)
+  serial <- cdtaemxi_read_index(tracker, 1L)
+  fetched <- c(cdtaemxi_dedup_root, cdtaemxi_c1, cdtaemxi_c2)
+  # The repeated and the host-case children are deduped: each URL is fetched
+  # once, and a warmed body is consumed rather than fetched again.
+  expect_identical(serial$requests, fetched)
+  expect_identical(serial$sources, fetched)
+  expect_identical(
+    serial$rows,
+    rp_rows_of(
+      loc = c("https://example.org/a", "https://example.org/b"),
+      source = c(cdtaemxi_c1, cdtaemxi_c2)
+    )
+  )
+  expect_identical(serial$problems, rp_no_problems)
+  expect_identical(cdtaemxi_read_index(tracker, 3L), serial)
+  # A permuted completion order requests the children in that order, and
+  # commits the same rows, sources and problems.
+  permuted <- cdtaemxi_read_index(tracker, 3L, c(2L, 1L))
+  expect_identical(permuted$requests, fetched[c(1L, 3L, 2L)])
+  permuted$requests <- serial$requests
+  expect_identical(permuted, serial)
+})
+
 # ---- mutation checks: the comparator must see each change --------------------
 
 # Drop row or finding `i` from every vector of one observation part.
@@ -948,209 +1145,6 @@ test_that("SITE-mhpogeou: an index fetches the foreign child today", {
     tracker$urls,
     rep(mhpogeou_intended_index_requests, 3L)
   ))
-})
-
-
-# ---- known defect SITE-cdtaemxi: an oversize URL aborts validation -----------
-
-# The duplicate-loc maps key an environment by URL, and an R symbol is capped
-# at 10,000 bytes, so a 10,001-byte loc aborts validation before the entries
-# after it are checked; audit reports the abort as FETCH_FAILED. The intended
-# constants are what keying those maps by a hash of the URL produces.
-cdtaemxi_long <- paste0("https://example.org/", strrep("a", 9981L))
-cdtaemxi_later <- "ftp://example.org/x"
-cdtaemxi_abort <- rp_error_of(
-  "simpleError",
-  "variable names are limited to 10000 bytes"
-)
-cdtaemxi_intended_xml <- rp_found(
-  code = c(
-    "SCHEMA_INVALID",
-    "PROTOCOL_URL_NOT_ABSOLUTE",
-    "PROTOCOL_URL_TOO_LONG"
-  ),
-  subject_ref = c("<src>#field:loc", "<src>#entry:2", "<src>#entry:1"),
-  excerpt = c(
-    paste0("{", rp_ns, "}loc"),
-    cdtaemxi_later,
-    substr(cdtaemxi_long, 1L, 500L)
-  ),
-  detail = "439d5b16"
-)
-cdtaemxi_intended_text <- rp_found(
-  code = c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG"),
-  subject_ref = c("<src>#line:2", "<src>#line:1"),
-  excerpt = c(cdtaemxi_later, substr(cdtaemxi_long, 1L, 200L)),
-  line = c(2L, 1L),
-  detail = "1701d47b",
-  layers_run = NULL
-)
-
-# Read keeps both rows; validate aborts; audit records one FETCH_FAILED.
-cdtaemxi_expected <- function(state) {
-  rows <- rp_rows_of(loc = c(cdtaemxi_long, cdtaemxi_later))
-  list(
-    read = c(rows, list(problems = rp_no_problems)),
-    validate = cdtaemxi_abort,
-    audit_urls = rows,
-    audit_findings = rp_found(
-      code = "FETCH_FAILED",
-      excerpt = "<src>",
-      detail = "1d3dd3c4",
-      layers_run = NULL
-    ),
-    audit_state = state
-  )
-}
-
-test_that("SITE-cdtaemxi: a 10,001-byte XML loc aborts validation today", {
-  expect_identical(nchar(cdtaemxi_long, type = "bytes"), 10001L)
-  path <- rp_file(rp_urlset(paste0(
-    "<url><loc>",
-    cdtaemxi_long,
-    "</loc></url><url><loc>",
-    cdtaemxi_later,
-    "</loc></url>"
-  )))
-  observed <- rp_observe(path)
-  rp_expect_replay(observed, cdtaemxi_expected("1/0/0 7df7f35b"))
-  expect_false(identical(observed$validate, cdtaemxi_intended_xml))
-})
-
-test_that("SITE-cdtaemxi: a 10,001-byte text URL aborts validation today", {
-  path <- rp_file(paste0(cdtaemxi_long, "\n", cdtaemxi_later, "\n"), ".txt")
-  observed <- rp_observe(path)
-  rp_expect_replay(observed, cdtaemxi_expected("1/0/0 10aea0a1"))
-  expect_false(identical(observed$validate, cdtaemxi_intended_text))
-})
-
-# Reading an index aborts in child_fetch_cached() in R/index-expansion.R: the
-# fetch cache is an environment keyed by the child URL (its lookup, its rm()
-# and the assign in fetch_batch_into_cache()), outside the two duplicate maps,
-# so the SITE-cdtaemxi fix must cover it too. The intended constant is what
-# hashing those keys as well produces: both children are reported, the long
-# one as unfetchable, and validation reaches the index entries.
-cdtaemxi_index_root <- "https://example.org/d2-index.xml"
-cdtaemxi_intended_index <- rp_found(
-  code = c(
-    "FETCH_SSRF_BLOCKED",
-    "FETCH_FAILED",
-    "SCHEMA_INVALID",
-    "PROTOCOL_URL_NOT_ABSOLUTE",
-    "PROTOCOL_URL_TOO_LONG"
-  ),
-  subject_ref = c(
-    cdtaemxi_later,
-    cdtaemxi_long,
-    paste0(cdtaemxi_index_root, "#field:loc"),
-    paste0(cdtaemxi_index_root, "#index-child:2:ftp%3A%2F%2Fexample.org%2Fx"),
-    paste0(
-      cdtaemxi_index_root,
-      "#index-child:1:",
-      utils::URLencode(cdtaemxi_long, reserved = TRUE)
-    )
-  ),
-  excerpt = c(
-    cdtaemxi_later,
-    substr(cdtaemxi_long, 1L, 500L),
-    paste0("{", rp_ns, "}loc"),
-    cdtaemxi_later,
-    substr(cdtaemxi_long, 1L, 500L)
-  ),
-  detail = "59eabf95"
-)
-
-test_that("SITE-cdtaemxi: a 10,001-byte index child aborts read today", {
-  root <- cdtaemxi_index_root
-  tracker <- rp_local_server(stats::setNames(
-    list(rp_index(paste0(
-      "<sitemap><loc>",
-      cdtaemxi_long,
-      "</loc></sitemap><sitemap><loc>",
-      cdtaemxi_later,
-      "</loc></sitemap>"
-    ))),
-    root
-  ))
-  observed <- rp_observe(root, src = NULL)
-  rp_expect_replay(
-    observed,
-    list(
-      read = cdtaemxi_abort,
-      validate = cdtaemxi_abort,
-      audit_urls = rp_rows_of(),
-      audit_findings = rp_found(
-        code = "FETCH_FAILED",
-        subject_ref = root,
-        excerpt = root,
-        detail = "071812b4",
-        layers_run = NULL
-      ),
-      audit_state = "0/1/0 1405a185"
-    )
-  )
-  # No child is fetched: every path stops at the root.
-  expect_identical(tracker$urls, rep(root, 3L))
-  expect_false(identical(observed$validate, cdtaemxi_intended_index))
-})
-
-# The fetch cache must keep its fetch order, dedup and results for ordinary
-# URLs, with and without the warmed (max_active > 1) path and a permuted
-# completion order.
-cdtaemxi_dedup_root <- "https://example.org/d2-dedup.xml"
-cdtaemxi_c1 <- "https://example.org/c1.xml"
-cdtaemxi_c2 <- "https://example.org/c2.xml"
-cdtaemxi_dedup_map <- stats::setNames(
-  list(
-    rp_index(paste0(
-      "<sitemap><loc>",
-      c(cdtaemxi_c1, cdtaemxi_c2, cdtaemxi_c1, "https://EXAMPLE.org/c1.xml"),
-      "</loc></sitemap>",
-      collapse = ""
-    )),
-    rp_urlset("<url><loc>https://example.org/a</loc></url>"),
-    rp_urlset("<url><loc>https://example.org/b</loc></url>")
-  ),
-  c(cdtaemxi_dedup_root, cdtaemxi_c1, cdtaemxi_c2)
-)
-
-cdtaemxi_read_index <- function(tracker, max_active, order = NULL) {
-  tracker$urls <- character(0)
-  withr::local_options(sitemapr.completion_order = order)
-  r <- suppressWarnings(
-    read_sitemap(cdtaemxi_dedup_root, max_active = max_active)
-  )
-  list(
-    requests = tracker$urls,
-    rows = rp_rows(r, NULL),
-    sources = attr(r, "sources")$requested_url,
-    problems = rp_problems(attr(r, "problems"), NULL)
-  )
-}
-
-test_that("SITE-cdtaemxi: the index fetch cache keeps order and dedup", {
-  tracker <- rp_local_server(cdtaemxi_dedup_map)
-  serial <- cdtaemxi_read_index(tracker, 1L)
-  fetched <- c(cdtaemxi_dedup_root, cdtaemxi_c1, cdtaemxi_c2)
-  # The repeated and the host-case children are deduped: each URL is fetched
-  # once, and a warmed body is consumed rather than fetched again.
-  expect_identical(serial$requests, fetched)
-  expect_identical(serial$sources, fetched)
-  expect_identical(
-    serial$rows,
-    rp_rows_of(
-      loc = c("https://example.org/a", "https://example.org/b"),
-      source = c(cdtaemxi_c1, cdtaemxi_c2)
-    )
-  )
-  expect_identical(serial$problems, rp_no_problems)
-  expect_identical(cdtaemxi_read_index(tracker, 3L), serial)
-  # A permuted completion order requests the children in that order, and
-  # commits the same rows, sources and problems.
-  permuted <- cdtaemxi_read_index(tracker, 3L, c(2L, 1L))
-  expect_identical(permuted$requests, fetched[c(1L, 3L, 2L)])
-  permuted$requests <- serial$requests
-  expect_identical(permuted, serial)
 })
 
 # ---- known defect: invalid UTF-8 in a text sitemap is dropped silently -------

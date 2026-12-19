@@ -639,9 +639,10 @@ inflight_probe_note <- function(n) {
 # aborted the fetch.
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   cache <- acc$fetch_cache
-  if (!is.null(cache) && !is.null(cache[[child_url]])) {
-    entry <- cache[[child_url]]
-    rm(list = child_url, envir = cache)
+  name <- fetch_cache_name(child_url)
+  if (!is.null(cache) && !is.null(cache[[name]])) {
+    entry <- cache[[name]]
+    rm(list = name, envir = cache)
     return(entry$crec)
   }
   fetch_child_source(
@@ -662,8 +663,9 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
 #
 # `urls` is reordered by the completion-order seam before dispatch, so a test
 # can force children to be requested (and therefore to complete) in a permuted
-# order and prove the committed output is unchanged. Cache keys are the URLs
-# themselves, so the cache the commit loop reads is order-independent.
+# order and prove the committed output is unchanged. Cache keys are derived
+# from the URLs alone (fetch_cache_name()), so the cache the commit loop reads
+# is order-independent.
 fetch_batch_into_cache <- function(
   urls,
   max_active,
@@ -686,9 +688,23 @@ fetch_batch_into_cache <- function(
     max_active = max_active
   )
   for (k in seq_along(ordered)) {
-    acc$fetch_cache[[ordered[[k]]]] <- list(crec = records[[k]])
+    acc$fetch_cache[[fetch_cache_name(ordered[[k]])]] <- list(
+      crec = records[[k]]
+    )
   }
   invisible()
+}
+
+# The fetch-cache binding name for a child URL. An R name is capped at 10,000
+# bytes, so a URL past 4,096 bytes (8,192 once a latin1 string is translated
+# to UTF-8) is named by a hash of its UTF-8 form instead (SITE-cdtaemxi); the
+# prefix keeps it apart from any URL. Every shorter URL is its own name, as
+# before.
+fetch_cache_name <- function(url) {
+  if (nchar(url, type = "bytes") <= 4096L) {
+    return(url)
+  }
+  paste0("\001oversize:", rlang::hash(enc2utf8(url)))
 }
 
 # Warm the concurrent fetch cache for one index node's children. Dispatches

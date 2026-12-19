@@ -574,6 +574,20 @@ test_that("filtered rows alone never produce a duplicate finding", {
   expect_identical(nrow(out), 0L)
 })
 
+test_that("first_occurrence() skips NA and ineligible positions", {
+  # match() alone would pair one NA with another.
+  expect_identical(
+    first_occurrence(c(NA, "a", NA, "a"), rep(TRUE, 4L)),
+    c(NA, 2L, NA, 2L)
+  )
+  # An ineligible position is never anyone's first occurrence.
+  expect_identical(
+    first_occurrence(c("a", "a", "b", "a"), c(FALSE, TRUE, TRUE, TRUE)),
+    c(NA, 2L, 3L, 2L)
+  )
+  expect_identical(first_occurrence(character(0), logical(0)), integer(0))
+})
+
 test_that("a single entry and an empty input have no duplicate finding", {
   expect_identical(nrow(dup_tier_findings("https://example.com/a")), 0L)
   expect_identical(nrow(dup_tier_findings(character(0))), 0L)
@@ -585,80 +599,123 @@ test_that("a single entry and an empty input have no duplicate finding", {
 oversize_url <- function(bytes) {
   paste0("https://example.org/", strrep("a", bytes - 20L))
 }
-oversize_abort <- "variable names are limited to 10000 bytes"
 # 2,020 four-byte characters: 2,040 characters (under the 2,048 length rule)
 # and 8,100 raw bytes, but the canonical key percent-encodes the path to more
 # than 24,000 bytes.
 oversize_mb <- paste0("https://example.org/", strrep("\U0001F600", 2020L))
 
-test_that("a 10,000-byte loc is within the old limit", {
-  out <- validate_protocol(
-    rows_for(c(oversize_url(10000L), "ftp://example.org/x")),
-    sitemap_url = NA_character_
+oversize_findings <- function(locs) {
+  validate_protocol(rows_for(locs), sitemap_url = NA_character_)
+}
+
+test_that("a 10,000- or 10,001-byte loc is too long, then the rest checked", {
+  for (bytes in c(10000L, 10001L)) {
+    long <- oversize_url(bytes)
+    expect_identical(nchar(long, type = "bytes"), bytes)
+    out <- oversize_findings(c(long, "ftp://example.org/x"))
+    expect_identical(
+      out$code,
+      c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_TOO_LONG")
+    )
+    expect_identical(out$subject_ref, c("#entry:2", "#entry:1"))
+  }
+})
+
+test_that("a repeated 10,001-byte loc is a duplicate naming the first", {
+  long <- oversize_url(10001L)
+  out <- oversize_findings(c(long, "https://example.org/b", long, long))
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$subject_ref, c("#entry:3", "#entry:4"))
+  expect_identical(
+    dup$message,
+    rep("<loc> is byte-identical to entry 1.", 2L)
   )
+  expect_identical(sum(out$code == "PROTOCOL_URL_TOO_LONG"), 3L)
+})
+
+test_that("a 10,001-byte loc keeps both tiers and their first holders", {
+  # A, then B equivalent to A, then B again, then A again: all oversize.
+  a <- oversize_url(10001L)
+  b <- sub("https://example.org/", "https://EXAMPLE.org/", a, fixed = TRUE)
+  out <- dup_tier_findings(c(a, b, b, a))
   expect_identical(
     out$code,
-    c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_TOO_LONG")
+    c(
+      "PROTOCOL_URL_EQUIVALENT",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_DUPLICATE_LOC"
+    )
+  )
+  expect_identical(
+    out$subject_ref,
+    paste0(sm_url, c("#entry:2", "#entry:3", "#entry:4"))
+  )
+  expect_match(out$message[[1L]], "same URL as entry 1: ", fixed = TRUE)
+  expect_identical(
+    out$message[2:3],
+    c(
+      "<loc> is byte-identical to entry 2.",
+      "<loc> is byte-identical to entry 1."
+    )
   )
 })
 
-test_that("a 10,001-byte loc aborts the duplicate pass today", {
-  expect_identical(nchar(oversize_url(10001L), type = "bytes"), 10001L)
-  expect_error(
-    validate_protocol(
-      rows_for(c(oversize_url(10001L), "ftp://example.org/x")),
-      sitemap_url = NA_character_
-    ),
-    oversize_abort,
-    fixed = TRUE
-  )
-  expect_error(
-    validate_protocol(rows_for(rep(oversize_url(10001L), 2L)), NA_character_),
-    oversize_abort,
-    fixed = TRUE
-  )
-})
-
-test_that("a multibyte loc whose key passes 10,000 bytes aborts today", {
+test_that("a multibyte loc whose key passes 10,000 bytes is still compared", {
   expect_identical(nchar(oversize_mb), 2040L)
-  expect_error(
-    validate_protocol(rows_for(oversize_mb), sitemap_url = NA_character_),
-    oversize_abort,
-    fixed = TRUE
+  key <- build_loc_key(parse_url_adapter(oversize_mb))
+  expect_gt(nchar(key, type = "bytes"), 10000L)
+  # Under 2,048 characters: no length finding, and the duplicate pass finishes.
+  expect_false(
+    "PROTOCOL_URL_TOO_LONG" %in% oversize_findings(oversize_mb)$code
   )
+  # Its percent-encoded form is an equivalent repeat naming entry 1.
+  out <- oversize_findings(c(oversize_mb, key, oversize_mb))
+  eq <- out[out$code == "PROTOCOL_URL_EQUIVALENT", ]
+  expect_identical(eq$subject_ref, "#entry:2")
+  expect_identical(
+    eq$message,
+    sprintf("<loc> likely resolves to the same URL as entry 1: '%s'.", key)
+  )
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$message, "<loc> is byte-identical to entry 1.")
 })
 
-test_that("a 10,001-byte index child aborts the duplicate pass today", {
-  expect_error(
-    validate_index_locs(
-      tibble::tibble(
-        loc = rep(oversize_url(10001L), 2L),
-        lastmod = NA_character_
-      ),
-      base
-    ),
-    oversize_abort,
-    fixed = TRUE
-  )
-})
-
-test_that("a 10,001-byte text line aborts the duplicate pass today", {
-  ok <- validate_text_protocol(
-    paste0(oversize_url(10000L), "\nftp://example.org/x\n"),
+test_that("a repeated 10,001-byte index child is reported by ordinal", {
+  long <- oversize_url(10001L)
+  out <- validate_index_locs(
+    tibble::tibble(loc = rep(long, 2L), lastmod = NA_character_),
     base
   )
   expect_identical(
-    ok$code,
-    c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG")
+    out$code,
+    c(
+      "PROTOCOL_URL_TOO_LONG",
+      "PROTOCOL_URL_TOO_LONG",
+      "PROTOCOL_DUPLICATE_LOC"
+    )
   )
-  expect_error(
-    validate_text_protocol(
-      paste0(oversize_url(10001L), "\r\nftp://example.org/x\r\n"),
+  expect_identical(
+    out$subject_ref[[3L]],
+    paste0(base, "#index-child:2:", ref_encode_payload(long))
+  )
+})
+
+test_that("a 10,001-byte text line is too long, then the rest is checked", {
+  for (bytes in c(10000L, 10001L)) {
+    out <- validate_text_protocol(
+      paste0(oversize_url(bytes), "\r\nftp://example.org/x\r\n"),
       base
-    ),
-    oversize_abort,
-    fixed = TRUE
-  )
+    )
+    expect_identical(
+      out$code,
+      c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG")
+    )
+    expect_identical(out$subject_ref, paste0(base, c("#line:2", "#line:1")))
+  }
+  long <- oversize_url(10001L)
+  out <- validate_text_protocol(paste(long, "", long, sep = "\r"), base)
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$message, "Line 3: URL is byte-identical to line 1.")
 })
 
 # --- IRI acceptance + identity + encoding conformance ----------------------
