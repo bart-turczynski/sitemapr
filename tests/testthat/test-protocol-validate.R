@@ -172,6 +172,16 @@ test_that("a loc of 2048+ chars produces PROTOCOL_URL_TOO_LONG (warning)", {
   expect_identical(too_long$severity, "warning")
 })
 
+test_that("an XML loc of 2,048 chars is too long, one of 2,047 is not", {
+  at_limit <- paste0("https://example.com/", strrep("a", 2048L - 20L))
+  under <- paste0("https://example.com/", strrep("b", 2047L - 20L))
+  expect_identical(nchar(at_limit), 2048L)
+  expect_identical(nchar(under), 2047L)
+  out <- validate_protocol(rows_for(c(under, at_limit)), sitemap_url = sm_url)
+  too_long <- out[out$code == "PROTOCOL_URL_TOO_LONG", ]
+  expect_identical(too_long$subject_ref, paste0(sm_url, "#entry:2"))
+})
+
 test_that("invalid percent-escaping produces PROTOCOL_URL_INVALID_ESCAPE", {
   bad_hex <- codes_for("https://example.com/a%ZZb", sm_url)
   truncated <- codes_for("https://example.com/a%2", sm_url)
@@ -491,6 +501,231 @@ test_that("a contentful query keeps two locs distinct (no false duplicate)", {
     sitemap_url = sm_url
   )
   expect_false("PROTOCOL_DUPLICATE_LOC" %in% out$code)
+})
+
+# The two tiers over one mixed input: each repeat names the first entry that
+# holds its raw bytes (DUPLICATE) or, failing that, its canonical key
+# (EQUIVALENT); filtered rows (NA, blank, relative, host-less, bad port) never
+# count as a first occurrence, and the entry numbers are the original ones.
+dup_tier_locs <- c(
+  NA_character_,
+  "https://example.com/a",
+  "",
+  "https://EXAMPLE.com/a",
+  "http://",
+  "https://EXAMPLE.com/a",
+  "https://example.com/a",
+  "http://",
+  "/rel",
+  "/rel",
+  "https://example.com:99999/x",
+  "https://example.com:99999/x",
+  "https://example.com:443/a",
+  "https://example.com/b"
+)
+
+dup_tier_findings <- function(locs) {
+  out <- validate_protocol(rows_for(locs), sitemap_url = sm_url)
+  out[out$code %in% c("PROTOCOL_DUPLICATE_LOC", "PROTOCOL_URL_EQUIVALENT"), ]
+}
+
+test_that("duplicate tiers name the first holder, in input order", {
+  out <- dup_tier_findings(dup_tier_locs)
+  expect_identical(
+    out$code,
+    c(
+      "PROTOCOL_URL_EQUIVALENT",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_URL_EQUIVALENT"
+    )
+  )
+  expect_identical(
+    out$subject_ref,
+    paste0(sm_url, c("#entry:4", "#entry:6", "#entry:7", "#entry:13"))
+  )
+  expect_identical(
+    out$message,
+    c(
+      paste0(
+        "<loc> likely resolves to the same URL as entry 2: ",
+        "'https://example.com/a'."
+      ),
+      # B again names B (its own first raw holder), not A.
+      "<loc> is byte-identical to entry 4.",
+      "<loc> is byte-identical to entry 2.",
+      # A raw repeat of A (entry 7) never becomes the canonical first holder.
+      paste0(
+        "<loc> likely resolves to the same URL as entry 2: ",
+        "'https://example.com/a'."
+      )
+    )
+  )
+  expect_identical(out$severity, rep("warning", 4L))
+})
+
+test_that("every later raw repeat names the first entry, not the previous", {
+  out <- dup_tier_findings(rep("https://example.com/a", 3L))
+  expect_identical(
+    out$message,
+    rep("<loc> is byte-identical to entry 1.", 2L)
+  )
+})
+
+test_that("filtered rows alone never produce a duplicate finding", {
+  out <- dup_tier_findings(c(
+    "http://",
+    "http://",
+    "https://example.com:99999/x",
+    "https://example.com:99999/x",
+    "/rel",
+    "/rel"
+  ))
+  expect_identical(nrow(out), 0L)
+})
+
+test_that("first_occurrence() skips NA and ineligible positions", {
+  # match() alone would pair one NA with another.
+  expect_identical(
+    first_occurrence(c(NA, "a", NA, "a"), rep(TRUE, 4L)),
+    c(NA, 2L, NA, 2L)
+  )
+  # An ineligible position is never anyone's first occurrence.
+  expect_identical(
+    first_occurrence(c("a", "a", "b", "a"), c(FALSE, TRUE, TRUE, TRUE)),
+    c(NA, 2L, 3L, 2L)
+  )
+  expect_identical(first_occurrence(character(0), logical(0)), integer(0))
+})
+
+test_that("a single entry and an empty input have no duplicate finding", {
+  expect_identical(nrow(dup_tier_findings("https://example.com/a")), 0L)
+  expect_identical(nrow(dup_tier_findings(character(0))), 0L)
+})
+
+# --- Oversize URLs (SITE-cdtaemxi) -------------------------------------------
+
+# An ASCII URL of exactly `bytes` bytes; R caps a variable name at 10,000.
+oversize_url <- function(bytes) {
+  paste0("https://example.org/", strrep("a", bytes - 20L))
+}
+# 2,020 four-byte characters: 2,040 characters (under the 2,048 length rule)
+# and 8,100 raw bytes, but the canonical key percent-encodes the path to more
+# than 24,000 bytes.
+oversize_mb <- paste0("https://example.org/", strrep("\U0001F600", 2020L))
+
+oversize_findings <- function(locs) {
+  validate_protocol(rows_for(locs), sitemap_url = NA_character_)
+}
+
+test_that("a 10,000- or 10,001-byte loc is too long, then the rest checked", {
+  for (bytes in c(10000L, 10001L)) {
+    long <- oversize_url(bytes)
+    expect_identical(nchar(long, type = "bytes"), bytes)
+    out <- oversize_findings(c(long, "ftp://example.org/x"))
+    expect_identical(
+      out$code,
+      c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_TOO_LONG")
+    )
+    expect_identical(out$subject_ref, c("#entry:2", "#entry:1"))
+  }
+})
+
+test_that("a repeated 10,001-byte loc is a duplicate naming the first", {
+  long <- oversize_url(10001L)
+  out <- oversize_findings(c(long, "https://example.org/b", long, long))
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$subject_ref, c("#entry:3", "#entry:4"))
+  expect_identical(
+    dup$message,
+    rep("<loc> is byte-identical to entry 1.", 2L)
+  )
+  expect_identical(sum(out$code == "PROTOCOL_URL_TOO_LONG"), 3L)
+})
+
+test_that("a 10,001-byte loc keeps both tiers and their first holders", {
+  # A, then B equivalent to A, then B again, then A again: all oversize.
+  a <- oversize_url(10001L)
+  b <- sub("https://example.org/", "https://EXAMPLE.org/", a, fixed = TRUE)
+  out <- dup_tier_findings(c(a, b, b, a))
+  expect_identical(
+    out$code,
+    c(
+      "PROTOCOL_URL_EQUIVALENT",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_DUPLICATE_LOC"
+    )
+  )
+  expect_identical(
+    out$subject_ref,
+    paste0(sm_url, c("#entry:2", "#entry:3", "#entry:4"))
+  )
+  expect_match(out$message[[1L]], "same URL as entry 1: ", fixed = TRUE)
+  expect_identical(
+    out$message[2:3],
+    c(
+      "<loc> is byte-identical to entry 2.",
+      "<loc> is byte-identical to entry 1."
+    )
+  )
+})
+
+test_that("a multibyte loc whose key passes 10,000 bytes is still compared", {
+  expect_identical(nchar(oversize_mb), 2040L)
+  key <- build_loc_key(parse_url_adapter(oversize_mb))
+  expect_gt(nchar(key, type = "bytes"), 10000L)
+  # Under 2,048 characters: no length finding, and the duplicate pass finishes.
+  expect_false(
+    "PROTOCOL_URL_TOO_LONG" %in% oversize_findings(oversize_mb)$code
+  )
+  # Its percent-encoded form is an equivalent repeat naming entry 1.
+  out <- oversize_findings(c(oversize_mb, key, oversize_mb))
+  eq <- out[out$code == "PROTOCOL_URL_EQUIVALENT", ]
+  expect_identical(eq$subject_ref, "#entry:2")
+  expect_identical(
+    eq$message,
+    sprintf("<loc> likely resolves to the same URL as entry 1: '%s'.", key)
+  )
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$message, "<loc> is byte-identical to entry 1.")
+})
+
+test_that("a repeated 10,001-byte index child is reported by ordinal", {
+  long <- oversize_url(10001L)
+  out <- validate_index_locs(
+    tibble::tibble(loc = rep(long, 2L), lastmod = NA_character_),
+    base
+  )
+  expect_identical(
+    out$code,
+    c(
+      "PROTOCOL_URL_TOO_LONG",
+      "PROTOCOL_URL_TOO_LONG",
+      "PROTOCOL_DUPLICATE_LOC"
+    )
+  )
+  expect_identical(
+    out$subject_ref[[3L]],
+    paste0(base, "#index-child:2:", ref_encode_payload(long))
+  )
+})
+
+test_that("a 10,001-byte text line is too long, then the rest is checked", {
+  for (bytes in c(10000L, 10001L)) {
+    out <- validate_text_protocol(
+      paste0(oversize_url(bytes), "\r\nftp://example.org/x\r\n"),
+      base
+    )
+    expect_identical(
+      out$code,
+      c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG")
+    )
+    expect_identical(out$subject_ref, paste0(base, c("#line:2", "#line:1")))
+  }
+  long <- oversize_url(10001L)
+  out <- validate_text_protocol(paste(long, "", long, sep = "\r"), base)
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$message, "Line 3: URL is byte-identical to line 1.")
 })
 
 # --- IRI acceptance + identity + encoding conformance ----------------------
@@ -1949,6 +2184,33 @@ test_that("repeated non-absolute lines are not duplicate findings", {
     out$code,
     c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_NOT_ABSOLUTE")
   )
+})
+
+test_that("text repeats name the first line across CR and CRLF endings", {
+  a <- "https://example.com/a"
+  b <- "https://EXAMPLE.com/a"
+  out <- validate_text_protocol(
+    paste0(
+      c(a, "", "http://", a, "http://", "/rel", "/rel", b),
+      c("\r", "\r\n", "\r", "\n", "\r\n", "\r", "\r", "\r\n"),
+      collapse = ""
+    ),
+    base
+  )
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$subject_ref, paste0(base, "#line:4"))
+  expect_identical(dup$message, "Line 4: URL is byte-identical to line 1.")
+  expect_false("PROTOCOL_URL_EQUIVALENT" %in% out$code)
+})
+
+test_that("a text repeat names its first holder's line past skipped lines", {
+  out <- validate_text_protocol(
+    "\n/rel\nhttps://example.org/a\nhttps://example.org/a\n",
+    base
+  )
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$subject_ref, paste0(base, "#line:4"))
+  expect_identical(dup$message, "Line 4: URL is byte-identical to line 3.")
 })
 
 test_that("repeated host-less lines are not duplicate findings", {

@@ -1849,49 +1849,67 @@ loc_url_component_findings <- function(l, j, f, sitemap_url, base) {
 # naming the resolved form). Each repeat is flagged against its own entry.
 # `keys` is the precomputed canonical key per absolute row (built once by the
 # caller and reused by the not-escaped `info` message).
+#
+# The first holders come from `first_occurrence()`, never from a URL-named
+# binding: an R name is capped at 10,000 bytes, and a loc or its canonical key
+# can be longer (SITE-cdtaemxi). The canonical tier looks only at rows that are
+# not raw repeats; the first holder of a key is never a raw repeat, so this is
+# the same holder the raw-then-canonical scan would name.
 loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
   has_host <- !is.na(parsed$host) & nzchar(as.character(parsed$host))
   if (!any(has_host)) {
     return(list())
   }
-  keys[!has_host] <- NA_character_
+  raw <- loc[absolute]
+  pos <- seq_along(raw)
+  first_raw <- first_occurrence(raw, has_host)
+  raw_repeat <- has_host & first_raw < pos
+  first_canon <- first_occurrence(keys, has_host & !raw_repeat)
+  canon_repeat <- !raw_repeat & first_canon < pos
   out <- list()
-  first_by_canon <- new.env(parent = emptyenv())
-  first_by_raw <- new.env(parent = emptyenv())
-  for (k in which(has_host)) {
-    key <- keys[k]
+  for (k in which(raw_repeat | canon_repeat)) {
     j <- absolute[k]
-    raw <- loc[j]
-    if (!is.null(first_by_raw[[raw]])) {
+    if (raw_repeat[k]) {
       out[[length(out) + 1L]] <- protocol_url_finding(
         "PROTOCOL_DUPLICATE_LOC",
         "warning",
         "entry",
         base,
         j,
-        raw,
-        sprintf("<loc> is byte-identical to entry %d.", first_by_raw[[raw]])
+        raw[k],
+        sprintf(
+          "<loc> is byte-identical to entry %d.",
+          absolute[first_raw[k]]
+        )
       )
-    } else if (!is.null(first_by_canon[[key]])) {
+    } else {
       out[[length(out) + 1L]] <- protocol_url_finding(
         "PROTOCOL_URL_EQUIVALENT",
         "warning",
         "entry",
         base,
         j,
-        raw,
+        raw[k],
         sprintf(
           "<loc> likely resolves to the same URL as entry %d: '%s'.",
-          first_by_canon[[key]],
-          key
+          absolute[first_canon[k]],
+          keys[k]
         )
       )
-      assign(raw, j, envir = first_by_raw)
-    } else {
-      assign(key, j, envir = first_by_canon)
-      assign(raw, j, envir = first_by_raw)
     }
   }
+  out
+}
+
+# For each position of `x`, the position of the first eligible element equal
+# to it; NA where the position is not eligible or `x` is NA (`match()` would
+# pair one NA with another). A position whose result is below its own index
+# repeats an earlier eligible value. Shared by the XML and text duplicate
+# passes; it builds no binding from a value, so a value of any length is safe.
+first_occurrence <- function(x, eligible) {
+  out <- rep(NA_integer_, length(x))
+  pos <- which(eligible & !is.na(x))
+  out[pos] <- pos[match(x[pos], x[pos])]
   out
 }
 
@@ -2328,15 +2346,12 @@ text_absolute_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
 # adding one here would put the two ports' text goldens out of joint.
 text_duplicate_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
   out <- list()
-  first_seen <- new.env(parent = emptyenv())
-  for (m in which(nzchar(hosts))) {
+  lines <- vals[abs_k]
+  first <- first_occurrence(lines, nzchar(hosts))
+  for (m in which(first < seq_along(lines))) {
     i <- url_idx[abs_k[m]]
-    l <- vals[abs_k[m]]
-    prior <- first_seen[[l]]
-    if (is.null(prior)) {
-      assign(l, i, envir = first_seen)
-      next
-    }
+    l <- lines[m]
+    prior <- url_idx[abs_k[first[m]]]
     out[[length(out) + 1L]] <- protocol_text_finding(
       "PROTOCOL_DUPLICATE_LOC",
       "warning",
