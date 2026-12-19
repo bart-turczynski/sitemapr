@@ -234,3 +234,158 @@ test_that("a relative alternate stays distinct from a self link", {
   urls <- c("example.test/a", "http://example.test/a")
   expect_identical(hreflang_graph_key(urls), urls)
 })
+
+# Gaps before valid rows (NULL, NULL, then links; an empty list() between),
+# malformed links (whitespace, absent and blank href) beside valid ones, an NA
+# loc on a row with alternates, and an absent rel.
+gapped_rows <- function() {
+  mk_rows(
+    loc = c(
+      "https://a.com/a",
+      "https://a.com/b",
+      "https://a.com/en",
+      "https://a.com/c",
+      "https://a.com/de",
+      NA,
+      "https://a.com/fr"
+    ),
+    alternates = list(
+      NULL,
+      NULL,
+      list(
+        mk_link("en", "https://a.com/en"),
+        mk_link("de", "https://a.com/de")
+      ),
+      list(),
+      list(
+        mk_link("en", "https://a.com/en"),
+        mk_link("de", " "),
+        mk_link("de", NULL),
+        mk_link("de", "https://a.com/de")
+      ),
+      list(mk_link("x", "https://a.com/x")),
+      list(
+        mk_link("fr", ""),
+        mk_link(" fr ", "https://a.com/fr", rel = NULL)
+      )
+    )
+  )
+}
+
+# One evidence tibble, as an edge's `occurrences` entry carries it.
+mk_ev <- function(row, src, tgt, hl, rel = "alternate") {
+  tibble::tibble(
+    row = row,
+    source_raw = src,
+    target_raw = tgt,
+    hreflang = hl,
+    rel = rel
+  )
+}
+
+test_that("empty inputs keep the exact empty shapes", {
+  zero <- mk_rows(loc = character(0), alternates = list())
+  expect_identical(
+    hreflang_graph_occurrences(zero),
+    hreflang_occurrence_frame()
+  )
+  expect_identical(build_hreflang_graph(zero), hreflang_graph_empty())
+  none <- mk_rows(
+    loc = c("https://a.com/x", "https://a.com/y", "https://a.com/z"),
+    alternates = list(NULL, list(), list(mk_link("en", "  ")))
+  )
+  expect_identical(
+    hreflang_graph_occurrences(none),
+    hreflang_occurrence_frame()
+  )
+  expect_identical(build_hreflang_graph(none), hreflang_graph_empty())
+})
+
+test_that("gapped occurrences keep their input row", {
+  occ <- hreflang_graph_occurrences(gapped_rows())
+  expected <- data.frame(
+    row = c(3L, 3L, 5L, 5L, 6L, 7L),
+    source_raw = c(
+      rep("https://a.com/en", 2L),
+      rep("https://a.com/de", 2L),
+      NA,
+      "https://a.com/fr"
+    ),
+    target_raw = c(
+      "https://a.com/en",
+      "https://a.com/de",
+      "https://a.com/en",
+      "https://a.com/de",
+      "https://a.com/x",
+      "https://a.com/fr"
+    ),
+    hreflang = c("en", "de", "en", "de", "x", "fr"),
+    rel = c(rep("alternate", 5L), NA),
+    stringsAsFactors = FALSE
+  )
+  expect_identical(occ, expected)
+})
+
+test_that("a gapped corpus builds the exact expected graph", {
+  g <- build_hreflang_graph(gapped_rows())
+  de <- "https://a.com/de"
+  en <- "https://a.com/en"
+  fr <- "https://a.com/fr"
+  expected <- list(
+    nodes = tibble::tibble(
+      url_key = c(de, en, fr),
+      url_raw = c(de, en, fr),
+      node_kind = rep("internal", 3L),
+      cluster = c(1L, 1L, 2L)
+    ),
+    edges = tibble::tibble(
+      source_key = c(de, de, en, en, fr),
+      target_key = c(de, en, de, en, fr),
+      hreflang = c("de", "en", "de", "en", "fr"),
+      n_occurrences = rep(1L, 5L),
+      occurrences = list(
+        mk_ev(5L, de, de, "de"),
+        mk_ev(5L, de, en, "en"),
+        mk_ev(3L, en, de, "de"),
+        mk_ev(3L, en, en, "en"),
+        mk_ev(7L, fr, fr, "fr", rel = NA_character_)
+      )
+    ),
+    clusters = tibble::tibble(
+      cluster = c(1L, 2L),
+      size = c(2L, 1L),
+      n_internal = c(2L, 1L),
+      n_external = c(0L, 0L),
+      members = list(c(de, en), fr)
+    )
+  )
+  expect_identical(g, expected)
+})
+
+test_that("rows without alternates cost no per-row work", {
+  calls <- new.env()
+  calls$n <- 0L
+  real <- hreflang_row_occurrences
+  local_mocked_bindings(
+    hreflang_row_occurrences = function(...) {
+      calls$n <- calls$n + 1L
+      real(...)
+    }
+  )
+  n <- 2000L
+  loc <- sprintf("https://a.com/p%d", seq_len(n))
+  empty <- mk_rows(loc = loc, alternates = vector("list", n))
+  expect_identical(build_hreflang_graph(empty), hreflang_graph_empty())
+  expect_identical(calls$n, 0L)
+
+  alts <- vector("list", n)
+  alts[c(10L, 500L)] <- list(list())
+  alts[[7L]] <- list(mk_link("en", loc[[7L]]))
+  alts[[1000L]] <- list(mk_link("de", loc[[1000L]]))
+  alts[[1999L]] <- list(mk_link("fr", loc[[1999L]]))
+  calls$n <- 0L
+  g <- build_hreflang_graph(mk_rows(loc = loc, alternates = alts))
+  expect_identical(calls$n, 3L)
+  rows <- vapply(g$edges$occurrences, function(o) o$row, integer(1))
+  expect_identical(sort(rows), c(7L, 1000L, 1999L))
+})
