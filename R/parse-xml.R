@@ -11,8 +11,13 @@
 # than file contents). Internal entities expand as normal, well-formed XML.
 #
 # Element matching is namespace-aware and prefix-agnostic. Core elements are
-# located by local name (robust to an unusual or absent core-namespace prefix);
-# extension elements are located by their namespace URI plus local name, so a
+# located by expanded name: their local name in the root element's namespace,
+# whatever URI that is, or none (so an unusual or absent core-namespace prefix,
+# a mistyped core namespace and a document with no namespace all read). An
+# element in another namespace that shares a core local name (a foreign
+# `<x:loc>`, `<x:url>` or `<x:sitemap>`, or a `<loc xmlns="">` under a
+# namespaced root) is not core and is never read as one (SITE-mhpogeou).
+# Extension elements are located by their namespace URI plus local name, so a
 # document may bind any prefix to the image/video/news/xhtml namespaces.
 #
 # Extension list-columns. Each of `images`, `video`, `news`, and `alternates`
@@ -24,8 +29,8 @@
 # parser lossless and free of per-field maintenance; downstream Layer D
 # validators read the fields they need from these structures.
 
-# Namespace URIs for the v1 extension set. The core namespace is matched by
-# local name rather than via this map (see header).
+# Namespace URIs for the v1 extension set. The core namespace is the root's
+# own, not taken from this map (see header).
 sitemap_xml_ns <- c(
   image = "http://www.google.com/schemas/sitemap-image/1.1",
   video = "http://www.google.com/schemas/sitemap-video/1.1",
@@ -33,10 +38,17 @@ sitemap_xml_ns <- c(
   xhtml = "http://www.w3.org/1999/xhtml"
 )
 
-# XPath for a direct child matched by local name, regardless of namespace
-# prefix (used for the core loc/lastmod/changefreq/priority/sitemap elements).
-xpath_child_local <- function(name) {
-  sprintf("./*[local-name()='%s']", name)
+# XPath for a direct core child: local name `name`, in its parent's namespace,
+# regardless of prefix (the core url/sitemap/loc/lastmod/changefreq/priority
+# elements). Applied to the root, then to a core child of it, the parent's
+# namespace is always the root's, so a core element is one in the root's
+# namespace (see header). Comparing with `namespace-uri(..)` keeps the URI out
+# of the XPath text, so no namespace value needs quoting.
+xpath_child_core <- function(name) {
+  sprintf(
+    "./*[local-name()='%s' and namespace-uri()=namespace-uri(..)]",
+    name
+  )
 }
 
 # Parse W3C Datetime / ISO 8601 sitemap `lastmod` values to POSIXct (UTC).
@@ -108,8 +120,12 @@ collect_extension <- function(root, url_nodes, uri, name) {
   if (n == 0L) {
     return(out)
   }
+  # The owning `url` is matched as parse_urlset() matches it
+  # (xpath_child_core()), so an extension under a foreign wrapper attaches to
+  # no row, and every hit has an owner in `url_nodes`.
   doc_xpath <- sprintf(
-    "./*[local-name()='url']/*[namespace-uri()='%s' and local-name()='%s']",
+    "%s/*[namespace-uri()='%s' and local-name()='%s']",
+    xpath_child_core("url"),
     uri,
     name
   )
@@ -134,24 +150,24 @@ collect_extension <- function(root, url_nodes, uri, name) {
 
 # Parse a `urlset` root into the tidy row tibble.
 parse_urlset <- function(root, source_sitemap) {
-  url_nodes <- xml2::xml_find_all(root, xpath_child_local("url"))
+  url_nodes <- xml2::xml_find_all(root, xpath_child_core("url"))
   if (length(url_nodes) == 0L) {
     return(empty_sitemap_rows())
   }
 
   loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_local("loc"))
+    xml2::xml_find_first(url_nodes, xpath_child_core("loc"))
   ))
   lastmod <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_local("lastmod"))
+    xml2::xml_find_first(url_nodes, xpath_child_core("lastmod"))
   ))
   lastmod[!nzchar(lastmod)] <- NA_character_
   changefreq <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_local("changefreq"))
+    xml2::xml_find_first(url_nodes, xpath_child_core("changefreq"))
   ))
   changefreq[!nzchar(changefreq)] <- NA_character_
   priority <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_local("priority"))
+    xml2::xml_find_first(url_nodes, xpath_child_core("priority"))
   ))
   priority[!nzchar(priority)] <- NA_character_
 
@@ -192,12 +208,12 @@ parse_urlset <- function(root, source_sitemap) {
 # `<lastmod>` unreportable. Callers wanting a `POSIXct` coerce late, the same
 # way `project_typed_rows()` does for URL rows.
 parse_sitemapindex <- function(root) {
-  sm_nodes <- xml2::xml_find_all(root, xpath_child_local("sitemap"))
+  sm_nodes <- xml2::xml_find_all(root, xpath_child_core("sitemap"))
   loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(sm_nodes, xpath_child_local("loc"))
+    xml2::xml_find_first(sm_nodes, xpath_child_core("loc"))
   ))
   lastmod <- trimws(xml2::xml_text(
-    xml2::xml_find_first(sm_nodes, xpath_child_local("lastmod"))
+    xml2::xml_find_first(sm_nodes, xpath_child_core("lastmod"))
   ))
   lastmod[!is.na(lastmod) & !nzchar(lastmod)] <- NA_character_
   tibble::tibble(loc = loc, lastmod = lastmod)

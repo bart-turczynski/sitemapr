@@ -434,7 +434,7 @@ test_that("an unexpected fetch error still yields a transport_fail artifact", {
 
 # ---- foreign-namespace locs (SITE-mhpogeou) ----------------------------------
 
-test_that("page inspection requests a foreign loc today", {
+test_that("page inspection never requests a foreign loc", {
   path <- withr::local_tempfile(fileext = ".xml")
   writeLines(
     paste0(
@@ -453,5 +453,6 @@ test_that("page inspection requests a foreign loc today", {
     inspect_pages = TRUE,
     page_mode = "full"
   ))
-  expect_setequal(log$urls, c("https://e.com/f1", "https://e.com/f2"))
+  # Only the core loc is inspected; the foreign-only entry has no loc.
+  expect_identical(log$urls, "https://e.com/r")
 })

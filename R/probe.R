@@ -22,7 +22,7 @@
 #   sniff_format()        R/sniff.R        raw bytes -> closed format string
 #   gzip_decompress()     R/decompress.R   transparent gzip inflate
 #   read_sitemap_xml()    R/parse-xml.R    XXE-safe xml2 parse
-#   xpath_child_local()   R/parse-xml.R    namespace-agnostic child xpath
+#   xpath_child_core()    R/parse-xml.R    core child xpath (root's namespace)
 #   create_source_records() R/input.R      URL/path normalization
 #   parse_problems()      R/problems.R     problems companion constructor
 
@@ -172,7 +172,7 @@ probe_xml_details <- function(bytes, fmt) {
   count <- if (is.na(child)) {
     NA_integer_
   } else {
-    length(xml2::xml_find_all(root, xpath_child_local(child)))
+    length(xml2::xml_find_all(root, xpath_child_core(child)))
   }
   list(root = xml2::xml_name(root), count = as.integer(count), ok = TRUE)
 }

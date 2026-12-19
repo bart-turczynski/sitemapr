@@ -271,9 +271,21 @@ mh_foreign <- function(name, text) {
 mh_loc <- function(text) paste0("<loc>", text, "</loc>")
 mh_locs <- function(xml) parse_sitemap_xml(xml)$rows$loc
 
-test_that("a foreign loc placed first is read today", {
+test_that("a foreign loc placed first does not displace the core loc", {
   xml <- mh_urlset("<url>", mh_foreign("loc", mh_f), mh_loc(mh_r), "</url>")
-  expect_identical(mh_locs(xml), mh_f)
+  expect_identical(mh_locs(xml), mh_r)
+})
+
+test_that("a foreign loc is not core under a root with no namespace", {
+  xml <- paste0(
+    "<urlset><url>",
+    mh_foreign("loc", mh_f),
+    mh_loc(mh_r),
+    "</url><url>",
+    mh_foreign("loc", mh_f),
+    "</url></urlset>"
+  )
+  expect_identical(mh_locs(xml), c(mh_r, NA))
 })
 
 test_that("a foreign loc placed after the core loc leaves it read", {
@@ -281,12 +293,12 @@ test_that("a foreign loc placed after the core loc leaves it read", {
   expect_identical(mh_locs(xml), mh_r)
 })
 
-test_that("a foreign-only url entry reads its foreign loc today", {
+test_that("a foreign-only url entry reads as a missing loc", {
   xml <- mh_urlset("<url>", mh_foreign("loc", mh_f), "</url>")
-  expect_identical(mh_locs(xml), mh_f)
+  expect_identical(mh_locs(xml), NA_character_)
 })
 
-test_that("a foreign lastmod, changefreq and priority are read today", {
+test_that("a foreign lastmod, changefreq and priority are not read", {
   xml <- mh_urlset(
     "<url>",
     mh_loc(mh_r),
@@ -296,23 +308,26 @@ test_that("a foreign lastmod, changefreq and priority are read today", {
     "</url>"
   )
   rows <- parse_sitemap_xml(xml)$rows
-  expect_identical(rows$lastmod, "2001-01-01")
-  expect_identical(rows$changefreq, "never")
-  expect_identical(rows$priority, "0.1")
+  expect_identical(rows$loc, mh_r)
+  expect_identical(rows$lastmod, NA_character_)
+  expect_identical(rows$changefreq, NA_character_)
+  expect_identical(rows$priority, NA_character_)
 })
 
-test_that("a url or loc that resets to no namespace is read today", {
+test_that("a url or loc that resets to no namespace is not core", {
+  # Under a namespaced root, xmlns="" puts the element in no namespace, which
+  # is not the root's: the url is no row, the loc no loc.
   expect_identical(
     mh_locs(mh_urlset('<url xmlns="">', mh_loc(mh_r), "</url>")),
-    mh_r
+    character(0)
   )
   expect_identical(
     mh_locs(mh_urlset('<url><loc xmlns="">', mh_r, "</loc></url>")),
-    mh_r
+    NA_character_
   )
 })
 
-test_that("a foreign url wrapper is a row and takes its image today", {
+test_that("a foreign url wrapper is no row and takes no image", {
   xml <- mh_urlset(
     '<x:url xmlns:x="urn:other">',
     mh_loc(mh_f),
@@ -323,12 +338,12 @@ test_that("a foreign url wrapper is a row and takes its image today", {
     "</url>"
   )
   rows <- parse_sitemap_xml(xml)$rows
-  expect_identical(rows$loc, c(mh_f, mh_r))
-  expect_length(rows$images[[1L]], 1L)
-  expect_null(rows$images[[2L]])
+  # The image under the foreign wrapper does not attach to the next row.
+  expect_identical(rows$loc, mh_r)
+  expect_null(rows$images[[1L]])
 })
 
-test_that("a core prefix rebound to a foreign namespace is read today", {
+test_that("a core prefix rebound to a foreign namespace is not core", {
   xml <- paste0(
     '<sm:urlset xmlns:sm="',
     mh_ns,
@@ -339,10 +354,10 @@ test_that("a core prefix rebound to a foreign namespace is read today", {
     '</sm:loc></sm:url><sm:url xmlns:sm="urn:other"><sm:loc>',
     "https://e.com/g</sm:loc></sm:url></sm:urlset>"
   )
-  expect_identical(mh_locs(xml), c(mh_f, "https://e.com/g"))
+  expect_identical(mh_locs(xml), mh_r)
 })
 
-test_that("an index reads foreign sitemap entries and locs today", {
+test_that("an index reads no foreign sitemap entry or loc", {
   xml <- mh_index(
     "<sitemap>",
     mh_foreign("loc", mh_f),
@@ -357,8 +372,20 @@ test_that("an index reads foreign sitemap entries and locs today", {
     "</sitemap>"
   )
   children <- parse_sitemap_xml(xml)$children
-  expect_identical(children$loc, c(mh_f, "https://e.com/g", mh_f))
-  expect_identical(children$lastmod, c(NA, NA, "2001-01-01"))
+  # The foreign-only entry is a missing loc; the foreign wrapper is no entry.
+  expect_identical(children$loc, c(NA, mh_r))
+  expect_identical(children$lastmod, c(NA_character_, NA_character_))
+})
+
+test_that("invalid UTF-8 in a foreign element chooses no loc at all", {
+  xml <- strsplit(
+    mh_urlset("<url>", mh_foreign("loc", mh_f), mh_loc(mh_r), "</url>"),
+    mh_f,
+    fixed = TRUE
+  )[[1L]]
+  xml <- c(charToRaw(xml[[1L]]), as.raw(0xff), charToRaw(xml[[2L]]))
+  # Not well-formed: the document is refused whole, neither loc is read.
+  expect_error(parse_sitemap_xml(xml), class = "sitemapr_xml_parse_error")
 })
 
 test_that("the first of two core locs in one url is read", {
