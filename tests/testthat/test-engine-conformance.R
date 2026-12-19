@@ -568,8 +568,9 @@ test_that("a fired scope finding carries the row's provenance tag", {
   tag <- vapply(
     fired$ruleset,
     function(r) {
-      hit <- unname(overrides[[r]]["INDEX_CHILD_OUT_OF_SCOPE"])
-      if (is.na(hit)) findings_default_provenance() else hit
+      tags <- overrides[[r]]
+      code <- "INDEX_CHILD_OUT_OF_SCOPE"
+      if (code %in% names(tags)) tags[[code]] else findings_default_provenance()
     },
     character(1)
   )
