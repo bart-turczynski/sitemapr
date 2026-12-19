@@ -22,7 +22,7 @@
 #   sniff_format()        R/sniff.R        raw bytes -> closed format string
 #   gzip_decompress()     R/decompress.R   transparent gzip inflate
 #   read_sitemap_xml()    R/parse-xml.R    XXE-safe xml2 parse
-#   xpath_child_core()    R/parse-xml.R    core child xpath (root's namespace)
+#   xpath_child_core()    R/parse-xml.R    core child xpath (parent or 0.9 ns)
 #   create_source_records() R/input.R      URL/path normalization
 #   parse_problems()      R/problems.R     problems companion constructor
 

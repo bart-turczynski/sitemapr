@@ -879,3 +879,93 @@ test_that("a nested foreign-only entry is as the nested index's XSD says", {
     expect_false(mh_f %in% tracker$urls)
   }
 })
+
+# The index_missing_loc_docs() entry match is the core one: a foreign
+# <x:sitemap> wrapper is no entry, so it is never stripped as a no-loc entry.
+test_that("a foreign sitemap wrapper is not stripped as a no-loc entry", {
+  body <- mh_index_body(
+    "<sitemap><loc>",
+    mh_ok,
+    "</loc></sitemap>",
+    '<x:sitemap xmlns:x="urn:other">note</x:sitemap>',
+    "<sitemap>",
+    mh_foreign_loc(mh_f),
+    "</sitemap>"
+  )
+  docs <- index_missing_loc_docs(charToRaw(body))
+  kept <- xml2::xml_children(xml2::xml_root(docs$stripped))
+  expect_identical(xml2::xml_name(kept), c("sitemap", "sitemap"))
+  expect_identical(
+    xml2::xml_text(kept),
+    c(mh_ok, "note")
+  )
+})
+
+# A 0.9 entry is core under a root outside 0.9: read, audited and fetched
+# alongside the entries in the root's own namespace.
+mh_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+test_that("a 0.9 entry under a root outside 0.9 is read and audited", {
+  r <- "https://ex.com/r"
+  f <- "https://ex.com/f"
+  cases <- list(
+    list(
+      body = paste0(
+        '<urlset><url xmlns="',
+        mh_ns,
+        '"><loc>',
+        r,
+        "</loc></url></urlset>"
+      ),
+      locs = r
+    ),
+    list(
+      body = paste0(
+        '<urlset xmlns:sm="',
+        mh_ns,
+        '"><sm:url><sm:loc>',
+        r,
+        "</sm:loc></sm:url></urlset>"
+      ),
+      locs = r
+    ),
+    list(
+      body = paste0(
+        '<x:urlset xmlns:x="urn:other" xmlns="',
+        mh_ns,
+        '"><url><loc>',
+        r,
+        "</loc></url><x:url><x:loc>",
+        f,
+        "</x:loc></x:url></x:urlset>"
+      ),
+      locs = c(r, f)
+    )
+  )
+  for (case in cases) {
+    local_index_server(list("https://ex.com/index.xml" = case$body))
+    rec <- suppressWarnings(read_sitemap(mh_root))
+    expect_identical(rec$loc, case$locs)
+    a <- suppressWarnings(audit_sitemap(mh_root))
+    expect_identical(audit_urls(a)$loc, case$locs)
+  }
+})
+
+test_that("a foreign index root fetches its own and its 0.9 entries", {
+  body <- paste0(
+    '<x:sitemapindex xmlns:x="urn:other"><x:sitemap><x:loc>',
+    mh_f,
+    '</x:loc></x:sitemap><sitemap xmlns="',
+    mh_ns,
+    '"><loc>',
+    mh_r,
+    "</loc></sitemap></x:sitemapindex>"
+  )
+  both <- c("https://ex.com/f", "https://ex.com/r")
+  tracker <- local_index_server(mh_map(body))
+  res <- expand_root(mh_root, body)
+  expect_identical(tracker$urls, c(mh_f, mh_r))
+  expect_identical(res$rows$loc, both)
+  rec <- suppressWarnings(read_sitemap(mh_root))
+  expect_identical(rec$loc, both)
+})

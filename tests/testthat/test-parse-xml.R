@@ -252,8 +252,9 @@ test_that("extension list-columns align to owning url across gaps/repeats", {
 # ---- core elements and foreign namespaces (SITE-mhpogeou) --------------------
 #
 # A core element (url, loc, lastmod, changefreq, priority, sitemap) is one in
-# the root element's namespace, whatever URI that is, or none. An element in
-# another namespace that shares a core local name is not core.
+# its parent's namespace, whatever URI that is, or none, or one in the 0.9
+# namespace. Under a 0.9 root, an element in another namespace that shares a
+# core local name is not core.
 
 mh_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
 mh_f <- "https://e.com/f"
@@ -417,4 +418,67 @@ test_that("a prefixed, default or absent core namespace reads every loc", {
     expect_gt(length(every_loc), 0L)
     expect_identical(mh_locs(bytes), every_loc, label = f)
   }
+})
+
+# A 0.9 element is core under any parent, so a root outside 0.9 still reads
+# its 0.9 entries, alongside the entries in its own namespace.
+mh_count <- function(xml, fmt = "xml-urlset") {
+  probe_xml_details(charToRaw(xml), fmt)$count
+}
+
+test_that("a 0.9 entry is read under a root with no namespace", {
+  for (xml in c(
+    paste0(
+      '<urlset><url xmlns="',
+      mh_ns,
+      '"><loc>',
+      mh_r,
+      "</loc></url></urlset>"
+    ),
+    paste0(
+      '<urlset xmlns:sm="',
+      mh_ns,
+      '"><sm:url><sm:loc>',
+      mh_r,
+      "</sm:loc></sm:url></urlset>"
+    )
+  )) {
+    expect_identical(mh_locs(xml), mh_r)
+    expect_identical(mh_count(xml), 1L)
+  }
+})
+
+test_that("a foreign root reads its own entries and its 0.9 entries", {
+  xml <- paste0(
+    '<x:urlset xmlns:x="urn:other" xmlns="',
+    mh_ns,
+    '"><url><loc>',
+    mh_r,
+    "</loc></url><x:url><x:loc>",
+    mh_f,
+    "</x:loc></x:url></x:urlset>"
+  )
+  expect_identical(mh_locs(xml), c(mh_r, mh_f))
+  expect_identical(mh_count(xml), 2L)
+  idx <- paste0(
+    '<x:sitemapindex xmlns:x="urn:other"><x:sitemap><x:loc>',
+    mh_f,
+    '</x:loc></x:sitemap><sitemap xmlns="',
+    mh_ns,
+    '"><loc>',
+    mh_r,
+    "</loc></sitemap></x:sitemapindex>"
+  )
+  expect_identical(parse_sitemap_xml(idx)$children$loc, c(mh_f, mh_r))
+  expect_identical(mh_count(idx, "xml-sitemapindex"), 2L)
+})
+
+test_that("the probe counts no foreign url or sitemap wrapper", {
+  wrapper <- function(name) {
+    sprintf('<x:%s xmlns:x="urn:other">%s</x:%s>', name, mh_loc(mh_f), name)
+  }
+  xml <- mh_urlset(wrapper("url"), "<url>", mh_loc(mh_r), "</url>")
+  expect_identical(mh_count(xml), 1L)
+  idx <- mh_index(wrapper("sitemap"), "<sitemap>", mh_loc(mh_r), "</sitemap>")
+  expect_identical(mh_count(idx, "xml-sitemapindex"), 1L)
 })

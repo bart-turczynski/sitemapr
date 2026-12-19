@@ -12,7 +12,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
-* Core XML elements are read only in the root element's namespace, so a foreign `<x:loc>` is never read, fetched or inspected (SITE-mhpogeou).
+* In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).
 
 ## Validation
 

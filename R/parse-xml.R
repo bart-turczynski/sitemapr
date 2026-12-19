@@ -11,12 +11,14 @@
 # than file contents). Internal entities expand as normal, well-formed XML.
 #
 # Element matching is namespace-aware and prefix-agnostic. Core elements are
-# located by expanded name: their local name in the root element's namespace,
-# whatever URI that is, or none (so an unusual or absent core-namespace prefix,
-# a mistyped core namespace and a document with no namespace all read). An
-# element in another namespace that shares a core local name (a foreign
-# `<x:loc>`, `<x:url>` or `<x:sitemap>`, or a `<loc xmlns="">` under a
-# namespaced root) is not core and is never read as one (SITE-mhpogeou).
+# located by expanded name: their local name, in their parent's namespace
+# (whatever URI that is, or none) or in the sitemaps.org 0.9 namespace. So an
+# unusual or absent core-namespace prefix, a mistyped core namespace, a
+# document with no namespace and a 0.9 entry under a root outside 0.9 all
+# read. Under a root in the 0.9 namespace, an element in another namespace
+# that shares a core local name (a foreign `<x:loc>`, `<x:url>` or
+# `<x:sitemap>`, or a `<loc xmlns="">`) is not core and is never read as one
+# (SITE-mhpogeou).
 # Extension elements are located by their namespace URI plus local name, so a
 # document may bind any prefix to the image/video/news/xhtml namespaces.
 #
@@ -29,8 +31,8 @@
 # parser lossless and free of per-field maintenance; downstream Layer D
 # validators read the fields they need from these structures.
 
-# Namespace URIs for the v1 extension set. The core namespace is the root's
-# own, not taken from this map (see header).
+# Namespace URIs for the v1 extension set. The core namespace is not taken
+# from this map (see header and xpath_child_core()).
 sitemap_xml_ns <- c(
   image = "http://www.google.com/schemas/sitemap-image/1.1",
   video = "http://www.google.com/schemas/sitemap-video/1.1",
@@ -38,16 +40,21 @@ sitemap_xml_ns <- c(
   xhtml = "http://www.w3.org/1999/xhtml"
 )
 
-# XPath for a direct core child: local name `name`, in its parent's namespace,
-# regardless of prefix (the core url/sitemap/loc/lastmod/changefreq/priority
-# elements). Applied to the root, then to a core child of it, the parent's
-# namespace is always the root's, so a core element is one in the root's
-# namespace (see header). Comparing with `namespace-uri(..)` keeps the URI out
-# of the XPath text, so no namespace value needs quoting.
+# XPath for a direct core child (the core url/sitemap/loc/lastmod/changefreq/
+# priority elements), regardless of prefix: local name `name`, in its parent's
+# namespace or in the 0.9 namespace (see header). Under a 0.9 root both tests
+# name the same namespace. The 0.9 URI is the package constant
+# `schema_core_namespace` (R/schema-catalog.R), never document text, and the
+# parent's is compared with `namespace-uri(..)`, so no document value is
+# quoted into the XPath.
 xpath_child_core <- function(name) {
   sprintf(
-    "./*[local-name()='%s' and namespace-uri()=namespace-uri(..)]",
-    name
+    paste0(
+      "./*[local-name()='%s' and ",
+      "(namespace-uri()=namespace-uri(..) or namespace-uri()='%s')]"
+    ),
+    name,
+    schema_core_namespace
   )
 }
 
