@@ -1041,6 +1041,68 @@ test_that("SITE-cdtaemxi: the index fetch cache keeps order and dedup", {
   expect_identical(permuted, serial)
 })
 
+# A child URL past 4,096 bytes is cached under a hashed name. The warmed path
+# must find its body there, not fetch it again inline, and consume the entry.
+cdtaemxi_hashed_root <- "https://example.org/d2-hashed.xml"
+cdtaemxi_mid <- paste0("https://example.org/", strrep("m", 5000L), ".xml")
+cdtaemxi_hashed_map <- stats::setNames(
+  list(
+    rp_index(paste0(
+      "<sitemap><loc>",
+      c(cdtaemxi_mid, cdtaemxi_c2),
+      "</loc></sitemap>",
+      collapse = ""
+    )),
+    rp_urlset("<url><loc>https://example.org/a</loc></url>"),
+    rp_urlset("<url><loc>https://example.org/b</loc></url>")
+  ),
+  c(cdtaemxi_hashed_root, cdtaemxi_mid, cdtaemxi_c2)
+)
+
+test_that("SITE-cdtaemxi: a hashed fetch-cache entry is hit and consumed", {
+  expect_gt(nchar(cdtaemxi_mid, type = "bytes"), 4096L)
+  tracker <- rp_local_server(cdtaemxi_hashed_map)
+  r <- suppressWarnings(read_sitemap(cdtaemxi_hashed_root, max_active = 3L))
+  expect_identical(
+    tracker$urls,
+    c(cdtaemxi_hashed_root, cdtaemxi_mid, cdtaemxi_c2)
+  )
+  expect_identical(
+    rp_rows(r, NULL),
+    rp_rows_of(
+      loc = c("https://example.org/a", "https://example.org/b"),
+      source = c(cdtaemxi_mid, cdtaemxi_c2)
+    )
+  )
+  # The cache itself: each warmed entry is read once and then removed.
+  tracker$urls <- character(0)
+  acc <- new.env(parent = emptyenv())
+  acc$fetch_cache <- new.env(parent = emptyenv())
+  children <- c(cdtaemxi_mid, cdtaemxi_c2)
+  sitemapr_test_call(
+    "fetch_batch_into_cache",
+    children,
+    3L,
+    "sitemapr-test",
+    fetch_limits(),
+    request_policy(),
+    acc
+  )
+  expect_length(ls(acc$fetch_cache, all.names = TRUE), 2L)
+  for (u in children) {
+    sitemapr_test_call(
+      "child_fetch_cached",
+      u,
+      "sitemapr-test",
+      fetch_limits(),
+      request_policy(),
+      acc
+    )
+  }
+  expect_identical(tracker$urls, children)
+  expect_length(ls(acc$fetch_cache, all.names = TRUE), 0L)
+})
+
 # ---- mutation checks: the comparator must see each change --------------------
 
 # Drop row or finding `i` from every vector of one observation part.

@@ -172,6 +172,16 @@ test_that("a loc of 2048+ chars produces PROTOCOL_URL_TOO_LONG (warning)", {
   expect_identical(too_long$severity, "warning")
 })
 
+test_that("an XML loc of 2,048 chars is too long, one of 2,047 is not", {
+  at_limit <- paste0("https://example.com/", strrep("a", 2048L - 20L))
+  under <- paste0("https://example.com/", strrep("b", 2047L - 20L))
+  expect_identical(nchar(at_limit), 2048L)
+  expect_identical(nchar(under), 2047L)
+  out <- validate_protocol(rows_for(c(under, at_limit)), sitemap_url = sm_url)
+  too_long <- out[out$code == "PROTOCOL_URL_TOO_LONG", ]
+  expect_identical(too_long$subject_ref, paste0(sm_url, "#entry:2"))
+})
+
 test_that("invalid percent-escaping produces PROTOCOL_URL_INVALID_ESCAPE", {
   bad_hex <- codes_for("https://example.com/a%ZZb", sm_url)
   truncated <- codes_for("https://example.com/a%2", sm_url)
