@@ -1865,7 +1865,7 @@ loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
   first_raw <- first_occurrence(raw, has_host)
   raw_repeat <- has_host & first_raw < pos
   first_canon <- first_occurrence(keys, has_host & !raw_repeat)
-  canon_repeat <- !raw_repeat & !is.na(first_canon) & first_canon < pos
+  canon_repeat <- !raw_repeat & first_canon < pos
   out <- list()
   for (k in which(raw_repeat | canon_repeat)) {
     j <- absolute[k]
