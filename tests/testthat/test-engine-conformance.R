@@ -560,21 +560,50 @@ test_that("an empty index URL flags every hosted child (gap pinned)", {
 
 # ---- Provenance and evidence binding -----------------------------------------
 
+# Validate scope_index, served offline with `child` as its one child, through
+# the public entry point, and return the INDEX_CHILD_OUT_OF_SCOPE rows the
+# assembler emitted (provenance column included).
+emitted_scope_findings <- function(ruleset, child) {
+  index_body <- paste0(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+    "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
+    "<sitemap><loc>",
+    child,
+    "</loc></sitemap></sitemapindex>\n"
+  )
+  child_body <- paste(
+    readLines(conf_fixture("valid-minimal.xml"), encoding = "UTF-8"),
+    collapse = "\n"
+  )
+  httr2::local_mocked_responses(function(req) {
+    body <- if (identical(req$url, scope_index)) index_body else child_body
+    httr2::response(
+      status_code = 200,
+      url = req$url,
+      headers = list("Content-Type" = "application/xml; charset=UTF-8"),
+      body = charToRaw(body)
+    )
+  })
+  out <- validate_sitemap_ruleset(scope_index, ruleset)
+  out[out$code == "INDEX_CHILD_OUT_OF_SCOPE", ]
+}
+
 test_that("a fired scope finding carries the row's provenance tag", {
+  # Every fired, non-gap row is re-run through validate_sitemap_ruleset(), so
+  # the provenance compared is the one written on the emitted finding.
   m <- scope_matrix()
   fired <- m[m$observed == "out_of_scope" & is.na(m$gap), ]
-  expect_gt(nrow(fired), 0L)
-  overrides <- findings_provenance_overrides()
-  tag <- vapply(
-    fired$ruleset,
-    function(r) {
-      tags <- overrides[[r]]
-      code <- "INDEX_CHILD_OUT_OF_SCOPE"
-      if (code %in% names(tags)) tags[[code]] else findings_default_provenance()
-    },
-    character(1)
-  )
-  expect_identical(unname(tag), fired$provenance)
+  expect_identical(nrow(fired), 10L)
+  expect_setequal(unique(fired$ruleset), c("google", "bing", "yandex"))
+  for (i in seq_len(nrow(fired))) {
+    row <- fired[i, ]
+    out <- emitted_scope_findings(row$ruleset, scope_cases[[row$case]]$child)
+    label <- paste(row$ruleset, row$case, sep = " x ")
+    expect_identical(nrow(out), 1L, label = label)
+    expect_identical(out$provenance, row$provenance, label = label)
+    expect_identical(out$ruleset, row$ruleset, label = label)
+    expect_identical(out$ruleset_revision, row$revision, label = label)
+  }
 })
 
 test_that("every row binds to a live spec section, evidence and revision", {
