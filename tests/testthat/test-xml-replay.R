@@ -1104,9 +1104,9 @@ test_that("SITE-cdtaemxi: a hashed fetch-cache entry is hit and consumed", {
 
 # ---- required behavior: a foreign loc never displaces the core loc -----------
 
-# Core elements are read in the root's namespace only (SITE-mhpogeou), so a
-# foreign <x:loc> placed before <loc> is not read, and an index never fetches
-# the child it names.
+# Core elements are read in their parent's namespace or the sitemaps.org one
+# (SITE-mhpogeou), so under a sitemaps.org root a foreign <x:loc> placed before
+# <loc> is not read, and an index never fetches the child it names.
 mhpogeou_intended_loc <- "https://example.org/real"
 mhpogeou_intended_index_requests <- c(
   "https://example.org/d1-index.xml",
