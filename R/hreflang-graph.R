@@ -104,13 +104,15 @@ hreflang_occurrence_frame <- function() {
 }
 
 # Flatten the whole `alternates` list-column into one frame of raw occurrences.
+# Only rows that declare links are visited, so a large urlset without hreflang
+# costs one `lengths()` pass; `i` stays the original input row index.
 hreflang_graph_occurrences <- function(rows) {
   alts <- rows$alternates
   loc <- as.character(rows$loc)
-  acc <- vector("list", length(alts))
-  for (i in seq_along(alts)) {
-    acc[[i]] <- hreflang_row_occurrences(alts[[i]], loc[[i]], i)
-  }
+  idx <- which(lengths(alts) > 0L)
+  acc <- lapply(idx, function(i) {
+    hreflang_row_occurrences(alts[[i]], loc[[i]], i)
+  })
   out <- do.call(rbind, acc)
   if (is.null(out)) {
     return(hreflang_occurrence_frame())

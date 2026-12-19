@@ -376,7 +376,7 @@ test_that("rows without alternates cost no per-row work", {
   loc <- sprintf("https://a.com/p%d", seq_len(n))
   empty <- mk_rows(loc = loc, alternates = vector("list", n))
   expect_identical(build_hreflang_graph(empty), hreflang_graph_empty())
-  expect_identical(calls$n, 2000L)
+  expect_identical(calls$n, 0L)
 
   alts <- vector("list", n)
   alts[c(10L, 500L)] <- list(list())
@@ -385,7 +385,7 @@ test_that("rows without alternates cost no per-row work", {
   alts[[1999L]] <- list(mk_link("fr", loc[[1999L]]))
   calls$n <- 0L
   g <- build_hreflang_graph(mk_rows(loc = loc, alternates = alts))
-  expect_identical(calls$n, 2000L)
+  expect_identical(calls$n, 3L)
   rows <- vapply(g$edges$occurrences, function(o) o$row, integer(1))
   expect_identical(sort(rows), c(7L, 1000L, 1999L))
 })
