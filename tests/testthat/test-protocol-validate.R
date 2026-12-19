@@ -2203,6 +2203,16 @@ test_that("text repeats name the first line across CR and CRLF endings", {
   expect_false("PROTOCOL_URL_EQUIVALENT" %in% out$code)
 })
 
+test_that("a text repeat names its first holder's line past skipped lines", {
+  out <- validate_text_protocol(
+    "\n/rel\nhttps://example.org/a\nhttps://example.org/a\n",
+    base
+  )
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$subject_ref, paste0(base, "#line:4"))
+  expect_identical(dup$message, "Line 4: URL is byte-identical to line 3.")
+})
+
 test_that("repeated host-less lines are not duplicate findings", {
   out <- validate_text_protocol("http://\nhttp://", base)
   expect_identical(
