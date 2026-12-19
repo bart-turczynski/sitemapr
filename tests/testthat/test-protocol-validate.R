@@ -493,6 +493,174 @@ test_that("a contentful query keeps two locs distinct (no false duplicate)", {
   expect_false("PROTOCOL_DUPLICATE_LOC" %in% out$code)
 })
 
+# The two tiers over one mixed input: each repeat names the first entry that
+# holds its raw bytes (DUPLICATE) or, failing that, its canonical key
+# (EQUIVALENT); filtered rows (NA, blank, relative, host-less, bad port) never
+# count as a first occurrence, and the entry numbers are the original ones.
+dup_tier_locs <- c(
+  NA_character_,
+  "https://example.com/a",
+  "",
+  "https://EXAMPLE.com/a",
+  "http://",
+  "https://EXAMPLE.com/a",
+  "https://example.com/a",
+  "http://",
+  "/rel",
+  "/rel",
+  "https://example.com:99999/x",
+  "https://example.com:99999/x",
+  "https://example.com:443/a",
+  "https://example.com/b"
+)
+
+dup_tier_findings <- function(locs) {
+  out <- validate_protocol(rows_for(locs), sitemap_url = sm_url)
+  out[out$code %in% c("PROTOCOL_DUPLICATE_LOC", "PROTOCOL_URL_EQUIVALENT"), ]
+}
+
+test_that("duplicate tiers name the first holder, in input order", {
+  out <- dup_tier_findings(dup_tier_locs)
+  expect_identical(
+    out$code,
+    c(
+      "PROTOCOL_URL_EQUIVALENT",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_URL_EQUIVALENT"
+    )
+  )
+  expect_identical(
+    out$subject_ref,
+    paste0(sm_url, c("#entry:4", "#entry:6", "#entry:7", "#entry:13"))
+  )
+  expect_identical(
+    out$message,
+    c(
+      paste0(
+        "<loc> likely resolves to the same URL as entry 2: ",
+        "'https://example.com/a'."
+      ),
+      # B again names B (its own first raw holder), not A.
+      "<loc> is byte-identical to entry 4.",
+      "<loc> is byte-identical to entry 2.",
+      # A raw repeat of A (entry 7) never becomes the canonical first holder.
+      paste0(
+        "<loc> likely resolves to the same URL as entry 2: ",
+        "'https://example.com/a'."
+      )
+    )
+  )
+  expect_identical(out$severity, rep("warning", 4L))
+})
+
+test_that("every later raw repeat names the first entry, not the previous", {
+  out <- dup_tier_findings(rep("https://example.com/a", 3L))
+  expect_identical(
+    out$message,
+    rep("<loc> is byte-identical to entry 1.", 2L)
+  )
+})
+
+test_that("filtered rows alone never produce a duplicate finding", {
+  out <- dup_tier_findings(c(
+    "http://",
+    "http://",
+    "https://example.com:99999/x",
+    "https://example.com:99999/x",
+    "/rel",
+    "/rel"
+  ))
+  expect_identical(nrow(out), 0L)
+})
+
+test_that("a single entry and an empty input have no duplicate finding", {
+  expect_identical(nrow(dup_tier_findings("https://example.com/a")), 0L)
+  expect_identical(nrow(dup_tier_findings(character(0))), 0L)
+})
+
+# --- Oversize URLs (SITE-cdtaemxi) -------------------------------------------
+
+# An ASCII URL of exactly `bytes` bytes; R caps a variable name at 10,000.
+oversize_url <- function(bytes) {
+  paste0("https://example.org/", strrep("a", bytes - 20L))
+}
+oversize_abort <- "variable names are limited to 10000 bytes"
+# 2,020 four-byte characters: 2,040 characters (under the 2,048 length rule)
+# and 8,100 raw bytes, but the canonical key percent-encodes the path to more
+# than 24,000 bytes.
+oversize_mb <- paste0("https://example.org/", strrep("\U0001F600", 2020L))
+
+test_that("a 10,000-byte loc is within the old limit", {
+  out <- validate_protocol(
+    rows_for(c(oversize_url(10000L), "ftp://example.org/x")),
+    sitemap_url = NA_character_
+  )
+  expect_identical(
+    out$code,
+    c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_TOO_LONG")
+  )
+})
+
+test_that("a 10,001-byte loc aborts the duplicate pass today", {
+  expect_identical(nchar(oversize_url(10001L), type = "bytes"), 10001L)
+  expect_error(
+    validate_protocol(
+      rows_for(c(oversize_url(10001L), "ftp://example.org/x")),
+      sitemap_url = NA_character_
+    ),
+    oversize_abort,
+    fixed = TRUE
+  )
+  expect_error(
+    validate_protocol(rows_for(rep(oversize_url(10001L), 2L)), NA_character_),
+    oversize_abort,
+    fixed = TRUE
+  )
+})
+
+test_that("a multibyte loc whose key passes 10,000 bytes aborts today", {
+  expect_identical(nchar(oversize_mb), 2040L)
+  expect_error(
+    validate_protocol(rows_for(oversize_mb), sitemap_url = NA_character_),
+    oversize_abort,
+    fixed = TRUE
+  )
+})
+
+test_that("a 10,001-byte index child aborts the duplicate pass today", {
+  expect_error(
+    validate_index_locs(
+      tibble::tibble(
+        loc = rep(oversize_url(10001L), 2L),
+        lastmod = NA_character_
+      ),
+      base
+    ),
+    oversize_abort,
+    fixed = TRUE
+  )
+})
+
+test_that("a 10,001-byte text line aborts the duplicate pass today", {
+  ok <- validate_text_protocol(
+    paste0(oversize_url(10000L), "\nftp://example.org/x\n"),
+    base
+  )
+  expect_identical(
+    ok$code,
+    c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG")
+  )
+  expect_error(
+    validate_text_protocol(
+      paste0(oversize_url(10001L), "\r\nftp://example.org/x\r\n"),
+      base
+    ),
+    oversize_abort,
+    fixed = TRUE
+  )
+})
+
 # --- IRI acceptance + identity + encoding conformance ----------------------
 
 test_that("a raw IRI loc is an info NOT_ESCAPED naming its URI form", {
@@ -1949,6 +2117,23 @@ test_that("repeated non-absolute lines are not duplicate findings", {
     out$code,
     c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_NOT_ABSOLUTE")
   )
+})
+
+test_that("text repeats name the first line across CR and CRLF endings", {
+  a <- "https://example.com/a"
+  b <- "https://EXAMPLE.com/a"
+  out <- validate_text_protocol(
+    paste0(
+      c(a, "", "http://", a, "http://", "/rel", "/rel", b),
+      c("\r", "\r\n", "\r", "\n", "\r\n", "\r", "\r", "\r\n"),
+      collapse = ""
+    ),
+    base
+  )
+  dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
+  expect_identical(dup$subject_ref, paste0(base, "#line:4"))
+  expect_identical(dup$message, "Line 4: URL is byte-identical to line 1.")
+  expect_false("PROTOCOL_URL_EQUIVALENT" %in% out$code)
 })
 
 test_that("repeated host-less lines are not duplicate findings", {

@@ -1094,6 +1094,65 @@ test_that("SITE-cdtaemxi: a 10,001-byte index child aborts read today", {
   expect_false(identical(observed$validate, cdtaemxi_intended_index))
 })
 
+# The fetch cache must keep its fetch order, dedup and results for ordinary
+# URLs, with and without the warmed (max_active > 1) path and a permuted
+# completion order.
+cdtaemxi_dedup_root <- "https://example.org/d2-dedup.xml"
+cdtaemxi_c1 <- "https://example.org/c1.xml"
+cdtaemxi_c2 <- "https://example.org/c2.xml"
+cdtaemxi_dedup_map <- stats::setNames(
+  list(
+    rp_index(paste0(
+      "<sitemap><loc>",
+      c(cdtaemxi_c1, cdtaemxi_c2, cdtaemxi_c1, "https://EXAMPLE.org/c1.xml"),
+      "</loc></sitemap>",
+      collapse = ""
+    )),
+    rp_urlset("<url><loc>https://example.org/a</loc></url>"),
+    rp_urlset("<url><loc>https://example.org/b</loc></url>")
+  ),
+  c(cdtaemxi_dedup_root, cdtaemxi_c1, cdtaemxi_c2)
+)
+
+cdtaemxi_read_index <- function(tracker, max_active, order = NULL) {
+  tracker$urls <- character(0)
+  withr::local_options(sitemapr.completion_order = order)
+  r <- suppressWarnings(
+    read_sitemap(cdtaemxi_dedup_root, max_active = max_active)
+  )
+  list(
+    requests = tracker$urls,
+    rows = rp_rows(r, NULL),
+    sources = attr(r, "sources")$requested_url,
+    problems = rp_problems(attr(r, "problems"), NULL)
+  )
+}
+
+test_that("SITE-cdtaemxi: the index fetch cache keeps order and dedup", {
+  tracker <- rp_local_server(cdtaemxi_dedup_map)
+  serial <- cdtaemxi_read_index(tracker, 1L)
+  fetched <- c(cdtaemxi_dedup_root, cdtaemxi_c1, cdtaemxi_c2)
+  # The repeated and the host-case children are deduped: each URL is fetched
+  # once, and a warmed body is consumed rather than fetched again.
+  expect_identical(serial$requests, fetched)
+  expect_identical(serial$sources, fetched)
+  expect_identical(
+    serial$rows,
+    rp_rows_of(
+      loc = c("https://example.org/a", "https://example.org/b"),
+      source = c(cdtaemxi_c1, cdtaemxi_c2)
+    )
+  )
+  expect_identical(serial$problems, rp_no_problems)
+  expect_identical(cdtaemxi_read_index(tracker, 3L), serial)
+  # A permuted completion order requests the children in that order, and
+  # commits the same rows, sources and problems.
+  permuted <- cdtaemxi_read_index(tracker, 3L, c(2L, 1L))
+  expect_identical(permuted$requests, fetched[c(1L, 3L, 2L)])
+  permuted$requests <- serial$requests
+  expect_identical(permuted, serial)
+})
+
 # ---- known defect: invalid UTF-8 in a text sitemap is dropped silently -------
 
 # parse_sitemap_text() in R/parse-text.R marks the decoded text UTF-8 without
