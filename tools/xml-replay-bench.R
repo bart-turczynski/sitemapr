@@ -7,9 +7,12 @@
 # per-file cap) to tempdir(), then runs read_sitemap(), validate_sitemap() and
 # audit_sitemap() over it once each and reports, per path:
 #   - XML reads: calls to sitemapr's read_sitemap_xml() and to xml2's
-#     read_xml(), the repeated parsing a consolidation should remove;
+#     read_xml(), the repeated parsing a consolidation should remove (the
+#     xml2 count also includes the XSD read that validation makes, so on
+#     validate and audit it is one more than the sitemap parses);
 #   - elapsed seconds;
-#   - peak R heap (gc() "max used", Mb) since the path started.
+#   - peak R heap (gc() "max used", Mb) since the path started. libxml2's
+#     C-side document memory is not on the R heap and is not counted.
 # Nothing is fetched and nothing in the repository is written. Record the
 # output in the merge request, not in tests. With `repo` (default: the current
 # directory) a sitemapr source tree, it measures that tree (pkgload);
