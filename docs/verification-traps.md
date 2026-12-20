@@ -38,7 +38,7 @@ right. A run that returns suspiciously fast has usually aborted into a
 
 ## 2. A fixture must not share a remote with the code under test
 
-Two traps from testing the publish guard in `data-raw/backup.sh` (SITE-oungcasn,
+Two traps from testing the publish guard in `data-raw/backup.sh` (removed on 2026-12-20 with the tracker snapshot; SITE-oungcasn,
 2026-08-07). Neither is discoverable from the repo.
 
 **Fabricated remote-tracking refs do not survive.** `git update-ref

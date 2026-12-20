@@ -38,10 +38,13 @@ those bytes alone.
 
 ## Rules
 
-Planning notes go in `_scratch/` (gitignored). `.fp/` is gitignored too, so the
-`SITE-*` ids cited in `docs/` resolve only on this machine. Git follows the
-house `agent-workflow` skill, and fp status changes stay decoupled from git
-(the `fp` skill's `references/decoupling.md`).
+Planning notes go in `_scratch/` (gitignored). Git follows the house
+`agent-workflow` skill.
+
+Issues: [sitemapr GitLab Issues](https://gitlab.com/bart-turczynski/sitemapr/-/work_items);
+cross-repository work: seor's tracker. New issue: `confidential=true`; one
+status label, `status-todo` or `status-in-progress`. fp: read-only archive;
+moved issues carry their fp ID.
 
 The `.feature` files in `tests/testthat/` are frozen: no new `.feature` file or
 scenario. New tests are plain testthat files in `tests/testthat/`. When a
@@ -56,7 +59,7 @@ section. The `news-terse` pre-push hook (`scripts/check-news.py`) enforces it.
 
 For the tiers, the hook and the gaps the fleet-ci migration accepted, see
 design/ci.md.
-For the hygiene hooks, the gate's checks and tracker snapshots, see
+For the hygiene hooks, the gate's checks, backups and the issue tracker, see
 docs/repo-hygiene.md.
 For the layer model and output contracts, see docs/architecture.md.
 For finding codes and the layer vocabulary, see docs/findings-contract.md.
