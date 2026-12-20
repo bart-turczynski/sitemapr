@@ -227,46 +227,21 @@ reasons a real package hits as it grows:
 `data.frame()` default, and this package depends on R >= 4.1. The existing
 `stringsAsFactors = FALSE` arguments stay; they are harmless here.
 
-## The tracker is not in git unless it is snapshotted
+## Issue tracker
 
-`.fp/` is gitignored, so the issue tracker is a local database that no commit, no
-clone and no bundle has ever contained — while `docs/architecture.md` and the
-other docs under `docs/` cite `SITE-*` ids as the evidence behind their
-decisions. Lose `.fp/` and every one of those citations dangles while the code
-survives intact. Regenerate the only copy that is in git with:
-
-```bash
-sh data-raw/snapshot-tracker.sh
-```
-
-It writes `docs/tracker-snapshot.md`, alongside the docs that cite the ids.
-`docs/` is committed source here — pkgdown builds into `site/` instead
-(`_pkgdown.yml`, gitignored at `.gitignore:38`) — so unlike a repository that
-publishes from `docs/`, the snapshot lands in a directory that actually reaches a
-commit.
-
-`fp` stays authoritative. Nothing reads the snapshot back, `fp context <id>`
-remains the way to read an issue, and **every run overwrites the file
-wholesale**, so hand-edits to it are lost.
+Since 2026-12-20 sitemapr's issues live in [GitLab Issues](https://gitlab.com/bart-turczynski/sitemapr/-/work_items), created confidential. fp is a read-only archive on the maintainer's machine: the open issues moved, each carrying its fp ID, and their fp copies were closed with a link to the GitLab issue. A `SITE-*` id cited in `docs/` resolves to its GitLab issue when it was open at the move (search the id), else to the fp archive. The committed fp copy, `docs/tracker-snapshot.md`, and the script that wrote it were deleted on 2026-12-20; the last copy is in git history (`git show 4cfd019:docs/tracker-snapshot.md`). Git mirrors and bundles back up neither tracker.
 
 ## Taking a backup
 
-Do not run the snapshot and the copy as two steps. Use:
-
 ```bash
-sh data-raw/backup.sh                 # refresh, commit, bundle, mirror, publish
+sh data-raw/backup.sh                 # bundle, mirror
 sh data-raw/backup.sh <bundle-path>   # write the bundle somewhere specific
-sh data-raw/backup.sh --no-commit     # refuse rather than commit a stale snapshot
 ```
 
-It regenerates the snapshot, commits it if it changed (only that path, so
-unrelated staged work is untouched), writes and verifies a bundle, then mirrors
-to the `backup` remote at `~/Projects/_backups/sitemapr.git`. A copy taken
-without refreshing first carries a stale copy of the only tracker reasoning in
-git and *looks* current, which is worse than having no snapshot at all — so the
-ordering is enforced by control flow rather than by this paragraph.
+It writes and verifies a bundle, then mirrors to the `backup` remote at
+`~/Projects/_backups/sitemapr.git`.
 
-Four properties are deliberate and worth knowing:
+Three properties are deliberate and worth knowing:
 
 - **The bundle is written before the mirror.** The bundle is local and needs no
   network; the mirror can fail. Ordering it this way means a run that ends in an
@@ -281,29 +256,6 @@ Four properties are deliberate and worth knowing:
 - **The mirror is not an archive.** `--mirror` makes the remote match this
   repository exactly, so a ref deleted here is deleted there on the next run.
   The bundles are the half that remembers.
-- **The snapshot commit is published, under a bound.** Left unpushed it strands
-  on `main`, and the next merge leaves local and `origin` diverged over a
-  generated file long after the run that caused it. It goes through the gate,
-  whose classifier calls a change to `docs/tracker-snapshot.md` alone
-  docs-only, so it costs the docs tier's seconds. The gate runs in fleet-ci's
-  Docker image, so this push needs a running Docker daemon and a
-  `docker login registry.gitlab.com` (fleet-ci's images are private, [seor
-  ADR 0013](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0013-fleet-ci-is-private.md));
-  without them it fails, and the run ends with `PUBLISH FAILED` after a
-  complete bundle and mirror. The script pushes it *only*
-  when it is the single unpushed commit and is exactly the one the run just
-  made, so a backup never carries other work out to `origin`. In any other
-  state the commit is left for a normal push to carry through the gate, and
-  the script says so. On a detached HEAD it refuses too — the commit it already made rides
-  out in that run's bundle and is re-made by the next run from a branch, so
-  nothing is lost.
-
-Re-running with nothing changed commits nothing. The snapshot header carries a
-date rather than a timestamp, so same-day re-runs are byte-identical; the first
-run after midnight commits a one-line date change.
-
-The scripts and the snapshot live on `main`. If they are absent from the branch
-you are on, merge or rebase onto `main` rather than adding a second copy.
 
 ## Keeping a commit without a tag
 
