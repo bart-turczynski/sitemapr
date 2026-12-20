@@ -53,9 +53,7 @@ prints `gate: skipped, <remote> is a local mirror` and exits 0. Under
 pre-commit's migration mode the skip ends only the gate's hook, and the
 pre-commit pre-push stage still runs, so `data-raw/backup.sh` still mirrors
 to `backup` with `--no-verify`: a backup must never be stopped by a lint
-failure or need the network. Its publish push to `origin` goes through the
-gate, which needs a running Docker daemon and the registry login (seor ADR
-0013).
+failure or need the network.
 
 R CMD check NOTEs don't fail the gate, as before: the former verify failed on
 an ERROR or a WARNING only, so `.fleet-ci.yml` sets no `allowed_notes`.

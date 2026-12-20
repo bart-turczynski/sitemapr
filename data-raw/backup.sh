@@ -5,7 +5,8 @@
 #     sh data-raw/backup.sh <bundle-path>   # write the bundle somewhere specific
 #
 # Issues live in GitLab Issues (fp is a read-only archive since 2026-12-20), so
-# a copy of the git repository carries no tracker; neither did it before.
+# a copy of the git repository carries no tracker. Until 2026-12-20 this script
+# also refreshed, committed and published an fp snapshot first.
 #
 # NO NETWORK REQUIRED. The `backup` remote is a local path
 # (~/Projects/_backups/sitemapr.git) and the bundle is a local file, so a full

@@ -3,7 +3,7 @@
 How this repository verifies a tree before it reaches `origin` — fleet-ci's
 local gate, run by the pre-push hook, is the only gate in front of `main`; CI
 runs only on the weekly schedule and at release ([design/ci.md](../design/ci.md))
-— and how the issue tracker survives leaving this machine.
+— and how a backup is taken.
 
 ## Hooks
 
@@ -229,7 +229,7 @@ reasons a real package hits as it grows:
 
 ## Issue tracker
 
-Since 2026-12-20 sitemapr's issues live in [GitLab Issues](https://gitlab.com/bart-turczynski/sitemapr/-/work_items), created confidential. fp is a read-only archive on the maintainer's machine: the open issues moved, each carrying its fp ID, and their fp copies were closed with a link to the GitLab issue. A `SITE-*` id cited in `docs/` resolves to its GitLab issue when it was open at the move (search the id), else to the fp archive. The committed fp copy, `docs/tracker-snapshot.md`, and the script that wrote it were deleted on 2026-12-20; the last copy is in git history (`git show 4cfd019:docs/tracker-snapshot.md`). Git mirrors and bundles back up neither tracker.
+Since 2026-12-20 sitemapr's issues live in [GitLab Issues](https://gitlab.com/bart-turczynski/sitemapr/-/work_items), created confidential. fp is a read-only archive on the maintainer's machine: the open issues moved, each carrying its fp ID, and their fp copies were closed with a link to the GitLab issue. A `SITE-*` id cited in `docs/` resolves to its GitLab issue when it was open at the move (search the id), else to the fp archive. The committed fp copy, `docs/tracker-snapshot.md`, and the script that wrote it were deleted on 2026-12-20; the last committed copy, fp as of 2026-08-08, is in git history (`git show 4cfd019:docs/tracker-snapshot.md`). Git mirrors and bundles back up neither tracker.
 
 ## Taking a backup
 
