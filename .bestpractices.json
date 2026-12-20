@@ -165,7 +165,7 @@
   "static_analysis_justification": "lintr, configured in .lintr, and R CMD check --as-cran run in the local pre-push gate (T1) before every push once the clone has the hook installed (`.fleet-ci/pre-push --install`), and R CMD check again in the CI check jobs on the weekly T2 deep-check schedule and every RELEASE=1 pipeline: https://gitlab.com/bart-turczynski/sitemapr/-/blob/main/.fleet-ci.yml",
 
   "static_analysis_common_vulnerabilities_status": "Unmet",
-  "static_analysis_common_vulnerabilities_justification": "lintr and R CMD check find defects but are not vulnerability scanners. tests/testthat/test-security.R carries an OSS Index dependency audit, but it is SCA, not static analysis of sitemapr's code, and it skips under R CMD check, so it runs only when started by hand.",
+  "static_analysis_common_vulnerabilities_justification": "lintr and R CMD check find defects but are not vulnerability scanners. tests/testthat/test-security.R carries an OSS Index dependency audit, but it is SCA, not static analysis of sitemapr's code, and it skips under R CMD check; the security-audit CI job runs it on the weekly T2 deep-check schedule, every RELEASE=1 pipeline and every v* tag.",
 
   "static_analysis_fixed_status": "Met",
   "static_analysis_fixed_justification": "Static-analysis findings are fixed before the change reaches main: the local pre-push gate (T1) fails on any lintr finding or R CMD check warning.",
