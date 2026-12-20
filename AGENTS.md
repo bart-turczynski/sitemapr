@@ -21,8 +21,9 @@ is in design/ci.md). A red gate is a red build. `man/` and `NAMESPACE` are
 roxygen2-generated. air formats R at 80 columns on commit.
 
 The gate refuses a push to `main` that adds more than one first-parent merge,
-and skips a push to the local `backup` mirror (its URL is a path), so
-`data-raw/backup.sh` mirrors without `--no-verify`.
+and skips a push to the local `backup` mirror (its URL is a path);
+`data-raw/backup.sh` still mirrors with `--no-verify`, for pre-commit's own
+pre-push hooks (docs/repo-hygiene.md).
 
 ## Vocabulary
 
