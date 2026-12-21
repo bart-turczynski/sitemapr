@@ -82,3 +82,5 @@
 ^ARCHITECTURE\.md$
 ^SECURITY-INSIGHTS\.yml$
 ^\.gitlab$
+# The committed pkgdown favicon set (seor#21); ^tools$ covers its builder.
+^pkgdown$
