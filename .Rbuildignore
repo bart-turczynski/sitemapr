@@ -82,3 +82,5 @@
 ^ARCHITECTURE\.md$
 ^SECURITY-INSIGHTS\.yml$
 ^\.gitlab$
+# The committed pkgdown favicon set and its offline builder (seor#21).
+^pkgdown$
