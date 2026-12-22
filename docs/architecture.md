@@ -225,6 +225,35 @@ as cross-site *trust* (`authority_evidence = target_host_robots_reference`) is
 distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_reference`
 ≈ the `robots` provenance value).
 
+### Interpreting missing URLs in an audit comparison
+
+The default comparison reports differences in the five audit components.
+To distinguish a missing observation from a confirmed absence, compare
+two saved captures with the same scope.
+
+```r
+d <- compare_sitemap_audits(old, new, coverage = TRUE)
+d$coverage
+d$missing_urls
+```
+
+`coverage` reports each capture's state and whether the two are comparable.
+Confirmation requires both captures to have matching source lineage, successful
+fetches, source checks and retained row counts that agree with the tree.
+This covers XML URL sets in a single level of index expansion or discovery.
+A directly submitted leaf has no independent count. A text child can lose
+undecodable lines, and gzip metadata hides the inner format. Such evidence is
+insufficient, as are legacy audits without source checks. A failed sibling,
+traversal cap, streamed result or ambiguous redirect prevents confirmation
+across the capture.
+
+`missing_urls` counts exact locations per source. Only `confirmed_absent`
+means no copy remains in the compared sitemaps. `absent_from_source` means a
+copy remains elsewhere, and `fewer_occurrences` means the same source still
+lists the URL. Treat `unobserved` as inconclusive. The comparison makes no
+claim about page availability. Neither extra table affects `summary()` or
+`audit_unchanged()`, which still describe the component differences.
+
 ### `validate_sitemap()` → findings tibble
 
 See `docs/findings-contract.md` for the full column contract. A default call

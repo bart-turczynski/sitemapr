@@ -177,8 +177,9 @@ audit_diff_counts <- function(x) {
 #' changes): comparing an audit to an identically-recomputed copy of itself
 #' always yields an empty diff.
 #'
-#' Rows are matched by a stable identity key, never by position, so shuffling a
-#' component's rows never produces a diff. Keys are: `loc` for `urls`;
+#' Rows are matched by identity key. For repeated keys the component comparison
+#' compares the first matching row on each side for changes. Keys are `loc` for
+#' `urls`;
 #' `requested_url` for `sources`; `sitemap_url` + `parent_sitemap` + `depth` for
 #' `tree`; and the whole row for `findings` and `problems` (a finding present in
 #' one audit and not the other is added/removed).
@@ -189,12 +190,31 @@ audit_diff_counts <- function(x) {
 #' are compared.
 #'
 #' @param old,new `sitemap_audit` objects (the baseline and the new capture).
+#' @param coverage Set to `TRUE` to interpret missing URLs using both audits'
+#'   source evidence. Defaults to `FALSE`. No documents are fetched.
 #' @return A `sitemap_audit_diff`: a classed list whose `components` element
 #'   holds, for each of `urls`, `findings`, `sources`, `problems`, and `tree`, a
 #'   list of `added`, `removed`, and `changed` tibbles (each carrying the
 #'   component's columns, deterministically ordered by key). Use
 #'   [audit_unchanged()] to test whether anything changed, and `summary()` for a
-#'   per-component count table.
+#'   per-component count table. Both use only the component differences.
+#'
+#'   With `coverage = TRUE`, two extra tibbles accompany the components.
+#'   `coverage` has one row with the `old` and `new` capture states and their
+#'   `comparison`. Only complete captures with matching requests, redirects
+#'   and tree lineage are comparable. A changed lineage is ambiguous.
+#'   Failed, truncated, streamed, incomplete, ambiguous or unknown captures
+#'   leave absence unobserved. Confirmation requires collected XML URL sets
+#'   with matching per-source tree counts and source checks. Older audits and
+#'   directly submitted leaves without tree counts lack this evidence.
+#'
+#'   `missing_urls` lists each exact `source_sitemap` and `loc` pair whose
+#'   `new_count` is below its `old_count`, ordered by source and location.
+#'   The `status` is `unobserved` unless the captures are comparable.
+#'   Then `confirmed_absent` means the URL is missing throughout the new
+#'   capture, `absent_from_source` means another source still lists it, and
+#'   `fewer_occurrences` means this source still lists it. None implies
+#'   deletion of the page from the site.
 #' @seealso [sitemap_audit()] for the compared container, and
 #'   [audit_unchanged()] for the "did anything change?" predicate.
 #' @export
@@ -220,11 +240,22 @@ audit_diff_counts <- function(x) {
 #' d
 #' summary(d)
 #'
+#' # These partial audits lack evidence to confirm a removal.
+#' interpreted <- compare_sitemap_audits(old, new, coverage = TRUE)
+#' interpreted$coverage
+#' interpreted$missing_urls
+#'
 #' # An audit compared with itself has an empty diff.
 #' audit_unchanged(compare_sitemap_audits(old, old))
-compare_sitemap_audits <- function(old, new) {
+compare_sitemap_audits <- function(old, new, coverage = FALSE) {
   audit_diff_require_audit(old, "old")
   audit_diff_require_audit(new, "new")
+  if (!rlang::is_bool(coverage)) {
+    rlang::abort(
+      "`coverage` must be TRUE or FALSE.",
+      class = "sitemapr_bad_input"
+    )
+  }
 
   specs <- audit_diff_specs()
   names_v <- audit_component_names()
@@ -232,7 +263,12 @@ compare_sitemap_audits <- function(old, new) {
     audit_diff_component(old[[nm]], new[[nm]], specs[[nm]])
   })
   names(components) <- names_v
-  new_sitemap_audit_diff(components)
+  out <- new_sitemap_audit_diff(components)
+  if (coverage) {
+    out$coverage <- audit_diff_coverage(old, new)
+    out$missing_urls <- audit_missing_urls(old$urls, new$urls, out$coverage)
+  }
+  out
 }
 
 audit_diff_require_audit <- function(x, arg) {
