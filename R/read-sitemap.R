@@ -95,7 +95,7 @@ read_sitemap_local <- function(path) {
 
   if (
     identical(fmt, "gzip") &&
-      identical(sniff_format(gzip_decompress(bytes)), "tar")
+      local_archive_payload(gzip_decompress(bytes))
   ) {
     meta <- source_metadata(
       requested_url = path,

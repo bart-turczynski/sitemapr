@@ -150,7 +150,7 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
   if (
     target$is_local &&
       identical(fmt, "gzip") &&
-      identical(sniff_format(gzip_decompress(bytes)), "tar")
+      local_archive_payload(gzip_decompress(bytes))
   ) {
     return(validation_archive_source(target$target, bytes, final_url, base))
   }

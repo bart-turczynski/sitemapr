@@ -59,6 +59,20 @@ archive_limits <- function(
 
 tar_block_size <- 512L
 
+# Only local gzip payloads can be archives. A tar with no entries has no
+# ustar header, just two zero blocks and optional zero record padding.
+local_archive_payload <- function(bytes, format = sniff_format(bytes)) {
+  if (identical(format, "tar")) {
+    return(TRUE)
+  }
+  n <- length(bytes)
+  identical(format, "binary") &&
+    n >= 2L * tar_block_size &&
+    n %% tar_block_size == 0L &&
+    bytes[[1L]] == as.raw(0L) &&
+    identical(bytes, raw(n))
+}
+
 # Extract bytes [offset, offset+len) (0-based offset) from a 512-byte header,
 # truncate at the first NUL, and return the trimmed ASCII string.
 tar_field_string <- function(header, offset, len) {

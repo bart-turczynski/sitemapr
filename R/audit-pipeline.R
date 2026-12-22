@@ -67,7 +67,11 @@ audit_resolve_source <- function(
 
   # A local `.tar.gz` (gzip whose inner stream is tar) is handed to the bounded
   # archive extractor by path (tar.gz is local-only, PRD SS1).
-  if (is_local && identical(raw_fmt, "gzip") && identical(doc$format, "tar")) {
+  if (
+    is_local &&
+      identical(raw_fmt, "gzip") &&
+      local_archive_payload(doc$bytes, doc$format)
+  ) {
     return(audit_artifact_archive(source, target, bytes_raw, base))
   }
 
