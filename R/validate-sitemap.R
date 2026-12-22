@@ -785,10 +785,22 @@ validate_index_parts <- function(
     ruleset
   )
 
+  # Check recognized dialects once per source, independently of URL rows.
+  for (feed in ex$feeds) {
+    finding <- validate_engine_format(
+      feed$variant,
+      sitemap_subject_ref(feed$url),
+      ruleset
+    )
+    if (nrow(finding) > 0L) {
+      # The index's submission and verification do not extend to its child.
+      finding$context <- list(unclass(ruleset_context_for_child()))
+      parts[[length(parts) + 1L]] <- finding
+    }
+  }
+
   # A child sniffed as a feed but rejected by parse_feed() (unsupported dialect)
   # -> one UNSUPPORTED_FEED per child via the source_meta/classification path.
-  # Supported feed children are parsed into rows above and validated like any
-  # leaf. (A TOP-LEVEL feed source is handled by validate_feed_parts().)
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {
     parts[[length(parts) + 1L]] <- validate_classification(
@@ -1283,6 +1295,25 @@ append_robots_sitemap_part <- function(parts, sitemap_url, robots_ctx, base) {
   parts
 }
 
+# Dedup keeps the first row. When a feed was also submitted directly, put
+# its own format finding ahead of the one discovered through an index.
+# Only a direct finding carries the call's context (unless both are equal).
+prefer_submitted_feed_format <- function(findings, ruleset) {
+  feeds <- which(findings$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT")
+  if (length(feeds) < 2L) {
+    return(findings)
+  }
+  direct <- vapply(
+    findings$context[feeds],
+    identical,
+    logical(1L),
+    y = unclass(ruleset$context)
+  )
+  rows <- seq_len(nrow(findings))
+  rows[feeds] <- c(feeds[direct], feeds[!direct])
+  findings[rows, , drop = FALSE]
+}
+
 # Row-bind already assembled findings contracts from per-source validation. The
 # per-source contracts are already stamped with the additive columns when an
 # engine `ruleset` is active, so the column set widens to match; the baseline
@@ -1301,6 +1332,9 @@ combine_findings_contracts <- function(parts, ruleset = NULL) {
     ))
   }
   findings <- do.call(rbind, parts)
+  if (!is.null(ruleset)) {
+    findings <- prefer_submitted_feed_format(findings, ruleset)
+  }
   findings <- findings_dedup(findings)
   findings <- findings_sort(findings)
   cols <- names(empty_findings_contract())

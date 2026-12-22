@@ -30,13 +30,16 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
 * `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
+* Yandex validation now flags RSS and Atom feeds listed in sitemap indexes as unsupported (#35).
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
 * A stray `%` in a path now keeps `/%%32%30` and `/%20` distinct in URL keys and fetch targets (RFC 3986 §6.2.2.2).
 * A malformed query escape such as `%zz` keeps its case in URL keys and in requested, redirect and final URLs under any installed rurl, so `%zz` and `%ZZ` are not `PROTOCOL_URL_EQUIVALENT`.
+* URL keys now keep `us%zz` and `us%ZZ` distinct but treat `us%7e` and `us%7E` as the same user name (RFC 3986 §6.2.2.1, #21).
 * A missing or unreadable local file given as the only source aborts with a classed `sitemapr_local_read_error` naming the path; with several sources it is a `FETCH_FAILED` finding.
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * An index child that fails to parse (HTML, another root, a corrupt gzip or one over the ceiling, an empty or binary body) gets the finding it gets when submitted alone.
 * Index validation and audits now report text sitemap decoding failures (#28).
+* Relative child URLs in sitemap indexes no longer trigger false cross-site warnings (#37).
 * Audits and batched validation no longer report empty archives or text decoding errors as fetch failures (#19).
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).

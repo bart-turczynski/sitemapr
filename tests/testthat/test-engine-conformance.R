@@ -17,12 +17,6 @@
 #     (12.2b), but index_child_scope_findings() returns empty under the
 #     baseline (NULL spec), so a cross-site child under sitemaps.org yields no
 #     finding. The predicate's own baseline verdict is shown separately.
-#   yandex-index-child-feed: yandex rejects RSS/Atom (12.3), but only the
-#     top-level feed path calls validate_engine_format(), so a feed listed as
-#     an index child gets no ENGINE_UNSUPPORTED_SITEMAP_FORMAT.
-#   empty-index-origin: an empty-string index URL has no authority, yet the
-#     predicate flags every hosted child as out of scope under an overlay.
-#     The pipeline guards only NA (validate_index_parts()), not "".
 #
 # When a gap closes or moves, its row goes red: re-pin it here.
 
@@ -265,9 +259,7 @@ test_that("yandex extracts feed rows yet rejects the feed format", {
   expect_true("PROTOCOL_LASTMOD_INVALID" %in% rss$code)
 })
 
-test_that("a yandex feed listed as an index child gets no format finding", {
-  # Gap yandex-index-child-feed. Offline: the index and its feed child are
-  # served by an httr2 mock through the fake ssrfr bridge.
+test_that("yandex rejects a feed listed as an index child", {
   skip_if_not_installed("httr2")
   root <- "https://example.com/sitemap.xml"
   child <- "https://example.com/feed.xml"
@@ -300,7 +292,6 @@ test_that("a yandex feed listed as an index child gets no format finding", {
   })
 
   codes <- validate_sitemap_ruleset(root, "yandex")$code
-  # The child was reached, so the silence is the gap, not a fetch failure.
   expect_true(child %in% seen$urls)
   finding <- "ENGINE_UNSUPPORTED_SITEMAP_FORMAT" %in% codes
   m <- data.frame(
@@ -313,14 +304,13 @@ test_that("a yandex feed listed as an index child gets no format finding", {
     evidence = ev_yandex_formats,
     evidence_note = NA_character_,
     revision = ruleset_revision("yandex"),
-    gap = "yandex-index-child-feed",
-    pinned = "not_evaluated",
+    gap = NA_character_,
+    pinned = NA_character_,
     observed = if (finding) "unsupported" else "not_evaluated",
     stringsAsFactors = FALSE
   )
   expect_conformance(m)
-  # The gap row is labeled, and its silence is not_evaluated, not a pass.
-  expect_identical(conformance_status(m), "not_evaluated")
+  expect_identical(conformance_status(m), "pass")
 })
 
 # ---- Index-child scope axis (spec 12.2b) -------------------------------------
@@ -330,7 +320,7 @@ test_that("a yandex feed listed as an index child gets no format finding", {
 #   above_dir / cross_site_above, same_dir / cross_site_same_dir: origin only;
 #   same_dir / scheme_http: scheme only; same_dir / upper_host: host case only.
 # not_evaluable cases: a host-less child, an NA index URL (a local file with no
-# origin), and an empty index URL (gap empty-index-origin).
+# origin), and an empty index URL.
 
 scope_index <- "https://example.com/deep/sitemap-index.xml"
 
@@ -418,9 +408,6 @@ scope_gap <- function(ruleset, case) {
   if (identical(ruleset, "sitemaps.org") && case %in% evaluable_cases) {
     return(c(gap = "baseline-dormant", pinned = "not_evaluated"))
   }
-  if (!identical(ruleset, "sitemaps.org") && identical(case, "empty_index")) {
-    return(c(gap = "empty-index-origin", pinned = "out_of_scope"))
-  }
   c(gap = NA_character_, pinned = NA_character_)
 }
 
@@ -432,7 +419,7 @@ scope_has_host <- function(url) {
   !is.na(host) && nzchar(host)
 }
 
-# Preserve actual findings even for a missing origin (empty-index-origin).
+# Preserve actual findings even for a missing origin.
 # Interpret silence only for hosted pairs and an active producer. A known
 # cross-site child tests activity under the same spec, including NULL.
 observe_scope <- function(ruleset, case) {
@@ -511,8 +498,8 @@ test_that("the index-child scope matrix matches spec 12.2b", {
   expect_conformance(m)
   status <- conformance_status(m)
   expect_identical(sum(status == "pass"), 18L)
-  expect_identical(sum(status == "gap"), 3L)
-  expect_identical(sum(status == "not_evaluated"), 15L)
+  expect_identical(sum(status == "gap"), 0L)
+  expect_identical(sum(status == "not_evaluated"), 18L)
 })
 
 test_that("a same-host child above the index dir splits baseline and google", {
@@ -548,10 +535,10 @@ test_that("the predicate gives the spec verdict for every evaluable row", {
 
 test_that("a missing origin or host-less child never counts as a pass", {
   m <- scope_matrix()
-  rows <- m[m$case %in% c("hostless_child", "na_index"), ]
-  expect_identical(nrow(rows), 8L)
-  expect_identical(rows$observed, rep("not_evaluated", 8L))
-  expect_identical(conformance_status(rows), rep("not_evaluated", 8L))
+  rows <- m[m$case %in% c("hostless_child", "na_index", "empty_index"), ]
+  expect_identical(nrow(rows), 12L)
+  expect_identical(rows$observed, rep("not_evaluated", 12L))
+  expect_identical(conformance_status(rows), rep("not_evaluated", 12L))
   # The producer is silent on these rows, and the bare predicate even calls the
   # host-less child in scope: silence alone would have read as a pass.
   hl <- scope_cases$hostless_child
@@ -581,38 +568,6 @@ test_that("a missing verdict fails an evaluable scope row without a gap", {
     "google x same_dir: expected in_scope, not evaluated"
   )
   expect_failure(expect_conformance(row))
-})
-
-test_that("an empty index URL flags every hosted child (gap pinned)", {
-  m <- scope_matrix()
-  rows <- m[m$case == "empty_index", ]
-  expect_identical(
-    rows$observed,
-    c("not_evaluated", "out_of_scope", "out_of_scope", "out_of_scope")
-  )
-  expect_identical(
-    conformance_status(rows),
-    c("not_evaluated", "gap", "gap", "gap")
-  )
-})
-
-test_that("a silent producer cannot put an empty index in scope", {
-  real <- index_child_scope_findings
-  local_mocked_bindings(
-    index_child_scope_findings = function(index_url, ...) {
-      if (identical(index_url, "")) {
-        return(empty_index_findings())
-      }
-      real(index_url, ...)
-    }
-  )
-  m <- scope_matrix()
-  rows <- m[m$case == "empty_index", ]
-  expect_identical(rows$observed, rep("not_evaluated", 4L))
-  expect_identical(conformance_status(rows), rep("not_evaluated", 4L))
-  problems <- conformance_problems(rows)
-  closed <- grep("gap empty-index-origin closed", problems, fixed = TRUE)
-  expect_length(closed, 3L)
 })
 
 test_that("an active baseline can pass even with a NULL spec", {

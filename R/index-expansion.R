@@ -118,7 +118,9 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   parsed <- parse_url_adapter(child_locs)
   host <- as.character(parsed$host)
   path <- as.character(parsed$path)
-  applies <- !is.na(host) & nzchar(host)
+  # The parser can infer a host from a relative path such as "child.xml".
+  absolute <- loc_absoluteness(child_locs) != "relative"
+  applies <- absolute & !is.na(host) & nzchar(host)
   same_site <- loc_authority(parsed) == self_auth
   in_scope <- if (identical(ruleset$ruleset, "google")) {
     same_site & startsWith(path, self_dir)
@@ -136,7 +138,10 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
 # `ruleset = NULL` (baseline) it returns empty, keeping the baseline path
 # byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
 index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
-  if (is.null(ruleset) || is.na(index_url) || length(child_locs) == 0L) {
+  if (is.null(ruleset) || length(child_locs) == 0L) {
+    return(empty_index_findings())
+  }
+  if (length(index_url) == 0L || is.na(index_url) || !nzchar(index_url)) {
     return(empty_index_findings())
   }
   oos <- index_child_out_of_scope(index_url, child_locs, ruleset)
@@ -948,6 +953,14 @@ add_leaf_index_child <- function(
   gzip
 ) {
   n <- nrow(cparsed$rows)
+  # Format is a property of the parsed source, even for an empty feed or
+  # one whose rows exceed the budget. The fetch record may say only "gzip".
+  if (identical(cparsed$kind, "feed")) {
+    acc$feeds[[length(acc$feeds) + 1L]] <- list(
+      url = crec$final_url,
+      variant = cparsed$variant
+    )
+  }
   # Stop before emitting rows that would breach the aggregate URL budget: the
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
@@ -1145,8 +1158,8 @@ expand_index_node <- function(
 # identity key seeds the visited set, so a child pointing back at the root is a
 # cycle.
 #
-# Returns `list(rows, sources, problems, tree, child_codes)`:
-#   rows        tidy URL rows from every reachable leaf (urlset/text), with
+# Returns `list(rows, sources, problems, tree, child_codes, feeds)`:
+#   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
 #   problems    index-expansion / fetch / classification events (warnings).
@@ -1156,6 +1169,7 @@ expand_index_node <- function(
 #               `problems`; NA for none), the sitemap it is on (`subject`)
 #               and what the mapper needs to build it (`detail`); see
 #               add_child_code().
+#   feeds       final URL and parsed dialect of each recognized feed child.
 expand_index <- function(
   root_url,
   root_children,
@@ -1176,6 +1190,7 @@ expand_index <- function(
   acc$sources <- list()
   acc$problems <- list()
   acc$child_codes <- list()
+  acc$feeds <- list()
   acc$missing_loc_docs <- list()
   acc$tree <- list()
   acc$root_depth <- depth
@@ -1241,6 +1256,7 @@ expand_index <- function(
       do.call(rbind, acc$child_codes)
     } else {
       empty_child_codes()
-    }
+    },
+    feeds = acc$feeds
   )
 }

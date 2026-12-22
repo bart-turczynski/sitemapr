@@ -166,6 +166,29 @@ url_query_keep_malformed <- function(query, original) {
   query
 }
 
+# Only rurl's parsed user enters the key. Recover the original spelling up
+# to the authority's last @ and then the first password separator. Earlier
+# @ signs belong to the userinfo, and encoded delimiters stay encoded.
+url_user_key <- function(user, original) {
+  if (all(is.na(user))) {
+    return(user)
+  }
+  todo <- which(!is.na(original) & grepl("%", user, fixed = TRUE))
+  for (i in todo) {
+    src <- gsub("[\t\n\r]", "", original[i], useBytes = TRUE)
+    src <- sub(
+      "^[\\x01-\\x20]*(?:[A-Za-z][A-Za-z0-9+.-]*:)?[/\\\\]*([^/\\\\?#]*)@.*$",
+      "\\1",
+      src,
+      perl = TRUE,
+      useBytes = TRUE
+    )
+    src <- sub(":.*$", "", src, useBytes = TRUE)
+    user[i] <- url_restore_malformed_case(user[i], src)
+  }
+  url_normalize_triplets(user, decode = FALSE)
+}
+
 # Byte positions of each `%` that starts no valid percent-triplet.
 url_malformed_pct <- function(b) {
   hex <- function(j) {
@@ -490,7 +513,9 @@ url_parse_usable <- function(status) {
 #' matter and canonicalizes the ones that don't (SITE-vrgszbnu):
 #'
 #' \itemize{
-#'   \item \strong{userinfo, host, path} — kept (host already IDNA/lower-cased
+#'   \item \strong{user name} — escapes follow the query rule below. The
+#'     password is omitted.
+#'   \item \strong{host, path} — kept (host already IDNA/lower-cased
 #'     and path dot-segment-normalized by `parse_url_adapter()`).
 #'   \item \strong{query} — kept, with the hex of a valid percent-escape
 #'     upper-cased, a malformed one (`%zz`) kept as written, and nothing
@@ -523,7 +548,7 @@ build_loc_key <- function(parsed) {
   port <- parsed$port
   path <- as.character(parsed$path)
   query <- as.character(parsed$query)
-  user <- as.character(parsed$user)
+  user <- url_user_key(as.character(parsed$user), parsed$original_url)
 
   # Drop the scheme's default port so it is identity-equivalent to no port.
   is_default_port <- (scheme == "http" & port == 80L) |
