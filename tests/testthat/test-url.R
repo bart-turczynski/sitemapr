@@ -486,6 +486,41 @@ test_that("keys keep the RFC 3986 equivalences and the WHATWG distinctions", {
   )
 })
 
+test_that("a stray percent cannot form a new triplet in a URL key", {
+  key <- function(urls) {
+    sitemapr_test_ns$build_loc_key(sitemapr_test_ns$parse_url_adapter(urls))
+  }
+  origin <- "https://example.com"
+  paths <- c("/%%32%30", "/%20", "/%%41%42", "/%AB", "/%4%31", "/%41")
+  keys <- key(paste0(origin, paths))
+  expect_identical(
+    keys,
+    paste0(origin, c("/%%320", "/%20", "/%%41B", "/%AB", "/%4%31", "/A"))
+  )
+  expect_identical(key(keys), keys)
+})
+
+test_that("path decoding resumes beyond an incomplete escape", {
+  normalize <- sitemapr_test_ns$url_normalize_triplets
+  paths <- c(
+    "%%%41",
+    "%a%6b",
+    "%a%2f",
+    "%z%41",
+    "%/%41",
+    "%41%42%",
+    "%41%a",
+    NA
+  )
+  once <- normalize(paths)
+  expect_identical(
+    once,
+    c("%%%41", "%a%6B", "%a%2F", "%zA", "%/A", "AB%", "A%a", NA)
+  )
+  expect_identical(normalize(once), once)
+  expect_identical(normalize("%%32%30", decode = FALSE), "%%32%30")
+})
+
 # SITE-ufnqdmck: CRAN rurl 3.0.1 and 3.1.0 upper-case the two bytes after every
 # `%` of the query (and userinfo), valid or not, in a left-to-right scan that
 # consumes three bytes per `%` (rurl's `.web_uppercase_pct()`); rurl main keeps
@@ -657,5 +692,8 @@ test_that("PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants", {
     validate_sitemap(f)$code
   }
   expect_false("PROTOCOL_URL_EQUIVALENT" %in% codes(c("/a%2Fb", "/a/b")))
+  malformed <- codes(c("/%%32%30", "/%20"))
+  expect_false("PROTOCOL_URL_EQUIVALENT" %in% malformed)
+  expect_true("PROTOCOL_URL_INVALID_ESCAPE" %in% malformed)
   expect_true("PROTOCOL_URL_EQUIVALENT" %in% codes(c("/%7Eu", "/~u")))
 })
