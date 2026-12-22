@@ -9,7 +9,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
 * Problem and finding messages now escape control characters in archive member names (#23).
-* A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
+* A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
+* `read_sitemap()` reports unread children of a local sitemap index in `problems()`.
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
