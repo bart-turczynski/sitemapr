@@ -548,7 +548,7 @@ audit_validate_xml_parts <- function(artifact) {
       )
     )
   }
-  record_index_checks(artifact$layer_sink, ex$tree, issues$code, artifact$base)
+  record_index_checks(artifact$layer_sink, ex, issues, artifact$base)
   parts
 }
 

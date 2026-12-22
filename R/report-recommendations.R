@@ -316,13 +316,13 @@ report_rec_index_files <- function(sources) {
 report_rec_invalid_dates <- function(findings) {
   invalid <- which(findings$code == "PROTOCOL_LASTMOD_INVALID")
   fields <- findings$subject_ref[findings$code == "SCHEMA_INVALID"]
-  lapply(invalid, function(i) {
+  # A protocol date alone may come from RSS or Atom. Only prescribe the
+  # sitemap format when the matching XSD field establishes that context.
+  refs <- findings$subject_ref[invalid]
+  bases <- sub("#(entry|index-child):[0-9]+(:[^#]*)?$", "", refs)
+  paired <- paste0(bases, "#field:lastmod") %in% fields
+  lapply(invalid[paired], function(i) {
     ref <- findings$subject_ref[i]
-    base <- sub("#(entry|index-child):[0-9]+(:[^#]*)?$", "", ref)
-    codes <- "PROTOCOL_LASTMOD_INVALID"
-    if (paste0(base, "#field:lastmod") %in% fields) {
-      codes <- paste("SCHEMA_INVALID and", codes)
-    }
     value <- findings$evidence[[i]]$excerpt
     report_rec(
       "Correct the lastmod date",
@@ -334,7 +334,7 @@ report_rec_invalid_dates <- function(findings) {
         ),
         ref,
         value,
-        codes
+        "SCHEMA_INVALID and PROTOCOL_LASTMOD_INVALID"
       ),
       "documented",
       "sitemaps_org"
@@ -346,8 +346,10 @@ report_rec_invalid_dates <- function(findings) {
 # then advisory fields, then the size/count bounds).
 report_recommendations <- function(urls, sources, findings = NULL) {
   dates <- report_rec_invalid_dates(findings)
+  invalid_pages <- findings$code == "PROTOCOL_LASTMOD_INVALID" &
+    grepl("#entry:[0-9]+$", findings$subject_ref)
   recs <- list(
-    if (!length(dates)) report_rec_lastmod_absent(urls),
+    if (!any(invalid_pages)) report_rec_lastmod_absent(urls),
     report_rec_lastmod_stale(urls),
     report_rec_advisory_fields(urls),
     report_rec_url_count(urls, sources),

@@ -62,6 +62,7 @@ test_that("a local origin is missing and an absent date is inapplicable", {
 })
 
 test_that("scope is observed for eligible pages under the fetched origin", {
+  skip_if_not_installed("httr2")
   a <- "https://example.com/dir/a.xml"
   b <- "https://example.com/dir/b.xml"
   c <- "https://example.com/dir/c.xml"
@@ -99,6 +100,7 @@ test_that("scope is observed for eligible pages under the fetched origin", {
 })
 
 test_that("an unread child blocks a blanket pass even in streamed audits", {
+  skip_if_not_installed("httr2")
   root <- "https://example.com/index.xml"
   ok <- "https://example.com/good.xml"
   bad <- "https://example.com/broken.xml"
@@ -155,9 +157,9 @@ test_that("date guidance joins on document and field and escapes the value", {
     expect_no_match(html, "None of the 1 URLs")
     expect_identical(audit_findings(audit), validate_sitemap(path))
     f$subject_ref[1L] <- "other.xml#field:lastmod"
-    expect_no_match(report_rec_invalid_dates(f)[[1L]]$detail, "SCHEMA_INVALID")
+    expect_length(report_rec_invalid_dates(f), 0L)
     f$subject_ref[1L] <- paste0(path, "#field:priority")
-    expect_no_match(report_rec_invalid_dates(f)[[1L]]$detail, "SCHEMA_INVALID")
+    expect_length(report_rec_invalid_dates(f), 0L)
   }
 })
 
@@ -179,4 +181,123 @@ test_that("two valid dates exercise only the supported corpus checks", {
     "missing-context"
   )
   expect_match(render_string(path), "No fetch time")
+})
+
+check_index <- function(urls, dates = "") {
+  paste0(
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    paste0(
+      "<sitemap><loc>",
+      urls,
+      "</loc>",
+      dates,
+      "</sitemap>",
+      collapse = ""
+    ),
+    "</sitemapindex>"
+  )
+}
+
+test_that("a feed date alone gets no sitemap-specific correction", {
+  path <- withr::local_tempfile(fileext = ".xml")
+  writeLines(
+    c(
+      '<rss version="2.0"><channel><item>',
+      "<link>https://example.com/a</link>",
+      "<pubDate>Mon, 06 Sep 2010 16:45:00 +0000</pubDate>",
+      "</item></channel></rss>"
+    ),
+    path
+  )
+  f <- validate_sitemap(path)
+  expect_true("PROTOCOL_LASTMOD_INVALID" %in% f$code)
+  expect_length(report_rec_invalid_dates(f), 0L)
+  expect_no_match(render_string(path), "Correct the lastmod date")
+})
+
+test_that("unread archive members prevent an archive-wide date pass", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "bundle.tar.gz")
+  writeLines(
+    check_xml("https://example.com/a", "2024-02-29"),
+    file.path(dir, "good.xml")
+  )
+  writeLines("<urlset><url>", file.path(dir, "bad.xml"))
+  withr::with_dir(
+    dir,
+    utils::tar(
+      path,
+      files = c("good.xml", "bad.xml"),
+      compression = "gzip",
+      tar = "internal"
+    )
+  )
+  audit <- audit_sitemap(path)
+  f <- audit_findings(audit)
+  expect_equal(nrow(audit_urls(audit)), 1L)
+  bad <- paste0(path, "#archive-member:bad.xml")
+  expect_identical(source_outcome(f, "LASTMOD_INVALID", bad)$state, "blocked")
+  expect_identical(overall_outcome(audit, "LASTMOD_INVALID"), "not-run")
+})
+
+test_that("nested indexes and traversal gaps have distinct evidence", {
+  skip_if_not_installed("httr2")
+  root <- "https://example.com/root.xml"
+  nested <- "https://example.com/nested.xml"
+  leaf <- "https://example.com/leaf.xml"
+  bodies <- list()
+  bodies[[root]] <- check_index(nested, "<lastmod>2025-02-29</lastmod>")
+  bodies[[nested]] <- check_index(leaf)
+  bodies[[leaf]] <- check_xml("https://example.com/page")
+  httr2::local_mocked_responses(check_mock(bodies))
+  audit <- audit_sitemap(root)
+  f <- audit_findings(audit)
+  scope <- source_outcome(f, "URL_OUT_OF_SCOPE", nested)
+  expect_identical(scope$state, "not-applicable")
+  expect_identical(overall_outcome(audit, "URL_OUT_OF_SCOPE"), "passed")
+  expect_false(source_outcome(f, "LASTMOD_INVALID", nested)$complete)
+  html <- render_string(root, audit = audit)
+  expect_match(html, "SCHEMA_INVALID and PROTOCOL_LASTMOD_INVALID")
+  expect_match(html, "Add &lt;lastmod&gt; to your URLs", fixed = TRUE)
+  limited <- audit_sitemap(
+    root,
+    index_limits = index_limits(max_total_sitemaps = 1L)
+  )
+  lf <- audit_findings(limited)
+  expect_identical(source_outcome(lf, "LASTMOD_INVALID", root)$state, "fired")
+  gap <- source_outcome(lf, "LASTMOD_INVALID", index_budget_subject_ref(root))
+  expect_identical(gap$state, "blocked")
+  expect_identical(gap$reason, "INDEX_TOTAL_SITEMAPS_EXCEEDED")
+})
+
+test_that("converging redirects never imply two dates in a single visit", {
+  skip_if_not_installed("httr2")
+  root <- "https://example.com/root.xml"
+  children <- paste0("https://example.com/", 1:2, ".xml")
+  final <- "https://example.com/final.xml"
+  bodies <- list()
+  bodies[[root]] <- check_index(children)
+  bodies[[children[1L]]] <- check_xml("https://example.com/a", "2024-01-01")
+  bodies[[children[2L]]] <- check_xml("https://example.com/b", "2024-01-02")
+  httr2::local_mocked_responses(check_mock(bodies))
+  fetch <- sitemapr_test_internal("fetch_child_source")
+  local_mocked_bindings(fetch_child_source = function(...) {
+    result <- fetch(...)
+    result$final_url <- final
+    result
+  })
+  kept <- audit_findings(audit_sitemap(root))
+  streamed <- audit_findings(audit_sitemap(root, collect = FALSE))
+  # Raw strict date-only ordinals follow the original producer grouping.
+  # Only the new evidence groups visits consistently by final URL.
+  expect_identical(attr(kept, "source_checks"), attr(streamed, "source_checks"))
+  expect_identical(kept$code, streamed$code)
+  expect_identical(kept$subject_ref, paste0(final, "#entry:", 1:2))
+  expect_identical(streamed$subject_ref, rep(paste0(final, "#entry:1"), 2L))
+  expect_identical(
+    source_outcome(kept, "URL_OUT_OF_SCOPE", final)$state,
+    "passed"
+  )
+  corpus <- source_outcome(kept, "LASTMOD_ALL_IDENTICAL", final)
+  expect_identical(corpus$state, "blocked")
 })

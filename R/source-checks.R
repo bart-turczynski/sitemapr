@@ -82,34 +82,92 @@ checked_index_lastmod <- function(children, src) {
   dates
 }
 
-# The tree also names children that never supplied protocol rows, including
-# transport failures with no fetch metadata. Retain rejected visits even if
-# another visit to the same URL succeeded.
-record_index_checks <- function(sink, tree, codes, base) {
-  observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
-  missing <- tree$status == "rejected" | !tree$sitemap_url %in% observed
-  for (i in which(missing)) {
-    reason <- tree$reason[i]
-    if (is.na(reason)) {
-      reason <- "No page rows validated"
-    }
+record_blocked_checks <- function(sink, source, reason) {
+  if (!is.null(sink)) {
     sink$checks[[length(sink$checks) + 1L]] <- source_check_rows(
-      tree$sitemap_url[i],
+      source,
       "blocked",
       reason,
       FALSE
     )
   }
+}
+
+# Collected leaves are grouped by final URL, streamed leaves by visit.
+# When redirects converge, entry checks combine by final URL on both paths.
+# Neither path proves the same per-document corpus check in this case.
+combine_redirect_checks <- function(sink, observed, leaves) {
+  repeated <- unique(leaves[duplicated(leaves)])
+  for (url in repeated) {
+    i <- which(observed == url)
+    if (!length(i)) {
+      next
+    }
+    visits <- sink$checks[i]
+    checks <- visits[[1L]]
+    for (visit in visits[-1L]) {
+      take <- visit$state == "fired" | checks$state == "not-applicable"
+      checks[take, ] <- visit[take, ]
+    }
+    checks[4:5, c("state", "reason", "complete")] <- list(
+      "blocked",
+      "Multiple visits share this final URL",
+      FALSE
+    )
+    sink$checks[[i[1L]]] <- checks
+    sink$checks[i[-1L]] <- list(NULL)
+  }
+  sink$checks <- Filter(Negate(is.null), sink$checks)
+}
+
+# The tree also names children that never supplied protocol rows, including
+# transport failures with no fetch metadata. Retain rejected visits even if
+# another visit to the same URL succeeded.
+record_index_checks <- function(sink, ex, issues, base) {
+  tree <- ex$tree
+  observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
+  # Problem subjects retain the entire child URL, even past the excerpt cap.
+  problems <- ex$problems
+  nested <- problems$subject_ref[vapply(
+    seq_len(nrow(problems)),
+    function(i) {
+      code <- index_problem_code(problems$category[i], problems$message[i])
+      identical(code, "SITEMAP_INDEX_NESTED")
+    },
+    logical(1)
+  )]
+  accepted <- tree$status == "accepted"
+  leaves <- tree$sitemap_url[accepted & !tree$sitemap_url %in% nested]
+  if (anyDuplicated(leaves)) {
+    combine_redirect_checks(sink, observed, leaves)
+  }
+  missing <- !accepted | !tree$sitemap_url %in% observed
+  for (i in which(missing)) {
+    url <- tree$sitemap_url[i]
+    if (!accepted[i]) {
+      record_blocked_checks(sink, url, tree$reason[i])
+      next
+    }
+    checks <- source_check_rows(url, "not-applicable", "No page rows")
+    if (url %in% nested) {
+      checks$reason <- "Index lists sitemaps, not pages"
+      checks[2:3, c("state", "reason", "complete")] <- list(
+        "blocked",
+        "Nested index dates were not validated",
+        FALSE
+      )
+    }
+    sink$checks[[length(sink$checks) + 1L]] <- checks
+  }
   limits <- intersect(
     c(index_budget_codes, "INDEX_CHILD_COUNT_EXCEEDED"),
-    codes
+    issues$code
   )
   if (length(limits) > 0L) {
-    sink$checks[[length(sink$checks) + 1L]] <- source_check_rows(
-      base,
-      "blocked",
-      toString(limits),
-      FALSE
+    record_blocked_checks(
+      sink,
+      index_budget_subject_ref(base),
+      toString(limits)
     )
   }
 }

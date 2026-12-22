@@ -240,6 +240,15 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     archive_member_format_findings(res$not_well_formed, src$base),
     archive_member_name_findings(res$undecodable_names, src$base)
   )
+  for (failures in parts[2:3]) {
+    for (i in seq_len(nrow(failures))) {
+      record_blocked_checks(
+        src$layer_sink,
+        failures$subject_ref[i],
+        failures$code[i]
+      )
+    }
+  }
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -826,7 +835,7 @@ validate_index_parts <- function(
       )
     )
   }
-  record_index_checks(src$layer_sink, ex$tree, issues$code, src$base)
+  record_index_checks(src$layer_sink, ex, issues, src$base)
   parts
 }
 

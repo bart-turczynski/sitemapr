@@ -692,9 +692,18 @@ and complete coverage across sources. A fired code takes precedence.
 Without the attribute, a layer stamp alone cannot establish these passes.
 Other checks retain their layer and ruleset gates.
 
+Rejected children and unread archive members retain their own references.
+Traversal caps use a separate budget reference. Nested indexes have no
+page checks and their own dates are unobserved. When several children
+redirect to one final URL, the report combines entry outcomes at that URL
+and marks the two corpus checks incomplete. Collected and streamed audits
+group those visits differently in the raw findings.
+
 The report pairs a retained invalid date with a schema failure on the same
 document's lastmod field. The protocol finding supplies the entry reference
-and bounded excerpt. Both findings remain in the original table.
+and bounded excerpt. Both findings remain in the original table. An
+unpaired protocol finding can come from a feed, so it does not trigger
+the sitemap-specific date correction.
 
 ### Migration note
 
