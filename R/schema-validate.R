@@ -70,8 +70,8 @@ schema_ref_fragment <- function(base, fragment) {
 # The distinct namespace URIs actually used by elements in `doc`. Declared
 # namespaces are the candidate set (a handful); each is kept only if some
 # element is in it, so an over-declared but unused namespace does not trigger a
-# spurious SCHEMA_UNKNOWN_NAMESPACE. The per-namespace existence probe
-# short-circuits at the first match, so this stays cheap on large documents.
+# spurious SCHEMA_UNKNOWN_NAMESPACE. Bind each URI to a local XPath prefix
+# so quotes in the URI never become part of the expression.
 schema_document_namespaces <- function(doc) {
   declared <- unique(unname(xml2::xml_ns(doc)))
   declared <- declared[nzchar(declared)]
@@ -81,10 +81,7 @@ schema_document_namespaces <- function(doc) {
   used <- vapply(
     declared,
     function(uri) {
-      node <- xml2::xml_find_first(
-        doc,
-        sprintf("//*[namespace-uri()='%s']", uri)
-      )
+      node <- xml2::xml_find_first(doc, "//probe:*", ns = c(probe = uri))
       !inherits(node, "xml_missing")
     },
     logical(1L)

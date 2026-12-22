@@ -22,6 +22,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
+* Schema validation now reports unknown namespace URIs containing apostrophes (#48).
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
 * Hreflang cluster findings flag a missing self-reference, a non-reciprocal return link, and inconsistent language annotations across the corpus.
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).

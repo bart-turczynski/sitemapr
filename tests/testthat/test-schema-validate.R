@@ -94,6 +94,24 @@ test_that("an unrecognized namespace yields SCHEMA_UNKNOWN_NAMESPACE", {
   expect_identical(out$evidence[[1]]$excerpt, "https://example.com/ns/custom")
 })
 
+test_that("apostrophes in namespace URIs preserve element-only findings", {
+  doc <- read_sitemap_xml(charToRaw(
+    r"(
+    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+            xmlns:x="https://example.com/it's-used"
+            xmlns:unused="https://example.com/it's-unused">
+      <url><loc>https://example.com/</loc><x:first/><x:second/></url>
+    </urlset>
+  )"
+  ))
+
+  expect_no_warning(out <- validate_schema(doc, subject_ref = ref))
+  expect_identical(out$code, "SCHEMA_UNKNOWN_NAMESPACE")
+  expect_identical(out$severity, "warning")
+  expect_identical(out$subject_ref, ref)
+  expect_identical(out$evidence[[1]]$excerpt, "https://example.com/it's-used")
+})
+
 # --- XXE safety ------------------------------------------------------------
 
 test_that("the XXE external entity is not expanded (no file contents leak)", {
