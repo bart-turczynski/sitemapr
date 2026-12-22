@@ -16,7 +16,8 @@ compare_sitemap_audits(old, new, coverage = FALSE)
 \item{old, new}{\code{sitemap_audit} objects (the baseline and the new capture).}
 
 \item{coverage}{Set to \code{TRUE} to interpret missing URLs using both audits'
-source evidence. Defaults to \code{FALSE}. No documents are fetched.}
+source evidence. For confirmation, save both \code{\link[=audit_sitemap]{audit_sitemap()}} captures
+with \code{coverage = TRUE}. Defaults to \code{FALSE}. No documents are fetched.}
 
 \item{x, object, ...}{A \code{sitemap_audit_diff} object and ignored extra
 arguments, for the \code{print()}/\code{summary()} methods.}

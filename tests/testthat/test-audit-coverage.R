@@ -29,6 +29,7 @@ coverage_capture <- function(
   b = c("two", "both"),
   children = coverage_children,
   root = coverage_index,
+  coverage = TRUE,
   ...
 ) {
   skip_if_not_installed("httr2")
@@ -54,7 +55,7 @@ coverage_capture <- function(
     )
   }
   httr2::local_mocked_responses(mock)
-  audit_sitemap(root, ...)
+  audit_sitemap(root, coverage = coverage, ...)
 }
 
 coverage_diff <- function(old, new) {
@@ -221,4 +222,74 @@ test_that("partial and empty containers stay usable without a transport", {
   old <- sitemap_audit(urls = sitemap_rows(c("a", "a", "<NA>", NA)))
   expect_unobserved(old, x, "unknown")
   expect_identical(coverage_diff(old, x)$missing_urls$old_count, c(1L, 2L, 1L))
+})
+
+test_that("rule evidence without capture evidence cannot prove absence", {
+  old <- coverage_capture()
+  plain <- coverage_capture(coverage = FALSE)
+  expect_null(attr(plain, "url_coverage"))
+  expect_named(attributes(plain), c("names", "class"))
+  expect_identical(old$findings, plain$findings)
+  expect_identical(old$urls, plain$urls)
+  expect_true(audit_unchanged(coverage_diff(old, plain)))
+  expect_unobserved(
+    old,
+    coverage_capture(a = "one", coverage = FALSE),
+    "unknown"
+  )
+  expect_error(
+    audit_sitemap(coverage_index, coverage = NA),
+    class = "sitemapr_bad_input"
+  )
+})
+
+test_that("ambiguous XML extraction blocks confirmation despite equal counts", {
+  old <- coverage_capture(a = c("one", "two"))
+  new <- coverage_capture(a = "two</loc><loc>https://example.com/one")
+  expect_unobserved(old, new, "incomplete")
+  index <- paste0(coverage_children[1L], "</loc><loc>", coverage_children[2L])
+  expect_unobserved(old, coverage_capture(children = index), "incomplete")
+})
+
+test_that("root discovery at its candidate ceiling cannot prove absence", {
+  withr::local_options(sitemapr.max_candidates = 1L)
+  capture <- function(a) {
+    coverage_capture(
+      a = a,
+      root = coverage_site,
+      from = "root",
+      use_known_paths = FALSE,
+      robots_txt = paste("Sitemap:", coverage_children, collapse = "\n")
+    )
+  }
+  old <- capture("one")
+  new <- capture("two")
+  expect_equal(nrow(new$tree), 1L)
+  expect_unobserved(old, new, "incomplete")
+})
+
+test_that("missing chains and inconsistent redirect endpoints are ambiguous", {
+  old <- coverage_capture()
+  new <- coverage_capture(a = "one")
+  for (chain in list(
+    character(),
+    NA_character_,
+    "other",
+    c("wrong", coverage_index),
+    c(coverage_index, "wrong")
+  )) {
+    old$sources$redirect_chain[[1L]] <- chain
+    new$sources$redirect_chain[[1L]] <- chain
+    expect_unobserved(old, new, "ambiguous")
+    expect_identical(coverage_diff(old, new)$coverage$old, "ambiguous")
+  }
+})
+
+test_that("a depth rejection is truncation even without a retained finding", {
+  old <- coverage_capture()
+  new <- coverage_capture(a = "one")
+  new$tree$status[1L] <- "rejected"
+  new$tree$reason[1L] <- "depth-exceeded"
+  new$findings <- sitemap_audit()$findings
+  expect_unobserved(old, new, "truncated")
 })

@@ -293,6 +293,12 @@ xml_read_result <- function(xml) {
 #'   tibble for an index, otherwise `NULL`).
 #' @keywords internal
 #' @noRd
-parse_sitemap_xml <- function(x, source_sitemap = NA_character_) {
-  xml_read_result(sitemap_xml_document(x, source_sitemap))
+parse_sitemap_xml <- function(
+  x,
+  source_sitemap = NA_character_,
+  evidence = NULL
+) {
+  xml <- sitemap_xml_document(x, source_sitemap)
+  audit_record_locations(evidence, xml, source_sitemap)
+  xml_read_result(xml)
 }

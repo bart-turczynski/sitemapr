@@ -1,9 +1,56 @@
+audit_check_coverage_flag <- function(coverage) {
+  if (!rlang::is_bool(coverage)) {
+    rlang::abort(
+      "`coverage` must be TRUE or FALSE.",
+      class = "sitemapr_bad_input"
+    )
+  }
+}
+
+# The parser takes the first core loc per entry. Check cardinality on the
+# same XML tree while it is available. Neither the projected rows nor a
+# count of those rows can reveal an ignored second location.
+audit_record_locations <- function(evidence, xml, source) {
+  if (is.null(evidence) || is.null(xml)) {
+    return(invisible(NULL))
+  }
+  index <- identical(xml$kind, "sitemapindex")
+  entry <- xpath_child_core(if (index) "sitemap" else "url")
+  loc <- xpath_child_core("loc")
+  bad <- sprintf("%s[count(%s) != 1 or %s/*]", entry, loc, loc)
+  root <- xml2::xml_root(xml$doc)
+  record <- data.frame(
+    source = source,
+    entries = length(xml2::xml_find_all(root, entry)),
+    complete = length(xml2::xml_find_all(root, bad)) == 0L
+  )
+  evidence$documents[[length(evidence$documents) + 1L]] <- record
+  invisible(NULL)
+}
+
+audit_redirects_known <- function(s) {
+  all(vapply(
+    seq_len(nrow(s)),
+    function(i) {
+      chain <- s$redirect_chain[[i]]
+      is.character(chain) &&
+        length(chain) > 0L &&
+        !anyNA(chain) &&
+        all(nzchar(chain)) &&
+        chain[1L] == s$requested_url[i] &&
+        chain[length(chain)] == s$final_url[i]
+    },
+    logical(1)
+  ))
+}
+
 # A rule outcome alone cannot prove a complete URL projection. Check both
 # captures as a whole, including visits that contributed no retained rows.
 audit_capture_coverage <- function(x) {
   s <- x$sources
   tree <- x$tree
   checks <- findings_source_checks(x$findings)
+  proof <- attr(x, "url_coverage", exact = TRUE)
   limits <- c(
     index_budget_codes,
     "INDEX_CHILD_COUNT_EXCEEDED",
@@ -11,7 +58,7 @@ audit_capture_coverage <- function(x) {
   )
   if (
     any(x$findings$code %in% limits) ||
-      any(tree$reason %in% c("url-budget", "depth-limit"))
+      any(tree$reason %in% c("url-budget", "depth-exceeded"))
   ) {
     return("truncated")
   }
@@ -55,7 +102,19 @@ audit_capture_coverage <- function(x) {
   if (!audit_checks_observed(checks, s$final_url)) {
     return("unknown")
   }
-  audit_tree_coverage(x)
+  if (!is.list(proof)) {
+    return("unknown")
+  }
+  if (identical(proof$discovery, "at-limit")) {
+    return("incomplete")
+  }
+  if (
+    any(tree$depth == 0L, na.rm = TRUE) &&
+      !identical(proof$discovery, "complete")
+  ) {
+    return("unknown")
+  }
+  audit_tree_coverage(x, proof$documents)
 }
 
 # Require a full set per final URL, even for an empty child. A missing
@@ -78,12 +137,12 @@ audit_checks_observed <- function(checks, urls) {
 # instead, so a redirected discovery root cannot be joined this way. Direct
 # submissions have no tree row unless expanded. Only their index parents can
 # safely be absent from the count table.
-audit_tree_coverage <- function(x) {
+audit_tree_coverage <- function(x, docs) {
   s <- x$sources
   tree <- x$tree
   urls <- x$urls
   ids <- c(s$requested_url, s$final_url, tree$sitemap_url, urls$source_sitemap)
-  if (anyNA(ids) || !all(nzchar(ids))) {
+  if (anyNA(ids) || !all(nzchar(ids)) || !audit_redirects_known(s)) {
     return("ambiguous")
   }
   if (
@@ -99,6 +158,18 @@ audit_tree_coverage <- function(x) {
   # The outer gzip format likewise cannot establish the inner document type.
   if (!all(s$format %in% c("xml-sitemapindex", "xml-urlset"))) {
     return("unknown")
+  }
+  if (
+    !is.data.frame(docs) ||
+      !all(c("source", "complete", "entries") %in% names(docs)) ||
+      anyDuplicated(docs$source) ||
+      !setequal(docs$source, s$final_url) ||
+      anyNA(docs$entries)
+  ) {
+    return("unknown")
+  }
+  if (!isTRUE(all(docs$complete))) {
+    return("incomplete")
   }
   index <- s$final_url[s$format == "xml-sitemapindex"]
   leaves <- s$final_url[s$format == "xml-urlset"]
@@ -122,11 +193,11 @@ audit_tree_coverage <- function(x) {
     return("unknown")
   }
   retained <- tabulate(match(urls$source_sitemap, leaves), length(leaves))
-  roots <- tree$sitemap_url %in% index
-  children <- tabulate(match(parent, tree$sitemap_url), nrow(tree))
+  children <- tabulate(match(parent, index), length(index))
   if (
     any(counts != retained) ||
-      any(tree$page_count[roots] != children[roots])
+      any(docs$entries[match(index, docs$source)] != children) ||
+      any(docs$entries[match(tree$sitemap_url, docs$source)] != tree$page_count)
   ) {
     return("incomplete")
   }

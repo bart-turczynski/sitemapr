@@ -17,7 +17,8 @@ audit_sitemap(
   from = c("sitemap", "root"),
   use_robots = TRUE,
   use_known_paths = TRUE,
-  robots_txt = NULL
+  robots_txt = NULL,
+  coverage = FALSE
 )
 }
 \arguments{
@@ -69,6 +70,10 @@ local files. \code{"root"}: \code{x} is a single site-root URL, discovered first
 discovery sources, as in \code{\link[=sitemap_tree]{sitemap_tree()}}. \code{robots_txt} supplies the
 robots.txt text instead of fetching it, so the findings name
 \code{"supplied robots_txt"} as the declaring source.}
+
+\item{coverage}{Set to \code{TRUE} on both captures to retain XML location and
+discovery evidence for \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}. Defaults to \code{FALSE}.
+The optional \code{url_coverage} attribute adds no requests or component rows.}
 }
 \value{
 A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the components

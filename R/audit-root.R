@@ -218,7 +218,8 @@ audit_sitemap_root <- function(
   strm,
   use_robots,
   use_known_paths,
-  robots_txt
+  robots_txt,
+  evidence = NULL
 ) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
     rlang::abort(
@@ -231,8 +232,10 @@ audit_sitemap_root <- function(
   policy <- request_policy_pin(policy, site)
   site_host <- audit_url_host(origin)
 
+  discovery_bound <- discovery_limits()
   disc <- discover_candidates(
     x,
+    limits = discovery_bound,
     user_agent = user_agent,
     net_limits = limits,
     policy = policy,
@@ -240,6 +243,21 @@ audit_sitemap_root <- function(
     use_robots = use_robots,
     robots_txt = robots_txt
   )
+  if (!is.null(evidence)) {
+    # At the candidate ceiling we cannot rule out a dropped declaration
+    # or guess. A failed robots read can also look like no declarations.
+    evidence$discovery <- if (nrow(disc) >= discovery_bound$max_candidates) {
+      "at-limit"
+    } else if (
+      isTRUE(use_robots) &&
+        is.null(robots_txt) &&
+        !"robots" %in% disc$provenance
+    ) {
+      "unknown"
+    } else {
+      "complete"
+    }
+  }
   records <- attr(disc, "records")
   conditions <- attr(disc, "conditions")
 
@@ -306,7 +324,8 @@ audit_sitemap_root <- function(
       index_limits = index_limits,
       policy = policy,
       strm = strm,
-      rec = rec
+      rec = rec,
+      evidence = evidence
     ))
     out$tree <- audit_reparent_tree(out$tree, final_url, url)
     outs[[length(outs) + 1L]] <- out

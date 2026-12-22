@@ -229,7 +229,9 @@ distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_referen
 
 The default comparison reports differences in the five audit components.
 To distinguish a missing observation from a confirmed absence, compare
-two saved captures with the same scope.
+two saved captures with the same scope. Save each one with
+`audit_sitemap(x, coverage = TRUE)` to retain location counts and discovery
+evidence from that run. The default capture omits this extra attribute.
 
 ```r
 d <- compare_sitemap_audits(old, new, coverage = TRUE)
@@ -241,6 +243,8 @@ d$missing_urls
 Confirmation requires both captures to have matching source lineage, successful
 fetches, source checks and retained row counts that agree with the tree.
 This covers XML URL sets in a single level of index expansion or discovery.
+Each entry must have exactly one core location. Discovery at the candidate
+ceiling leaves coverage incomplete because further candidates may be missing.
 A directly submitted leaf has no independent count. A text child can lose
 undecodable lines, and gzip metadata hides the inner format. Such evidence is
 insufficient, as are legacy audits without source checks. A failed sibling,

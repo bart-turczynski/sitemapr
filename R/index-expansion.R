@@ -815,7 +815,11 @@ fetch_and_parse_child <- function(
   # Each parse failure is coded as the same body submitted alone is reported
   # (validate_sitemap_source()); index_unparseable_child() records the code.
   cparsed <- tryCatch(
-    parse_dispatch(attr(crec, "body"), source_sitemap = crec$final_url),
+    parse_dispatch(
+      attr(crec, "body"),
+      source_sitemap = crec$final_url,
+      evidence = acc$evidence
+    ),
     sitemapr_unsupported_feed = function(e) "unsupported-feed",
     sitemapr_xml_parse_error = function(e) {
       detail <- xml_parse_detail(e)
@@ -1181,11 +1185,13 @@ expand_index <- function(
   visited = NULL,
   sink = NULL,
   throttle_state = NULL,
-  max_active = policy_max_active(policy)
+  max_active = policy_max_active(policy),
+  evidence = NULL
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
   policy <- request_policy_pin(policy, root_url)
   acc <- new.env(parent = emptyenv())
+  acc$evidence <- evidence
   acc$rows <- list()
   acc$sources <- list()
   acc$problems <- list()

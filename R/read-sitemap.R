@@ -25,7 +25,7 @@
 # returning the normalized list(kind, rows, children) shape that the XML parser
 # uses. A gzip stream is transparently inflated and re-sniffed first; a tar
 # stream delivered as bytes is rejected (tar.gz is local-only, PRD §1).
-parse_dispatch <- function(bytes, source_sitemap) {
+parse_dispatch <- function(bytes, source_sitemap, evidence = NULL) {
   fmt <- sniff_format(bytes)
   if (identical(fmt, "gzip")) {
     bytes <- gzip_decompress(bytes)
@@ -43,7 +43,7 @@ parse_dispatch <- function(bytes, source_sitemap) {
   }
 
   if (fmt %in% c("xml-urlset", "xml-sitemapindex", "xml")) {
-    return(parse_sitemap_xml(bytes, source_sitemap = source_sitemap))
+    return(parse_sitemap_xml(bytes, source_sitemap, evidence))
   }
   if (identical(fmt, "text")) {
     return(parse_text_document(bytes, source_sitemap))

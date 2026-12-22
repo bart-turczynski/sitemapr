@@ -191,7 +191,8 @@ audit_diff_counts <- function(x) {
 #'
 #' @param old,new `sitemap_audit` objects (the baseline and the new capture).
 #' @param coverage Set to `TRUE` to interpret missing URLs using both audits'
-#'   source evidence. Defaults to `FALSE`. No documents are fetched.
+#'   source evidence. For confirmation, save both [audit_sitemap()] captures
+#'   with `coverage = TRUE`. Defaults to `FALSE`. No documents are fetched.
 #' @return A `sitemap_audit_diff`: a classed list whose `components` element
 #'   holds, for each of `urls`, `findings`, `sources`, `problems`, and `tree`, a
 #'   list of `added`, `removed`, and `changed` tibbles (each carrying the
@@ -250,12 +251,7 @@ audit_diff_counts <- function(x) {
 compare_sitemap_audits <- function(old, new, coverage = FALSE) {
   audit_diff_require_audit(old, "old")
   audit_diff_require_audit(new, "new")
-  if (!rlang::is_bool(coverage)) {
-    rlang::abort(
-      "`coverage` must be TRUE or FALSE.",
-      class = "sitemapr_bad_input"
-    )
-  }
+  audit_check_coverage_flag(coverage)
 
   specs <- audit_diff_specs()
   names_v <- audit_component_names()
