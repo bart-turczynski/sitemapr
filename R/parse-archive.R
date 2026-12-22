@@ -88,7 +88,7 @@ tar_field_octal <- function(header, offset, len) {
     return(0)
   }
   digits <- field[non_space[[1L]]:max(non_padding)]
-  if (any(!digits %in% charToRaw("01234567"))) {
+  if (!all(digits %in% charToRaw("01234567"))) {
     archive_abort_malformed("an octal header field contains invalid bytes")
   }
   val <- strtoi(rawToChar(digits), base = 8L)
