@@ -1451,8 +1451,14 @@ test_that("a member name that is not valid UTF-8 is reported on the member", {
 })
 
 test_that("a member name with a slash, space or non-ASCII is encoded", {
-  bad <- "dir/bäd file.xml"
-  archive <- nwf_archive(bad)
+  # Write the UTF-8 name straight into the tar header even in the C locale.
+  archive <- vs_write_tar_gz(list(
+    list(name = "dir/b\u00e4d file.xml", content = "<urlset><oops\n"),
+    list(
+      name = "good.xml",
+      content = vs_urlset("https://example.com/", "/relative")
+    )
+  ))
   expect_member_unsupported_format(
     validate_sitemap(archive),
     archive,
