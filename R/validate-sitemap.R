@@ -1313,7 +1313,7 @@ combine_findings_contracts <- function(parts, ruleset = NULL) {
 }
 
 # Validate multiple normalized source records, converting source-level failures
-# into fetch-layer findings so successful sources still contribute rows.
+# into findings so successful sources still contribute rows.
 validate_sitemap_batch <- function(
   sources,
   mode,
@@ -1475,10 +1475,11 @@ validate_sitemap_core <- function(
 #' findings.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
-#' and capped using the submitted-list source-record policy. Per-source failures
-#' are returned as fetch-layer findings and successful sources still contribute
-#' their findings. Scalar calls keep the stricter historical behavior: genuine
-#' transport, SSRF, or HTTP failures raise classed conditions.
+#' and capped using the submitted-list source-record policy. Validation
+#' reports fetch failures in the fetch layer, text decoding failures in
+#' classification, and archives with no regular files in decompression.
+#' Other sources still contribute their findings. For a single submitted
+#' source, these failures raise classed conditions.
 #'
 #' When `check_robots = TRUE`, each sitemap-advertised URL is additionally
 #' tested against its governing robots.txt (via the optional `robotstxtr`

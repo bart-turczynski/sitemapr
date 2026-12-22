@@ -653,10 +653,11 @@ audit_combine_trees <- function(parts) {
 #' `audit_urls()` on the result equals [read_sitemap()] on the same source, and
 #' `audit_findings()` equals [validate_sitemap()] on the same source and `mode`.
 #' The audit also carries the per-source fetch metadata, the non-fatal parse
-#' problems, and — for an expanded sitemap index — the discovery tree. A
-#' source-level failure (an unreachable source, a corrupt archive, an
-#' unsupported root) is recorded as a problem and a fetch-layer finding rather
-#' than aborting the whole audit, so every source stays attributable.
+#' problems, and — for an expanded sitemap index — the discovery tree.
+#' A source failure produces a problem and a finding without stopping the
+#' audit. The finding identifies the layer that failed. For example, an
+#' unreachable source fails at fetch, an empty archive at decompression,
+#' and a text sitemap that cannot be decoded at classification.
 #'
 #' With `from = "root"`, `x` is a site root instead, and the audit starts with
 #' the discovery [sitemap_tree()] runs: robots.txt `Sitemap:` directives (or the

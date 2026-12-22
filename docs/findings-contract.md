@@ -369,21 +369,22 @@ finding.
 - `UNSUPPORTED_ROOT` — root element is neither `urlset` nor `sitemapindex`
 - `UNSUPPORTED_HTML_MASQUERADE` — document looks like HTML at the URL that
   was expected to serve a sitemap
-- `UNSUPPORTED_FORMAT` — the source was fetched or read but could not be
-  parsed as XML (not well-formed, empty or binary), so nothing in it could be
-  checked; the message and `evidence.excerpt` carry the parser's error. Single
-  and batched validation and `audit_sitemap()` all report it, never
-  `FETCH_FAILED`. An index child that fetched but failed to parse gets, on the
+- `UNSUPPORTED_FORMAT` — the source could not be parsed as XML or decoded as
+  text. The message and `evidence.excerpt` carry the parser's error. Audits
+  and batched validation report both failures. Scalar validation reports
+  the XML failure but raises `sitemapr_text_parse_error` for a text decoding
+  failure. An index child that fetched but failed to parse gets, on the
   child, the finding the same body gets when submitted alone, with the same
   message and excerpt, so a sitemap that failed as both is one finding: this
   code for a body that is not well-formed XML, empty, binary or a `.tar.gz`
   over the network; `UNSUPPORTED_HTML_MASQUERADE` for HTML, gzipped or not;
   `UNSUPPORTED_ROOT` for another root; `UNSUPPORTED_MALFORMED_GZIP` for a
   corrupt gzip; `FETCH_BODY_CEILING_EXCEEDED` for a gzip that inflates past
-  the decompression ceiling. A text child that fails to decode gets none, and
-  so does a body read as binary that parses to a supported root. A
-  `.tar.gz` member that fails XML parsing or text decoding gets one on that
-  member alone
+  the decompression ceiling. A text child that fails to decode gets
+  `UNSUPPORTED_FORMAT` on its listed URL, just as in an audit or batched
+  validation of that URL. A child read as binary that parses to a
+  supported root gets no parse finding. A `.tar.gz` member that fails XML
+  parsing or text decoding gets one on that member alone
   (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
   excerpt the parser's error), and the archive's other members are still read
   and validated. `error`, matching
@@ -406,9 +407,12 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
 - `UNSUPPORTED_MALFORMED_GZIP` — gzip stream is corrupt or truncated (`error`,
   `subject_type = source`)
 - `UNSUPPORTED_MALFORMED_ARCHIVE` — tar.gz extraction failed on a truncated /
-  garbage tar (`error`, `subject_type = archive-member`). A member whose name is
-  not valid UTF-8 gets one on that member alone (the name percent-encoded in
-  the ref and the excerpt); the other members are still read and validated.
+  garbage tar (`error`, `subject_type = archive-member`). Audits and batched
+  validation also report this code on the archive base when it contains no
+  regular files. Scalar validation raises `sitemapr_empty_archive` in that case.
+  A member whose name is not valid UTF-8 gets one on that member alone
+  (the name percent-encoded in the ref and the excerpt). The other members
+  are still read and validated.
 - `DECOMPRESS_TOO_MANY_FILES` — the archive exceeds the 100-file cap (ADR-003;
   `error`, `subject_type = source`)
 - `DECOMPRESS_NOT_SITEMAP` — an archive member is not a parseable sitemap and was
