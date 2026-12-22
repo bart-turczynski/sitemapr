@@ -988,6 +988,25 @@ test_that("skips and parse failures encode the same archive member alike", {
   }
 })
 
+test_that("XML member problems distinguish slashes from literal escapes", {
+  path <- vs_write_tar_gz(list(
+    list(name = "sub/a.xml", content = ""),
+    list(name = "sub/a.xml", content = "<urlset><oops"),
+    list(name = "sub%2Fa.xml", content = "<urlset><oops")
+  ))
+  slash <- paste0(path, "#archive-member:sub%2Fa.xml")
+  literal <- paste0(path, "#archive-member:sub%252Fa.xml")
+  problems <- attr(read_sitemap(path), "problems")
+  expect_identical(problems$subject_ref, c(slash, slash, literal))
+
+  out <- validate_sitemap(path)
+  expect_identical(out$subject_ref[out$code == "DECOMPRESS_NOT_SITEMAP"], slash)
+  expect_setequal(
+    out$subject_ref[out$code == "UNSUPPORTED_FORMAT"],
+    c(slash, literal)
+  )
+})
+
 test_that("a clean archive yields no decompression findings", {
   path <- vs_write_tar_gz(list(
     list(name = "a.xml", content = vs_urlset("https://a/1", "https://a/2")),

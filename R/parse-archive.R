@@ -407,6 +407,12 @@ archive_member_result <- function(entry, source_ref, limits) {
     return(list(problem = archive_unsafe_problem(member_ref, entry$name)))
   }
 
+  # Keep row provenance unchanged. Skips and parse failures share the
+  # percent-encoded path used by their findings.
+  name <- entry$name
+  Encoding(name) <- "UTF-8"
+  escaped <- ref_encode_payload(name)
+  problem_ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
   member <- tryCatch(
     archive_parse_member(entry$content, entry$name, member_ref, limits),
     sitemapr_xml_parse_error = function(cnd) {
@@ -416,35 +422,28 @@ archive_member_result <- function(entry, source_ref, limits) {
         archive_display_name(entry$name),
         detail
       )
-      archive_parse_error_result(member_ref, entry$name, detail, message)
+      archive_parse_error_result(problem_ref, name, detail, message)
     },
     sitemapr_text_parse_error = function(cnd) {
       # The parent rawToChar() error can quote the member's entire body.
       detail <- rlang::cnd_message(cnd, inherit = FALSE)
-      name <- entry$name
-      Encoding(name) <- "UTF-8"
-      escaped <- ref_encode_payload(name)
-      ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
       message <- sprintf(
         "Member %s could not be decoded as text: %s; skipped.",
         archive_display_name(name),
         detail
       )
-      archive_parse_error_result(ref, name, detail, message)
+      archive_parse_error_result(problem_ref, name, detail, message)
     }
   )
   if (!is.null(member$problem)) {
     return(member)
   }
   if (is.null(member$rows)) {
-    name <- entry$name
-    Encoding(name) <- "UTF-8"
-    escaped <- ref_encode_payload(name)
     return(list(
       problem = parse_problems(
         severity = "info",
         category = "classification",
-        subject_ref = sprintf("%s#archive-member:%s", source_ref, escaped),
+        subject_ref = problem_ref,
         message = sprintf(
           "Skipped %s: %s.",
           archive_display_name(entry$name),
