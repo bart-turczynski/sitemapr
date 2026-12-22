@@ -359,9 +359,9 @@ For a declared sitemap that fetched, its `UNSUPPORTED_HTML_MASQUERADE`,
 and its `FETCH_BODY_CEILING_EXCEEDED` row for a gzip that inflates past the
 decompression ceiling, name the robots.txt also when the row comes from an
 index that lists the sitemap, so a declared sitemap that a declared index
-lists is still one finding. A declared sitemap that fails to fetch and that a
-declared index lists is not yet attributed: its one row may not name the
-robots.txt.
+lists is still one finding. If the same fetch failure occurs during discovery
+and index expansion, the single finding names the robots.txt regardless of
+declaration order.
 A guessed path that 404s, or that serves HTML or another XML root, is never a
 finding.
 
