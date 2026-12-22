@@ -886,12 +886,6 @@ test_that("a foreign-only entry is stripped with the no-loc entries", {
 })
 
 test_that("a nested foreign-only entry is as the nested index's XSD says", {
-  nested <- sitemap_subject_ref(mh_nested)
-  cols <- c("code", "severity", "subject_ref", "message", "evidence")
-  rows_of <- function(f) {
-    hit <- f$code == "SCHEMA_INVALID" & startsWith(f$subject_ref, nested)
-    as.data.frame(f[hit, cols])
-  }
   for (foreign_loc in c(
     paste0(
       '<i:loc xmlns:i="http://www.google.com/schemas/sitemap-image/1.1">',
@@ -901,13 +895,16 @@ test_that("a nested foreign-only entry is as the nested index's XSD says", {
     paste0('<loc xmlns="">', mh_f, "</loc>")
   )) {
     tracker <- local_index_server(mh_nested_map(foreign_loc))
-    own <- rows_of(suppressWarnings(validate_sitemap(mh_nested)))
+    standalone <- suppressWarnings(validate_sitemap(mh_nested))
+    expect_nested_checks(standalone, "nested")
+    own <- nested_loc_rows(standalone)
     expect_identical(nrow(own), 1L)
     for (f in list(
       suppressWarnings(validate_sitemap(mh_root)),
       audit_findings(suppressWarnings(audit_sitemap(mh_root)))
     )) {
-      expect_identical(rows_of(f), own)
+      expect_nested_checks(f, "root")
+      expect_identical(nested_loc_rows(f), own)
       expect_false("FETCH_FAILED" %in% f$code)
     }
     expect_false(mh_f %in% tracker$urls)

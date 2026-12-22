@@ -1004,27 +1004,11 @@ nested_loc_findings <- function(entry, nested_open = NULL) {
   )
 }
 
-# SCHEMA_INVALID rows on the nested index, in the columns a finding is judged
-# by, and the nested index's own rows when it is submitted alone.
-nested_loc_cols <- c(
-  "code",
-  "severity",
-  "layer",
-  "subject_type",
-  "subject_ref",
-  "message",
-  "evidence"
-)
-nested_loc_rows <- function(f) {
-  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
-  hit <- f$code == "SCHEMA_INVALID" & startsWith(f$subject_ref, nested)
-  as.data.frame(f[hit, nested_loc_cols])
-}
 nested_loc_own <- function(entry, nested_open = NULL) {
   httr2::local_mocked_responses(nested_blank_server("", entry, nested_open))
-  nested_loc_rows(suppressWarnings(
-    validate_sitemap("https://ex.com/nested.xml")
-  ))
+  f <- suppressWarnings(validate_sitemap("https://ex.com/nested.xml"))
+  expect_nested_checks(f, "nested", dated = identical(entry, no_loc_child))
+  nested_loc_rows(f)
 }
 empty_entry_child <- "<sitemap></sitemap>"
 no_ns_index <- "<sitemapindex>"
@@ -1041,6 +1025,7 @@ test_that("a blank or missing loc in a nested index is as its own XSD says", {
     own <- nested_loc_own(case$entry)
     expect_identical(own$subject_ref, paste0(nested, case$field))
     for (f in nested_loc_findings(case$entry)) {
+      expect_nested_checks(f, "root")
       expect_identical(nested_loc_rows(f), own)
       expect_false("FETCH_FAILED" %in% f$code)
     }
@@ -1069,7 +1054,7 @@ nested_rows_via_root <- function(body) {
       suppressWarnings(validate_sitemap(url)),
       audit_findings(suppressWarnings(audit_sitemap(url)))
     ),
-    function(f) f[startsWith(f$subject_ref, nested), nested_loc_cols]
+    function(f) f[startsWith(f$subject_ref, nested), ]
   )
 }
 nested_index_body <- function(open, ...) {
@@ -1135,10 +1120,9 @@ test_that("a nested index whose own check stops at a namespace adds no row", {
   both <- suppressWarnings(validate_sitemaps(
     c("https://ex.com/index.xml", "https://ex.com/nested.xml")
   ))
-  nested <- sitemap_subject_ref("https://ex.com/nested.xml")
-  pick <- function(f) {
-    as.data.frame(f[startsWith(f$subject_ref, nested), nested_loc_cols])
-  }
+  expect_nested_checks(own, "nested")
+  expect_nested_checks(both, "both")
+  pick <- function(f) nested_loc_rows(f, schema_only = FALSE)
   expect_identical(pick(own)$code, "SCHEMA_UNKNOWN_NAMESPACE")
   expect_identical(pick(both), pick(own))
 })
@@ -1219,6 +1203,7 @@ test_that("a nested index submitted too has its loc finding once", {
     v <- suppressWarnings(validate_sitemaps(
       c("https://ex.com/index.xml", "https://ex.com/nested.xml")
     ))
+    expect_nested_checks(v, "both", dated = identical(case$entry, no_loc_child))
     expect_identical(nested_loc_rows(v), own)
   }
 })
