@@ -11,7 +11,7 @@
 # Reused internals (do NOT reimplement here):
 #   create_source_records()  R/input.R  root -> normalized origin (as = "site")
 #   parse_url_adapter()       R/url.R    canonical URL component parse
-#   build_loc_key()           R/url.R    full-URL identity key for dedup
+#   build_fetch_key()         R/url.R    preserve refusals during dedup
 #   discovery_catalog()       R/discovery-catalog.R  ordered guess catalog
 
 #' Default limits for discovery
@@ -80,14 +80,14 @@ discovery_candidates <- function(
 
   # Build the fetch URLs from the normalized origin + catalog paths. The origin
   # retains any explicit port; `rurl::clean_url` would drop a non-default port,
-  # so the identity key (`build_loc_key`, which keeps the port) drives dedup.
+  # so the fetch key, which keeps the port, drives dedup.
   candidate_url <- paste0(origin, catalog$path)
   cand <- tibble::tibble(
     candidate_url = candidate_url,
     catalog_path = catalog$path,
     kind = catalog$kind,
     source = catalog$source,
-    loc_key = build_loc_key(parse_url_adapter(candidate_url))
+    loc_key = build_fetch_key(parse_url_adapter(candidate_url))
   )
 
   # Dedup on the full-URL identity, keeping the first (catalog-order) hit, THEN
@@ -203,7 +203,8 @@ robots_candidates <- function(
   net_limits,
   policy,
   throttle_state = NULL,
-  robots_txt = NULL
+  robots_txt = NULL,
+  evidence = NULL
 ) {
   urls <- discover_robots_sitemaps(
     origin,
@@ -211,7 +212,8 @@ robots_candidates <- function(
     net_limits = net_limits,
     policy = policy,
     throttle_state = throttle_state,
-    robots_txt = robots_txt
+    robots_txt = robots_txt,
+    evidence = evidence
   )
   if (length(urls) == 0L) {
     return(NULL)
@@ -231,7 +233,7 @@ robots_candidates <- function(
     robots_url = robots_url,
     loc_key = vapply(
       urls,
-      function(u) build_loc_key(parse_url_adapter(u)),
+      function(u) build_fetch_key(parse_url_adapter(u)),
       character(1L),
       USE.NAMES = FALSE
     ),
@@ -283,7 +285,8 @@ assemble_candidates <- function(
   use_known_paths,
   use_robots,
   throttle_state = NULL,
-  robots_txt = NULL
+  robots_txt = NULL,
+  evidence = NULL
 ) {
   parts <- list()
 
@@ -295,7 +298,8 @@ assemble_candidates <- function(
       net_limits,
       policy,
       throttle_state,
-      robots_txt
+      robots_txt,
+      evidence
     )
   }
 
@@ -345,6 +349,7 @@ assemble_candidates <- function(
 #' @param root A single site-root URL (character). A bare host is accepted.
 #' @param catalog The guess catalog, as from `discovery_catalog()`.
 #' @inheritParams sitemap_tree
+#' @param evidence Optional environment for audit coverage evidence.
 #' @return A tibble with one row per evaluated candidate and columns
 #'   `candidate_url`, `catalog_path`, `kind`, `source`, `provenance`, `status`,
 #'   `reason`, `http_status`, `final_url` and `robots_url` (the robots.txt a
@@ -363,7 +368,8 @@ discover_candidates <- function(
   use_known_paths = TRUE,
   use_robots = TRUE,
   throttle_state = NULL,
-  robots_txt = NULL
+  robots_txt = NULL,
+  evidence = NULL
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
   policy <- request_policy_pin(policy, create_source_records(root, as = "site"))
@@ -383,7 +389,8 @@ discover_candidates <- function(
     use_known_paths = use_known_paths,
     use_robots = use_robots,
     throttle_state = throttle_state,
-    robots_txt = robots_txt
+    robots_txt = robots_txt,
+    evidence = evidence
   )
 
   outcomes <- lapply(seq_len(nrow(cand)), function(i) {

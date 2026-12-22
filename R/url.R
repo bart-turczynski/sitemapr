@@ -557,6 +557,18 @@ build_fetch_key <- function(parsed, site = FALSE) {
   key
 }
 
+# Keep the submitted fetch identity for refused references in reports.
+# Leave other URLs, including malformed inputs, as advertised.
+refused_source_ref <- function(url) {
+  if (grepl("@", url, fixed = TRUE)) {
+    parsed <- parse_url_adapter(url)
+    if (parsed$has_password && url_parse_usable(parsed$parse_status)) {
+      return(build_fetch_key(parsed))
+    }
+  }
+  url
+}
+
 #' Assemble sitemapr's canonical sitemap URL (identity key)
 #'
 #' Builds the canonical sitemap URL string from the parsed component set. This

@@ -108,7 +108,7 @@ audit_capture_coverage <- function(x) {
   if (!is.list(proof)) {
     return("unknown")
   }
-  if (identical(proof$discovery, "at-limit")) {
+  if (isTRUE(proof$discovery %in% c("at-limit", "partial"))) {
     return("incomplete")
   }
   if (

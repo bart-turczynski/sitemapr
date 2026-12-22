@@ -249,6 +249,9 @@ test_that("a path-traversal member is rejected with a warning problem", {
   expect_identical(res$rows$loc, "https://a/1") # evil URL never parsed
   expect_identical(res$problems$severity, "warning")
   expect_match(res$problems$message, "traversal")
+  checks <- attr(audit_findings(audit_sitemap(path)), "source_checks")
+  unsafe <- paste0(path, "#archive-member:..%2Fevil.xml")
+  expect_identical(checks$state[checks$source == unsafe], rep("blocked", 5L))
 })
 
 test_that("absolute and drive-letter member names are unsafe", {

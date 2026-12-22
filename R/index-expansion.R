@@ -18,7 +18,7 @@
 # Reused internals (do NOT reimplement here):
 #   fetch_source()          R/fetch.R          child fetch + metadata record
 #   parse_dispatch()        R/read-sitemap.R   body bytes -> list(kind, rows...)
-#   build_loc_key()         R/url.R            full-URL identity key
+#   build_fetch_key()       R/url.R            full-URL fetch identity
 #   parse_url_adapter()     R/url.R            canonical URL component parse
 #   parse_problems()        R/problems.R       problems companion constructor
 
@@ -101,7 +101,7 @@ index_loc_key <- function(url, hostless = NA_character_) {
   if (is.na(parsed$host) || !nzchar(parsed$host)) {
     return(hostless)
   }
-  build_loc_key(parsed)
+  build_fetch_key(parsed)
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
@@ -432,13 +432,14 @@ index_unfetchable_child <- function(
 # "strict"): reported as refused, with discovery's reason "blocked", never as
 # an unfetchable or invalid sitemap (ADR-013 §3).
 index_blocked_child <- function(acc, cnd, child_url, child_depth, parent_url) {
+  target <- refused_source_ref(child_url)
   add_index_problem(
     acc,
     "fetch",
-    child_url,
+    target,
     sprintf(
       "Child sitemap %s was refused by the fetch policy (%s); skipped.",
-      child_url,
+      target,
       cnd$reason
     )
   )

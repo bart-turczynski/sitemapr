@@ -235,6 +235,13 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   }
 
   res <- result$ok
+  for (name in res$unsafe_names) {
+    record_blocked_checks(
+      src$layer_sink,
+      paste0(src$base, "#archive-member:", name),
+      "Unsafe archive member path"
+    )
+  }
   parts <- list(
     decompression_findings_from_problems(res$problems),
     archive_member_format_findings(res$not_well_formed, src$base),
@@ -567,16 +574,6 @@ index_child_fetch_finding <- function(
   severity = "fatal",
   layer = "fetch"
 ) {
-  # Use the same safe source reference as a direct submission so the two
-  # refusals deduplicate. The tree and raw child record keep the listed URL.
-  if (code == "FETCH_SSRF_BLOCKED" && grepl("@", child_url, fixed = TRUE)) {
-    parsed <- parse_url_adapter(child_url)
-    if (parsed$has_password && url_parse_usable(parsed$parse_status)) {
-      target <- build_fetch_key(parsed)
-      message <- sub(child_url, target, message, fixed = TRUE)
-      child_url <- target
-    }
-  }
   tibble::tibble(
     code = code,
     severity = severity,

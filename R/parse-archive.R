@@ -279,9 +279,9 @@ archive_parse_member <- function(
 #' @return A list with `rows` (combined tidy row tibble; empty when no member
 #'   contributed rows), `problems` (the `parse_problems()` table of
 #'   skipped/rejected members), `not_well_formed` (the
-#'   `archive_not_well_formed()` table of XML and text parse failures)
-#'   and `undecodable_names` (the escaped names of members whose name is
-#'   not valid UTF-8).
+#'   `archive_not_well_formed()` table of XML and text parse failures),
+#'   `undecodable_names` and `unsafe_names` (escaped names rejected for
+#'   invalid UTF-8 or unsafe paths, respectively).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -418,7 +418,10 @@ archive_member_result <- function(entry, source_ref, limits) {
   }
   member_ref <- sprintf("%s#archive-member:%s", source_ref, entry$name)
   if (tar_is_unsafe_name(entry$name)) {
-    return(list(problem = archive_unsafe_problem(member_ref, entry$name)))
+    return(list(
+      problem = archive_unsafe_problem(member_ref, entry$name),
+      unsafe_name = archive_escape_name(entry$name)
+    ))
   }
 
   # Keep row provenance unchanged. Skips and parse failures share the
@@ -504,6 +507,7 @@ parse_sitemap_archive <- function(
   problem_parts <- list()
   nwf_parts <- list(archive_not_well_formed())
   undecodable <- character(0)
+  unsafe <- character(0)
   file_count <- 0L
 
   for (e in entries) {
@@ -519,6 +523,7 @@ parse_sitemap_archive <- function(
       problem_parts[[length(problem_parts) + 1L]] <- result$problem
       nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
       undecodable <- c(undecodable, result$undecodable_name)
+      unsafe <- c(unsafe, result$unsafe_name)
     } else {
       rows_parts[[length(rows_parts) + 1L]] <- result$rows
     }
@@ -535,6 +540,7 @@ parse_sitemap_archive <- function(
     rows = archive_rows(rows_parts),
     problems = combine_problems(problem_parts),
     not_well_formed = do.call(rbind, nwf_parts),
-    undecodable_names = undecodable
+    undecodable_names = undecodable,
+    unsafe_names = unsafe
   )
 }

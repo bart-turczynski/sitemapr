@@ -145,6 +145,9 @@ record_index_checks <- function(sink, ex, issues, base) {
   for (i in which(missing)) {
     url <- tree$sitemap_url[i]
     if (!accepted[i]) {
+      if (identical(tree$reason[i], "blocked")) {
+        url <- refused_source_ref(url)
+      }
       record_blocked_checks(sink, url, tree$reason[i])
       next
     }
