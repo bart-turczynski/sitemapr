@@ -27,15 +27,17 @@
 #' would say `ok` or a host warning. Test it with `url_parse_usable()`.
 #'
 #' @param urls Character vector of URL strings.
+#' @param compare_passwords For XML loc validation only, assign private
+#'   password groups within this batch. Fast rows have no password.
 #' @return A data.frame with one row per input URL, including at least
 #'   `original_url`, `scheme`, `host`, `port`, `path`, `query`, `fragment`,
 #'   `user`, `is_ip_host`, and `parse_status` (rurl's, or `"ok-fast"`).
 #' @keywords internal
 #' @noRd
-parse_url_adapter <- function(urls) {
+parse_url_adapter <- function(urls, compare_passwords = FALSE) {
   n <- length(urls)
   if (n == 0L) {
-    return(rurl_parse(urls))
+    return(rurl_parse(urls, compare_passwords))
   }
 
   fast <- !url_needs_rurl(urls)
@@ -48,15 +50,18 @@ parse_url_adapter <- function(urls) {
   }
 
   if (!any(fast)) {
-    return(rurl_parse(urls))
-  }
-  if (all(fast)) {
-    return(url_fast_rows(urls, fc_kept))
+    return(rurl_parse(urls, compare_passwords))
   }
 
   # Build both halves on the identical canonical schema, then restore order.
   fast_df <- url_fast_rows(urls[fast], fc_kept)
-  slow_df <- rurl_parse(urls[!fast])
+  if (compare_passwords) {
+    fast_df$password_group <- 0L
+  }
+  if (all(fast)) {
+    return(fast_df)
+  }
+  slow_df <- rurl_parse(urls[!fast], compare_passwords)
   combined <- rbind(fast_df, slow_df)
   combined[order(c(which(fast), which(!fast))), , drop = FALSE]
 }
@@ -66,7 +71,7 @@ parse_url_adapter <- function(urls) {
 # they are combined, so sitemapr depends on the columns it uses, not on rurl's
 # full schema width: rurl may add columns (as 2.1.0 did: password, domain, tld,
 # domain_ascii/unicode, tld_ascii/unicode, clean_url) without breaking the
-# fast/slow rbind. rurl must supply every name listed here.
+# fast/slow rbind. Outside original_url keep only the presence of a password.
 url_adapter_cols <- c(
   "original_url",
   "scheme",
@@ -76,13 +81,14 @@ url_adapter_cols <- c(
   "query",
   "fragment",
   "user",
+  "has_password",
   "is_ip_host",
   "parse_status"
 )
 
 # The pinned rurl call (canonicalization options sitemapr relies on), projected
 # onto sitemapr's canonical column set.
-rurl_parse <- function(urls) {
+rurl_parse <- function(urls, compare_passwords = FALSE) {
   parsed <- rurl::safe_parse_urls(
     urls,
     url_standard = "whatwg",
@@ -91,7 +97,13 @@ rurl_parse <- function(urls) {
     case_handling = "lower_host",
     path_encoding = "encode"
   )
-  parsed <- parsed[, url_adapter_cols, drop = FALSE]
+  parsed$has_password <- !is.na(parsed$password) & nzchar(parsed$password)
+  cols <- url_adapter_cols
+  if (compare_passwords) {
+    parsed$password_group <- url_password_group(parsed$password, urls)
+    cols <- c(cols, "password_group")
+  }
+  parsed <- parsed[, cols, drop = FALSE]
   parsed$path <- url_normalize_triplets(parsed$path)
   parsed$query <- url_query_keep_malformed(parsed$query, parsed$original_url)
   parsed$query <- url_normalize_triplets(parsed$query, decode = FALSE)
@@ -170,10 +182,26 @@ url_query_keep_malformed <- function(query, original) {
 # to the authority's last @ and then the first password separator. Earlier
 # @ signs belong to the userinfo, and encoded delimiters stay encoded.
 url_user_key <- function(user, original) {
-  if (all(is.na(user))) {
-    return(user)
+  url_userinfo_component(user, original, password = FALSE)
+}
+
+# Reduce the parsed passwords to row numbers before leaving the parser.
+# Zero unifies absent and empty passwords, including on the fast path.
+url_password_group <- function(password, original) {
+  group <- integer(length(original))
+  i <- which(!is.na(password) & nzchar(password))
+  if (length(i)) {
+    value <- url_userinfo_component(password[i], original[i], password = TRUE)
+    group[i] <- match(value, value)
   }
-  todo <- which(!is.na(original) & grepl("%", user, fixed = TRUE))
+  group
+}
+
+url_userinfo_component <- function(value, original, password) {
+  if (all(is.na(value))) {
+    return(value)
+  }
+  todo <- which(!is.na(original) & grepl("%", value, fixed = TRUE))
   for (i in todo) {
     src <- gsub("[\t\n\r]", "", original[i], useBytes = TRUE)
     src <- sub(
@@ -183,10 +211,14 @@ url_user_key <- function(user, original) {
       perl = TRUE,
       useBytes = TRUE
     )
-    src <- sub(":.*$", "", src, useBytes = TRUE)
-    user[i] <- url_restore_malformed_case(user[i], src)
+    src <- if (password) {
+      sub("^[^:]*:", "", src, useBytes = TRUE)
+    } else {
+      sub(":.*$", "", src, useBytes = TRUE)
+    }
+    value[i] <- url_restore_malformed_case(value[i], src)
   }
-  url_normalize_triplets(user, decode = FALSE)
+  url_normalize_triplets(value, decode = FALSE)
 }
 
 # Byte positions of each `%` that starts no valid percent-triplet.
@@ -478,6 +510,7 @@ url_fast_rows <- function(urls, fc) {
     query = fc$query,
     fragment = fc$fragment,
     user = NA_character_,
+    has_password = FALSE,
     is_ip_host = FALSE,
     parse_status = "ok-fast",
     stringsAsFactors = FALSE
@@ -500,11 +533,48 @@ url_parse_usable <- function(status) {
         c("warning-no-tld", "warning-invalid-tld", "warning-public-suffix"))
 }
 
-#' Assemble sitemapr's canonical sitemap URL (fetch target and identity key)
+# Preserve userinfo for ssrfr when the canonical key would lose it. The
+# fixed user with an empty password keeps these targets distinct from clean
+# URLs and from a real username (a literal colon is a separator). Never put
+# a submitted password in a key. Site discovery drops the whole authority's
+# userinfo when building its origin, so it needs the marker for either part.
+build_fetch_key <- function(parsed, site = FALSE) {
+  has_user <- !is.na(parsed$user) & nzchar(parsed$user)
+  if (site) {
+    key <- build_origin(parsed$scheme, parsed$host, parsed$port)
+    mark <- has_user | parsed$has_password
+  } else {
+    key <- build_loc_key(parsed)
+    mark <- parsed$has_password
+    # An encoded username can decode to empty. Keep the usual username key
+    # only if ssrfr still refuses it without the password. L0 never does DNS.
+    for (i in which(has_user & mark)) {
+      check <- ssrfr::ssrf_inspect_url(key[[i]], layer = "L0")
+      mark[i] <- !identical(check$code, "userinfo")
+    }
+  }
+  key[mark] <- sub("://([^/?#]*@)?", "://redacted:@", key[mark])
+  key
+}
+
+# Keep the submitted fetch identity for refused references in reports.
+# Leave other URLs, including malformed inputs, as advertised.
+refused_source_ref <- function(url) {
+  if (grepl("@", url, fixed = TRUE)) {
+    parsed <- parse_url_adapter(url)
+    userinfo <- parsed$has_password ||
+      !is.na(parsed$user) && nzchar(parsed$user)
+    if (userinfo && url_parse_usable(parsed$parse_status)) {
+      return(build_fetch_key(parsed))
+    }
+  }
+  url
+}
+
+#' Assemble sitemapr's canonical sitemap URL (identity key)
 #'
 #' Builds the canonical sitemap URL string from the parsed component set. This
-#' single form serves BOTH the fetch target and the dedup/scoping identity key,
-#' because for a sitemap source the canonical thing to fetch *is* its identity.
+#' also supplies the fetch target, subject to the guard in `build_fetch_key()`.
 #'
 #' Unlike `rurl::clean_url` — which is a display helper that drops port, query,
 #' and fragment, and so would produce the wrong fetch URL for a dynamic sitemap

@@ -117,7 +117,9 @@ audit_declared_fetch_finding <- function(
   declared,
   cnd = NULL
 ) {
-  why <- if (!is.na(http_status)) {
+  why <- if (identical(reason, "blocked") && !is.null(cnd$reason)) {
+    sprintf("blocked (%s)", cnd$reason)
+  } else if (!is.na(http_status)) {
     sprintf("HTTP %d", http_status)
   } else if (!is.null(cnd)) {
     sprintf("%s (%s)", reason, conditionMessage(cnd))
@@ -218,7 +220,8 @@ audit_sitemap_root <- function(
   strm,
   use_robots,
   use_known_paths,
-  robots_txt
+  robots_txt,
+  evidence = NULL
 ) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
     rlang::abort(
@@ -231,17 +234,41 @@ audit_sitemap_root <- function(
   policy <- request_policy_pin(policy, site)
   site_host <- audit_url_host(origin)
 
+  discovery_bound <- discovery_limits()
   disc <- discover_candidates(
     x,
+    limits = discovery_bound,
     user_agent = user_agent,
     net_limits = limits,
     policy = policy,
     use_known_paths = use_known_paths,
     use_robots = use_robots,
-    robots_txt = robots_txt
+    robots_txt = robots_txt,
+    evidence = evidence
   )
+  if (!is.null(evidence) && !identical(evidence$discovery, "partial")) {
+    # At the candidate ceiling we cannot rule out a dropped declaration
+    # or guess. A failed robots read can also look like no declarations.
+    evidence$discovery <- if (nrow(disc) >= discovery_bound$max_candidates) {
+      "at-limit"
+    } else if (
+      isTRUE(use_robots) &&
+        is.null(robots_txt) &&
+        !"robots" %in% disc$provenance
+    ) {
+      "unknown"
+    } else {
+      "complete"
+    }
+  }
   records <- attr(disc, "records")
   conditions <- attr(disc, "conditions")
+  # Keep the advertised URLs in the tree. Use the same safe references
+  # as index expansion for findings, attribution and source evidence.
+  refs <- disc$candidate_url
+  for (i in which(disc$reason == "blocked")) {
+    refs[i] <- refused_source_ref(refs[i])
+  }
 
   outs <- list()
   own <- list()
@@ -251,7 +278,7 @@ audit_sitemap_root <- function(
   gzip <- rep(NA, n)
 
   for (i in seq_len(n)) {
-    url <- disc$candidate_url[[i]]
+    url <- refs[[i]]
     rec <- records[[i]]
     status <- disc$status[[i]]
     declared <- identical(disc$provenance[[i]], "robots")
@@ -263,7 +290,7 @@ audit_sitemap_root <- function(
     if (!declared && (!accepted || !audit_guess_qualifies(rec))) {
       next
     }
-    src <- create_source_records(url, as = "sitemap")[1L, , drop = FALSE]
+    src <- create_source_records(disc$candidate_url[[i]], as = "sitemap")
     final_url <- disc$final_url[[i]]
     if (declared) {
       robots_url <- disc$robots_url[[i]]
@@ -306,7 +333,8 @@ audit_sitemap_root <- function(
       index_limits = index_limits,
       policy = policy,
       strm = strm,
-      rec = rec
+      rec = rec,
+      evidence = evidence
     ))
     out$tree <- audit_reparent_tree(out$tree, final_url, url)
     outs[[length(outs) + 1L]] <- out
@@ -333,9 +361,22 @@ audit_sitemap_root <- function(
   combined <- audit_combine_outputs(outs)
   own <- Filter(Negate(is.null), own)
   if (length(own) > 0L) {
+    discovery <- assemble_findings(own, mode)
+    rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
+    attr(discovery, "source_checks") <- do.call(
+      rbind,
+      lapply(rejected, function(i) {
+        source_check_rows(
+          refs[i],
+          "blocked",
+          disc$reason[i],
+          FALSE
+        )
+      })
+    )
     combined$findings <- combine_findings_contracts(list(
       combined$findings,
-      assemble_findings(own, mode)
+      discovery
     ))
   }
   # The discovery checks ran only if robots.txt was read: supplied, or fetched

@@ -611,12 +611,9 @@ Yandex file-analysis tool) enters as `application_choice` (executable) or
   inheritance), *including a baseline call*. All pre-ADR-009 codes are
   `baseline`; for the sibling validator this is a semantic no-op.
 - `overlay` — a code that applies under **every engine overlay but never on a
-  baseline call**. The rule is an engine interpretation rather than an RFC
-  baseline requirement, so all engines carry it (possibly with different
-  strictness) and `sitemaps.org` carries none of it. One code today:
-  `INDEX_CHILD_OUT_OF_SCOPE` (sitemap-spec §12.2b; google additionally requires
-  the child in the same-or-lower directory, bing and yandex require same
-  authority only).
+  baseline call**. The sole example is `INDEX_CHILD_OUT_OF_SCOPE`. All three
+  overlays check the protocol's same-site requirement (sitemap-spec §12.2b).
+  Google also checks that the child is in the same or a lower directory.
 - an engine name (`google` / `bing` / `yandex`) — a **genuinely engine-specific**
   code (ADR-009 §6). Only mint one where semantics differ from an existing code;
   otherwise reuse the existing code and let the runtime `ruleset`/`provenance`
@@ -674,6 +671,40 @@ exactly as they were before the stamp existed, and an absent stamp reads as "no
 overlay proven" — correct for a baseline run, an older result, and a hand-built
 tibble alike.
 
+#### Source evidence for page scope and lastmod
+
+The optional `source_checks` attribute on findings records the document
+reference (`source`), registry `code`, `state`, `reason` and `complete` flag
+for page scope and the four lastmod checks. It adds no finding columns.
+The validation and audit paths retain evidence from clean sources even
+when their findings tables have zero rows. The report uses these states.
+
+* `passed` and `fired` describe an eligible check and its outcome before the
+  report cap. An issue may be informational.
+* `not-applicable` means the input or mode excludes the check. For example,
+  an index lists child files, so its dates are checked but page scope does
+  not apply. Lastmod heuristics need at least two valid page dates.
+* `missing-context` means the check needed a sitemap origin or a fetch time.
+* `blocked` records a source failure or a gap in index traversal.
+
+The last two states are incomplete. A run-wide pass needs a checked pass
+and complete coverage across sources. A fired code takes precedence.
+Without the attribute, a layer stamp alone cannot establish these passes.
+Other checks retain their layer and ruleset gates.
+
+Rejected children and unread archive members retain their own references.
+Traversal caps use a separate budget reference. Nested indexes have no
+page checks and their own dates are unobserved. When several children
+redirect to one final URL, the report combines entry outcomes at that URL
+and marks the two corpus checks incomplete. Collected and streamed audits
+group those visits differently in the raw findings.
+
+The report pairs a retained invalid date with a schema failure on the same
+document's lastmod field. The protocol finding supplies the entry reference
+and bounded excerpt. Both findings remain in the original table. An
+unpaired protocol finding can come from a feed, so it does not trigger
+the sitemap-specific date correction.
+
 ### Migration note
 
 Backwards compatibility is preserved **by construction** (ADR-009 §5):
@@ -686,10 +717,8 @@ Backwards compatibility is preserved **by construction** (ADR-009 §5):
   no implicit fall-through to `google` or any overlay. Any change of the *default*
   ruleset rides an explicit, documented **major-version** migration.
 - **Additive registry.** The `ruleset` column defaults to `baseline` for every
-  existing code (a no-op for current consumers); engine-specific codes are the
-  only non-`baseline` rows, and they are emitted only under the overlay that
-  owns them. Adding the column and these rows is a documented addition, not a
-  breaking change.
+  existing code (a no-op for current consumers). Non-`baseline` rows apply
+  either to all engine overlays (`overlay`) or to one named engine.
 - **Cross-repo cadence.** sitemapr's registry stays canonical; the sibling
   `sitemap-validator` adopts the additive `ruleset` column and any engine codes on
   its own version cadence. A shared-artifact shape change (the new CSV column) is

@@ -36,7 +36,8 @@ audit_resolve_source <- function(
   index_limits,
   policy,
   strm = NULL,
-  rec = NULL
+  rec = NULL,
+  evidence = NULL
 ) {
   policy <- request_policy_pin(policy, source)
   is_local <- isTRUE(source$is_local_file[[1L]])
@@ -88,7 +89,8 @@ audit_resolve_source <- function(
     limits = limits,
     index_limits = index_limits,
     policy = policy,
-    strm = strm
+    strm = strm,
+    evidence = evidence
   )
 }
 
@@ -200,7 +202,8 @@ audit_artifact_document <- function(
   limits,
   index_limits,
   policy,
-  strm = NULL
+  strm = NULL,
+  evidence = NULL
 ) {
   art <- list(
     kind = "document",
@@ -230,6 +233,7 @@ audit_artifact_document <- function(
     sitemap_xml_document(doc_bytes, final_url),
     sitemapr_xml_parse_error = function(cnd) NULL
   )
+  audit_record_locations(evidence, art$xml, base)
 
   # A URL sitemapindex is expanded ONCE; both projections read `ex`. A local
   # index has no origin to fetch children from (read does not expand it and
@@ -251,7 +255,8 @@ audit_artifact_document <- function(
       limits = index_limits,
       net_limits = limits,
       policy = policy,
-      sink = sink
+      sink = sink,
+      evidence = evidence
     )
   }
   art
@@ -276,13 +281,17 @@ audit_stream_context <- function(on_urls) {
 audit_index_sink <- function(strm) {
   sst <- new.env(parent = emptyenv())
   sst$parts <- list()
+  sst$layer_sink <- layer_sink_new()
   sst$sink <- function(rows, source) {
     if (!is.null(strm$on_urls)) {
       stream_emit_leaf(strm$on_urls, rows, source)
     }
     strm$n_rows <- strm$n_rows + nrow(rows)
     base <- sitemap_subject_ref(stream_leaf_ref(source))
-    sst$parts <- c(sst$parts, index_protocol_parts(rows, source, base))
+    sst$parts <- c(
+      sst$parts,
+      index_protocol_parts(rows, source, base, layer_sink = sst$layer_sink)
+    )
   }
   sst
 }
@@ -434,7 +443,8 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base
     )
   }
-  layer_sink_stamp(assemble_findings(parts, mode), layer_sink)
+  out <- layer_sink_stamp(assemble_findings(parts, mode), layer_sink)
+  stamp_source_checks(out, artifact, mode)
 }
 
 audit_findings_document <- function(artifact) {
@@ -471,6 +481,7 @@ audit_validate_feed_parts <- function(artifact) {
   list(validate_protocol(
     parsed$rows,
     sitemap_url = artifact$final_url,
+    layer_sink = artifact$layer_sink,
     subject_ref = artifact$base,
     byte_size = artifact$byte_size,
     fetched_at = artifact$fetched_at,
@@ -500,7 +511,7 @@ audit_validate_xml_parts <- function(artifact) {
   parts <- c(
     parts,
     list(
-      validate_index_lastmod(children, artifact$base),
+      checked_index_lastmod(children, artifact),
       validate_index_locs(children, artifact$base)
     )
   )
@@ -509,11 +520,12 @@ audit_validate_xml_parts <- function(artifact) {
   }
 
   ex <- artifact$ex
-  parts[[length(parts) + 1L]] <- index_findings_from_problems(
+  issues <- index_findings_from_problems(
     ex$problems,
     artifact$base,
     ex$child_codes
   )
+  parts[[length(parts) + 1L]] <- issues
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {
     parts[[length(parts) + 1L]] <- validate_classification(
@@ -526,9 +538,22 @@ audit_validate_xml_parts <- function(artifact) {
   # the same assembled findings.
   if (!is.null(artifact$stream)) {
     parts <- c(parts, artifact$stream$parts)
+    artifact$layer_sink$checks <- c(
+      artifact$layer_sink$checks,
+      artifact$stream$layer_sink$checks
+    )
   } else if (nrow(ex$rows) > 0L) {
-    parts <- c(parts, index_protocol_parts(ex$rows, ex$sources, artifact$base))
+    parts <- c(
+      parts,
+      index_protocol_parts(
+        ex$rows,
+        ex$sources,
+        artifact$base,
+        layer_sink = artifact$layer_sink
+      )
+    )
   }
+  record_index_checks(artifact$layer_sink, ex, issues, artifact$base)
   parts
 }
 
@@ -550,7 +575,8 @@ audit_one_source <- function(
   index_limits,
   policy,
   strm = NULL,
-  rec = NULL
+  rec = NULL,
+  evidence = NULL
 ) {
   # A streaming-callback failure is a caller error, not a source failure: let it
   # abort cleanly (with its source context) rather than being demoted to a
@@ -563,7 +589,8 @@ audit_one_source <- function(
       index_limits = index_limits,
       policy = policy,
       strm = strm,
-      rec = rec
+      rec = rec,
+      evidence = evidence
     ),
     error = function(cnd) {
       if (inherits(cnd, "sitemapr_stream_callback_error")) {
@@ -579,10 +606,7 @@ audit_one_source <- function(
       sources = NULL,
       problems = read_source_failure_problem(source, artifact$cnd),
       tree = empty_sitemap_tree(),
-      findings = assemble_findings(
-        list(validate_failure_finding(source, artifact$cnd)),
-        mode
-      )
+      findings = failed_source_findings(source, artifact$cnd, mode)
     ))
   }
 
@@ -598,7 +622,7 @@ audit_one_source <- function(
   findings <- tryCatch(
     audit_findings_projection(artifact, mode),
     error = function(cnd) {
-      assemble_findings(list(validate_failure_finding(source, cnd)), mode)
+      failed_source_findings(source, cnd, mode)
     }
   )
 
@@ -687,6 +711,9 @@ audit_combine_trees <- function(parts) {
 #'   discovery sources, as in [sitemap_tree()]. `robots_txt` supplies the
 #'   robots.txt text instead of fetching it, so the findings name
 #'   `"supplied robots_txt"` as the declaring source.
+#' @param coverage Set to `TRUE` on both captures to retain XML location and
+#'   discovery evidence for [compare_sitemap_audits()]. Defaults to `FALSE`.
+#'   The optional `url_coverage` attribute adds no requests or component rows.
 #' @inheritParams read_sitemap
 #' @return A [sitemap_audit()] object: a classed list with the components
 #'   `urls`, `findings`, `sources`, `problems`, and `tree`. Access them with
@@ -750,8 +777,13 @@ audit_sitemap <- function(
   from = c("sitemap", "root"),
   use_robots = TRUE,
   use_known_paths = TRUE,
-  robots_txt = NULL
+  robots_txt = NULL,
+  coverage = FALSE
 ) {
+  audit_check_coverage_flag(coverage)
+  evidence <- if (coverage) {
+    list2env(list(documents = list()), parent = emptyenv())
+  }
   check_user_agent_arg(user_agent, "user_agent")
   mode <- match.arg(mode)
   from <- match.arg(from)
@@ -788,7 +820,8 @@ audit_sitemap <- function(
       strm = strm,
       use_robots = use_robots,
       use_known_paths = use_known_paths,
-      robots_txt = robots_txt
+      robots_txt = robots_txt,
+      evidence = evidence
     )
   } else if (length(x) == 1L) {
     sources <- sitemap_public_source_records(x)
@@ -799,7 +832,8 @@ audit_sitemap <- function(
       limits = limits,
       index_limits = index_limits,
       policy = policy,
-      strm = strm
+      strm = strm,
+      evidence = evidence
     )
     list(
       rows = out$rows,
@@ -816,7 +850,8 @@ audit_sitemap <- function(
       limits = limits,
       index_limits = index_limits,
       policy = policy,
-      strm = strm
+      strm = strm,
+      evidence = evidence
     )
   }
 
@@ -827,13 +862,20 @@ audit_sitemap <- function(
     attr(urls, "streamed_row_count") <- strm$n_rows
   }
 
-  sitemap_audit(
+  audit <- sitemap_audit(
     urls = urls,
     findings = combined$findings,
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree
   )
+  if (coverage) {
+    attr(audit, "url_coverage") <- list(
+      discovery = evidence$discovery,
+      documents = do.call(rbind, evidence$documents)
+    )
+  }
+  audit
 }
 
 # Resolve every source once and combine the per-source projections the same way
@@ -845,7 +887,8 @@ audit_sitemap_batch <- function(
   limits,
   index_limits,
   policy,
-  strm = NULL
+  strm = NULL,
+  evidence = NULL
 ) {
   outs <- lapply(seq_len(nrow(sources)), function(i) {
     suppressWarnings(audit_one_source(
@@ -855,7 +898,8 @@ audit_sitemap_batch <- function(
       limits = limits,
       index_limits = index_limits,
       policy = policy,
-      strm = strm
+      strm = strm,
+      evidence = evidence
     ))
   })
   audit_combine_outputs(outs)

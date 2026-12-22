@@ -40,6 +40,7 @@
 layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
+  sink$checks <- list()
   sink
 }
 

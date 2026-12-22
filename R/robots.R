@@ -13,7 +13,7 @@
 # Reused internals (do NOT reimplement here):
 #   fetch_source()       R/fetch.R   bounded, SSRF-safe fetch
 #   parse_url_adapter()  R/url.R     canonical URL component parse
-#   build_loc_key()      R/url.R     full-URL identity key for dedup
+#   build_fetch_key()    R/url.R     full-URL fetch identity for dedup
 
 # Build the robots.txt URL for a normalized origin (`scheme://host[:port]`).
 robots_txt_url <- function(origin) {
@@ -70,7 +70,7 @@ parse_robots_sitemaps <- function(text) {
   }
   keys <- vapply(
     good,
-    function(u) build_loc_key(parse_url_adapter(u)),
+    function(u) build_fetch_key(parse_url_adapter(u)),
     character(1L),
     USE.NAMES = FALSE
   )
@@ -133,7 +133,8 @@ discover_robots_sitemaps <- function(
   net_limits = fetch_limits(),
   policy = request_policy(),
   throttle_state = NULL,
-  robots_txt = NULL
+  robots_txt = NULL,
+  evidence = NULL
 ) {
   # Supplied text stands in for the fetched file: no request is made, and the
   # declared URLs then go through the same candidate fetch as discovery's.
@@ -159,6 +160,9 @@ discover_robots_sitemaps <- function(
     return(character(0))
   }
   robots_url <- as.character(rec$final_url)
+  if (!is.null(evidence) && isTRUE(rec$status == 206L)) {
+    evidence$discovery <- "partial"
+  }
   body <- attr(rec, "body")
   if (is.null(body) || length(body) == 0L) {
     return(character(0))

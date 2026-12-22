@@ -6,7 +6,7 @@
 \alias{summary.sitemap_audit_diff}
 \title{Compare two sitemap audits}
 \usage{
-compare_sitemap_audits(old, new)
+compare_sitemap_audits(old, new, coverage = FALSE)
 
 \method{print}{sitemap_audit_diff}(x, ...)
 
@@ -14,6 +14,10 @@ compare_sitemap_audits(old, new)
 }
 \arguments{
 \item{old, new}{\code{sitemap_audit} objects (the baseline and the new capture).}
+
+\item{coverage}{Set to \code{TRUE} to interpret missing URLs using both audits'
+source evidence. For confirmation, save both \code{\link[=audit_sitemap]{audit_sitemap()}} captures
+with \code{coverage = TRUE}. Defaults to \code{FALSE}. No documents are fetched.}
 
 \item{x, object, ...}{A \code{sitemap_audit_diff} object and ignored extra
 arguments, for the \code{print()}/\code{summary()} methods.}
@@ -24,7 +28,24 @@ holds, for each of \code{urls}, \code{findings}, \code{sources}, \code{problems}
 list of \code{added}, \code{removed}, and \code{changed} tibbles (each carrying the
 component's columns, deterministically ordered by key). Use
 \code{\link[=audit_unchanged]{audit_unchanged()}} to test whether anything changed, and \code{summary()} for a
-per-component count table.
+per-component count table. Both use only the component differences.
+
+With \code{coverage = TRUE}, two extra tibbles accompany the components.
+\code{coverage} has one row with the \code{old} and \code{new} capture states and their
+\code{comparison}. Only complete captures with matching requests, redirects
+and tree lineage are comparable. A changed lineage is ambiguous.
+Failed, truncated, streamed, incomplete, ambiguous or unknown captures
+leave absence unobserved. Confirmation requires collected XML URL sets
+with matching per-source tree counts and source checks. Older audits and
+directly submitted leaves without tree counts lack this evidence.
+
+\code{missing_urls} lists each exact \code{source_sitemap} and \code{loc} pair whose
+\code{new_count} is below its \code{old_count}, ordered by source and location.
+The \code{status} is \code{unobserved} unless the captures are comparable.
+Then \code{confirmed_absent} means the URL is missing throughout the new
+capture, \code{absent_from_source} means another source still lists it, and
+\code{fewer_occurrences} means this source still lists it. None implies
+deletion of the page from the site.
 }
 \description{
 Deterministically diffs two \code{\link[=sitemap_audit]{sitemap_audit()}} objects component-by-component
@@ -34,8 +55,9 @@ changes): comparing an audit to an identically-recomputed copy of itself
 always yields an empty diff.
 }
 \details{
-Rows are matched by a stable identity key, never by position, so shuffling a
-component's rows never produces a diff. Keys are: \code{loc} for \code{urls};
+Rows are matched by identity key. For repeated keys the component comparison
+compares the first matching row on each side for changes. Keys are \code{loc} for
+\code{urls};
 \code{requested_url} for \code{sources}; \code{sitemap_url} + \code{parent_sitemap} + \code{depth} for
 \code{tree}; and the whole row for \code{findings} and \code{problems} (a finding present in
 one audit and not the other is added/removed).
@@ -66,6 +88,11 @@ new <- sitemap_audit(urls = read_sitemap(p2))
 d <- compare_sitemap_audits(old, new)
 d
 summary(d)
+
+# These partial audits lack evidence to confirm a removal.
+interpreted <- compare_sitemap_audits(old, new, coverage = TRUE)
+interpreted$coverage
+interpreted$missing_urls
 
 # An audit compared with itself has an empty diff.
 audit_unchanged(compare_sitemap_audits(old, old))

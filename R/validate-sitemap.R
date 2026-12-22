@@ -235,15 +235,32 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   }
 
   res <- result$ok
+  for (name in res$unsafe_names) {
+    record_blocked_checks(
+      src$layer_sink,
+      paste0(src$base, "#archive-member:", name),
+      "Unsafe archive member path"
+    )
+  }
   parts <- list(
     decompression_findings_from_problems(res$problems),
     archive_member_format_findings(res$not_well_formed, src$base),
     archive_member_name_findings(res$undecodable_names, src$base)
   )
+  for (failures in parts[2:3]) {
+    for (i in seq_len(nrow(failures))) {
+      record_blocked_checks(
+        src$layer_sink,
+        failures$subject_ref[i],
+        failures$code[i]
+      )
+    }
+  }
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
       sitemap_url = src$final_url,
+      layer_sink = src$layer_sink,
       subject_ref = src$base,
       byte_size = src$byte_size,
       fetched_at = src$fetched_at,
@@ -653,6 +670,7 @@ validate_feed_parts <- function(
       validate_protocol(
         parsed$rows,
         sitemap_url = src$final_url,
+        layer_sink = src$layer_sink,
         subject_ref = src$base,
         byte_size = src$byte_size,
         fetched_at = src$fetched_at,
@@ -689,6 +707,7 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
     validate_protocol(
       xml$rows,
       sitemap_url = src$final_url,
+      layer_sink = src$layer_sink,
       subject_ref = src$base,
       byte_size = src$byte_size,
       fetched_at = src$fetched_at,
@@ -758,7 +777,7 @@ validate_index_parts <- function(
   # before expansion silently collapses it.
   parts <- list(
     schema,
-    validate_index_lastmod(children, src$base),
+    checked_index_lastmod(children, src),
     validate_index_locs(children, src$base, ruleset)
   )
   if (is.na(src$final_url)) {
@@ -775,8 +794,8 @@ validate_index_parts <- function(
     policy = policy
   )
 
-  parts[[length(parts) + 1L]] <-
-    index_findings_from_problems(ex$problems, src$base, ex$child_codes)
+  issues <- index_findings_from_problems(ex$problems, src$base, ex$child_codes)
+  parts[[length(parts) + 1L]] <- issues
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
     src$final_url,
@@ -818,10 +837,12 @@ validate_index_parts <- function(
         src$base,
         src$robots_ctx,
         ruleset,
-        src$page_sink
+        src$page_sink,
+        src$layer_sink
       )
     )
   }
+  record_index_checks(src$layer_sink, ex, issues, src$base)
   parts
 }
 
@@ -866,7 +887,8 @@ index_protocol_parts <- function(
   fallback_base,
   robots_ctx = NULL,
   ruleset = NULL,
-  page_sink = NULL
+  page_sink = NULL,
+  layer_sink = NULL
 ) {
   if (is.null(rows) || nrow(rows) == 0L) {
     return(list())
@@ -880,6 +902,7 @@ index_protocol_parts <- function(
         rows,
         sitemap_url = NA_character_,
         subject_ref = fallback_base,
+        layer_sink = layer_sink,
         byte_size = NA_real_,
         fetched_at = NA,
         source_meta = NULL,
@@ -904,6 +927,7 @@ index_protocol_parts <- function(
       child_rows,
       sitemap_url = child_url,
       subject_ref = child_base,
+      layer_sink = layer_sink,
       byte_size = index_source_byte_size(child_source),
       fetched_at = NA,
       source_meta = NULL,
@@ -1262,7 +1286,8 @@ validate_sitemap_source <- function(
     layer_sink_record(layer_sink, "robots")
   }
 
-  layer_sink_stamp(assemble_findings(parts, mode, ruleset), layer_sink)
+  out <- layer_sink_stamp(assemble_findings(parts, mode, ruleset), layer_sink)
+  stamp_source_checks(out, src, mode)
 }
 
 # Append the encoding-conflict part for a resolved source. Only a "document"
@@ -1319,6 +1344,13 @@ prefer_submitted_feed_format <- function(findings, ruleset) {
 # engine `ruleset` is active, so the column set widens to match; the baseline
 # (`ruleset = NULL`) path keeps the pinned ten columns unchanged.
 combine_findings_contracts <- function(parts, ruleset = NULL) {
+  checks <- do.call(rbind, lapply(parts, findings_source_checks))
+  out <- combine_findings_rows(parts, ruleset)
+  attr(out, "source_checks") <- checks
+  out
+}
+
+combine_findings_rows <- function(parts, ruleset) {
   # Unioned from the UNFILTERED parts, and before the re-impose below: the
   # zero-row drop that follows would discard the stamp of a source that ran a
   # layer cleanly, which is precisely the run this manifest exists to describe.
@@ -1379,11 +1411,7 @@ validate_sitemap_batch <- function(
         )
       ),
       error = function(cnd) {
-        assemble_findings(
-          list(validate_failure_finding(source, cnd)),
-          mode,
-          ruleset
-        )
+        failed_source_findings(source, cnd, mode, ruleset)
       }
     )
   }

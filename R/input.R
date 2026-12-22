@@ -124,7 +124,7 @@ build_origin <- function(scheme, host, port) {
 #'
 #' URL mechanics (IDNA/Punycode host, dot-segment path resolution,
 #' lower-cased scheme/host) are delegated to `parse_url_adapter()`; the dedup
-#' identity key comes from `build_loc_key()`.
+#' identity key comes from `build_fetch_key()`.
 #'
 #' Entrypoint scheme policy:
 #' \itemize{
@@ -233,20 +233,17 @@ parsed_url_source_record <- function(
   query <- parsed$query[[1L]]
   fragment <- parsed$fragment[[1L]]
 
-  if (identical(as, "site")) {
-    normalized_url <- build_origin(scheme, host, port)
+  site <- identical(as, "site")
+  loc_key <- build_fetch_key(parsed, site = site)[[1L]]
+  if (site) {
     path <- NA_character_
     query <- NA_character_
     fragment <- NA_character_
-    loc_key <- site_origin_key(scheme, host, port)
-  } else {
-    loc_key <- build_loc_key(parsed)[[1L]]
-    normalized_url <- loc_key
   }
 
   source_record_row(
     original_input = raw,
-    normalized_url = normalized_url,
+    normalized_url = loc_key,
     scheme = scheme,
     host = host,
     port = port,
@@ -258,19 +255,6 @@ parsed_url_source_record <- function(
     provenance = provenance,
     loc_key = loc_key
   )
-}
-
-site_origin_key <- function(scheme, host, port) {
-  build_loc_key(data.frame(
-    scheme = scheme,
-    host = host,
-    port = port,
-    path = NA_character_,
-    query = NA_character_,
-    fragment = NA_character_,
-    user = NA_character_,
-    stringsAsFactors = FALSE
-  ))
 }
 
 normalize_one <- function(raw, as, provenance) {

@@ -57,10 +57,9 @@ page_inspection_budget <- function(
   )
 }
 
-# Dedup a vector of advertised `locs` by canonical loc identity. Reuses the
-# shared canonical key (build_loc_key over parse_url_adapter -- the SAME fetch
-# target/identity form R/url.R documents), so a URL advertised by several
-# sitemaps/anchors resolves to ONE fetch key. Only absolute http(s) locs that
+# Dedup advertised `locs` by fetch key. A URL advertised by several sitemaps
+# resolves to one fetch without grouping a refused URL with a clean one.
+# Only absolute http(s) locs that
 # parsed cleanly are eligible; anything else is dropped from inspection (a
 # non-http scheme, an unparseable string, or an empty/NA entry is never
 # fetched). Returns the per-key entries in first-seen order -- each entry keeps
@@ -73,7 +72,7 @@ page_inspection_dedup <- function(locs, origins = NULL) {
   parsed <- parse_url_adapter(locs)
   scheme <- ascii_lower(as.character(parsed$scheme))
   status <- as.character(parsed$parse_status)
-  keys <- build_loc_key(parsed)
+  keys <- build_fetch_key(parsed)
   eligible <- loc_absoluteness(locs) == "http(s)" &
     url_parse_usable(status) &
     scheme %in% c("http", "https")

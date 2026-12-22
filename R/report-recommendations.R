@@ -255,9 +255,9 @@ report_rec_index_children <- function(sources) {
     return(NULL)
   }
   fmt <- as.character(sources$format)
-  n_children <- sum(fmt != "xml-sitemapindex")
+  n_children <- sum(fmt != "xml-sitemapindex", na.rm = TRUE)
   if (
-    !any(fmt == "xml-sitemapindex") ||
+    !any(fmt == "xml-sitemapindex", na.rm = TRUE) ||
       n_children < report_rec_near_fraction * report_rec_index_child_limit
   ) {
     return(NULL)
@@ -286,7 +286,10 @@ report_rec_index_files <- function(sources) {
   if (is.null(sources) || nrow(sources) == 0L) {
     return(NULL)
   }
-  n_index <- sum(as.character(sources$format) == "xml-sitemapindex")
+  n_index <- sum(
+    as.character(sources$format) == "xml-sitemapindex",
+    na.rm = TRUE
+  )
   if (n_index <= report_rec_index_files_limit) {
     return(NULL)
   }
@@ -307,11 +310,46 @@ report_rec_index_files <- function(sources) {
   )
 }
 
+# XSD identifies the field within a document, not the ordinal. Pair only
+# that document's lastmod field with each retained bad date. Keep the raw
+# layer examples, counts and severities in Findings.
+report_rec_invalid_dates <- function(findings) {
+  invalid <- which(findings$code == "PROTOCOL_LASTMOD_INVALID")
+  fields <- findings$subject_ref[findings$code == "SCHEMA_INVALID"]
+  # A protocol date alone may come from RSS or Atom. Only prescribe the
+  # sitemap format when the matching XSD field establishes that context.
+  refs <- findings$subject_ref[invalid]
+  bases <- sub("#(entry|index-child):[0-9]+(:[^#]*)?$", "", refs)
+  paired <- paste0(bases, "#field:lastmod") %in% fields
+  lapply(invalid[paired], function(i) {
+    ref <- findings$subject_ref[i]
+    value <- findings$evidence[[i]]$excerpt
+    report_rec(
+      "Correct the lastmod date",
+      sprintf(
+        paste(
+          "%s reports an invalid lastmod value '%s' (%s).",
+          "Use the actual modification date in YYYY-MM-DD format or a",
+          "W3C date and time with a time zone. Check the day of the month."
+        ),
+        ref,
+        value,
+        "SCHEMA_INVALID and PROTOCOL_LASTMOD_INVALID"
+      ),
+      "documented",
+      "sitemaps_org"
+    )
+  })
+}
+
 # Every recommendation this run triggers, in a fixed order (freshness first,
 # then advisory fields, then the size/count bounds).
-report_recommendations <- function(urls, sources) {
+report_recommendations <- function(urls, sources, findings = NULL) {
+  dates <- report_rec_invalid_dates(findings)
+  invalid_pages <- findings$code == "PROTOCOL_LASTMOD_INVALID" &
+    grepl("#entry:[0-9]+$", findings$subject_ref)
   recs <- list(
-    report_rec_lastmod_absent(urls),
+    if (!any(invalid_pages)) report_rec_lastmod_absent(urls),
     report_rec_lastmod_stale(urls),
     report_rec_advisory_fields(urls),
     report_rec_url_count(urls, sources),
@@ -319,7 +357,7 @@ report_recommendations <- function(urls, sources) {
     report_rec_index_children(sources),
     report_rec_index_files(sources)
   )
-  recs[!vapply(recs, is.null, logical(1))]
+  c(dates, recs[!vapply(recs, is.null, logical(1))])
 }
 
 # The provenance tag on a recommendation. It reuses the findings section's
@@ -364,8 +402,8 @@ report_rec_block <- function(rec) {
   )
 }
 
-report_recommendations_section <- function(urls, sources) {
-  recs <- report_recommendations(urls, sources)
+report_recommendations_section <- function(urls, sources, findings = NULL) {
+  recs <- report_recommendations(urls, sources, findings)
   if (length(recs) == 0L) {
     return(htmltools::tags$section(
       class = "smr-section",

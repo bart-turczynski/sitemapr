@@ -14,7 +14,7 @@
 # `sitemapr_entrypoint_error` identifying the URL and HTTP status; unsupported
 # content becomes `sitemapr_unsupported_format`.
 #
-# A top-level sitemapindex is expanded RECURSIVELY by the index-expansion engine
+# A remote sitemapindex is expanded recursively by the index-expansion engine
 # (R/index-expansion.R): each child is fetched and parsed so its rows carry
 # per-child provenance, with cycle detection, a depth cap, a child-count cap,
 # and child deduplication. Bounded-traversal events (cycles, depth/count caps,
@@ -25,7 +25,7 @@
 # returning the normalized list(kind, rows, children) shape that the XML parser
 # uses. A gzip stream is transparently inflated and re-sniffed first; a tar
 # stream delivered as bytes is rejected (tar.gz is local-only, PRD §1).
-parse_dispatch <- function(bytes, source_sitemap) {
+parse_dispatch <- function(bytes, source_sitemap, evidence = NULL) {
   fmt <- sniff_format(bytes)
   if (identical(fmt, "gzip")) {
     bytes <- gzip_decompress(bytes)
@@ -43,7 +43,7 @@ parse_dispatch <- function(bytes, source_sitemap) {
   }
 
   if (fmt %in% c("xml-urlset", "xml-sitemapindex", "xml")) {
-    return(parse_sitemap_xml(bytes, source_sitemap = source_sitemap))
+    return(parse_sitemap_xml(bytes, source_sitemap, evidence))
   }
   if (identical(fmt, "text")) {
     return(parse_text_document(bytes, source_sitemap))
@@ -114,7 +114,22 @@ read_sitemap_local <- function(path) {
     bytes = as.integer(size),
     format = fmt
   )
-  list(rows = parsed$rows, sources = meta, problems = document_problems(parsed))
+  problems <- if (
+    identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L
+  ) {
+    parse_problems(
+      severity = "warning",
+      category = "index-expansion",
+      subject_ref = path,
+      message = paste(
+        "Local indexes are not expanded,",
+        "so child sitemaps were not read."
+      )
+    )
+  } else {
+    document_problems(parsed)
+  }
+  list(rows = parsed$rows, sources = meta, problems = problems)
 }
 
 # Fetch and dispatch a URL source record. Returns list(rows, sources, problems).
@@ -289,9 +304,12 @@ read_sitemap_batch <- function(
 #' submitted vector). `read_sitemap()` never returns a validation findings
 #' tibble; use `validate_sitemap()` for that.
 #'
-#' A top-level sitemap index is expanded recursively (cycle-safe, depth- and
-#' count-capped) so every reachable child sitemap's rows carry per-child
-#' provenance; the bounds are configurable via `index_limits`.
+#' For a sitemap index supplied by URL, `read_sitemap()` follows child
+#' sitemaps recursively, detects cycles and applies the depth and count
+#' limits in `index_limits`. Each row identifies its source sitemap.
+#' A local index contributes no URL rows. If it lists children, [problems()]
+#' records one warning for the index file because its children were neither
+#' fetched nor opened locally.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Per-source failures

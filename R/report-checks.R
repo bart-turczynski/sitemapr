@@ -17,7 +17,7 @@
 #      sibling currently reports two of its page checks as passed while their
 #      inputs are wired to nothing, and that is the failure mode to avoid.
 #
-# The findings tibble carries no run manifest, so the evidence is assembled from
+# Outside the source checks and layer stamps, evidence is assembled from
 # what the result objects do expose: the per-source fetch/classification
 # records, the presence of URL rows, the `page_coverage` attribute page
 # inspection stamps, and the findings themselves (a fired code proves its own
@@ -135,11 +135,25 @@ report_check_states <- function(urls, sources, findings) {
 
   state <- rep("not-run", nrow(codes))
   state[ran[codes$layer] & reachable] <- "passed"
+  # For these checks layer membership alone never establishes a pass.
+  # Require at least one observation and no gap in the other sources.
+  checks <- findings_source_checks(findings)
+  for (code in source_check_codes) {
+    rows <- checks[checks$code == code, , drop = FALSE]
+    state[codes$code == code] <- if (any(rows$state == "fired")) {
+      "fired"
+    } else if (any(rows$state == "passed") && all(rows$complete)) {
+      "passed"
+    } else {
+      "not-run"
+    }
+  }
   # A fired code is proof of its own reachability, and outranks both gates for
   # the same reason `report_layer_ran()` lets it outrank the layer inference.
   state[codes$code %in% findings$code] <- "fired"
   codes$state <- state
   codes$reason <- ifelse(ran[codes$layer], "ruleset", "layer")
+  codes$reason[codes$code %in% source_check_codes] <- "source"
   codes$reason[state != "not-run"] <- NA_character_
 
   codes[order(factor(codes$layer, levels = report_layer_order), codes$code), ]
@@ -156,7 +170,7 @@ report_checks_summary <- function(states) {
     sprintf(
       paste(
         "%s of %s registry checks ran on this sitemap: %s passed, %s",
-        "reported an issue. %s were not exercised by this run."
+        "reported an issue. %s were skipped or lack complete evidence."
       ),
       format(n_passed + n_fired, big.mark = ","),
       format(nrow(states), big.mark = ","),
@@ -264,6 +278,47 @@ report_checks_ruleset_note <- function(skipped, run) {
   )
 }
 
+report_source_checks <- function(findings) {
+  checks <- findings_source_checks(findings)
+  if (is.null(checks)) {
+    return(htmltools::tags$p(
+      class = "smr-note",
+      "Page scope and lastmod checks have no per-source evidence."
+    ))
+  }
+  rows <- lapply(seq_len(nrow(checks)), function(i) {
+    htmltools::tags$tr(
+      htmltools::tags$td(checks$source[i]),
+      htmltools::tags$td(checks$code[i]),
+      htmltools::tags$td(switch(
+        checks$state[i],
+        passed = "Checked and passed",
+        fired = "Reported an issue",
+        `not-applicable` = "Not applicable",
+        `missing-context` = "Missing context",
+        blocked = "Blocked"
+      )),
+      htmltools::tags$td(if (!is.na(checks$reason[i])) checks$reason[i])
+    )
+  })
+  htmltools::tags$details(
+    htmltools::tags$summary("Page scope and lastmod by source"),
+    htmltools::tags$div(
+      class = "smr-tablewrap",
+      htmltools::tags$table(
+        class = "smr-table",
+        htmltools::tags$thead(htmltools::tags$tr(
+          htmltools::tags$th("Source"),
+          htmltools::tags$th("Check"),
+          htmltools::tags$th("Outcome"),
+          htmltools::tags$th("Reason")
+        )),
+        htmltools::tags$tbody(rows)
+      )
+    )
+  )
+}
+
 report_checks_section <- function(urls, sources, findings) {
   states <- report_check_states(urls, sources, findings)
   skipped <- states[states$state == "not-run", , drop = FALSE]
@@ -271,6 +326,7 @@ report_checks_section <- function(urls, sources, findings) {
     class = "smr-section",
     htmltools::tags$h2("Checks"),
     report_checks_summary(states),
+    report_source_checks(findings),
     report_checks_table(states[states$state == "passed", , drop = FALSE]),
     report_checks_skipped_note(
       skipped[skipped$reason == "layer", , drop = FALSE]

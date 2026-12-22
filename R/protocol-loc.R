@@ -5,7 +5,7 @@
 # and with valid percent-escaping. Two spec-grounded findings fall out of the
 # raw-vs-canonical delta: equivalence (a sitemapr lint the spec is silent on) is
 # split by confidence into byte-identical repeats (`PROTOCOL_DUPLICATE_LOC`) and
-# canonical-key collisions whose raw bytes differ (`PROTOCOL_URL_EQUIVALENT`);
+# equivalent URLs whose raw bytes differ (`PROTOCOL_URL_EQUIVALENT`);
 # encoding conformance (mandated: URLs must be URL-escaped per RFC 3986/3987)
 # surfaces as `PROTOCOL_URL_NOT_ESCAPED` (`info` for a raw IRI, `warning` for a
 # char illegal in both a URI and an IRI). The canonical key is sitemapr's own
@@ -248,11 +248,24 @@ loc_url_component_findings <- function(l, j, f, sitemap_url, base) {
   out
 }
 
+# Compare the shared key within each private password group. Keep positions
+# in the original vector so interleaved groups still name their first holder.
+loc_first_equivalent <- function(keys, group, eligible) {
+  if (!any(group != 0L)) {
+    return(first_occurrence(keys, eligible))
+  }
+  first <- rep(NA_integer_, length(keys))
+  for (i in split(which(eligible), group[eligible])) {
+    first[i] <- i[match(keys[i], keys[i])]
+  }
+  first
+}
+
 # Equivalence detection over the absolute, host-bearing entries only, split into
 # two confidence tiers (ADR-005 decision 1; both `warning`). A repeat whose RAW
 # `<loc>` bytes are identical to an earlier entry is a plain duplicate
 # (`PROTOCOL_DUPLICATE_LOC`, "identical to entry N"); a repeat whose raw bytes
-# differ but whose RFC-3986/3987-canonical key (`build_loc_key()`) matches an
+# differ but whose canonical key and private password group match an
 # earlier entry likely resolves to the same URL (`PROTOCOL_URL_EQUIVALENT`,
 # naming the resolved form). Each repeat is flagged against its own entry.
 # `keys` is the precomputed canonical key per absolute row (built once by the
@@ -272,7 +285,11 @@ loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
   pos <- seq_along(raw)
   first_raw <- first_occurrence(raw, has_host)
   raw_repeat <- has_host & first_raw < pos
-  first_canon <- first_occurrence(keys, has_host & !raw_repeat)
+  first_canon <- loc_first_equivalent(
+    keys,
+    parsed$password_group,
+    has_host & !raw_repeat
+  )
   canon_repeat <- !raw_repeat & first_canon < pos
   out <- list()
   for (k in which(raw_repeat | canon_repeat)) {
@@ -321,7 +338,14 @@ loc_decoded_over_limit <- function(l, ruleset) {
   loc_decoded_length(l) > 1024L
 }
 
-loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
+loc_rule_flags <- function(
+  loc,
+  absolute,
+  parsed,
+  sitemap_url,
+  ruleset = NULL,
+  scope = NULL
+) {
   l <- loc[absolute]
   host <- as.character(parsed$host)
   user <- as.character(parsed$user)
@@ -333,6 +357,10 @@ loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
   applies <- !no_host
   not_escaped_warn <- applies & has_uri_illegal_char(l)
   out_of_scope <- loc_out_of_scope(parsed, path, applies, self, ruleset)
+  if (!is.null(scope)) {
+    scope$eligible <- any(applies & !bad_port)
+    scope$origin <- !is.na(self$authority)
+  }
 
   list(
     bad_port = bad_port,
@@ -375,7 +403,13 @@ loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   out
 }
 
-validate_loc_urls <- function(rows, sitemap_url, base, ruleset = NULL) {
+validate_loc_urls <- function(
+  rows,
+  sitemap_url,
+  base,
+  ruleset = NULL,
+  scope = NULL
+) {
   loc <- rows$loc
   keep <- !is.na(loc) & nzchar(loc)
   idx <- which(keep)
@@ -397,10 +431,10 @@ validate_loc_urls <- function(rows, sitemap_url, base, ruleset = NULL) {
     return(do.call(rbind, out))
   }
 
-  parsed <- parse_url_adapter(loc[absolute])
+  parsed <- parse_url_adapter(loc[absolute], compare_passwords = TRUE)
   keys <- build_loc_key(parsed)
 
-  flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, ruleset)
+  flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, ruleset, scope)
   out <- c(
     out,
     loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys)

@@ -18,7 +18,7 @@
 # Reused internals (do NOT reimplement here):
 #   fetch_source()          R/fetch.R          child fetch + metadata record
 #   parse_dispatch()        R/read-sitemap.R   body bytes -> list(kind, rows...)
-#   build_loc_key()         R/url.R            full-URL identity key
+#   build_fetch_key()       R/url.R            full-URL fetch identity
 #   parse_url_adapter()     R/url.R            canonical URL component parse
 #   parse_problems()        R/problems.R       problems companion constructor
 
@@ -101,7 +101,7 @@ index_loc_key <- function(url, hostless = NA_character_) {
   if (is.na(parsed$host) || !nzchar(parsed$host)) {
     return(hostless)
   }
-  build_loc_key(parsed)
+  build_fetch_key(parsed)
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
@@ -276,6 +276,7 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
 # before any fetch, so a self-reference or A -> B -> A loop never recurses.
 index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   if (!is.na(key) && key %in% acc$visited) {
+    child_url <- refused_source_ref(child_url)
     add_index_problem(
       acc,
       "index-expansion",
@@ -289,6 +290,7 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   }
 
   if (child_depth > limits$max_depth) {
+    child_url <- refused_source_ref(child_url)
     add_index_problem(
       acc,
       "index-expansion",
@@ -432,13 +434,14 @@ index_unfetchable_child <- function(
 # "strict"): reported as refused, with discovery's reason "blocked", never as
 # an unfetchable or invalid sitemap (ADR-013 §3).
 index_blocked_child <- function(acc, cnd, child_url, child_depth, parent_url) {
+  target <- refused_source_ref(child_url)
   add_index_problem(
     acc,
     "fetch",
-    child_url,
+    target,
     sprintf(
       "Child sitemap %s was refused by the fetch policy (%s); skipped.",
-      child_url,
+      target,
       cnd$reason
     )
   )
@@ -815,7 +818,11 @@ fetch_and_parse_child <- function(
   # Each parse failure is coded as the same body submitted alone is reported
   # (validate_sitemap_source()); index_unparseable_child() records the code.
   cparsed <- tryCatch(
-    parse_dispatch(attr(crec, "body"), source_sitemap = crec$final_url),
+    parse_dispatch(
+      attr(crec, "body"),
+      source_sitemap = crec$final_url,
+      evidence = acc$evidence
+    ),
     sitemapr_unsupported_feed = function(e) "unsupported-feed",
     sitemapr_xml_parse_error = function(e) {
       detail <- xml_parse_detail(e)
@@ -1181,11 +1188,13 @@ expand_index <- function(
   visited = NULL,
   sink = NULL,
   throttle_state = NULL,
-  max_active = policy_max_active(policy)
+  max_active = policy_max_active(policy),
+  evidence = NULL
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
   policy <- request_policy_pin(policy, root_url)
   acc <- new.env(parent = emptyenv())
+  acc$evidence <- evidence
   acc$rows <- list()
   acc$sources <- list()
   acc$problems <- list()

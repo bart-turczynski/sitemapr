@@ -69,9 +69,12 @@ skipped archive members, unfetchable index children, or failed members of a
 submitted vector). \code{read_sitemap()} never returns a validation findings
 tibble; use \code{validate_sitemap()} for that.
 
-A top-level sitemap index is expanded recursively (cycle-safe, depth- and
-count-capped) so every reachable child sitemap's rows carry per-child
-provenance; the bounds are configurable via \code{index_limits}.
+For a sitemap index supplied by URL, \code{read_sitemap()} follows child
+sitemaps recursively, detects cycles and applies the depth and count
+limits in \code{index_limits}. Each row identifies its source sitemap.
+A local index contributes no URL rows. If it lists children, \code{\link[=problems]{problems()}}
+records one warning for the index file because its children were neither
+fetched nor opened locally.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
 and capped using the submitted-list source-record policy. Per-source failures
