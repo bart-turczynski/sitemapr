@@ -79,11 +79,19 @@ tar_field_string <- function(header, offset, len) {
 
 # Parse a space/NUL-padded octal numeric tar field to a numeric value.
 tar_field_octal <- function(header, offset, len) {
-  s <- gsub("[^0-7]", "", tar_field_string(header, offset, len))
-  if (!nzchar(s)) {
+  # Only spaces may precede the digits. Check the entire field as bytes so
+  # neither a NUL nor an invalid encoding can hide a corrupt member size.
+  field <- header[(offset + 1L):(offset + len)]
+  non_space <- which(field != as.raw(0x20))
+  non_padding <- which(!field %in% as.raw(c(0x20, 0x00)))
+  if (length(non_padding) == 0L) {
     return(0)
   }
-  val <- suppressWarnings(strtoi(s, base = 8L))
+  digits <- field[non_space[[1L]]:max(non_padding)]
+  if (any(!digits %in% charToRaw("01234567"))) {
+    archive_abort_malformed("an octal header field contains invalid bytes")
+  }
+  val <- strtoi(rawToChar(digits), base = 8L)
   if (is.na(val)) {
     archive_abort_malformed("an octal header field could not be parsed")
   }
@@ -104,7 +112,7 @@ tar_read_entries <- function(tar_bytes) {
   n <- length(tar_bytes)
   block <- tar_block_size
   entries <- list()
-  pos <- 0L
+  pos <- 0 # Adding a declared member size can overflow a 32-bit offset.
 
   repeat {
     if (pos >= n) {
