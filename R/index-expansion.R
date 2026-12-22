@@ -136,7 +136,10 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
 # `ruleset = NULL` (baseline) it returns empty, keeping the baseline path
 # byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
 index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
-  if (is.null(ruleset) || is.na(index_url) || length(child_locs) == 0L) {
+  if (is.null(ruleset) || length(child_locs) == 0L) {
+    return(empty_index_findings())
+  }
+  if (length(index_url) == 0L || is.na(index_url) || !nzchar(index_url)) {
     return(empty_index_findings())
   }
   oos <- index_child_out_of_scope(index_url, child_locs, ruleset)
