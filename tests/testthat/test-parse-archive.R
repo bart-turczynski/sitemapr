@@ -67,7 +67,7 @@ urlset_xml <- function(...) {
 gz_bytes <- function(text) {
   tf <- withr::local_tempfile(fileext = ".gz")
   con <- gzfile(tf, "wb")
-  writeBin(charToRaw(text), con)
+  writeBin(if (is.raw(text)) text else charToRaw(text), con)
   close(con)
   readBin(tf, what = "raw", n = file.info(tf)$size)
 }
@@ -106,6 +106,69 @@ test_that("a text sitemap member parses to rows", {
   )
   res <- parse_sitemap_archive(path)
   expect_identical(res$rows$loc, c("https://a/", "https://b/"))
+})
+
+test_that("a text decode failure is reported only on its archive member", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  bad <- c(as.raw(c(0xff, 0xfe)), charToRaw("https://bad/"))
+  # A single invalid line is recoverable and must not cost us this member.
+  mixed <- c(
+    charToRaw("https://a/\n"),
+    as.raw(0xff),
+    charToRaw("\nhttps://b/")
+  )
+  write_tar_gz(
+    list(
+      list(name = "first.txt", content = mixed),
+      list(name = "sub/bad#%\n.txt", content = bad),
+      list(name = "last.xml", content = urlset_xml("/relative"))
+    ),
+    path
+  )
+
+  ref <- paste0(path, "#archive-member:sub%2Fbad%23%25%0A.txt")
+  out <- read_sitemap(path)
+  expect_identical(out$loc, c("https://a/", "https://b/", "/relative"))
+  problems <- attr(out, "problems")
+  problems <- problems[problems$subject_ref == ref, ]
+  expect_identical(problems$subject_ref, ref)
+  expect_identical(problems$category, "classification")
+  expect_identical(problems$severity, "warning")
+  expect_match(problems$message, "UTF-16LE", fixed = TRUE)
+  expect_false(grepl("\n", problems$message, fixed = TRUE))
+
+  audit <- audit_sitemap(path)
+  expect_setequal(audit_urls(audit)$loc, out$loc)
+  for (findings in list(validate_sitemap(path), audit_findings(audit))) {
+    row <- findings[findings$code == "UNSUPPORTED_FORMAT", ]
+    expect_identical(row$subject_ref, ref)
+    expect_identical(row$message, problems$message)
+    expect_match(row$evidence[[1L]]$excerpt, "UTF-16LE", fixed = TRUE)
+    expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% findings$code)
+    expect_false("FETCH_FAILED" %in% findings$code)
+    expect_false("DECOMPRESS_NOT_SITEMAP" %in% findings$code)
+  }
+})
+
+test_that("inner text gzip failures omit the raw decoder's input", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  # A NUL beyond the sniffer's sample reaches the text decoder.
+  bad <- c(charToRaw(strrep("x", 4096L)), raw(1L), charToRaw("private"))
+  write_tar_gz(
+    list(list(name = "bad.txt.gz", content = gz_bytes(bad))),
+    path
+  )
+  out <- read_sitemap(path)
+  expect_identical(nrow(out), 0L)
+  ref <- paste0(path, "#archive-member:bad.txt.gz")
+  expect_identical(attr(out, "problems")$subject_ref, ref)
+  findings <- validate_sitemap(path)
+  expect_identical(findings$code, "UNSUPPORTED_FORMAT")
+  expect_identical(findings$subject_ref, ref)
+  expect_identical(
+    findings$evidence[[1L]]$excerpt,
+    "The text sitemap could not be decoded as UTF-8 text."
+  )
 })
 
 test_that("an inner .gz member is decompressed and parsed", {
@@ -468,7 +531,7 @@ test_that("only a parse failure is recorded as not well-formed", {
   res <- parse_sitemap_archive(path, source_ref = "arc")
   expect_identical(nrow(res$problems), 2L)
   expect_identical(nrow(res$not_well_formed), 0L)
-  expect_named(res$not_well_formed, c("member", "detail"))
+  expect_named(res$not_well_formed, c("member", "detail", "message"))
 })
 
 test_that("read_sitemap() keeps the good rows and does not raise", {

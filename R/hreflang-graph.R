@@ -27,29 +27,41 @@
 # every other sitemapr consumer would treat them as the same URL. The raw bytes
 # are preserved alongside the canonical key as evidence (ADR-004 posture).
 
+# Treat undecodable endpoints as missing before trimws() runs its regex.
+# A bytes-marked string passes validEnc() but forces byte matching for the
+# whole vector, including otherwise valid URLs.
+hreflang_trim_url <- function(urls) {
+  urls[!validEnc(urls) | Encoding(urls) == "bytes"] <- NA_character_
+  trimmed <- trimws(urls)
+  trimmed[!nzchar(trimmed)] <- NA_character_
+  trimmed
+}
+
 # Canonical identity key for a vector of URL strings. Reuses the package URL
 # stack so keying matches every other consumer (ADR-005). A URL that does not
 # canonicalize to an absolute form (e.g. a relative href, which has no
 # scheme/host to key on without a base to resolve against) falls back to its
 # trimmed raw bytes, so it still forms a stable, distinct node rather than
-# collapsing to a garbage `NA://NA` key. Blank/NA input -> NA key.
+# collapsing to a garbage `NA://NA` key. Blank/NA/undecodable input -> NA key.
 hreflang_graph_key <- function(urls) {
   urls <- as.character(urls)
   keys <- rep(NA_character_, length(urls))
-  keep <- !is.na(urls) & nzchar(trimws(urls))
+  trimmed <- hreflang_trim_url(urls)
+  keep <- !is.na(trimmed)
   if (!any(keep)) {
     return(keys)
   }
   parsed <- parse_url_adapter(urls[keep])
   canon <- build_loc_key(parsed)
-  absolute <- loc_absoluteness(trimws(urls[keep])) != "relative" &
+  trimmed <- trimmed[keep]
+  absolute <- loc_absoluteness(trimmed) != "relative" &
     url_parse_usable(parsed$parse_status) &
     !is.na(parsed$scheme) &
     nzchar(parsed$scheme) &
     !is.na(parsed$host) &
     nzchar(parsed$host)
   absolute[is.na(absolute)] <- FALSE
-  canon[!absolute] <- trimws(urls[keep])[!absolute]
+  canon[!absolute] <- trimmed[!absolute]
   keys[keep] <- canon
   keys
 }
@@ -62,7 +74,7 @@ hreflang_graph_key <- function(urls) {
 hreflang_link_row <- function(link, source_raw, i) {
   a <- hreflang_link_attrs(link)
   href <- a$href
-  if (is.null(href) || !nzchar(trimws(as.character(href)))) {
+  if (is.null(href) || is.na(hreflang_trim_url(as.character(href)))) {
     return(NULL)
   }
   hl <- if (is.null(a$hreflang)) {

@@ -40,7 +40,7 @@ Suggests:
     rmarkdown,
     robotstxtr (>= 0.3.0),
     rosv,
-    testthat (>= 3.0.0),
+    testthat (>= 3.1.7),
     tools,
     webfakes,
     withr

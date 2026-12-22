@@ -382,7 +382,8 @@ finding.
   corrupt gzip; `FETCH_BODY_CEILING_EXCEEDED` for a gzip that inflates past
   the decompression ceiling. A text child that fails to decode gets none, and
   so does a body read as binary that parses to a supported root. A
-  `.tar.gz` member that is not well-formed XML gets one on that member alone
+  `.tar.gz` member that fails XML parsing or text decoding gets one on that
+  member alone
   (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
   excerpt the parser's error), and the archive's other members are still read
   and validated. `error`, matching

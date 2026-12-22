@@ -262,11 +262,9 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   parts
 }
 
-# UNSUPPORTED_FORMAT for each archive member that is not well-formed XML
-# (SITE-losarcuj): on the member alone, as an index child gets it, so the other
-# members are still validated. `nwf` is the extractor's `not_well_formed` table
-# (member path, parser detail), carried as data so a member name can never pass
-# for a parse error. The ref is `<base>#archive-member:<path>` with the path
+# UNSUPPORTED_FORMAT for each XML or text parse failure in the extractor's
+# `not_well_formed` table. The other members are still validated.
+# The ref is `<base>#archive-member:<path>` with the path
 # percent-encoded, as for UNSUPPORTED_MALFORMED_ARCHIVE (findings-contract.md
 # rule 2); the parser's diagnostic is the excerpt. Returns a (possibly empty)
 # findings tibble.
@@ -282,11 +280,7 @@ archive_member_format_findings <- function(nwf, base) {
     classification_source_finding(
       "UNSUPPORTED_FORMAT",
       refs[i],
-      sprintf(
-        "Member %s could not be parsed as XML: %s; skipped.",
-        nwf$member[i],
-        nwf$detail[i]
-      ),
+      nwf$message[i],
       excerpt = nwf$detail[i]
     )
   })
@@ -511,10 +505,9 @@ index_child_fetch_failed <- function(category, message) {
 # (index_unparseable_child(), R/index-expansion.R): the one the same body gets
 # when submitted alone (validate_sitemap_source()), built by the same producers
 # on the child's URL from its side-table row `coded`, so findings_dedup() keeps
-# one when both are reported (SITE-eycxhdkj). A gzip over the decompression
-# ceiling is the fetch finding batched validation gives the source
-# (validate_failure_finding()), built from the condition kept as `detail` on
-# the URL as listed, which the source's row names before any redirect.
+# one when both are reported (SITE-eycxhdkj). Batched validation reports
+# decompression ceiling and text decode errors on the URL as listed, using
+# the condition kept as `detail`.
 index_child_parse_finding <- function(coded) {
   ref <- sitemap_subject_ref(coded$subject)
   switch(
@@ -536,6 +529,7 @@ index_child_parse_finding <- function(coded) {
       ref,
       coded$detail
     ),
+    FETCH_FAILED = ,
     FETCH_BODY_CEILING_EXCEEDED = validate_failure_finding(
       list(normalized_url = coded$subject),
       coded$detail
