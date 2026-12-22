@@ -41,6 +41,24 @@ test_that("a corpus with no alternates yields no findings", {
   expect_identical(nrow(validate_hreflang_graph(rows)), 0L)
 })
 
+test_that("invalid href and loc do not mask valid graph findings", {
+  bad <- "https://a.com/\xff"
+  Encoding(bad) <- "UTF-8"
+  en <- "https://a.com/en"
+  de <- "https://a.com/de"
+  rows <- mk_rows(
+    loc = c(en, de, bad),
+    alternates = list(
+      list(mk_link("en", en), mk_link("de", de), mk_link("fr", bad)),
+      NULL,
+      list(mk_link("fr", de))
+    )
+  )
+  f <- validate_hreflang_graph(rows)
+  expect_identical(f$code, "HREFLANG_NON_RECIPROCAL")
+  expect_identical(f$evidence[[1L]]$excerpt, paste(en, "->", de))
+})
+
 test_that("a URL missing its self-reference is flagged", {
   # en declares only a link to de (no self-ref); de self-refs and links back.
   rows <- mk_rows(

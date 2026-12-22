@@ -215,6 +215,32 @@ test_that("no usable URL yields all-NA keys without parsing", {
   expect_identical(hreflang_graph_key(c(NA, "  ")), c(NA_character_, NA))
 })
 
+test_that("invalid endpoint encodings leave valid graph evidence intact", {
+  bad <- "https://a.com/\xff"
+  Encoding(bad) <- "UTF-8"
+  bytes <- bad
+  Encoding(bytes) <- "bytes"
+  expect_identical(
+    hreflang_graph_key(c(bad, " /caf\u00e9 ", bytes)),
+    c(NA, "/caf\u00e9", NA)
+  )
+
+  en <- "https://a.com/en"
+  de <- "https://a.com/de"
+  link <- mk_link("de", "https://a.com:443/de")
+  rows <- mk_rows(
+    loc = c(bad, en, de, bytes),
+    alternates = list(
+      list(mk_link("en", en)),
+      list(mk_link("fr", bad), link),
+      NULL,
+      NULL
+    )
+  )
+  clean <- mk_rows(c(NA, en, de), list(NULL, list(link), NULL))
+  expect_identical(build_hreflang_graph(rows), build_hreflang_graph(clean))
+})
+
 test_that("an occurrence with an unkeyable endpoint drops out entirely", {
   # A row with no loc still produces an occurrence (the alternate carries an
   # href), so the zero-occurrence guard does not fire. Its source key is NA, the
