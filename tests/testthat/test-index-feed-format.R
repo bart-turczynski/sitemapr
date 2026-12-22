@@ -31,6 +31,10 @@ test_that("engine format checks use each parsed child once", {
       expect_true(all(fmt$layer == "classification"))
       expect_true(all(fmt$provenance == "documented"))
       expect_true(all(fmt$ruleset == engine))
+      expect_identical(
+        fmt$context,
+        rep(list(unclass(ruleset_context_for_child())), 2L)
+      )
       dialects <- vapply(fmt$evidence, `[[`, character(1L), "excerpt")
       expect_identical(dialects[fmt$subject_ref == rss], "rss2.0")
       expect_identical(dialects[fmt$subject_ref == atom], "atom0.3")
@@ -47,6 +51,7 @@ test_that("engine format checks use each parsed child once", {
 })
 
 test_that("a redirected gzip feed with no entries uses its final source", {
+  skip_if_not_installed("httr2")
   root <- "https://example.com/index.xml"
   child <- "https://example.com/child"
   final <- "https://example.com/final"
@@ -71,8 +76,14 @@ test_that("a redirected gzip feed with no entries uses its final source", {
     }
     httr2::response(status_code = 200, url = req$url, body = body)
   })
-  out <- validate_sitemap_ruleset(root, "yandex")
+  parent <- ruleset_context(
+    submission_channel = "search_console_api",
+    property_scope = "https://example.com/",
+    authority_evidence = "verified_property_set"
+  )
+  out <- validate_sitemap_ruleset(root, "yandex", context = parent)
   fmt <- out[out$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT", ]
   expect_identical(fmt$subject_ref, final)
+  expect_identical(fmt$context, list(unclass(ruleset_context_for_child())))
   expect_match(fmt$message, "atom1.0", fixed = TRUE)
 })

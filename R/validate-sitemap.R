@@ -787,11 +787,16 @@ validate_index_parts <- function(
 
   # Check recognized dialects once per source, independently of URL rows.
   for (feed in ex$feeds) {
-    parts[[length(parts) + 1L]] <- validate_engine_format(
+    finding <- validate_engine_format(
       feed$variant,
       sitemap_subject_ref(feed$url),
       ruleset
     )
+    if (nrow(finding) > 0L) {
+      # The index's submission and verification do not extend to its child.
+      finding$context <- list(unclass(ruleset_context_for_child()))
+      parts[[length(parts) + 1L]] <- finding
+    }
   }
 
   # A child sniffed as a feed but rejected by parse_feed() (unsupported dialect)
