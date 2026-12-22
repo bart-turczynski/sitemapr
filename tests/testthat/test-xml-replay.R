@@ -147,8 +147,8 @@ rp_alternates <- function(col) {
 }
 
 # A short digest of text the replay compares but does not spell out: a
-# polynomial hash over the UTF-8 bytes, so it does not depend on a package, a
-# serialization format or the locale. Rows are joined with a unit separator.
+# polynomial hash over UTF-8 bytes. In a non-UTF-8 locale, paste() can
+# convert Latin-1-marked text to the native encoding before enc2utf8().
 rp_digest <- function(x) {
   x <- as.character(x)
   x[is.na(x)] <- "<NA>"
@@ -746,6 +746,82 @@ test_that("empty urlset and a local index file replay as zero rows", {
   rp_expect_replay(
     rp_observe(inputs$local_index),
     rp_expected(rp_rows_of(), rp_found(), state = "1/0/0 1128e0e7")
+  )
+})
+
+test_that("hreflang links and graph findings track rows across a gap", {
+  # Only the last link targets another submitted URL. Moving it up one
+  # row changes the source of the one-way edge without changing the counts.
+  replay <- function(links) {
+    body <- paste0(
+      "<url><loc>https://example.org/",
+      c("a", "b", "c"),
+      "</loc>",
+      links,
+      "</url>",
+      collapse = ""
+    )
+    rp_observe(rp_file(rp_urlset(body, rp_ext_ns)))
+  }
+  links <- c(
+    '<xhtml:link rel="alternate" hreflang="de" href="https://example.org/de"/>',
+    "",
+    '<xhtml:link rel="alternate" hreflang="en" href="https://example.org/a"/>'
+  )
+  expected <- rp_expected(
+    rp_rows_of(
+      loc = c(
+        "https://example.org/a",
+        "https://example.org/b",
+        "https://example.org/c"
+      ),
+      alternates = c(
+        "de=https://example.org/de",
+        "",
+        "en=https://example.org/a"
+      )
+    ),
+    rp_found(
+      code = c(
+        "HREFLANG_MISSING_SELF_REFERENCE",
+        "HREFLANG_MISSING_SELF_REFERENCE",
+        "HREFLANG_NON_RECIPROCAL",
+        "HREFLANG_XDEFAULT_MISSING",
+        "HREFLANG_XDEFAULT_MISSING"
+      ),
+      subject_ref = c(
+        "<src>",
+        "<src>",
+        "<src>",
+        "<src>#entry:1",
+        "<src>#entry:3"
+      ),
+      excerpt = c(
+        "https://example.org/a",
+        "https://example.org/c",
+        "https://example.org/c -> https://example.org/a",
+        NA,
+        NA
+      ),
+      detail = "775c4028"
+    ),
+    state = "1/0/0 70f49858"
+  )
+  rp_expect_replay(replay(links), expected)
+
+  shifted <- replay(links[c(1, 3, 2)])
+  expect_identical(
+    rp_diff(shifted, expected),
+    c(
+      "$read$alternates[2, 3]: differs",
+      "$validate$subject_ref[5]: differs",
+      "$validate$excerpt[2, 3]: differs",
+      "$validate$detail[1]: differs",
+      "$audit_urls$alternates[2, 3]: differs",
+      "$audit_findings$subject_ref[5]: differs",
+      "$audit_findings$excerpt[2, 3]: differs",
+      "$audit_findings$detail[1]: differs"
+    )
   )
 })
 
