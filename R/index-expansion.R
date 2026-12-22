@@ -276,6 +276,7 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
 # before any fetch, so a self-reference or A -> B -> A loop never recurses.
 index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   if (!is.na(key) && key %in% acc$visited) {
+    child_url <- refused_source_ref(child_url)
     add_index_problem(
       acc,
       "index-expansion",
@@ -289,6 +290,7 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   }
 
   if (child_depth > limits$max_depth) {
+    child_url <- refused_source_ref(child_url)
     add_index_problem(
       acc,
       "index-expansion",

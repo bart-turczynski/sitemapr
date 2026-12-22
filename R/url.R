@@ -562,7 +562,9 @@ build_fetch_key <- function(parsed, site = FALSE) {
 refused_source_ref <- function(url) {
   if (grepl("@", url, fixed = TRUE)) {
     parsed <- parse_url_adapter(url)
-    if (parsed$has_password && url_parse_usable(parsed$parse_status)) {
+    userinfo <- parsed$has_password ||
+      !is.na(parsed$user) && nzchar(parsed$user)
+    if (userinfo && url_parse_usable(parsed$parse_status)) {
       return(build_fetch_key(parsed))
     }
   }

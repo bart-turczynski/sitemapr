@@ -35,6 +35,45 @@ test_that("index and discovery retain clean siblings and one refusal", {
   }
 })
 
+test_that("depth rejection keeps advertised URLs only on the raw tree", {
+  root <- "https://example.com/index.xml"
+  nested <- "https://example.com/nested.xml"
+  clean <- "https://example.com/map.xml"
+  refused <- "https://:sample@example.com/map.xml"
+  server <- local_index_server(setNames(
+    list(index_xml(nested), index_xml(clean, refused)),
+    c(root, nested)
+  ))
+  a <- audit_sitemap(root, index_limits = index_limits(max_depth = 1L))
+  expect_identical(server$urls, c(root, nested))
+  expect_true(refused %in% a$tree$sitemap_url)
+  f <- audit_findings(a)
+  refs <- attr(f, "source_checks")$source
+  expect_false(any(grepl("sample", refs, fixed = TRUE)))
+  expect_false(any(grepl("sample", a$problems$message, fixed = TRUE)))
+  expect_false(any(grepl("sample", f$message, fixed = TRUE)))
+})
+
+test_that("distinct refused declarations keep separate reporting keys", {
+  urls <- c(
+    "https://:sample@example.com/map.xml",
+    "https://redacted:@example.com/map.xml"
+  )
+  server <- local_index_server(list())
+  a <- audit_sitemap(
+    "https://example.com/",
+    from = "root",
+    robots_txt = paste("Sitemap:", urls, collapse = "\n"),
+    use_known_paths = FALSE
+  )
+  expect_length(server$urls, 0L)
+  f <- audit_findings(a)
+  keys <- create_source_records(urls)$loc_key
+  expect_length(keys, 2L)
+  expect_setequal(f$subject_ref[f$code == "FETCH_SSRF_BLOCKED"], keys)
+  expect_setequal(attr(f, "source_checks")$source, keys)
+})
+
 test_that("a partial robots response cannot prove URL loss", {
   skip_if_not_installed("httr2")
   site <- "https://example.com/"
