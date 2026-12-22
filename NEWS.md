@@ -20,6 +20,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
 * Hreflang cluster findings flag a missing self-reference, a non-reciprocal return link, and inconsistent language annotations across the corpus.
+* Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
 * `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
