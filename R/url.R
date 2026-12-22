@@ -71,7 +71,7 @@ parse_url_adapter <- function(urls, compare_passwords = FALSE) {
 # they are combined, so sitemapr depends on the columns it uses, not on rurl's
 # full schema width: rurl may add columns (as 2.1.0 did: password, domain, tld,
 # domain_ascii/unicode, tld_ascii/unicode, clean_url) without breaking the
-# fast/slow rbind. rurl must supply every name listed here.
+# fast/slow rbind. Outside original_url keep only the presence of a password.
 url_adapter_cols <- c(
   "original_url",
   "scheme",
@@ -81,6 +81,7 @@ url_adapter_cols <- c(
   "query",
   "fragment",
   "user",
+  "has_password",
   "is_ip_host",
   "parse_status"
 )
@@ -96,6 +97,7 @@ rurl_parse <- function(urls, compare_passwords = FALSE) {
     case_handling = "lower_host",
     path_encoding = "encode"
   )
+  parsed$has_password <- !is.na(parsed$password) & nzchar(parsed$password)
   cols <- url_adapter_cols
   if (compare_passwords) {
     parsed$password_group <- url_password_group(parsed$password, urls)
@@ -508,6 +510,7 @@ url_fast_rows <- function(urls, fc) {
     query = fc$query,
     fragment = fc$fragment,
     user = NA_character_,
+    has_password = FALSE,
     is_ip_host = FALSE,
     parse_status = "ok-fast",
     stringsAsFactors = FALSE
@@ -530,11 +533,28 @@ url_parse_usable <- function(status) {
         c("warning-no-tld", "warning-invalid-tld", "warning-public-suffix"))
 }
 
-#' Assemble sitemapr's canonical sitemap URL (fetch target and identity key)
+# Preserve userinfo for ssrfr when the canonical key would lose it. The
+# fixed user with an empty password keeps these targets distinct from clean
+# URLs and from a real username (a literal colon is a separator). Never put
+# a submitted password in a key. Site discovery drops the whole authority's
+# userinfo when building its origin, so it needs the marker for either part.
+build_fetch_key <- function(parsed, site = FALSE) {
+  has_user <- !is.na(parsed$user) & nzchar(parsed$user)
+  if (site) {
+    key <- build_origin(parsed$scheme, parsed$host, parsed$port)
+    mark <- has_user | parsed$has_password
+  } else {
+    key <- build_loc_key(parsed)
+    mark <- !has_user & parsed$has_password
+  }
+  key[mark] <- sub("://", "://redacted:@", key[mark], fixed = TRUE)
+  key
+}
+
+#' Assemble sitemapr's canonical sitemap URL (identity key)
 #'
 #' Builds the canonical sitemap URL string from the parsed component set. This
-#' single form serves BOTH the fetch target and the dedup/scoping identity key,
-#' because for a sitemap source the canonical thing to fetch *is* its identity.
+#' also supplies the fetch target, subject to the guard in `build_fetch_key()`.
 #'
 #' Unlike `rurl::clean_url` — which is a display helper that drops port, query,
 #' and fragment, and so would produce the wrong fetch URL for a dynamic sitemap

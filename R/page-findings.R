@@ -130,7 +130,7 @@ page_message <- function(code, art, loc) {
     ),
     PAGE_SSRF_BLOCKED = sprintf(
       "Advertised page %s was refused by the SSRF / safety guard.",
-      loc
+      art$requested_url
     )
   )
 }
