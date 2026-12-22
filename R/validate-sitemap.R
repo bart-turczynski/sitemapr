@@ -785,10 +785,17 @@ validate_index_parts <- function(
     ruleset
   )
 
+  # Check recognized dialects once per source, independently of URL rows.
+  for (feed in ex$feeds) {
+    parts[[length(parts) + 1L]] <- validate_engine_format(
+      feed$variant,
+      sitemap_subject_ref(feed$url),
+      ruleset
+    )
+  }
+
   # A child sniffed as a feed but rejected by parse_feed() (unsupported dialect)
   # -> one UNSUPPORTED_FEED per child via the source_meta/classification path.
-  # Supported feed children are parsed into rows above and validated like any
-  # leaf. (A TOP-LEVEL feed source is handled by validate_feed_parts().)
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {
     parts[[length(parts) + 1L]] <- validate_classification(

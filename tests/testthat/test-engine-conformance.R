@@ -17,9 +17,6 @@
 #     (12.2b), but index_child_scope_findings() returns empty under the
 #     baseline (NULL spec), so a cross-site child under sitemaps.org yields no
 #     finding. The predicate's own baseline verdict is shown separately.
-#   yandex-index-child-feed: yandex rejects RSS/Atom (12.3), but only the
-#     top-level feed path calls validate_engine_format(), so a feed listed as
-#     an index child gets no ENGINE_UNSUPPORTED_SITEMAP_FORMAT.
 #
 # When a gap closes or moves, its row goes red: re-pin it here.
 
@@ -262,9 +259,7 @@ test_that("yandex extracts feed rows yet rejects the feed format", {
   expect_true("PROTOCOL_LASTMOD_INVALID" %in% rss$code)
 })
 
-test_that("a yandex feed listed as an index child gets no format finding", {
-  # Gap yandex-index-child-feed. Offline: the index and its feed child are
-  # served by an httr2 mock through the fake ssrfr bridge.
+test_that("yandex rejects a feed listed as an index child", {
   skip_if_not_installed("httr2")
   root <- "https://example.com/sitemap.xml"
   child <- "https://example.com/feed.xml"
@@ -297,7 +292,6 @@ test_that("a yandex feed listed as an index child gets no format finding", {
   })
 
   codes <- validate_sitemap_ruleset(root, "yandex")$code
-  # The child was reached, so the silence is the gap, not a fetch failure.
   expect_true(child %in% seen$urls)
   finding <- "ENGINE_UNSUPPORTED_SITEMAP_FORMAT" %in% codes
   m <- data.frame(
@@ -310,14 +304,13 @@ test_that("a yandex feed listed as an index child gets no format finding", {
     evidence = ev_yandex_formats,
     evidence_note = NA_character_,
     revision = ruleset_revision("yandex"),
-    gap = "yandex-index-child-feed",
-    pinned = "not_evaluated",
+    gap = NA_character_,
+    pinned = NA_character_,
     observed = if (finding) "unsupported" else "not_evaluated",
     stringsAsFactors = FALSE
   )
   expect_conformance(m)
-  # The gap row is labeled, and its silence is not_evaluated, not a pass.
-  expect_identical(conformance_status(m), "not_evaluated")
+  expect_identical(conformance_status(m), "pass")
 })
 
 # ---- Index-child scope axis (spec 12.2b) -------------------------------------

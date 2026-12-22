@@ -308,7 +308,7 @@ engine_format_support <- function(variant, ruleset) {
 }
 
 # Producer for the engine-format-acceptance diagnostic (spec 12.3). When the
-# top-level source was parsed as a feed dialect the selected engine does not
+# source was parsed as a feed dialect the selected engine does not
 # accept, emit one source-level `ENGINE_UNSUPPORTED_SITEMAP_FORMAT`. A NULL /
 # baseline ruleset, a "supported" dialect, and a "not_documented" one all yield
 # nothing, so the baseline path stays byte-identical. Returns a (possibly
