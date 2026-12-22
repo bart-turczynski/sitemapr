@@ -570,6 +570,19 @@ test_that("a missing origin or host-less child never counts as a pass", {
   }
 })
 
+test_that("a missing verdict fails an evaluable scope row without a gap", {
+  m <- scope_matrix()
+  row <- m[m$ruleset == "google" & m$case == "same_dir", ]
+  expect_conformance(row)
+
+  row$observed <- "not_evaluated"
+  expect_identical(
+    conformance_problems(row),
+    "google x same_dir: expected in_scope, not evaluated"
+  )
+  expect_failure(expect_conformance(row))
+})
+
 test_that("an empty index URL flags every hosted child (gap pinned)", {
   m <- scope_matrix()
   rows <- m[m$case == "empty_index", ]
