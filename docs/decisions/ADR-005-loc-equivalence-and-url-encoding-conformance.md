@@ -1,7 +1,6 @@
 # ADR-005: `<loc>` equivalence is a sitemapr lint; URL encoding conformance follows RFC-3986/3987
 
-- Status: Accepted; amended 2026-12-16 (`<loc>` identity follows the WHATWG URL
-  standard — see the amendment at the end)
+- Status: Accepted, amended 2026-12-16 and 2026-12-22 (see amendments below)
 - Date: 2026-06-29
 - Deciders: Bart Turczyński
 - Related: `docs/architecture.md` (§5 URL-stack contract); `docs/sitemap-spec.md`
@@ -64,7 +63,7 @@ mandate, and it is communicated by *degree of confidence*, not as a flat
 | Case | Detection | Code | Severity | Message shape |
 |---|---|---|---|---|
 | Byte-identical `<loc>` repeats | raw-string equality | `PROTOCOL_DUPLICATE_LOC` | **warning** | "identical to entry N" |
-| Canonical forms match, raw bytes differ | canonical-key match, raw differs | `PROTOCOL_URL_EQUIVALENT` | **warning** | "likely resolves to the same URL as entry N: `Y`" |
+| Canonical forms match, raw bytes differ | same URL key and password group | `PROTOCOL_URL_EQUIVALENT` | **warning** | "likely resolves to the same URL as entry N: `Y`" |
 
 Both tiers are `warning`: a duplicate or likely-duplicate `<loc>` wastes crawl
 budget either way, and downgrading the canonical-collision case to `info` would
@@ -170,8 +169,7 @@ The key is not whatever the installed `rurl` defaults to. sitemapr pins the
 parse and fixes up the query and user name where `rurl` releases differ.
 The rules below cover the scheme, user name, host, port, path and query.
 Tests emulate CRAN `rurl` 3.1.0's query and user name case handling and
-also run against the installed `rurl`. The known gaps cover passwords and
-`rurl` 3.0.1.
+also run against the installed `rurl`. The next amendment covers passwords.
 Each rule names the code that guarantees it and the `tests/testthat/` test
 that pins it.
 
@@ -248,12 +246,33 @@ Rules 1 and 2, and rule 5's path clause, come from `rurl`'s parser under the
 pinned options. Rules 3, 4 and 6 and rule 5's query and redirect-target clauses
 are sitemapr's own code, so they do not move when `rurl` does.
 
-**Known gaps.** `build_loc_key()` omits the password (#27), so
-`http://u:p1@h/` and `http://u:p2@h/` share one.
-
-`DESCRIPTION` allows `rurl (>= 3.0.1)`, but these rules were verified only
+**Compatibility.** `DESCRIPTION` allows `rurl (>= 3.0.1)`, but these rules were verified only
 under CRAN `rurl` 3.1.0 and the installed development `rurl`; `rurl` 3.0.1 is
 not verified. Its WHATWG host parse differs: since 3.1.0 a host whose UTS-46
 mapping yields a forbidden code point, such as a fullwidth `#` or `%` (U+FF03,
 U+FF05), fails the parse (RURL-crsrkcoh), so rule 1 can give a different key
 under 3.0.1.
+
+## Amendment (2026-12-22)
+
+The XML equivalence lint needs a finer comparison than the shared URL
+string. WHATWG serialization includes a nonempty password, even with an empty
+user name. Omitting it from comparison made distinct entries appear equivalent.
+Adding it to `build_loc_key()` would copy it into messages and fetch targets.
+
+For `urlset` and `sitemapindex`, the comparison key in decision 1 is the pair
+of the shared URL string and a private password group. `url_password_group()`
+in `R/url.R` groups parsed passwords within one validation batch. Absent and
+empty passwords share a group. Literal case matters. As for user names, valid
+escapes compare without regard to hex case, with no decoding, and malformed
+escapes keep their original case. `loc_first_equivalent()` in `R/protocol-loc.R`
+finds the first matching entry within the group. Byte-identical repeats still
+take priority. See `test-loc-password.R`.
+
+This can remove a warning or change which earlier entry it names. The
+resolved URL in the warning still omits the password. Original evidence,
+including excerpts and encoded index-child references, can contain the
+input verbatim or in recoverable form. This comparison provides no redaction.
+The group stays local to the lint. Traversal, discovery and page sampling
+still use the shared string and can collapse entries that the lint distinguishes.
+Scope checks, fetch policy and text sitemap duplicate checks are unchanged.

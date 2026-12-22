@@ -27,15 +27,17 @@
 #' would say `ok` or a host warning. Test it with `url_parse_usable()`.
 #'
 #' @param urls Character vector of URL strings.
+#' @param compare_passwords For XML loc validation only, assign private
+#'   password groups within this batch. Fast rows have no password.
 #' @return A data.frame with one row per input URL, including at least
 #'   `original_url`, `scheme`, `host`, `port`, `path`, `query`, `fragment`,
 #'   `user`, `is_ip_host`, and `parse_status` (rurl's, or `"ok-fast"`).
 #' @keywords internal
 #' @noRd
-parse_url_adapter <- function(urls) {
+parse_url_adapter <- function(urls, compare_passwords = FALSE) {
   n <- length(urls)
   if (n == 0L) {
-    return(rurl_parse(urls))
+    return(rurl_parse(urls, compare_passwords))
   }
 
   fast <- !url_needs_rurl(urls)
@@ -48,15 +50,18 @@ parse_url_adapter <- function(urls) {
   }
 
   if (!any(fast)) {
-    return(rurl_parse(urls))
-  }
-  if (all(fast)) {
-    return(url_fast_rows(urls, fc_kept))
+    return(rurl_parse(urls, compare_passwords))
   }
 
   # Build both halves on the identical canonical schema, then restore order.
   fast_df <- url_fast_rows(urls[fast], fc_kept)
-  slow_df <- rurl_parse(urls[!fast])
+  if (compare_passwords) {
+    fast_df$password_group <- 0L
+  }
+  if (all(fast)) {
+    return(fast_df)
+  }
+  slow_df <- rurl_parse(urls[!fast], compare_passwords)
   combined <- rbind(fast_df, slow_df)
   combined[order(c(which(fast), which(!fast))), , drop = FALSE]
 }
@@ -82,7 +87,7 @@ url_adapter_cols <- c(
 
 # The pinned rurl call (canonicalization options sitemapr relies on), projected
 # onto sitemapr's canonical column set.
-rurl_parse <- function(urls) {
+rurl_parse <- function(urls, compare_passwords = FALSE) {
   parsed <- rurl::safe_parse_urls(
     urls,
     url_standard = "whatwg",
@@ -91,7 +96,12 @@ rurl_parse <- function(urls) {
     case_handling = "lower_host",
     path_encoding = "encode"
   )
-  parsed <- parsed[, url_adapter_cols, drop = FALSE]
+  cols <- url_adapter_cols
+  if (compare_passwords) {
+    parsed$password_group <- url_password_group(parsed$password, urls)
+    cols <- c(cols, "password_group")
+  }
+  parsed <- parsed[, cols, drop = FALSE]
   parsed$path <- url_normalize_triplets(parsed$path)
   parsed$query <- url_query_keep_malformed(parsed$query, parsed$original_url)
   parsed$query <- url_normalize_triplets(parsed$query, decode = FALSE)
@@ -170,10 +180,26 @@ url_query_keep_malformed <- function(query, original) {
 # to the authority's last @ and then the first password separator. Earlier
 # @ signs belong to the userinfo, and encoded delimiters stay encoded.
 url_user_key <- function(user, original) {
-  if (all(is.na(user))) {
-    return(user)
+  url_userinfo_component(user, original, password = FALSE)
+}
+
+# Reduce the parsed passwords to row numbers before leaving the parser.
+# Zero unifies absent and empty passwords, including on the fast path.
+url_password_group <- function(password, original) {
+  group <- integer(length(original))
+  i <- which(!is.na(password) & nzchar(password))
+  if (length(i)) {
+    value <- url_userinfo_component(password[i], original[i], password = TRUE)
+    group[i] <- match(value, value)
   }
-  todo <- which(!is.na(original) & grepl("%", user, fixed = TRUE))
+  group
+}
+
+url_userinfo_component <- function(value, original, password) {
+  if (all(is.na(value))) {
+    return(value)
+  }
+  todo <- which(!is.na(original) & grepl("%", value, fixed = TRUE))
   for (i in todo) {
     src <- gsub("[\t\n\r]", "", original[i], useBytes = TRUE)
     src <- sub(
@@ -183,10 +209,14 @@ url_user_key <- function(user, original) {
       perl = TRUE,
       useBytes = TRUE
     )
-    src <- sub(":.*$", "", src, useBytes = TRUE)
-    user[i] <- url_restore_malformed_case(user[i], src)
+    src <- if (password) {
+      sub("^[^:]*:", "", src, useBytes = TRUE)
+    } else {
+      sub(":.*$", "", src, useBytes = TRUE)
+    }
+    value[i] <- url_restore_malformed_case(value[i], src)
   }
-  url_normalize_triplets(user, decode = FALSE)
+  url_normalize_triplets(value, decode = FALSE)
 }
 
 # Byte positions of each `%` that starts no valid percent-triplet.
