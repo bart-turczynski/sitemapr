@@ -155,6 +155,16 @@ test_that("normalized_url equals the identity key for a sitemap source", {
   expect_identical(rec$normalized_url, rec$loc_key)
 })
 
+test_that("a stray percent keeps sitemap fetch targets distinct", {
+  origin <- "https://example.com"
+  rec <- source_records(paste0(origin, c("/%%32%30", "/%20", "/%4%31")))
+  expect_identical(
+    rec$normalized_url,
+    paste0(origin, c("/%%320", "/%20", "/%4%31"))
+  )
+  expect_identical(rec$normalized_url, rec$loc_key)
+})
+
 test_that("a non-character `x` raises sitemapr_input_type_error", {
   expect_error(
     source_records(42L),

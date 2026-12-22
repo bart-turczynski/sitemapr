@@ -170,8 +170,8 @@ The key is not whatever the installed `rurl` defaults to. sitemapr pins the
 parse and fixes up the query where `rurl` releases differ. The rules below cover
 the scheme, host, port, path and query of the key, and they hold under CRAN
 `rurl` 3.1.0 (whose query handling the old-`rurl` tests emulate) and under the
-installed development `rurl` alike; userinfo, a stray `%` in the path and
-`rurl` 3.0.1 are not covered (see "Known gaps").
+installed development `rurl` alike. The known gaps cover userinfo and
+`rurl` 3.0.1.
 Each rule names the code that guarantees it and the `tests/testthat/` test
 that pins it.
 
@@ -197,10 +197,14 @@ that pins it.
    (`decode = FALSE`) it only upper-cases the hex of valid triplets:
    `?q=%c3%bc` ≡ `?q=%C3%BC`, while `?q=%7E` and `?q=~` stay distinct. Pinned by
    test-url.R "keys keep the RFC 3986 equivalences and the WHATWG distinctions"
-   and "PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants". It
-   matches every valid triplet, including one that directly follows a
-   malformed escape (`%%41`, `%4%31`); in the path that is a known gap (see
-   "Known gaps").
+   and "PROTOCOL_URL_EQUIVALENT fires for equivalent percent variants".
+
+   A triplet immediately after a stray `%` or a `%` and one hex digit stays
+   encoded, with its hex digits upper-cased. This keeps decoding from
+   creating a new escape. `/%%32%30` keys as `/%%320`, distinct from `/%20`,
+   and `/%4%31` stays `/%4%31` on repeated passes. Pinned by test-url.R
+   "a stray percent cannot form a new triplet in a URL key" and test-input.R
+   "a stray percent keeps sitemap fetch targets distinct".
 4. **A scheme's default port is NA.** `url_drop_default_port()` (`R/url.R`)
    reports `:80` for http, `:443` for https and `:21` for ftp as NA on the
    `rurl` path (`rurl_parse()`) and the fast path (`url_fast_rows()`) alike, so
@@ -218,8 +222,7 @@ that pins it.
    `url_serialized_keep_malformed()` (`R/url.R`). In the path, `rurl` itself
    leaves a malformed escape as written (seen under CRAN 3.1.0 and the
    installed `rurl`, so `/a%zz` and `/a%ZZ` key apart), and rule 3 leaves the
-   malformed escape alone, except that it still decodes or upper-cases a valid
-   triplet that directly follows one (see "Known gaps"). So `?q=%zz` and
+   malformed escape alone. So `?q=%zz` and
    `?q=%ZZ` are different keys and never `PROTOCOL_URL_EQUIVALENT`. Either one
    still raises `PROTOCOL_URL_INVALID_ESCAPE` (§2, unchanged:
    `has_invalid_escape()` in `R/protocol-validate.R` reads the raw bytes).
@@ -234,9 +237,8 @@ that pins it.
    by probe under both `rurl`s, not pinned by a test.
 
 Rules 1 and 2, and rule 5's path clause, come from `rurl`'s parser under the
-pinned options; rule 3's code also runs on the path (see "Known gaps"). Rules 3
-and 4 and rule 5's query and redirect-target clauses are sitemapr's own code,
-so they do not move when `rurl` does.
+pinned options. Rules 3 and 4 and rule 5's query and redirect-target clauses
+are sitemapr's own code, so they do not move when `rurl` does.
 
 **Known gaps.** `build_loc_key()` (`R/url.R`) puts the userinfo user name in the
 key, but `rurl_parse()` runs neither `url_normalize_triplets()` nor
@@ -245,15 +247,6 @@ key, but `rurl_parse()` runs neither `url_normalize_triplets()` nor
 `u%zz@` under the installed `rurl`, and `u%c3@` and `u%C3@` likewise differ
 under the latter only (SITE-turazwyj). The password is not part of the key:
 `http://u:p1@h/` and `http://u:p2@h/` share one.
-
-In the path, `url_normalize_triplets()` decodes a valid unreserved triplet
-that directly follows a malformed escape, and the decoded octet can join that
-escape into a new triplet. `/%%32%30` keys as `/%20`, the same key as `/%20`,
-so the two raise `PROTOCOL_URL_EQUIVALENT`; `/%%41%42` keys as `/%AB`; and
-`/%4%31` keys as `/%41`, which keys again as `/A`, so the key is not
-idempotent. Seen by probe under CRAN `rurl` 3.1.0 and the installed `rurl`;
-the code fix is SITE-ixxhtkis. The query (`decode = FALSE`) decodes nothing,
-so `?q=%%32%30` keys as written.
 
 `DESCRIPTION` allows `rurl (>= 3.0.1)`, but these rules were verified only
 under CRAN `rurl` 3.1.0 and the installed development `rurl`; `rurl` 3.0.1 is

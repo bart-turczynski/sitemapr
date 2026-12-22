@@ -115,18 +115,25 @@ url_normalize_triplets <- function(x, decode = TRUE) {
   if (!any(has)) {
     return(x)
   }
-  hits <- gregexpr("%[0-9A-Fa-f]{2}", x[has])
+  # Match a preceding incomplete escape (`%` or `%H`) with the triplet.
+  # Keep that prefix verbatim and the triplet encoded: decoding `%31` in
+  # `%4%31` would create `%41`, which a second pass would turn into `A`.
+  hits <- gregexpr("(%[0-9A-Fa-f]?)?%[0-9A-Fa-f]{2}", x[has])
   regmatches(x[has], hits) <- lapply(
     regmatches(x[has], hits),
     function(m) {
-      octet <- strtoi(substring(m, 2L), 16L)
+      prefix <- nchar(m) - 3L
+      triplet <- substring(m, prefix + 1L)
+      octet <- strtoi(substring(triplet, 2L), 16L)
       unreserved <- decode &
+        prefix == 0L &
         ((octet >= 0x41 & octet <= 0x5A) |
           (octet >= 0x61 & octet <= 0x7A) |
           (octet >= 0x30 & octet <= 0x39) |
           octet %in% c(0x2D, 0x2E, 0x5F, 0x7E))
       decoded <- vapply(octet, function(o) rawToChar(as.raw(o)), "")
-      ifelse(unreserved, decoded, ascii_upper(m))
+      encoded <- paste0(substr(m, 1L, prefix), ascii_upper(triplet))
+      ifelse(unreserved, decoded, encoded)
     }
   )
   x
