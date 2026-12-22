@@ -226,6 +226,44 @@ test_that("a declared sitemap a declared index lists is one row naming it", {
   }
 })
 
+test_that("a failed declared index child keeps its robots.txt attribution", {
+  index <- "https://ex.com/index.xml"
+  cases <- c(
+    "https://ex.com/gone.xml" = "FETCH_FAILED",
+    "https://ex.com/slow.xml" = "FETCH_TIMEOUT"
+  )
+  index_body <- paste0(
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    paste0("<sitemap><loc>", names(cases), "</loc></sitemap>", collapse = ""),
+    "</sitemapindex>"
+  )
+  for (declared in list(c(index, names(cases)), c(names(cases), index))) {
+    httr2::local_mocked_responses(root_mock(
+      list(
+        "https://ex.com/robots.txt" = paste0(
+          "Sitemap: ",
+          declared,
+          collapse = "\n"
+        ),
+        "https://ex.com/index.xml" = index_body
+      ),
+      timeout = "https://ex.com/slow.xml",
+      seen = new.env(parent = emptyenv())
+    ))
+    audit <- suppressWarnings(audit_sitemap(
+      "https://ex.com",
+      from = "root",
+      use_known_paths = FALSE
+    ))
+    for (url in names(cases)) {
+      f <- source_findings(audit, url)
+      label <- paste(url, "index declared", match(index, declared))
+      expect_identical(f$code, cases[[url]], label = label)
+      expect_match(f$message, robots_url, fixed = TRUE, label = label)
+    }
+  }
+})
+
 test_that("a declared redirected gzip over the ceiling is one row naming it", {
   # Both the index child and the declared source report it on the URL as
   # declared, before the redirect (SITE-eycxhdkj).

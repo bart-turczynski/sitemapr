@@ -1384,8 +1384,7 @@ hreflang_token_outcome <- function(hl, base, i, m) {
     )
   }
   # A blank/whitespace-only token normalizes to "" and is already reported as
-  # HREFLANG_FORMAT_INVALID above; keep it out of the token-normal set so it
-  # never becomes an empty duplicate-detection key (an env name of "" errors).
+  # HREFLANG_FORMAT_INVALID above; exclude it from duplicate detection.
   token_norm <- ascii_lower(trimws(raw))
   list(
     norm = if (is_xd || !nzchar(token_norm)) NA_character_ else token_norm,
@@ -1478,26 +1477,23 @@ hreflang_link_findings <- function(alts, base, i) {
 # first occurrence is flagged against its own link, naming the first.
 hreflang_dup_token_findings <- function(token_norm, base, i) {
   out <- list()
-  seen <- new.env(parent = emptyenv())
-  for (m in which(!is.na(token_norm))) {
+  # Even an invalid token can repeat and exceed R's 10,000-byte name limit.
+  first <- first_occurrence(token_norm, eligible = TRUE)
+  for (m in which(first < seq_along(token_norm))) {
     key <- token_norm[m]
-    if (is.null(seen[[key]])) {
-      assign(key, m, envir = seen)
-    } else {
-      out[[length(out) + 1L]] <- protocol_hreflang_finding(
-        "HREFLANG_DUPLICATE",
-        "warning",
-        base,
-        i,
-        m,
+    out[[length(out) + 1L]] <- protocol_hreflang_finding(
+      "HREFLANG_DUPLICATE",
+      "warning",
+      base,
+      i,
+      m,
+      key,
+      sprintf(
+        "hreflang '%s' duplicates link %d in this <url>.",
         key,
-        sprintf(
-          "hreflang '%s' duplicates link %d in this <url>.",
-          key,
-          get(key, envir = seen)
-        )
+        first[m]
       )
-    }
+    )
   }
   out
 }

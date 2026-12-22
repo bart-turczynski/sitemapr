@@ -189,6 +189,40 @@ test_that("a duplicate child URL is fetched and expanded exactly once", {
   expect_identical(nrow(res$rows), 1L)
 })
 
+test_that("a blank loc cannot hide a relative child in the same index", {
+  root <- "https://example.com/index.xml"
+  tracker <- local_index_server(list())
+  res <- expand_root(root, index_xml(" ", "/rel.xml", "/rel.xml"))
+
+  expect_identical(res$tree$sitemap_url, c(NA_character_, "/rel.xml"))
+  expect_identical(res$problems$subject_ref, c(NA_character_, "/rel.xml"))
+  expect_identical(res$problems$category, c("fetch", "fetch"))
+  expect_length(tracker$urls, 0L)
+})
+
+test_that("hostless children in nested indexes do not form cycles", {
+  root <- "https://example.com/index.xml"
+  nested <- "https://example.com/nested.xml"
+  leaf <- "https://example.com/ok.xml"
+  map <- list()
+  map[[root]] <- index_xml("/rel.xml", nested)
+  map[[nested]] <- index_xml("/rel2.xml", "/rel.xml", leaf)
+  map[[leaf]] <- urlset_xml("https://example.com/a")
+  tracker <- local_index_server(map)
+
+  res <- expand_root(root, map[[root]])
+  rejected <- res$tree[res$tree$status == "rejected", ]
+  expect_identical(rejected$sitemap_url, c("/rel.xml", "/rel2.xml", "/rel.xml"))
+  expect_identical(rejected$parent_sitemap, c(root, nested, nested))
+  expect_identical(rejected$reason, rep("unfetchable", 3L))
+  expect_identical(res$rows$loc, "https://example.com/a")
+  expect_identical(tracker$urls, c(nested, leaf))
+
+  findings <- suppressWarnings(validate_sitemap(root))
+  expect_false("INDEX_CYCLE_DETECTED" %in% findings$code)
+  expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% findings$code)
+})
+
 test_that("a self-referential index is detected and not followed", {
   root <- "https://example.com/sitemap.xml"
   tracker <- local_index_server(list()) # root never re-fetched

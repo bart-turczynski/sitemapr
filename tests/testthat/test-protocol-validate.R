@@ -1531,6 +1531,26 @@ test_that("a duplicate hreflang token is flagged once, naming the first", {
   expect_match(dup$message, "link 1")
 })
 
+test_that("hreflang duplicates compare the entire token past 10,000 bytes", {
+  prefix <- strrep("a", 10000L)
+  token <- paste0(prefix, "b")
+  href <- "https://example.com/a"
+  links <- list(
+    alt("x-default"),
+    alt(token, href),
+    alt(paste0(prefix, "c"), href),
+    alt(paste0(prefix, "B"), href),
+    alt(token, href)
+  )
+  out <- validate_hreflang(rows_with_alts(links), base)
+  expect_identical(sum(out$code == "HREFLANG_FORMAT_INVALID"), 4L)
+  dup <- out[out$code == "HREFLANG_DUPLICATE", ]
+  expect_identical(dup$subject_ref, paste0(base, "#entry:1:link:", 4:5))
+  expected <- paste0("hreflang '", token, "' duplicates link 2 in this <url>.")
+  expect_identical(dup$message, rep(expected, 2L))
+  expect_identical(dup$evidence[[1]]$excerpt, substr(token, 1L, 500L))
+})
+
 test_that("duplicate clean x-default is XDEFAULT_INVALID, not DUPLICATE", {
   out <- validate_hreflang(
     rows_with_alts(list(alt("en"), alt("x-default"), alt("x-default"))),

@@ -170,6 +170,8 @@ audit_attribute_robots <- function(findings, declared) {
 # declared URL, its normalized form and the post-redirect URL. A ref added
 # twice is looked up by name, so its first robots.txt is the one named.
 audit_declared_refs <- function(declared, urls, declared_in) {
+  # A transport failure leaves discovery without a final URL.
+  urls <- urls[!is.na(urls)]
   refs <- vapply(urls, sitemap_subject_ref, character(1L), USE.NAMES = FALSE)
   added <- rep(declared_in, length(refs))
   names(added) <- refs
@@ -257,9 +259,22 @@ audit_sitemap_root <- function(
     page_count[i] <- facts$page_count
     gzip[i] <- facts$gzip
 
+    accepted <- identical(status, "accepted")
+    if (!declared && (!accepted || !audit_guess_qualifies(rec))) {
+      next
+    }
+    src <- create_source_records(url, as = "sitemap")[1L, , drop = FALSE]
+    final_url <- disc$final_url[[i]]
     if (declared) {
       robots_url <- disc$robots_url[[i]]
       declared_in <- audit_robots_source(robots_url, origin, robots_txt)
+      # Even a rejected declaration can be reported through an index. Dedup
+      # keeps that child's fetch finding, so it needs the declaration too.
+      declared_refs <- audit_declared_refs(
+        declared_refs,
+        c(url, src$normalized_url[[1L]], final_url),
+        declared_in
+      )
       # The robots.txt's own host, after any redirect (apex to www): the
       # declaration is cross-host only against the file that made it.
       robots_host <- if (is.na(robots_url)) {
@@ -272,9 +287,7 @@ audit_sitemap_root <- function(
         robots_host,
         declared_in
       )
-    }
-    if (!identical(status, "accepted")) {
-      if (declared) {
+      if (!accepted) {
         own[[length(own) + 1L]] <- audit_declared_fetch_finding(
           url,
           disc$reason[[i]],
@@ -282,13 +295,9 @@ audit_sitemap_root <- function(
           declared_in,
           cnd = conditions[[i]]
         )
+        next
       }
-      next
     }
-    if (!declared && !audit_guess_qualifies(rec)) {
-      next
-    }
-    src <- create_source_records(url, as = "sitemap")[1L, , drop = FALSE]
     out <- suppressWarnings(audit_one_source(
       src,
       mode = mode,
@@ -299,14 +308,6 @@ audit_sitemap_root <- function(
       strm = strm,
       rec = rec
     ))
-    final_url <- disc$final_url[[i]]
-    if (declared) {
-      declared_refs <- audit_declared_refs(
-        declared_refs,
-        c(url, src$normalized_url[[1L]], final_url),
-        declared_in
-      )
-    }
     out$tree <- audit_reparent_tree(out$tree, final_url, url)
     outs[[length(outs) + 1L]] <- out
   }
