@@ -202,6 +202,7 @@ format_matrix <- function() {
   )
   grid$spec_section <- rep("12.3", n)
   grid$evidence <- unname(format_evidence[grid$ruleset])
+  grid$evidence_note <- rep(NA_character_, n)
   grid$revision <- vapply(grid$ruleset, ruleset_revision, character(1))
   grid$gap <- rep(NA_character_, n)
   grid$pinned <- rep(NA_character_, n)
@@ -310,6 +311,7 @@ test_that("a yandex feed listed as an index child gets no format finding", {
     provenance = "documented",
     spec_section = "12.3",
     evidence = ev_yandex_formats,
+    evidence_note = NA_character_,
     revision = ruleset_revision("yandex"),
     gap = "yandex-index-child-feed",
     pinned = "not_evaluated",
@@ -400,9 +402,15 @@ scope_evidence <- by_ruleset(
   ev_protocol,
   ev_google_large,
   ev_protocol,
-  # Yandex 12.2b uses the protocol's same-site rule for index children.
-  # The error dictionary's location message concerns page scope (12.2a).
   ev_protocol
+)
+
+# Keep the provenance from 12.2b for comparison with the emitted finding.
+# The error dictionary's location message concerns page scope (12.2a).
+# Record the limit of our evidence separately from that published tag.
+yandex_scope_note <- paste(
+  "Protocol evidence only.",
+  "No Yandex source for same-site index children identified in references.md."
 )
 
 # The recorded gap (and its pinned observation) for one (ruleset, case), or NA.
@@ -481,6 +489,9 @@ scope_matrix <- function() {
   grid$spec_section <- rep("12.2b", n)
   grid$evidence <- unname(scope_evidence[grid$ruleset])
   grid$evidence[not_evaluable] <- NA_character_
+  grid$evidence_note <- rep(NA_character_, n)
+  grid$evidence_note[grid$ruleset == "yandex" & !not_evaluable] <-
+    yandex_scope_note
   grid$revision <- vapply(grid$ruleset, ruleset_revision, character(1))
   gaps <- lapply(idx, function(i) scope_gap(grid$ruleset[i], grid$case[i]))
   grid$gap <- vapply(gaps, `[[`, character(1), "gap")
@@ -612,11 +623,12 @@ test_that("an active baseline can pass even with a NULL spec", {
   expect_identical(conformance_status(rows), rep("pass", 6L))
 })
 
-test_that("Yandex index children cite the same-site protocol rule", {
+test_that("Yandex index children disclose the limit of protocol evidence", {
   m <- scope_matrix()
   rows <- m[m$ruleset == "yandex" & m$case %in% evaluable_cases, ]
   expect_identical(rows$evidence, rep(ev_protocol, 6L))
-  expect_identical(rows$provenance, rep("documented", 6L))
+  expect_identical(rows$evidence_note, rep(yandex_scope_note, 6L))
+  expect_identical(sum(!is.na(m$evidence_note)), 6L)
 })
 
 # ---- Provenance and evidence binding -----------------------------------------
