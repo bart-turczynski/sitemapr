@@ -695,13 +695,14 @@ fetch_batch_into_cache <- function(
   invisible()
 }
 
-# The fetch-cache binding name for a child URL. An R name is capped at 10,000
-# bytes, so a URL past 4,096 bytes (8,192 once a latin1 string is translated
-# to UTF-8) is named by a hash of its UTF-8 form instead (SITE-cdtaemxi); the
-# prefix keeps it apart from any URL. Every shorter URL is its own name, as
-# before.
+# R translates binding names to the native encoding before applying its
+# 10,000-byte limit. Even a short IRI can exceed it when characters expand
+# to <U+XXXX> in the C locale. Keep only short ASCII URLs as literal names.
 fetch_cache_name <- function(url) {
-  if (nchar(url, type = "bytes") <= 4096L) {
+  if (
+    nchar(url, type = "bytes") <= 4096L &&
+      !grepl("[\\x80-\\xff]", url, perl = TRUE, useBytes = TRUE)
+  ) {
     return(url)
   }
   paste0("\001oversize:", rlang::hash(enc2utf8(url)))

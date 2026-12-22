@@ -8,6 +8,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
 * A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
+* Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
 * RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
