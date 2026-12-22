@@ -39,6 +39,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Index validation and audits now report text sitemap decoding failures (#28).
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
+* `DECOMPRESS_NOT_SITEMAP` now percent-encodes archive member paths in `subject_ref` (RFC 3986 §2.1, #20).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.

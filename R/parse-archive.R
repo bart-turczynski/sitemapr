@@ -437,11 +437,14 @@ archive_member_result <- function(entry, source_ref, limits) {
     return(member)
   }
   if (is.null(member$rows)) {
+    name <- entry$name
+    Encoding(name) <- "UTF-8"
+    escaped <- ref_encode_payload(name)
     return(list(
       problem = parse_problems(
         severity = "info",
         category = "classification",
-        subject_ref = member_ref,
+        subject_ref = sprintf("%s#archive-member:%s", source_ref, escaped),
         message = sprintf(
           "Skipped %s: %s.",
           archive_display_name(entry$name),
