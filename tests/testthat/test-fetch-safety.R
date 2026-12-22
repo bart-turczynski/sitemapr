@@ -1452,10 +1452,8 @@ test_that("a child that fails to parse is the row its source form gets", {
   expect_identical(parse_row(a, big), own)
 })
 
-test_that("a child its source form gives no parse finding gets none", {
-  # A text body that fails to decode (a UTF-16 byte-order mark), and a
-  # UTF-16 urlset the sniffer reads as binary: neither is expanded, and
-  # neither is coded (the text case is SITE-bvoblkov).
+test_that("a text decode failure is coded but a binary urlset is not", {
+  # Both are rejected. Only the text child fails as a submitted source.
   text <- "https://ex.com/bad.txt"
   utf16 <- "https://ex.com/utf16-urlset.xml"
   bodies <- list(
@@ -1472,16 +1470,12 @@ test_that("a child its source form gives no parse finding gets none", {
   bodies[[parse_ok]] <- safety_urlset("https://ex.com/a")
   httr2::local_mocked_responses(safety_server(bodies = bodies))
   for (f in list(parse_validate(), audit_findings(parse_audit()))) {
-    for (child in c(text, utf16)) {
-      expect_identical(
-        f$code[f$subject_ref == sitemap_subject_ref(child)],
-        character(0),
-        label = child
-      )
-    }
-    expect_false("FETCH_FAILED" %in% f$code)
+    expect_identical(
+      f$subject_ref[f$code == "FETCH_FAILED"],
+      sitemap_subject_ref(text)
+    )
+    expect_false(sitemap_subject_ref(utf16) %in% f$subject_ref)
   }
-  # The child is still a problem and a rejected tree row, with no code.
   res <- expand_root(
     "https://ex.com/index.xml",
     bodies[["https://ex.com/index.xml"]]
@@ -1490,10 +1484,46 @@ test_that("a child its source form gives no parse finding gets none", {
   expect_identical(res$problems$subject_ref, lost)
   expect_identical(res$problems$category, c("classification", "classification"))
   expect_identical(res$child_codes$subject, lost)
-  expect_identical(res$child_codes$code, c(NA_character_, NA_character_))
+  expect_identical(res$child_codes$code, c("FETCH_FAILED", NA_character_))
   rows <- res$tree[res$tree$sitemap_url %in% lost, ]
   expect_identical(rows$status, c("rejected", "rejected"))
   expect_identical(rows$reason, c("unparseable", "unparseable"))
+})
+
+test_that("text decode failures match direct findings once in either order", {
+  index <- "https://ex.com/index.xml"
+  listed <- "https://ex.com/listed.txt"
+  final <- "https://ex.com/bad.txt"
+  # Compare every column without call-level attributes such as layers_run.
+  validate <- function(x) {
+    lapply(suppressWarnings(validate_sitemap(x)), identity)
+  }
+  audit <- function(x) {
+    lapply(audit_findings(suppressWarnings(audit_sitemap(x))), identity)
+  }
+  # A rejected BOM and a NUL beyond the sniffer's sample both abort decoding.
+  for (body in list(
+    c(as.raw(c(0xff, 0xfe)), charToRaw("https://ex.com/a\n")),
+    c(charToRaw(strrep("a", 4096L)), raw(1L), charToRaw("b"))
+  )) {
+    bodies <- list()
+    bodies[[index]] <- safety_index(listed)
+    bodies[[final]] <- body
+    bodies[[parse_ok]] <- safety_urlset("https://ex.com/a")
+    httr2::local_mocked_responses(safety_server(
+      bodies,
+      redirect = list("https://ex.com/listed.txt" = final)
+    ))
+    expect_error(validate(listed), class = "sitemapr_text_parse_error")
+    own <- audit(listed)
+    expect_identical(own$code, "FETCH_FAILED")
+    expect_identical(own$subject_ref, sitemap_subject_ref(listed))
+    expect_identical(validate(c(listed, parse_ok)), own)
+    for (sources in list(index, c(index, listed), c(listed, index))) {
+      expect_identical(validate(sources), own)
+      expect_identical(audit(sources), own)
+    }
+  }
 })
 
 test_that("a child that fails to parse as source and child is one row", {

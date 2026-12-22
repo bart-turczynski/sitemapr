@@ -473,7 +473,7 @@ index_http_error_child <- function(acc, crec, child_depth, parent_url) {
 # message when the body is not well-formed XML, else it is generic. The code is
 # the one the same body gets when submitted alone, kept in the side table with
 # what index_child_parse_finding() (R/validate-sitemap.R) needs to build that
-# row; NA (a text body that fails to decode) gets no finding (SITE-eycxhdkj).
+# row. An uncoded failure gets no finding.
 index_unparseable_child <- function(
   acc,
   final_url,
@@ -505,7 +505,7 @@ index_unparseable_child <- function(
 
 # Why a fetched child failed to parse: its finding `code` (NA for none), the
 # `detail` the mapper needs to build that code's row (the root name, the gzip
-# or XML parser's message, the body-ceiling condition), `xml_detail`, the XML
+# or XML parser's message, a source failure condition), `xml_detail`, the XML
 # parser's message when the body is not well-formed XML, for the problem's
 # wording, and `subject`, the URL the row names when it is not the child's
 # final URL (NULL).
@@ -797,6 +797,16 @@ fetch_and_parse_child <- function(
     return(NULL)
   }
 
+  # Batched validation reports these conditions on the submitted URL, before
+  # redirects. Keep the condition for validate_failure_finding().
+  source_failure <- function(e) {
+    child_parse_failure(
+      fetch_failure_code(e),
+      e,
+      subject = index_loc_key(child_url, hostless = child_url)
+    )
+  }
+
   # Each parse failure is coded as the same body submitted alone is reported
   # (validate_sitemap_source()); index_unparseable_child() records the code.
   cparsed <- tryCatch(
@@ -815,19 +825,8 @@ fetch_and_parse_child <- function(
     sitemapr_decompression_error = function(e) {
       child_parse_failure("UNSUPPORTED_MALFORMED_GZIP", conditionMessage(e))
     },
-    # The condition itself is kept: its row is built as a batched source's is,
-    # on the URL as listed, which a batched source's row names before any
-    # redirect (validate_failure_finding()).
-    sitemapr_body_ceiling = function(e) {
-      child_parse_failure(
-        fetch_failure_code(e),
-        e,
-        subject = index_loc_key(child_url, hostless = child_url)
-      )
-    },
-    # A text body that fails to decode, or any other failure: uncoded. Its
-    # source form gets no classification finding either; the follow-up is
-    # SITE-bvoblkov.
+    sitemapr_body_ceiling = source_failure,
+    sitemapr_text_parse_error = source_failure,
     error = function(e) child_parse_failure(NA_character_)
   )
   if (identical(cparsed, "unsupported-feed")) {

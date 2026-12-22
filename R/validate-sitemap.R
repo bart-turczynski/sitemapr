@@ -505,10 +505,9 @@ index_child_fetch_failed <- function(category, message) {
 # (index_unparseable_child(), R/index-expansion.R): the one the same body gets
 # when submitted alone (validate_sitemap_source()), built by the same producers
 # on the child's URL from its side-table row `coded`, so findings_dedup() keeps
-# one when both are reported (SITE-eycxhdkj). A gzip over the decompression
-# ceiling is the fetch finding batched validation gives the source
-# (validate_failure_finding()), built from the condition kept as `detail` on
-# the URL as listed, which the source's row names before any redirect.
+# one when both are reported (SITE-eycxhdkj). Batched validation reports
+# decompression ceiling and text decode errors on the URL as listed, using
+# the condition kept as `detail`.
 index_child_parse_finding <- function(coded) {
   ref <- sitemap_subject_ref(coded$subject)
   switch(
@@ -530,6 +529,7 @@ index_child_parse_finding <- function(coded) {
       ref,
       coded$detail
     ),
+    FETCH_FAILED = ,
     FETCH_BODY_CEILING_EXCEEDED = validate_failure_finding(
       list(normalized_url = coded$subject),
       coded$detail
