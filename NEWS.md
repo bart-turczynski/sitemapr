@@ -7,6 +7,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `read_sitemap()` reads a sitemap from a URL or a local file (`.xml`, `.txt`, `.gz`, `.tar.gz`) into one tidy tibble row per URL, with list-columns for the image, video, news, and hreflang extensions.
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
 * A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
+* A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.

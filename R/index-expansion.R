@@ -94,20 +94,12 @@ resolve_index_limits <- function(limits) {
   limits
 }
 
-# Full-URL identity key for one URL: the canonical form used for cycle detection
-# and child deduplication. Mirrors discovery's loc-key composition (parse via
-# the URL adapter, then build the identity key; see R/discovery.R) so an index
-# child and a discovery candidate that denote the same resource share a key.
-index_loc_key <- function(url) {
+# Use discovery's canonical URL identity for cycle detection. A hostless
+# location has no resource to visit, even when two indexes list the same text.
+index_loc_key <- function(url, hostless = NA_character_) {
   parsed <- parse_url_adapter(url)
-  # A failed parse has no host. Keep distinct broken children separate from
-  # each other and from the shared key for missing locations.
-  if (
-    !is.na(url) &&
-      nzchar(trimws(url)) &&
-      (is.na(parsed$host) || !nzchar(parsed$host))
-  ) {
-    return(url)
+  if (is.na(parsed$host) || !nzchar(parsed$host)) {
+    return(hostless)
   }
   build_loc_key(parsed)
 }
@@ -243,6 +235,14 @@ index_budget_stop <- function(acc, parent_url, limits) {
 dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
   keys <- vapply(locs, index_loc_key, character(1L))
   keep <- !duplicated(keys)
+  # Within this index only, deduplicate hostless entries by their text.
+  # Blank and absent locations still share one missing-location report.
+  hostless <- is.na(keys)
+  if (any(hostless)) {
+    text <- locs[hostless]
+    text[!nzchar(trimws(text))] <- NA_character_
+    keep[hostless] <- !duplicated(text)
+  }
   locs <- locs[keep]
   keys <- keys[keep]
 
@@ -270,7 +270,7 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
 # `NA_character_` when the child is fetchable. Cycle detection runs first and
 # before any fetch, so a self-reference or A -> B -> A loop never recurses.
 index_child_reject <- function(child_url, key, child_depth, limits, acc) {
-  if (key %in% acc$visited) {
+  if (!is.na(key) && key %in% acc$visited) {
     add_index_problem(
       acc,
       "index-expansion",
@@ -736,7 +736,7 @@ prefetch_index_children <- function(
     if (length(dispatch) >= remaining) {
       break
     }
-    if (keys[[i]] %in% acc$visited) {
+    if (!is.na(keys[[i]]) && keys[[i]] %in% acc$visited) {
       next
     }
     # A blank or NA loc has no URL to fetch; the commit loop reports it.
@@ -758,9 +758,8 @@ prefetch_index_children <- function(
 # Fetch one child sitemap and parse it, recording its source metadata and any
 # fetch/HTTP/parse failure as a problem + rejected tree row. Returns
 # `list(crec, cparsed)` on success, or `NULL` when the child was skipped (the
-# caller advances to the next child). The child's identity key is assumed
-# already added to `acc$visited` by the caller; the redirect-resolved final URL
-# is keyed here so a redirect onto an already-visited resource is caught.
+# caller advances to the next child). The caller records the requested URL
+# when it has a host. Record the final URL too, for later cycle checks.
 fetch_and_parse_child <- function(
   child_url,
   child_depth,
@@ -789,8 +788,8 @@ fetch_and_parse_child <- function(
   }
   acc$sources[[length(acc$sources) + 1L]] <- crec
   acc$total_sitemaps <- acc$total_sitemaps + 1L
-  # A redirected child may resolve to an already-visited resource; key both.
-  acc$visited <- c(acc$visited, index_loc_key(crec$final_url))
+  final_key <- index_loc_key(crec$final_url, hostless = character(0))
+  acc$visited <- c(acc$visited, final_key)
 
   if (!is.na(crec$error_class)) {
     index_http_error_child(acc, crec, child_depth, parent_url)
@@ -822,7 +821,7 @@ fetch_and_parse_child <- function(
       child_parse_failure(
         fetch_failure_code(e),
         e,
-        subject = index_loc_key(child_url)
+        subject = index_loc_key(child_url, hostless = child_url)
       )
     },
     # A text body that fails to decode, or any other failure: uncoded. Its
@@ -1118,7 +1117,9 @@ expand_index_node <- function(
       next
     }
 
-    acc$visited <- c(acc$visited, key)
+    if (!is.na(key)) {
+      acc$visited <- c(acc$visited, key)
+    }
 
     expand_index_child(
       child_url,
@@ -1178,7 +1179,11 @@ expand_index <- function(
   acc$missing_loc_docs <- list()
   acc$tree <- list()
   acc$root_depth <- depth
-  acc$visited <- if (is.null(visited)) index_loc_key(root_url) else visited
+  acc$visited <- if (is.null(visited)) {
+    index_loc_key(root_url, hostless = character(0))
+  } else {
+    visited
+  }
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
   acc$total_urls <- 0L
