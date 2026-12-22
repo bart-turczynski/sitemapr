@@ -185,6 +185,41 @@ test_that("an inner .gz member is decompressed and parsed", {
 
 # ---- skipping & rejection ----------------------------------------------------
 
+test_that("member names cannot add lines or terminal controls to messages", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  stem <- "sub/x\n[OK]\r\t#%"
+  xml <- paste0(stem, ".xml")
+  txt <- paste0(stem, ".txt")
+  write_tar_gz(
+    list(
+      list(name = "a\nb.md", content = "notes"),
+      list(name = "../a\rb.xml", content = "unsafe"),
+      list(name = xml, content = "<urlset><oops"),
+      list(name = txt, content = c(as.raw(c(0xff, 0xfe)), charToRaw("bad")))
+    ),
+    path
+  )
+
+  res <- parse_sitemap_archive(path)
+  messages <- res$problems$message
+  expect_identical(res$not_well_formed$member, c(xml, txt))
+  expect_match(messages[1L], "Skipped a\\nb.md:", fixed = TRUE)
+  expect_match(messages[2L], "'../a\\rb.xml'", fixed = TRUE)
+  expect_match(messages[3L], "Member sub/x\\n[OK]\\r\\t#%.xml ", fixed = TRUE)
+  expect_match(messages[4L], "Member sub/x\\n[OK]\\r\\t#%.txt ", fixed = TRUE)
+
+  audit <- audit_sitemap(path)
+  for (out in list(validate_sitemap(path), audit_findings(audit))) {
+    expect_setequal(out$message, messages[c(1L, 3L, 4L)])
+  }
+})
+
+test_that("member display escapes control characters and line separators", {
+  codes <- c(1:31, 127:159, 0x2028, 0x2029)
+  display <- archive_display_name(intToUtf8(codes))
+  expect_false(any(utf8ToInt(display) %in% codes))
+})
+
 test_that("a non-sitemap file is skipped with an info problem", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   write_tar_gz(

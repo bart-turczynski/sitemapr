@@ -318,6 +318,13 @@ archive_abort_decompressed <- function(limit) {
   )
 }
 
+# Only for messages. Tar names have passed validUTF8() but rawToChar() leaves
+# them unmarked. Keep the original name for parsing and member identity.
+archive_display_name <- function(name) {
+  Encoding(name) <- "UTF-8"
+  encodeString(name)
+}
+
 archive_unsafe_problem <- function(member_ref, name) {
   parse_problems(
     severity = "warning",
@@ -325,7 +332,7 @@ archive_unsafe_problem <- function(member_ref, name) {
     subject_ref = member_ref,
     message = sprintf(
       "Rejected unsafe archive member path '%s' (path traversal).",
-      name
+      archive_display_name(name)
     )
   )
 }
@@ -406,7 +413,7 @@ archive_member_result <- function(entry, source_ref, limits) {
       detail <- xml_parse_detail(cnd)
       message <- sprintf(
         "Member %s could not be parsed as XML: %s; skipped.",
-        entry$name,
+        archive_display_name(entry$name),
         detail
       )
       archive_parse_error_result(member_ref, entry$name, detail, message)
@@ -420,7 +427,7 @@ archive_member_result <- function(entry, source_ref, limits) {
       ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
       message <- sprintf(
         "Member %s could not be decoded as text: %s; skipped.",
-        escaped,
+        archive_display_name(name),
         detail
       )
       archive_parse_error_result(ref, name, detail, message)
@@ -435,7 +442,11 @@ archive_member_result <- function(entry, source_ref, limits) {
         severity = "info",
         category = "classification",
         subject_ref = member_ref,
-        message = sprintf("Skipped %s: %s.", entry$name, member$reason)
+        message = sprintf(
+          "Skipped %s: %s.",
+          archive_display_name(entry$name),
+          member$reason
+        )
       )
     ))
   }
