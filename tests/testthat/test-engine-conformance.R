@@ -41,7 +41,6 @@ ev_google_large <- paste0(ev_google, "large-sitemaps")
 ev_bing <- "https://www.bing.com/webmasters/help/Sitemaps-3b5cf6ed"
 ev_yandex <- "https://yandex.com/support/webmaster/en/"
 ev_yandex_formats <- paste0(ev_yandex, "controlling-robot/sitemap")
-ev_yandex_errors <- paste0(ev_yandex, "error-dictionary/sitemap")
 
 conf_provenance_tags <- c(
   "documented",
@@ -401,7 +400,9 @@ scope_evidence <- by_ruleset(
   ev_protocol,
   ev_google_large,
   ev_protocol,
-  ev_yandex_errors
+  # Yandex 12.2b uses the protocol's same-site rule for index children.
+  # The error dictionary's location message concerns page scope (12.2a).
+  ev_protocol
 )
 
 # The recorded gap (and its pinned observation) for one (ruleset, case), or NA.
@@ -415,24 +416,30 @@ scope_gap <- function(ruleset, case) {
   c(gap = NA_character_, pinned = NA_character_)
 }
 
-child_has_host <- function(child) {
-  host <- as.character(parse_url_adapter(child)$host)
+scope_has_host <- function(url) {
+  if (is.na(url) || !nzchar(url)) {
+    return(FALSE)
+  }
+  host <- as.character(parse_url_adapter(url)$host)
   !is.na(host) && nzchar(host)
 }
 
-# What the package does for one (ruleset, case): the real producer, under the
-# spec the pipeline builds (NULL on the baseline). A fired finding is
-# out_of_scope; silence is in_scope only when the row was actually evaluable
-# (an overlay, an index origin, a child with a host). Otherwise silence is
-# not_evaluated, never a pass.
+# Preserve actual findings even for a missing origin (empty-index-origin).
+# Interpret silence only for hosted pairs and an active producer. A known
+# cross-site child tests activity under the same spec, including NULL.
 observe_scope <- function(ruleset, case) {
   cs <- scope_cases[[case]]
   spec <- conf_spec(ruleset)
-  out <- index_child_scope_findings(cs$index, cs$child, scope_index, spec)
-  if (nrow(out) > 0L) {
+  flagged <- function(pair) {
+    out <- index_child_scope_findings(pair$index, pair$child, scope_index, spec)
+    "INDEX_CHILD_OUT_OF_SCOPE" %in% out$code
+  }
+  if (flagged(cs)) {
     return("out_of_scope")
   }
-  evaluable <- !is.null(spec) && !is.na(cs$index) && child_has_host(cs$child)
+  evaluable <- scope_has_host(cs$index) &&
+    scope_has_host(cs$child) &&
+    flagged(scope_cases$cross_site_same_dir)
   if (evaluable) "in_scope" else "not_evaluated"
 }
 
@@ -563,6 +570,53 @@ test_that("an empty index URL flags every hosted child (gap pinned)", {
     conformance_status(rows),
     c("not_evaluated", "gap", "gap", "gap")
   )
+})
+
+test_that("a silent producer cannot put an empty index in scope", {
+  real <- index_child_scope_findings
+  local_mocked_bindings(
+    index_child_scope_findings = function(index_url, ...) {
+      if (identical(index_url, "")) {
+        return(empty_index_findings())
+      }
+      real(index_url, ...)
+    }
+  )
+  m <- scope_matrix()
+  rows <- m[m$case == "empty_index", ]
+  expect_identical(rows$observed, rep("not_evaluated", 4L))
+  expect_identical(conformance_status(rows), rep("not_evaluated", 4L))
+  problems <- conformance_problems(rows)
+  closed <- grep("gap empty-index-origin closed", problems, fixed = TRUE)
+  expect_length(closed, 3L)
+})
+
+test_that("an active baseline can pass even with a NULL spec", {
+  real <- index_child_scope_findings
+  local_mocked_bindings(
+    index_child_scope_findings = function(index, child, base, ruleset) {
+      if (is.null(ruleset)) {
+        ruleset <- list(ruleset = "sitemaps.org")
+      }
+      real(index, child, base, ruleset)
+    }
+  )
+  m <- scope_matrix()
+  rows <- m[m$ruleset == "sitemaps.org" & m$case %in% evaluable_cases, ]
+  expect_identical(rows$observed, rows$expected)
+  problems <- conformance_problems(rows)
+  closed <- grep("gap baseline-dormant closed", problems, fixed = TRUE)
+  expect_length(closed, 6L)
+  rows$gap <- rows$pinned <- NA_character_
+  expect_conformance(rows)
+  expect_identical(conformance_status(rows), rep("pass", 6L))
+})
+
+test_that("Yandex index children cite the same-site protocol rule", {
+  m <- scope_matrix()
+  rows <- m[m$ruleset == "yandex" & m$case %in% evaluable_cases, ]
+  expect_identical(rows$evidence, rep(ev_protocol, 6L))
+  expect_identical(rows$provenance, rep("documented", 6L))
 })
 
 # ---- Provenance and evidence binding -----------------------------------------
