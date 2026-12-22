@@ -246,10 +246,22 @@ rp_audit_state <- function(a, src) {
   )
 }
 
+# Check warnings in order, even before an error, independently of the result.
 # An error is an observation too: its class and its message's first line.
-rp_try <- function(expr) {
-  tryCatch(
-    suppressWarnings(expr),
+rp_try <- function(expr, expected_warnings = list()) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
+  result <- tryCatch(
+    withCallingHandlers(
+      expr,
+      warning = function(w) {
+        seen$warnings[[length(seen$warnings) + 1L]] <- list(
+          class = class(w)[[1L]],
+          message = conditionMessage(w)
+        )
+        tryInvokeRestart("muffleWarning")
+      }
+    ),
     error = function(e) {
       msg <- strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]]
       structure(
@@ -258,6 +270,12 @@ rp_try <- function(expr) {
       )
     }
   )
+  expect_identical(
+    seen$warnings,
+    expected_warnings,
+    label = paste("Warnings from", deparse1(substitute(expr)))
+  )
+  result
 }
 
 rp_or_error <- function(x, observe) {
@@ -266,10 +284,16 @@ rp_or_error <- function(x, observe) {
 
 # Replay one input through every public path. `src` is the string the source
 # path is replaced by "<src>" for; NULL keeps URLs as they are.
-rp_observe <- function(x, src = x) {
-  rows <- rp_try(read_sitemap(x))
-  found <- rp_try(validate_sitemap(x))
-  audit <- rp_try(audit_sitemap(x))
+rp_observe <- function(
+  x,
+  src = x,
+  read_warnings = list(),
+  validate_warnings = list(),
+  audit_warnings = list()
+) {
+  rows <- rp_try(read_sitemap(x), read_warnings)
+  found <- rp_try(validate_sitemap(x), validate_warnings)
+  audit <- rp_try(audit_sitemap(x), audit_warnings)
   list(
     read = rp_or_error(rows, function(r) {
       c(rp_rows(r, src), list(problems = rp_problems(attr(r, "problems"), src)))
@@ -785,6 +809,22 @@ test_that("a NUL byte in a text sitemap is refused as binary content", {
 
 # ---- required behavior: index over a mocked origin ---------------------------
 
+test_that("a missing index child warns once on each public path", {
+  tracker <- rp_local_server(rp_index_map[1:2])
+  expected <- list(list(
+    class = "sitemapr_http_error",
+    message = "HTTP 404 while fetching https://example.org/c2.xml."
+  ))
+  rp_observe(
+    rp_index_root,
+    src = NULL,
+    read_warnings = expected,
+    validate_warnings = expected,
+    audit_warnings = expected
+  )
+  expect_identical(tracker$urls, rep(names(rp_index_map), 3L))
+})
+
 test_that("a mocked index replays its children's rows, findings and fetches", {
   tracker <- rp_local_server(rp_index_map)
   c1 <- "https://example.org/c1.xml"
@@ -1178,6 +1218,24 @@ test_that("SITE-mhpogeou: an index never fetches the foreign child", {
 })
 
 # ---- mutation checks: the comparator must see each change --------------------
+
+test_that("replay detects added, lost and reordered warnings before errors", {
+  first <- list(class = "simpleWarning", message = "first")
+  second <- list(class = "simpleWarning", message = "second")
+  expected <- list(first, second, second)
+  warn_then_fail <- function() {
+    warning("first")
+    warning("second")
+    warning("second")
+    stop("failed")
+  }
+  result <- rp_try(warn_then_fail(), expected)
+  expect_identical(unclass(result), rp_error_of("simpleError", "failed"))
+  expect_failure(rp_try(warn_then_fail()))
+  expect_failure(rp_try(stop("failed"), expected))
+  expect_failure(rp_try(warn_then_fail(), list(first, second)))
+  expect_failure(rp_try(warn_then_fail(), rev(expected)))
+})
 
 # Drop row or finding `i` from every vector of one observation part.
 rp_drop <- function(part, i) {
