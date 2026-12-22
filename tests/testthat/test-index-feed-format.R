@@ -86,4 +86,12 @@ test_that("a redirected gzip feed with no entries uses its final source", {
   expect_identical(fmt$subject_ref, final)
   expect_identical(fmt$context, list(unclass(ruleset_context_for_child())))
   expect_match(fmt$message, "atom1.0", fixed = TRUE)
+
+  # A separate submission supplies evidence for the feed itself.
+  for (inputs in list(c(root, final), c(final, root))) {
+    batch <- validate_sitemap_ruleset(inputs, "yandex", context = parent)
+    fmt <- batch[batch$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT", ]
+    expect_identical(fmt$subject_ref, final)
+    expect_identical(fmt$context, list(unclass(parent)))
+  }
 })

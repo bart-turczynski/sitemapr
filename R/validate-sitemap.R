@@ -1295,6 +1295,25 @@ append_robots_sitemap_part <- function(parts, sitemap_url, robots_ctx, base) {
   parts
 }
 
+# Dedup keeps the first row. When a feed was also submitted directly, put
+# its own format finding ahead of the one discovered through an index.
+# Only a direct finding carries the call's context (unless both are equal).
+prefer_submitted_feed_format <- function(findings, ruleset) {
+  feeds <- which(findings$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT")
+  if (length(feeds) < 2L) {
+    return(findings)
+  }
+  direct <- vapply(
+    findings$context[feeds],
+    identical,
+    logical(1L),
+    y = unclass(ruleset$context)
+  )
+  rows <- seq_len(nrow(findings))
+  rows[feeds] <- c(feeds[direct], feeds[!direct])
+  findings[rows, , drop = FALSE]
+}
+
 # Row-bind already assembled findings contracts from per-source validation. The
 # per-source contracts are already stamped with the additive columns when an
 # engine `ruleset` is active, so the column set widens to match; the baseline
@@ -1313,6 +1332,9 @@ combine_findings_contracts <- function(parts, ruleset = NULL) {
     ))
   }
   findings <- do.call(rbind, parts)
+  if (!is.null(ruleset)) {
+    findings <- prefer_submitted_feed_format(findings, ruleset)
+  }
   findings <- findings_dedup(findings)
   findings <- findings_sort(findings)
   cols <- names(empty_findings_contract())
