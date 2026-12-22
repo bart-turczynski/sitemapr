@@ -93,6 +93,38 @@ test_that("a text read reports each undecodable line and keeps its neighbors", {
   expect_identical(probe_text_url_count(bytes), 2L)
 })
 
+test_that("reading and validation both report a code point above U+10FFFF", {
+  path <- write_tempfile(
+    c(charToRaw("https://a/\nhttps://b/"), as.raw(c(0xf4, 0x90, 0x80, 0x80))),
+    ".txt"
+  )
+  rows <- read_sitemap(path)
+  expect_identical(rows$loc, "https://a/")
+  expect_identical(
+    attr(rows, "problems")$subject_ref,
+    paste0(path, "#line:2")
+  )
+  expect_identical(validate_sitemap(path)$code, "ENCODING_NOT_UTF8")
+  findings <- audit_findings(audit_sitemap(path))
+  expect_identical(findings$code, "ENCODING_NOT_UTF8")
+})
+
+test_that("optional checks see the trimmed URL beside a rejected line", {
+  skip_if_not_installed("robotstxtr")
+  url <- "https://disallow.example/private/x"
+  path <- write_tempfile(
+    c(charToRaw(paste0(" ", url, " \nhttps://a/")), as.raw(0xff)),
+    ".txt"
+  )
+  robots <- with_robots(validate_sitemap(path, check_robots = TRUE))
+  expect_true("ROBOTS_DISALLOWED" %in% robots$code)
+
+  httr2::local_mocked_responses(mock_by_url(setNames(list(""), url), 404L))
+  pages <- validate_sitemap(path, inspect_pages = TRUE)
+  expect_identical(attr(pages, "page_coverage")$eligible, 1L)
+  expect_true("PAGE_STATUS_ERROR" %in% pages$code)
+})
+
 test_that("an all-invalid source contributes problems but no rows to a batch", {
   bad <- write_tempfile(c(charToRaw("https://a/"), as.raw(0xff)), ".txt")
   good <- write_tempfile("https://b/", ".txt")

@@ -1175,7 +1175,7 @@ validate_sitemap_source <- function(
     lines <- text_sitemap_lines(src$bytes)
     append_robots_part(
       list(validate_text_lines(lines, src$base)),
-      lines[!is.na(lines)],
+      text_sitemap_locs(lines),
       src$robots_ctx,
       src$base,
       src$page_sink
