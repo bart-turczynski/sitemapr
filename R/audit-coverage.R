@@ -7,22 +7,25 @@ audit_check_coverage_flag <- function(coverage) {
   }
 }
 
-# The parser takes the first core loc per entry. Check cardinality on the
-# same XML tree while it is available. Neither the projected rows nor a
-# count of those rows can reveal an ignored second location.
+# Check the original tree before projection hides skipped wrappers or extra
+# locations. Count only direct candidates of the expected kind. A namespace
+# mismatch prevents confirmation but never contributes a row or a fetch.
 audit_record_locations <- function(evidence, xml, source) {
   if (is.null(evidence) || is.null(xml)) {
     return(invisible(NULL))
   }
-  index <- identical(xml$kind, "sitemapindex")
-  entry <- xpath_child_core(if (index) "sitemap" else "url")
+  tag <- if (identical(xml$kind, "sitemapindex")) "sitemap" else "url"
+  entry <- xpath_child_core(tag)
+  candidates <- sprintf("count(./*[local-name()='%s'])", tag)
   loc <- xpath_child_core("loc")
   bad <- sprintf("%s[count(%s) != 1 or %s/*]", entry, loc, loc)
   root <- xml2::xml_root(xml$doc)
+  entries <- length(xml2::xml_find_all(root, entry))
   record <- data.frame(
     source = source,
-    entries = length(xml2::xml_find_all(root, entry)),
-    complete = length(xml2::xml_find_all(root, bad)) == 0L
+    entries = entries,
+    complete = entries == xml2::xml_find_num(root, candidates) &&
+      length(xml2::xml_find_all(root, bad)) == 0L
   )
   evidence$documents[[length(evidence$documents) + 1L]] <- record
   invisible(NULL)

@@ -30,6 +30,7 @@ coverage_capture <- function(
   children = coverage_children,
   root = coverage_index,
   coverage = TRUE,
+  transform_xml = identity,
   ...
 ) {
   skip_if_not_installed("httr2")
@@ -50,7 +51,7 @@ coverage_capture <- function(
     httr2::response(
       status_code = 200L,
       url = req$url,
-      body = charToRaw(body),
+      body = charToRaw(transform_xml(body)),
       headers = list("Content-Type" = "application/xml")
     )
   }
@@ -249,6 +250,61 @@ test_that("ambiguous XML extraction blocks confirmation despite equal counts", {
   expect_unobserved(old, new, "incomplete")
   index <- paste0(coverage_children[1L], "</loc><loc>", coverage_children[2L])
   expect_unobserved(old, coverage_capture(children = index), "incomplete")
+})
+
+test_that("skipped wrappers cannot prove absence with matching counts", {
+  capture <- function(fragment, index) {
+    end <- if (index) "</sitemapindex>" else "</urlset>"
+    coverage_capture(
+      a = "two",
+      children = coverage_children[1L],
+      transform_xml = function(xml) {
+        sub(end, paste0(fragment, end), xml, fixed = TRUE)
+      }
+    )
+  }
+  old <- coverage_capture(a = c("one", "two"), children = coverage_children[1L])
+  for (index in c(FALSE, TRUE)) {
+    tag <- if (index) "sitemap" else "url"
+    url <- if (index) coverage_children[2L] else paste0(coverage_site, "one")
+    loc <- paste0("<loc>", url, "</loc>")
+    for (fragment in c(
+      sprintf('<%s xmlns="">%s</%s>', tag, loc, tag),
+      sprintf('<x:%s xmlns:x="urn:other">%s</x:%s>', tag, loc, tag)
+    )) {
+      new <- capture(fragment, index)
+      expect_identical(new$urls$loc, paste0(coverage_site, "two"))
+      expect_equal(new$tree$page_count, 1L)
+      expect_unobserved(old, new, "incomplete")
+    }
+    for (fragment in c(
+      sprintf("<%s/>", tag),
+      sprintf('<%s><x:loc xmlns:x="urn:other">%s</x:loc></%s>', tag, url, tag)
+    )) {
+      state <- if (index) "failed" else "incomplete"
+      expect_unobserved(old, capture(fragment, index), state)
+    }
+    ext <- sprintf('<x:info xmlns:x="urn:other"><x:%s/></x:info>', tag)
+    d <- coverage_diff(old, capture(ext, index))
+    expect_identical(d$missing_urls$status, "confirmed_absent")
+  }
+})
+
+test_that("coverage follows the parser's supported core namespaces", {
+  old <- coverage_capture(a = c("one", "two"))
+  core <- "http://www.sitemaps.org/schemas/sitemap/0.9"
+  for (ns in c("", "urn:parent", core)) {
+    new <- coverage_capture(
+      a = "two",
+      transform_xml = function(xml) {
+        parent <- if (ns == "") "" else "urn:parent"
+        xml <- sub(core, parent, xml, fixed = TRUE)
+        gsub("<(url|sitemap)>", paste0('<\\1 xmlns="', ns, '">'), xml)
+      }
+    )
+    d <- coverage_diff(old, new)
+    expect_identical(d$missing_urls$status, "confirmed_absent")
+  }
 })
 
 test_that("root discovery at its candidate ceiling cannot prove absence", {
