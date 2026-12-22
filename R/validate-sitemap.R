@@ -567,6 +567,16 @@ index_child_fetch_finding <- function(
   severity = "fatal",
   layer = "fetch"
 ) {
+  # Use the same safe source reference as a direct submission so the two
+  # refusals deduplicate. The tree and raw child record keep the listed URL.
+  if (code == "FETCH_SSRF_BLOCKED" && grepl("@", child_url, fixed = TRUE)) {
+    parsed <- parse_url_adapter(child_url)
+    if (parsed$has_password && url_parse_usable(parsed$parse_status)) {
+      target <- build_fetch_key(parsed)
+      message <- sub(child_url, target, message, fixed = TRUE)
+      child_url <- target
+    }
+  }
   tibble::tibble(
     code = code,
     severity = severity,

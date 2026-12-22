@@ -26,6 +26,7 @@ test_that("submitted URLs retain the guard's userinfo refusal", {
   for (url in c(
     "https://:sample@example.com/map.txt",
     ":sample@example.com/map.txt",
+    "https://%00:sample@example.com/map.txt",
     "https://reader:sample@example.com/map.txt",
     "https://reader@example.com/map.txt"
   )) {
@@ -84,6 +85,40 @@ test_that("refused pages count as attempts with no HTTP hops", {
   expect_equal(capped$coverage$skipped, 1L)
   expect_identical(capped$coverage$caps_hit, "max_pages")
   expect_length(seen$urls, 0L)
+})
+
+test_that("a username that decodes to empty still gets a page refusal", {
+  seen <- record_fetches()
+  url <- "https://%00:sample@example.com/p"
+  run <- page_inspection_run(url)
+  expect_length(seen$urls, 0L)
+  expect_identical(run$artifacts[[1L]]$artifact$outcome, "safety_refused")
+  expect_identical(page_transport_findings(run)$code, "PAGE_SSRF_BLOCKED")
+})
+
+test_that("a refused source also listed by an index is one fetch failure", {
+  index <- "https://example.com/index.xml"
+  child <- "https://:sample@example.com/map.txt"
+  seen <- record_fetches(paste0(
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    "<sitemap><loc>",
+    child,
+    "</loc></sitemap></sitemapindex>"
+  ))
+  for (urls in list(c(index, child), c(child, index))) {
+    for (out in list(
+      validate_sitemaps(urls),
+      audit_findings(audit_sitemap(urls))
+    )) {
+      blocked <- out[out$code == "FETCH_SSRF_BLOCKED", ]
+      expect_identical(
+        blocked$subject_ref,
+        create_source_records(child)$loc_key
+      )
+      expect_false(any(grepl("sample", blocked$message, fixed = TRUE)))
+    }
+  }
+  expect_identical(seen$urls, rep(index, 4L))
 })
 
 test_that("page inspection isolates refusals in either advertising order", {

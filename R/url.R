@@ -545,9 +545,15 @@ build_fetch_key <- function(parsed, site = FALSE) {
     mark <- has_user | parsed$has_password
   } else {
     key <- build_loc_key(parsed)
-    mark <- !has_user & parsed$has_password
+    mark <- parsed$has_password
+    # An encoded username can decode to empty. Keep the usual username key
+    # only if ssrfr still refuses it without the password. L0 never does DNS.
+    for (i in which(has_user & mark)) {
+      check <- ssrfr::ssrf_inspect_url(key[[i]], layer = "L0")
+      mark[i] <- !identical(check$code, "userinfo")
+    }
   }
-  key[mark] <- sub("://", "://redacted:@", key[mark], fixed = TRUE)
+  key[mark] <- sub("://([^/?#]*@)?", "://redacted:@", key[mark])
   key
 }
 
