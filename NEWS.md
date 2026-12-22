@@ -10,6 +10,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
+* RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.

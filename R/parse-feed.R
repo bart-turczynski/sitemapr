@@ -18,8 +18,8 @@
 # for Atom `<updated>`/`<modified>`). Normalization to POSIXct is deferred; the
 # feed parser never coerces dates, mirroring the XML parser's faithful form.
 #
-# Element matching is namespace-aware and prefix-agnostic: core elements are
-# located by local name so an unusual (or absent) feed prefix still resolves.
+# RSS core elements have no namespace. Atom core elements share the root's
+# namespace URI, regardless of the prefixes used in the document.
 #
 # Feeds carry no changefreq/priority and none of the sitemap extension
 # elements, so every column other than `loc`, `lastmod`, and the
@@ -62,20 +62,18 @@ feed_variant <- function(root) {
 }
 
 # Parse an RSS 2.0 `<rss>` root into faithful rows: one row per `<item>`. The
-# link is the item's namespace-less `<link>` text (the `not(@href)` guard skips
-# an `<atom:link rel="self">` self-reference some feeds embed); the date is the
+# link is the item's namespace-less `<link>` text (skip links with an href
+# attribute even if they have no namespace); the date is the
 # RFC-822 `<pubDate>`, kept raw. A missing link/date yields NA (no silent drop).
 parse_feed_rss <- function(root, source_sitemap) {
-  items <- xml2::xml_find_all(root, ".//*[local-name()='item']")
+  items <- xml2::xml_find_all(root, "./channel/item")
   if (length(items) == 0L) {
     return(empty_sitemap_rows())
   }
   loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(items, "./*[local-name()='link' and not(@href)]")
+    xml2::xml_find_first(items, "./link[not(@href)]")
   ))
-  lastmod <- trimws(xml2::xml_text(
-    xml2::xml_find_first(items, "./*[local-name()='pubDate']")
-  ))
+  lastmod <- trimws(xml2::xml_text(xml2::xml_find_first(items, "./pubDate")))
   lastmod[!nzchar(lastmod)] <- NA_character_
   sitemap_rows(loc = loc, lastmod = lastmod, source_sitemap = source_sitemap)
 }
@@ -86,17 +84,20 @@ parse_feed_rss <- function(root, source_sitemap) {
 # date element differs by dialect (`date_local`), kept raw. A missing link/date
 # yields NA (no silent drop).
 parse_feed_atom <- function(root, source_sitemap, date_local) {
-  entries <- xml2::xml_find_all(root, ".//*[local-name()='entry']")
+  ns <- c(atom = xml2::xml_find_chr(root, "namespace-uri(.)"))
+  entries <- xml2::xml_find_all(root, "./atom:entry", ns = ns)
   if (length(entries) == 0L) {
     return(empty_sitemap_rows())
   }
   links <- xml2::xml_find_first(
     entries,
-    "./*[local-name()='link' and (not(@rel) or @rel='alternate')]"
+    "./atom:link[not(@rel) or @rel='alternate']",
+    ns = ns
   )
-  loc <- trimws(xml2::xml_attr(links, "href"))
+  # Without ns, xml_attr() can return an extension's prefixed href.
+  loc <- trimws(xml2::xml_attr(links, "href", ns = ns))
   lastmod <- trimws(xml2::xml_text(
-    xml2::xml_find_first(entries, sprintf("./*[local-name()='%s']", date_local))
+    xml2::xml_find_first(entries, paste0("./atom:", date_local), ns = ns)
   ))
   lastmod[!nzchar(lastmod)] <- NA_character_
   sitemap_rows(loc = loc, lastmod = lastmod, source_sitemap = source_sitemap)

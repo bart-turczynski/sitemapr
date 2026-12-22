@@ -41,9 +41,34 @@ test_that("RSS 2.0 parses items into faithful rows", {
 
 test_that("RSS link ignores a rel=self atom:link inside an item", {
   # Item 2 carries an <atom:link rel="self" href=...> before the plain <link>;
-  # the not(@href) guard must pick the item's own namespace-less <link>.
+  # only the item's own namespace-less <link> supplies the URL.
   res <- parse_feed(feed_bytes("feed-rss2.xml"))
   expect_identical(res$rows$loc[[2L]], "https://example.com/posts/2")
+})
+
+test_that("RSS takes items, links and dates only from the core channel", {
+  xml <- paste0(
+    '<rss version="2.0" xmlns:x="urn:extension">',
+    "<x:channel><item><link>https://example.com/nested</link></item>",
+    "</x:channel>",
+    "<channel>",
+    "<x:item><link>https://example.com/extra</link></x:item>",
+    "<item>",
+    "<x:link>https://example.com/foreign</x:link>",
+    '<link href="https://example.com/self"/>',
+    "<link>https://example.com/post</link>",
+    "<x:pubDate>wrong</x:pubDate>",
+    "<pubDate>Mon, 06 Sep 2010 16:45:00 +0000</pubDate>",
+    "</item>",
+    "<item><x:link>https://example.com/only</x:link></item>",
+    "</channel></rss>"
+  )
+  rows <- parse_feed(xml)$rows
+  expect_identical(rows$loc, c("https://example.com/post", NA_character_))
+  expect_identical(
+    rows$lastmod,
+    c("Mon, 06 Sep 2010 16:45:00 +0000", NA_character_)
+  )
 })
 
 test_that("Atom 1.0 parses entries into faithful rows", {
@@ -73,6 +98,55 @@ test_that("Atom 0.3 parses entries and reads <modified> for the date", {
   )
   expect_identical(res$rows$lastmod[[1L]], "2026-02-02T03:04:05Z")
   expect_true(is.na(res$rows$lastmod[[2L]]))
+})
+
+test_that("Atom 1.0 reads only its own entries, links and updated dates", {
+  xml <- paste0(
+    '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:x="urn:extension">',
+    '<x:entry><link href="https://example.com/extra"/></x:entry>',
+    "<entry>",
+    '<x:link href="https://example.com/foreign"/>',
+    '<link rel="alternate" href="https://example.com/post"/>',
+    "<x:updated>wrong</x:updated><updated>2026-01-02T03:04:05Z</updated>",
+    "<x:wrapper><entry/></x:wrapper>",
+    "</entry>",
+    '<entry><link xmlns="" href="https://example.com/only"/></entry>',
+    "</feed>"
+  )
+  rows <- parse_feed(xml)$rows
+  expect_identical(rows$loc, c("https://example.com/post", NA_character_))
+  expect_identical(rows$lastmod, c("2026-01-02T03:04:05Z", NA_character_))
+})
+
+test_that("prefixed Atom 0.3 ignores Atom 1.0 links and modified dates", {
+  xml <- paste0(
+    '<a:feed xmlns:a="http://purl.org/atom/ns#" ',
+    'xmlns:atom="http://www.w3.org/2005/Atom">',
+    "<atom:entry/>",
+    "<a:entry>",
+    '<atom:link href="https://example.com/foreign"/>',
+    '<a:link href="https://example.com/legacy"/>',
+    "<atom:modified>wrong</atom:modified>",
+    "<a:modified>2026-02-02T03:04:05Z</a:modified>",
+    "</a:entry></a:feed>"
+  )
+  rows <- parse_feed(xml)$rows
+  expect_identical(rows$loc, "https://example.com/legacy")
+  expect_identical(rows$lastmod, "2026-02-02T03:04:05Z")
+})
+
+test_that("only an unqualified href supplies the Atom URL", {
+  xml <- paste0(
+    '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:x="urn:extension">',
+    '<entry><link x:href="https://example.com/foreign" ',
+    'href="https://example.com/post"/></entry>',
+    '<entry><link x:href="https://example.com/only"/></entry>',
+    "</feed>"
+  )
+  expect_identical(
+    parse_feed(xml)$rows$loc,
+    c("https://example.com/post", NA_character_)
+  )
 })
 
 test_that("feeds carry no changefreq/priority/extension data", {
