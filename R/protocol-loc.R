@@ -321,7 +321,14 @@ loc_decoded_over_limit <- function(l, ruleset) {
   loc_decoded_length(l) > 1024L
 }
 
-loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
+loc_rule_flags <- function(
+  loc,
+  absolute,
+  parsed,
+  sitemap_url,
+  ruleset = NULL,
+  scope = NULL
+) {
   l <- loc[absolute]
   host <- as.character(parsed$host)
   user <- as.character(parsed$user)
@@ -333,6 +340,10 @@ loc_rule_flags <- function(loc, absolute, parsed, sitemap_url, ruleset = NULL) {
   applies <- !no_host
   not_escaped_warn <- applies & has_uri_illegal_char(l)
   out_of_scope <- loc_out_of_scope(parsed, path, applies, self, ruleset)
+  if (!is.null(scope)) {
+    scope$eligible <- any(applies & !bad_port)
+    scope$origin <- !is.na(self$authority)
+  }
 
   list(
     bad_port = bad_port,
@@ -375,7 +386,13 @@ loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   out
 }
 
-validate_loc_urls <- function(rows, sitemap_url, base, ruleset = NULL) {
+validate_loc_urls <- function(
+  rows,
+  sitemap_url,
+  base,
+  ruleset = NULL,
+  scope = NULL
+) {
   loc <- rows$loc
   keep <- !is.na(loc) & nzchar(loc)
   idx <- which(keep)
@@ -400,7 +417,7 @@ validate_loc_urls <- function(rows, sitemap_url, base, ruleset = NULL) {
   parsed <- parse_url_adapter(loc[absolute])
   keys <- build_loc_key(parsed)
 
-  flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, ruleset)
+  flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, ruleset, scope)
   out <- c(
     out,
     loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys)

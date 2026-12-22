@@ -333,9 +333,22 @@ audit_sitemap_root <- function(
   combined <- audit_combine_outputs(outs)
   own <- Filter(Negate(is.null), own)
   if (length(own) > 0L) {
+    discovery <- assemble_findings(own, mode)
+    rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
+    attr(discovery, "source_checks") <- do.call(
+      rbind,
+      lapply(rejected, function(i) {
+        source_check_rows(
+          disc$candidate_url[i],
+          "blocked",
+          disc$reason[i],
+          FALSE
+        )
+      })
+    )
     combined$findings <- combine_findings_contracts(list(
       combined$findings,
-      assemble_findings(own, mode)
+      discovery
     ))
   }
   # The discovery checks ran only if robots.txt was read: supplied, or fetched

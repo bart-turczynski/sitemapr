@@ -276,13 +276,17 @@ audit_stream_context <- function(on_urls) {
 audit_index_sink <- function(strm) {
   sst <- new.env(parent = emptyenv())
   sst$parts <- list()
+  sst$layer_sink <- layer_sink_new()
   sst$sink <- function(rows, source) {
     if (!is.null(strm$on_urls)) {
       stream_emit_leaf(strm$on_urls, rows, source)
     }
     strm$n_rows <- strm$n_rows + nrow(rows)
     base <- sitemap_subject_ref(stream_leaf_ref(source))
-    sst$parts <- c(sst$parts, index_protocol_parts(rows, source, base))
+    sst$parts <- c(
+      sst$parts,
+      index_protocol_parts(rows, source, base, layer_sink = sst$layer_sink)
+    )
   }
   sst
 }
@@ -434,7 +438,8 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base
     )
   }
-  layer_sink_stamp(assemble_findings(parts, mode), layer_sink)
+  out <- layer_sink_stamp(assemble_findings(parts, mode), layer_sink)
+  stamp_source_checks(out, artifact, mode)
 }
 
 audit_findings_document <- function(artifact) {
@@ -471,6 +476,7 @@ audit_validate_feed_parts <- function(artifact) {
   list(validate_protocol(
     parsed$rows,
     sitemap_url = artifact$final_url,
+    layer_sink = artifact$layer_sink,
     subject_ref = artifact$base,
     byte_size = artifact$byte_size,
     fetched_at = artifact$fetched_at,
@@ -500,7 +506,7 @@ audit_validate_xml_parts <- function(artifact) {
   parts <- c(
     parts,
     list(
-      validate_index_lastmod(children, artifact$base),
+      checked_index_lastmod(children, artifact),
       validate_index_locs(children, artifact$base)
     )
   )
@@ -509,11 +515,12 @@ audit_validate_xml_parts <- function(artifact) {
   }
 
   ex <- artifact$ex
-  parts[[length(parts) + 1L]] <- index_findings_from_problems(
+  issues <- index_findings_from_problems(
     ex$problems,
     artifact$base,
     ex$child_codes
   )
+  parts[[length(parts) + 1L]] <- issues
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {
     parts[[length(parts) + 1L]] <- validate_classification(
@@ -526,9 +533,22 @@ audit_validate_xml_parts <- function(artifact) {
   # the same assembled findings.
   if (!is.null(artifact$stream)) {
     parts <- c(parts, artifact$stream$parts)
+    artifact$layer_sink$checks <- c(
+      artifact$layer_sink$checks,
+      artifact$stream$layer_sink$checks
+    )
   } else if (nrow(ex$rows) > 0L) {
-    parts <- c(parts, index_protocol_parts(ex$rows, ex$sources, artifact$base))
+    parts <- c(
+      parts,
+      index_protocol_parts(
+        ex$rows,
+        ex$sources,
+        artifact$base,
+        layer_sink = artifact$layer_sink
+      )
+    )
   }
+  record_index_checks(artifact$layer_sink, ex$tree, issues$code, artifact$base)
   parts
 }
 
@@ -579,10 +599,7 @@ audit_one_source <- function(
       sources = NULL,
       problems = read_source_failure_problem(source, artifact$cnd),
       tree = empty_sitemap_tree(),
-      findings = assemble_findings(
-        list(validate_failure_finding(source, artifact$cnd)),
-        mode
-      )
+      findings = failed_source_findings(source, artifact$cnd, mode)
     ))
   }
 
@@ -598,7 +615,7 @@ audit_one_source <- function(
   findings <- tryCatch(
     audit_findings_projection(artifact, mode),
     error = function(cnd) {
-      assemble_findings(list(validate_failure_finding(source, cnd)), mode)
+      failed_source_findings(source, cnd, mode)
     }
   )
 

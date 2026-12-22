@@ -671,6 +671,31 @@ exactly as they were before the stamp existed, and an absent stamp reads as "no
 overlay proven" — correct for a baseline run, an older result, and a hand-built
 tibble alike.
 
+#### Source evidence for page scope and lastmod
+
+The optional `source_checks` attribute on findings records the document
+reference (`source`), registry `code`, `state`, `reason` and `complete` flag
+for page scope and the four lastmod checks. It adds no finding columns.
+The validation and audit paths retain evidence from clean sources even
+when their findings tables have zero rows. The report uses these states.
+
+* `passed` and `fired` describe an eligible check and its outcome before the
+  report cap. An issue may be informational.
+* `not-applicable` means the input or mode excludes the check. For example,
+  an index lists child files, so its dates are checked but page scope does
+  not apply. Lastmod heuristics need at least two valid page dates.
+* `missing-context` means the check needed a sitemap origin or a fetch time.
+* `blocked` records a source failure or a gap in index traversal.
+
+The last two states are incomplete. A run-wide pass needs a checked pass
+and complete coverage across sources. A fired code takes precedence.
+Without the attribute, a layer stamp alone cannot establish these passes.
+Other checks retain their layer and ruleset gates.
+
+The report pairs a retained invalid date with a schema failure on the same
+document's lastmod field. The protocol finding supplies the entry reference
+and bounded excerpt. Both findings remain in the original table.
+
 ### Migration note
 
 Backwards compatibility is preserved **by construction** (ADR-009 §5):

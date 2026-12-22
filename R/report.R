@@ -1237,7 +1237,7 @@ report_render_html <- function(source_label, urls, findings, mode, title) {
     report_severity_dashboard(findings),
     report_findings_section(findings),
     report_checks_section(urls, sources, findings),
-    report_recommendations_section(urls, sources),
+    report_recommendations_section(urls, sources, findings),
     report_url_table(urls),
     htmltools::tags$footer(
       class = "smr-footer",

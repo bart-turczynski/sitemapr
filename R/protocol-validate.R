@@ -96,8 +96,10 @@ validate_protocol <- function(
   fetched_at = NA,
   source_meta = NULL,
   ruleset = NULL,
-  limits = protocol_limits()
+  limits = protocol_limits(),
+  layer_sink = NULL
 ) {
+  scope <- new.env(parent = emptyenv())
   parts <- list(
     validate_classification(source_meta, subject_ref),
     validate_encoding(source_meta, subject_ref)
@@ -107,7 +109,7 @@ validate_protocol <- function(
     parts <- c(
       parts,
       list(
-        validate_loc_urls(rows, sitemap_url, subject_ref, ruleset),
+        validate_loc_urls(rows, sitemap_url, subject_ref, ruleset, scope),
         validate_url_count(nrow(rows), subject_ref, limits$max_url_count),
         validate_doc_size(
           byte_size,
@@ -125,8 +127,14 @@ validate_protocol <- function(
   }
 
   parts <- parts[vapply(parts, nrow, integer(1)) > 0L]
-  if (length(parts) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, parts)
+  out <- if (length(parts)) do.call(rbind, parts) else empty_protocol_findings()
+  record_source_checks(
+    layer_sink,
+    subject_ref,
+    rows,
+    out$code,
+    scope,
+    fetched_at
+  )
+  out
 }
