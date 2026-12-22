@@ -1,8 +1,11 @@
 test_that("a local index reports skipped children once without reading them", {
   path <- withr::local_tempfile(fileext = ".xml")
-  child <- withr::local_tempfile(fileext = ".xml")
+  child <- withr::local_tempfile(pattern = "a&b", fileext = ".xml")
   writeLines(urlset_xml("https://example.org/page"), child)
-  writeLines(index_xml(child, "https://example.org/child.xml"), path)
+  writeLines(
+    index_xml(schema_xml_escape(child), "https://example.org/child.xml"),
+    path
+  )
   read_xml <- sitemapr_test_internal("read_sitemap_xml")
   calls <- new.env(parent = emptyenv())
   calls$reads <- 0L
