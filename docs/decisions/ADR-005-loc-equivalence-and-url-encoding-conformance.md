@@ -167,10 +167,10 @@ wording. URL encoding **conformance** (§2) still follows RFC 3986/3987, and §4
 no-op invariant stands.
 
 The key is not whatever the installed `rurl` defaults to. sitemapr pins the
-parse and fixes up the query where `rurl` releases differ. The rules below cover
-the scheme, host, port, path and query of the key, and they hold under CRAN
-`rurl` 3.1.0 (whose query handling the old-`rurl` tests emulate) and under the
-installed development `rurl` alike. The known gaps cover userinfo and
+parse and fixes up the query and user name where `rurl` releases differ.
+The rules below cover the scheme, user name, host, port, path and query.
+Tests emulate CRAN `rurl` 3.1.0's query and user name case handling and
+also run against the installed `rurl`. The known gaps cover passwords and
 `rurl` 3.0.1.
 Each rule names the code that guarantees it and the `tests/testthat/` test
 that pins it.
@@ -235,17 +235,20 @@ that pins it.
    PROTOCOL_URL_INVALID_ESCAPE" pins the path only (`/a%ZZb`, `/a%2`); that
    `?q=%zz` and `?q=%ZZ` each raise it is `has_invalid_escape()` behavior seen
    by probe under both `rurl`s, not pinned by a test.
+6. **User name escapes follow the query rules.** `build_loc_key()` calls
+   `url_user_key()` (`R/url.R`) to restore malformed escapes from the
+   original user name and upper-case valid triplets without decoding them.
+   Thus `us%zz@` and `us%ZZ@` stay distinct, while `us%7e@` and `us%7E@`
+   share a key distinct from `us~@`. The last `@` in the authority ends
+   userinfo and the first literal `:` in userinfo ends the user name.
+   Pinned by test-url-userinfo.R in both keys and `validate_sitemap()`
+   findings (SITE-turazwyj).
 
 Rules 1 and 2, and rule 5's path clause, come from `rurl`'s parser under the
-pinned options. Rules 3 and 4 and rule 5's query and redirect-target clauses
+pinned options. Rules 3, 4 and 6 and rule 5's query and redirect-target clauses
 are sitemapr's own code, so they do not move when `rurl` does.
 
-**Known gaps.** `build_loc_key()` (`R/url.R`) puts the userinfo user name in the
-key, but `rurl_parse()` runs neither `url_normalize_triplets()` nor
-`url_query_keep_malformed()` on it, so its escapes follow the installed `rurl`:
-`http://u%zz@example.com/` keys as `u%ZZ@` under CRAN `rurl` 3.1.0 and as
-`u%zz@` under the installed `rurl`, and `u%c3@` and `u%C3@` likewise differ
-under the latter only (SITE-turazwyj). The password is not part of the key:
+**Known gaps.** `build_loc_key()` omits the password (#27), so
 `http://u:p1@h/` and `http://u:p2@h/` share one.
 
 `DESCRIPTION` allows `rurl (>= 3.0.1)`, but these rules were verified only

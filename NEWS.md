@@ -33,6 +33,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
 * A stray `%` in a path now keeps `/%%32%30` and `/%20` distinct in URL keys and fetch targets (RFC 3986 §6.2.2.2).
 * A malformed query escape such as `%zz` keeps its case in URL keys and in requested, redirect and final URLs under any installed rurl, so `%zz` and `%ZZ` are not `PROTOCOL_URL_EQUIVALENT`.
+* URL keys now keep `us%zz` and `us%ZZ` distinct but treat `us%7e` and `us%7E` as the same user name (RFC 3986 §6.2.2.1, #21).
 * A missing or unreadable local file given as the only source aborts with a classed `sitemapr_local_read_error` naming the path; with several sources it is a `FETCH_FAILED` finding.
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * An index child that fails to parse (HTML, another root, a corrupt gzip or one over the ceiling, an empty or binary body) gets the finding it gets when submitted alone.
