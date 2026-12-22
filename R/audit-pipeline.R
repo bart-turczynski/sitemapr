@@ -17,8 +17,7 @@
 # Equivalence is the acceptance bar: on any source where read_sitemap()
 # succeeds, audit_urls() matches its rows; on any source where
 # validate_sitemap() succeeds, audit_findings() matches its findings. This holds
-# because the artifact reuses the exact same low-level calls, sharing only the
-# single fetch and the single expand_index() call that today are duplicated.
+# because the artifact shares the fetch, XML document and index expansion.
 
 # The single fetch/read of one source, decompressed and sniffed once. For a URL
 # `sitemapindex` the bounded `expand_index()` is run ONCE here and its result is
@@ -28,8 +27,8 @@
 #                    problem for the read side, UNSUPPORTED_MALFORMED_GZIP for
 #                    the findings side)
 #   "archive"        a local `.tar.gz` (extracted per projection, local-only)
-#   "document"       decompressed bytes + sniffed `format`; for XML `root` names
-#                    the element and `ex` holds any URL-index expansion.
+#   "document"       decompressed bytes + sniffed `format`; `xml` holds the
+#                    parsed document and `ex` any URL-index expansion.
 audit_resolve_source <- function(
   source,
   user_agent,
@@ -216,7 +215,7 @@ audit_artifact_document <- function(
     format = doc_fmt,
     byte_size = as.numeric(length(doc_bytes)),
     fetched_at = NA,
-    root = NA_character_,
+    xml = NULL,
     ex = NULL,
     stream = NULL
   )
@@ -225,23 +224,17 @@ audit_artifact_document <- function(
     return(art)
   }
 
-  # A not-well-formed document keeps `root = NA` and skips expansion: the
-  # findings projection reports it as UNSUPPORTED_FORMAT, and the read
-  # projection records the parse failure as a problem, as read_sitemap() would.
-  doc <- tryCatch(
-    read_sitemap_xml(doc_bytes),
+  # With no usable tree, leave each projection to classify the parse failure
+  # as before (a read problem and an UNSUPPORTED_FORMAT finding).
+  art$xml <- tryCatch(
+    sitemap_xml_document(doc_bytes, final_url),
     sitemapr_xml_parse_error = function(cnd) NULL
   )
-  if (is.null(doc)) {
-    return(art)
-  }
-  art$root <- xml2::xml_name(xml2::xml_root(doc))
 
   # A URL sitemapindex is expanded ONCE; both projections read `ex`. A local
   # index has no origin to fetch children from (read does not expand it and
   # validate returns schema only), so expansion is skipped.
-  if (identical(art$root, "sitemapindex") && !is.na(final_url)) {
-    children <- parse_sitemapindex(xml2::xml_root(doc))
+  if (identical(art$xml$kind, "sitemapindex") && !is.na(final_url)) {
     # Streaming: install a per-source sink so leaf rows are consumed as they
     # land (never accumulated into one combined tibble) while still deriving
     # each leaf's protocol findings incrementally.
@@ -252,7 +245,7 @@ audit_artifact_document <- function(
     }
     art$ex <- expand_index(
       final_url,
-      children,
+      art$xml$children,
       depth = 0L,
       user_agent = user_agent,
       limits = index_limits,
@@ -370,7 +363,7 @@ audit_read_document <- function(artifact) {
     artifact$final_url
   }
 
-  if (identical(artifact$root, "sitemapindex") && !is.null(artifact$ex)) {
+  if (!is.null(artifact$ex)) {
     ex <- artifact$ex
     sources <- if (is.null(ex$sources)) {
       artifact$root_meta
@@ -385,10 +378,17 @@ audit_read_document <- function(artifact) {
     ))
   }
 
-  # A non-index document goes through the same dispatcher read_sitemap() uses;
-  # an unsupported root/format raises exactly as read_sitemap() would, and the
-  # pipeline records it as a per-source problem.
-  parsed <- parse_dispatch(artifact$bytes, source_sitemap = source_sitemap)
+  if (is.null(artifact$xml)) {
+    parsed <- parse_dispatch(artifact$bytes, source_sitemap = source_sitemap)
+  } else {
+    replay_xml_warnings(artifact$xml)
+    parsed <- xml_read_result(artifact$xml)
+    # Local validation has no origin URL. Only the read projection puts the
+    # file path in row provenance.
+    if (artifact$is_local && nrow(parsed$rows) > 0L) {
+      parsed$rows$source_sitemap <- source_sitemap
+    }
+  }
   list(
     rows = parsed$rows,
     sources = artifact$root_meta,
@@ -478,65 +478,41 @@ audit_validate_feed_parts <- function(artifact) {
   ))
 }
 
-# Mirror validate_xml_parts()/validate_index_parts() but read the shared bytes
-# and the single expand_index() result off the artifact.
+# Reuse the resolved XML and the single expand_index() result. Other formats
+# (including unsupported feed dialects) can still fall through to XML here.
 audit_validate_xml_parts <- function(artifact) {
-  doc <- read_sitemap_xml(artifact$bytes)
-  root <- xml2::xml_name(xml2::xml_root(doc))
-
-  if (is.na(schema_root_kind(root))) {
-    return(list(validate_classification(
-      source_meta(unsupported_root = root),
-      artifact$base
-    )))
+  xml <- artifact$xml
+  if (is.null(xml)) {
+    xml <- sitemap_xml_document(artifact$bytes, artifact$final_url)
+  } else {
+    replay_xml_warnings(xml)
   }
-
-  # Mirrors the layer-manifest record in validate_xml_parts(): same point, same
-  # reason. Without it the audit projection would silently keep understating the
-  # schema layer for a gzip source (R/layers-run.R).
-  layer_sink_record(artifact$layer_sink, "schema")
-  schema <- validate_schema(doc, artifact$base)
-
-  if (identical(root, "urlset")) {
-    rows <- parse_sitemap_xml(
-      artifact$bytes,
-      source_sitemap = artifact$final_url
-    )$rows
-    return(list(
-      schema,
-      validate_protocol(
-        rows,
-        sitemap_url = artifact$final_url,
-        subject_ref = artifact$base,
-        byte_size = artifact$byte_size,
-        fetched_at = artifact$fetched_at,
-        source_meta = NULL
-      )
-    ))
+  parts <- validate_xml_document(xml, artifact)
+  if (!identical(xml$kind, "sitemapindex")) {
+    return(parts)
   }
 
   # sitemapindex. A local index has no origin URL, so children are never
   # fetched — but its own <lastmod> and <loc> values are document-local and
   # stay reportable either way (matching validate_index_parts()). The <loc>
   # pass reads the PRE-dedup child table, as it does there.
-  children <- parse_sitemapindex(xml2::xml_root(doc))
-  local_parts <- list(
-    validate_index_lastmod(children, artifact$base),
-    validate_index_locs(children, artifact$base)
+  children <- xml$children
+  parts <- c(
+    parts,
+    list(
+      validate_index_lastmod(children, artifact$base),
+      validate_index_locs(children, artifact$base)
+    )
   )
   if (is.null(artifact$ex)) {
-    return(c(list(schema), local_parts))
+    return(parts)
   }
 
   ex <- artifact$ex
-  parts <- c(
-    list(schema),
-    local_parts,
-    list(index_findings_from_problems(
-      ex$problems,
-      artifact$base,
-      ex$child_codes
-    ))
+  parts[[length(parts) + 1L]] <- index_findings_from_problems(
+    ex$problems,
+    artifact$base,
+    ex$child_codes
   )
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {

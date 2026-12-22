@@ -99,17 +99,17 @@ one applies:
 | Byte-identical `loc` repeat | `urlset-duplicate-loc.xml` | `PROTOCOL_DUPLICATE_LOC` warning |
 | Canonically equal `loc`, differing bytes (`:443` vs default) | in-memory | `PROTOCOL_URL_EQUIVALENT` warning |
 | Fragment in `loc` | `url-fragment.xml` | `PROTOCOL_URL_FRAGMENT` info |
-| Userinfo in `loc` | in-memory | `PROTOCOL_URL_USERINFO` info — `test-protocol-validate.R` ("userinfo produces an info PROTOCOL_URL_USERINFO") |
+| Userinfo in `loc` | in-memory | `PROTOCOL_URL_USERINFO` info — `test-protocol-loc.R` ("userinfo produces an info PROTOCOL_URL_USERINFO") |
 | Relative `loc` | `url-relative.xml` | `PROTOCOL_URL_NOT_ABSOLUTE` |
 | Non-http(s) scheme in `loc` | `url-non-https.xml` | `PROTOCOL_URL_NOT_ABSOLUTE` |
-| `loc` out of scope | in-memory | `PROTOCOL_URL_OUT_OF_SCOPE` — `test-protocol-validate.R` ("a different-host loc produces PROTOCOL_URL_OUT_OF_SCOPE", plus the above-directory, in-scope and unknown-sitemap-URL cases) |
+| `loc` out of scope | in-memory | `PROTOCOL_URL_OUT_OF_SCOPE` — `test-protocol-scope.R` ("a different-host loc produces PROTOCOL_URL_OUT_OF_SCOPE", plus the above-directory, in-scope and unknown-sitemap-URL cases) |
 | Invalid percent-encoding | `url-invalid-escape.xml` | `PROTOCOL_URL_INVALID_ESCAPE` |
 
 ### 2.3 Date-Time scenarios
 
 | Scenario | Fixture | Expected behavior |
 |---|---|---|
-| Full datetime with timezone | in-memory | Valid POSIXct, no finding (executed: `2024-01-01T12:00:00+02:00` yields no findings and a `POSIXct` `lastmod`). A datetime *without* a timezone is invalid — `test-protocol-validate.R` ("a datetime lastmod without a timezone is invalid") |
+| Full datetime with timezone | in-memory | Valid POSIXct, no finding (executed: `2024-01-01T12:00:00+02:00` yields no findings and a `POSIXct` `lastmod`). A datetime *without* a timezone is invalid — `test-protocol-fields.R` ("a datetime lastmod without a timezone is invalid") |
 | Date-only `lastmod` | `lastmod-date-only.xml` | Valid; strict `info` |
 | Invalid `lastmod` value | `lastmod-invalid.xml` | `PROTOCOL_LASTMOD_INVALID` |
 | Future `lastmod` | in-memory | Passes; there is no future-date rule in v1 (executed: `2099-01-01T12:00:00+00:00` yields no findings). Use a **full datetime** to test this: a date-only future value such as `2099-01-01` fires strict-only `PROTOCOL_LASTMOD_DATE_ONLY` from the row above, which would read as a future-date rule that does not exist |
@@ -120,7 +120,7 @@ one applies:
 |---|---|---|
 | `priority` = 0.0 and 1.0 | `priority-boundary.xml` | Valid |
 | `priority` out of range | `priority-out-of-range.xml` | `PROTOCOL_PRIORITY_OUT_OF_RANGE` |
-| Valid `changefreq` values | in-memory | All seven enum values accepted, no findings — `test-protocol-validate.R` ("every valid changefreq enum value is accepted"). The enum is case-sensitive: `Daily` is invalid |
+| Valid `changefreq` values | in-memory | All seven enum values accepted, no findings — `test-protocol-fields.R` ("every valid changefreq enum value is accepted"). The enum is case-sensitive: `Daily` is invalid |
 | Invalid `changefreq` value | `changefreq-invalid.xml` | `PROTOCOL_CHANGEFREQ_INVALID` |
 
 ### 2.5 Mixed-namespace and extension scenarios
@@ -132,8 +132,8 @@ one applies:
 | Video extension only | `ns-video.xml` | Layer C validates; video list-column populated |
 | Hreflang only | `ns-hreflang.xml` | Layer C validates; alternates populated |
 | All four extensions | `ns-all-four.xml` | Runtime-generated mixed profile validates |
-| Image > 1000 per page | synthetic (1 001 images built in the test) | `PROTOCOL_IMAGE_COUNT_EXCEEDED` — `test-protocol-validate.R` ("more than 1000 images per URL is PROTOCOL_IMAGE_COUNT_EXCEEDED"); the cap is configurable via `limits`, so a committed 1 001-image document is unnecessary |
-| Broken video field | `ns-video-invalid-in-mixed.xml` | `PROTOCOL_VIDEO_FIELD_INVALID` (executed: the file also yields `SCHEMA_INVALID` and two `HREFLANG_*` findings, being a mixed-namespace document). The individual video rules — neither `player_loc` nor `content_loc`, the 32-tag cap, over-long description, bad enum value — are covered in-memory in `test-protocol-validate.R` |
+| Image > 1000 per page | synthetic (1 001 images built in the test) | `PROTOCOL_IMAGE_COUNT_EXCEEDED` — `test-protocol-extensions.R` ("more than 1000 images per URL is PROTOCOL_IMAGE_COUNT_EXCEEDED"); the cap is configurable via `limits`, so a committed 1 001-image document is unnecessary |
+| Broken video field | `ns-video-invalid-in-mixed.xml` | `PROTOCOL_VIDEO_FIELD_INVALID` (executed: the file also yields `SCHEMA_INVALID` and two `HREFLANG_*` findings, being a mixed-namespace document). The individual video rules — neither `player_loc` nor `content_loc`, the 32-tag cap, over-long description, bad enum value — are covered in-memory in `test-protocol-extensions.R` |
 | Unknown namespace (not imported) | `ns-unknown.xml` | `SCHEMA_UNKNOWN_NAMESPACE` |
 
 ### 2.6 Hreflang scenarios
@@ -203,7 +203,7 @@ ENCODING_CONFLICT") — so it is exempt from the §2 one-fixture-per-scenario ru
 | Unsupported root element | `unsupported-root.xml` | `UNSUPPORTED_ROOT` |
 | Sitemap index child → RSS feed | `index-rss-child.xml` | `UNSUPPORTED_FEED` |
 | Truncated / incomplete XML document | in-memory | `validate_sitemap()` reports `UNSUPPORTED_FORMAT`, *not* a `SCHEMA_INVALID` finding; `read_sitemap()` **raises** classed `sitemapr_xml_parse_error` (SITE-ogrmneaq). Truncation raises for every container: a truncated gzip stream raises `sitemapr_decompression_error` (`test-decompress.R`) and a truncated tar body raises `sitemapr_malformed_archive` (`test-parse-archive.R`). Never silently parsed either way. For a document that parses but violates the schema, see `schema-invalid-urlset.xml`. (A mid-stream *stall* is a fetch timeout → `sitemapr_timeout`, not a truncation condition — see `scenario-fixture-map.md`.) |
-| Oversized sitemap (> 50 MB uncompressed) | synthetic (`byte_size` passed to `validate_protocol()` directly) | `PROTOCOL_SIZE_EXCEEDED`, `error`, `subject_type` `document`; body still parsed so other findings surface — `test-protocol-validate.R` ("an oversized document produces PROTOCOL_SIZE_EXCEEDED"). No file is committed because a >50 MB document exceeds both the 5 MB pre-commit blob guard and CRAN's package-size limit. A gzip fixture *would* work for a top-level document — the source records the **decompressed** length (executed: a `.xml.gz` of 90 962 uncompressed bytes compressing to 5 282 records `byte_size` 90 963) — but not for a sitemap-index child, where `index_source_byte_size()` returns `NA` because the recorded size is the compressed transfer size |
+| Oversized sitemap (> 50 MB uncompressed) | synthetic (`byte_size` passed to `validate_protocol()` directly) | `PROTOCOL_SIZE_EXCEEDED`, `error`, `subject_type` `document`; body still parsed so other findings surface — `test-protocol-fields.R` ("an oversized document produces PROTOCOL_SIZE_EXCEEDED"). No file is committed because a >50 MB document exceeds both the 5 MB pre-commit blob guard and CRAN's package-size limit. A gzip fixture *would* work for a top-level document — the source records the **decompressed** length (executed: a `.xml.gz` of 90 962 uncompressed bytes compressing to 5 282 records `byte_size` 90 963) — but not for a sitemap-index child, where `index_source_byte_size()` returns `NA` because the recorded size is the compressed transfer size |
 | Body over 500 MB safety ceiling | synthetic (ceiling lowered in test) | `FETCH_BODY_CEILING_EXCEEDED` (`fatal`); `sitemapr_body_ceiling` condition in parse APIs; partial result |
 
 ### 2.11 Text sitemap scenarios
@@ -267,7 +267,7 @@ Seven behaviors were wanted as corpus rows. Their disposition:
 
 | # | Want | Disposition |
 |---|---|---|
-| 1 | Text duplicates (`PROTOCOL_DUPLICATE_LOC` on a byte-identical repeat) | **Out of scope.** Needs fixture *content* no text fixture has. A new shared file requires sibling agreement; behavior stays pinned in `test-protocol-validate.R` (SITE-lcmvzpel) |
+| 1 | Text duplicates (`PROTOCOL_DUPLICATE_LOC` on a byte-identical repeat) | **Out of scope.** Needs fixture *content* no text fixture has. A new shared file requires sibling agreement; behavior stays pinned in `test-protocol-text.R` (SITE-lcmvzpel) |
 | 2 | Text URL-count cap | **Case row.** `text/valid.txt` with `max_url_count = 1` |
 | 3 | Unparseable `priority` | **Out of scope.** `xml/priority-out-of-range.xml` is out-of-range, not unparseable; needs a new shared file (SITE-prnqukft pinned it locally) |
 | 4 | Binary input | **Out of scope.** No corpus file is a binary blob; needs a new shared file |

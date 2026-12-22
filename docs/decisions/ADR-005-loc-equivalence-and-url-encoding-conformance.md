@@ -225,13 +225,13 @@ that pins it.
    malformed escape alone. So `?q=%zz` and
    `?q=%ZZ` are different keys and never `PROTOCOL_URL_EQUIVALENT`. Either one
    still raises `PROTOCOL_URL_INVALID_ESCAPE` (§2, unchanged:
-   `has_invalid_escape()` in `R/protocol-validate.R` reads the raw bytes).
+   `has_invalid_escape()` in `R/protocol-url-facts.R` reads the raw bytes).
    Pinned by test-url.R "a malformed query escape keys the same under any
    rurl", "a malformed query escape keys as written under installed rurl", "a
    resolved URL keeps the malformed escapes of its source" and
    "PROTOCOL_URL_EQUIVALENT ignores a malformed escape's case"; and by
    test-fetch.R "a fetch keeps a malformed query escape as written". For the
-   finding, test-protocol-validate.R "invalid percent-escaping produces
+   finding, test-protocol-loc.R "invalid percent-escaping produces
    PROTOCOL_URL_INVALID_ESCAPE" pins the path only (`/a%ZZb`, `/a%2`); that
    `?q=%zz` and `?q=%ZZ` each raise it is `has_invalid_escape()` behavior seen
    by probe under both `rurl`s, not pinned by a test.

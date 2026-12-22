@@ -68,7 +68,7 @@ hreflang_graph_key <- function(urls) {
 
 # One raw occurrence per `<xhtml:link>` on one `<url>` that carries an href (an
 # edge needs a target). `rel`/`hreflang`/`href` are read with the shared
-# `hreflang_link_attrs()` reader (R/protocol-validate.R). The hreflang token is
+# `hreflang_link_attrs()` reader (R/hreflang-attrs.R). The hreflang token is
 # trimmed; an absent attribute is `NA` (distinct from a present-but-empty ""). A
 # link with no usable href yields no occurrence.
 hreflang_link_row <- function(link, source_raw, i) {

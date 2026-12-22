@@ -72,6 +72,27 @@ Each slice corresponds to a tracer-bullet issue in the issue tracker.
 | Protocol validation (Layer D) | Parsed doc → protocol findings | Counts, field rules, URL scoping, hreflang policy, encoding |
 | Findings assembly (Layer F) | Per-source findings → final tibble | `validate_sitemap()` output contract |
 
+### Protocol rule owners
+
+Each name below pairs `R/<name>.R` with `tests/testthat/test-<name>.R`.
+`validate_protocol()` in `protocol-validate` orders the rule families and
+includes source diagnostics from `classification-validate`. Its tests pin
+the combined order before Layer F sorts findings.
+
+| Name | Responsibility |
+|---|---|
+| `protocol-findings` | Shared finding constructors and subject references |
+| `protocol-fields` | Counts, size, field values, tag limits and lastmod patterns |
+| `protocol-url-facts` | URL components, port recovery and first occurrences shared across formats |
+| `protocol-scope` | Directory and authority policy for page URLs |
+| `protocol-loc` | Entry URL findings, escaping, length and duplicates |
+| `protocol-text` | Line numbers, blank lines, URL checks and counts for text inputs |
+| `protocol-index` | Child lastmod checks and child references for reused loc rules |
+| `protocol-extensions` | Image, video and news fields and limits |
+| `hreflang-attrs` | Raw link attributes shared by protocol, graph and page checks |
+| `protocol-hreflang` | Token and link rules within an entry |
+| `hreflang-graph`, `hreflang-findings` | Relationships across entries and their findings |
+
 ---
 
 ## 5. URL-stack contract

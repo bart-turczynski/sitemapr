@@ -226,6 +226,59 @@ parse_sitemapindex <- function(root) {
   tibble::tibble(loc = loc, lastmod = lastmod)
 }
 
+# Keep the tree private to this call. Snapshot the faithful fields (ADR-004)
+# before schema validation can touch the tree, including extension attributes.
+# Unsupported roots are data here: only the read projection rejects them.
+sitemap_xml_document <- function(x, source_sitemap) {
+  signals <- new.env(parent = emptyenv())
+  signals$warnings <- list()
+  doc <- withCallingHandlers(
+    read_sitemap_xml(x),
+    warning = function(w) {
+      signals$warnings[[length(signals$warnings) + 1L]] <- w
+    }
+  )
+  root <- xml2::xml_root(doc)
+  kind <- xml2::xml_name(root)
+  list(
+    doc = doc,
+    kind = kind,
+    warnings = signals$warnings,
+    rows = if (identical(kind, "urlset")) {
+      parse_urlset(root, source_sitemap)
+    } else {
+      empty_sitemap_rows()
+    },
+    children = if (identical(kind, "sitemapindex")) parse_sitemapindex(root)
+  )
+}
+
+# Each former read signaled libxml warnings (e.g. a relative namespace).
+# The first read still signals normally. Reuse its conditions in order when
+# another projection consumes the same document, without parsing again.
+replay_xml_warnings <- function(xml) {
+  for (w in xml$warnings) {
+    warning(w)
+  }
+}
+
+xml_read_result <- function(xml) {
+  if (is.na(schema_root_kind(xml$kind))) {
+    rlang::abort(
+      sprintf(
+        paste0(
+          "Unsupported sitemap root element <%s>; expected <urlset> or ",
+          "<sitemapindex>."
+        ),
+        xml$kind
+      ),
+      class = "sitemapr_unsupported_root",
+      root = xml$kind
+    )
+  }
+  xml[c("kind", "rows", "children")]
+}
+
 #' Parse an XML sitemap document into rows
 #'
 #' Dispatches on the document root: a `urlset` yields the tidy URL-row tibble
@@ -241,33 +294,5 @@ parse_sitemapindex <- function(root) {
 #' @keywords internal
 #' @noRd
 parse_sitemap_xml <- function(x, source_sitemap = NA_character_) {
-  doc <- read_sitemap_xml(x)
-  root <- xml2::xml_root(doc)
-  kind <- xml2::xml_name(root)
-
-  if (identical(kind, "urlset")) {
-    list(
-      kind = "urlset",
-      rows = parse_urlset(root, source_sitemap),
-      children = NULL
-    )
-  } else if (identical(kind, "sitemapindex")) {
-    list(
-      kind = "sitemapindex",
-      rows = empty_sitemap_rows(),
-      children = parse_sitemapindex(root)
-    )
-  } else {
-    rlang::abort(
-      sprintf(
-        paste0(
-          "Unsupported sitemap root element <%s>; expected <urlset> or ",
-          "<sitemapindex>."
-        ),
-        kind
-      ),
-      class = "sitemapr_unsupported_root",
-      root = kind
-    )
-  }
+  xml_read_result(sitemap_xml_document(x, source_sitemap))
 }
