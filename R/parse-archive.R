@@ -265,8 +265,8 @@ archive_parse_member <- function(
 #' @return A list with `rows` (combined tidy row tibble; empty when no member
 #'   contributed rows), `problems` (the `parse_problems()` table of
 #'   skipped/rejected members), `not_well_formed` (the
-#'   `archive_not_well_formed()` table of members that are not well-formed
-#'   XML) and `undecodable_names` (the escaped names of members whose name is
+#'   `archive_not_well_formed()` table of XML and text parse failures)
+#'   and `undecodable_names` (the escaped names of members whose name is
 #'   not valid UTF-8).
 #' @keywords internal
 #' @noRd
@@ -330,40 +330,31 @@ archive_unsafe_problem <- function(member_ref, name) {
   )
 }
 
-# A member that sniffs as a sitemap but is not well-formed XML (SITE-losarcuj):
-# skipped on its own so the other members still parse. Besides the problem row
-# it returns `not_well_formed`, one row of (member, detail) carried as data:
-# `validate_archive_parts()` maps that row, never the problem's message (which
-# holds the member name, attacker-chosen in a tar header), to UNSUPPORTED_FORMAT
-# on the member. The severity is `warning` so that
-# `decompression_findings_from_problems()` does not also report it as
-# DECOMPRESS_NOT_SITEMAP.
-archive_not_xml_result <- function(member_ref, name, cnd) {
-  detail <- xml_parse_detail(cnd)
+# Skip a failed member on its own. Validation maps the structured failure
+# to UNSUPPORTED_FORMAT without interpreting attacker-controlled messages.
+# A warning avoids a second finding as DECOMPRESS_NOT_SITEMAP.
+archive_parse_error_result <- function(member_ref, name, detail, message) {
   list(
     problem = parse_problems(
       severity = "warning",
       category = "classification",
       subject_ref = member_ref,
-      message = sprintf(
-        "Member %s could not be parsed as XML: %s; skipped.",
-        name,
-        detail
-      )
+      message = message
     ),
-    not_well_formed = archive_not_well_formed(name, detail)
+    not_well_formed = archive_not_well_formed(name, detail, message)
   )
 }
 
-# The not-well-formed members of an archive: the member path as in the tar and
-# the parser's diagnostic.
+# Keep the parser's diagnostic separate from the member-specific message.
 archive_not_well_formed <- function(
   member = character(0),
-  detail = character(0)
+  detail = character(0),
+  message = character(0)
 ) {
   tibble::tibble(
     member = as.character(member),
-    detail = as.character(detail)
+    detail = as.character(detail),
+    message = as.character(message)
   )
 }
 
@@ -412,7 +403,27 @@ archive_member_result <- function(entry, source_ref, limits) {
   member <- tryCatch(
     archive_parse_member(entry$content, entry$name, member_ref, limits),
     sitemapr_xml_parse_error = function(cnd) {
-      archive_not_xml_result(member_ref, entry$name, cnd)
+      detail <- xml_parse_detail(cnd)
+      message <- sprintf(
+        "Member %s could not be parsed as XML: %s; skipped.",
+        entry$name,
+        detail
+      )
+      archive_parse_error_result(member_ref, entry$name, detail, message)
+    },
+    sitemapr_text_parse_error = function(cnd) {
+      # The parent rawToChar() error can quote the member's entire body.
+      detail <- rlang::cnd_message(cnd, inherit = FALSE)
+      name <- entry$name
+      Encoding(name) <- "UTF-8"
+      escaped <- ref_encode_payload(name)
+      ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
+      message <- sprintf(
+        "Member %s could not be decoded as text: %s; skipped.",
+        escaped,
+        detail
+      )
+      archive_parse_error_result(ref, name, detail, message)
     }
   )
   if (!is.null(member$problem)) {

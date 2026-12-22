@@ -262,11 +262,9 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   parts
 }
 
-# UNSUPPORTED_FORMAT for each archive member that is not well-formed XML
-# (SITE-losarcuj): on the member alone, as an index child gets it, so the other
-# members are still validated. `nwf` is the extractor's `not_well_formed` table
-# (member path, parser detail), carried as data so a member name can never pass
-# for a parse error. The ref is `<base>#archive-member:<path>` with the path
+# UNSUPPORTED_FORMAT for each XML or text parse failure in the extractor's
+# `not_well_formed` table. The other members are still validated.
+# The ref is `<base>#archive-member:<path>` with the path
 # percent-encoded, as for UNSUPPORTED_MALFORMED_ARCHIVE (findings-contract.md
 # rule 2); the parser's diagnostic is the excerpt. Returns a (possibly empty)
 # findings tibble.
@@ -282,11 +280,7 @@ archive_member_format_findings <- function(nwf, base) {
     classification_source_finding(
       "UNSUPPORTED_FORMAT",
       refs[i],
-      sprintf(
-        "Member %s could not be parsed as XML: %s; skipped.",
-        nwf$member[i],
-        nwf$detail[i]
-      ),
+      nwf$message[i],
       excerpt = nwf$detail[i]
     )
   })
