@@ -668,8 +668,37 @@ validate_feed_parts <- function(
   )
 }
 
-# Build the producer `parts` list for an XML source, branching on the root
-# local-name. `src` is a resolved source; `index_limits` bounds the expansion.
+# Document checks shared by validation and audit. Each caller owns its
+# inspection policy and index expansion. Record schema at execution time,
+# since the outer source format may just say "gzip".
+validate_xml_document <- function(xml, src, ruleset = NULL) {
+  if (is.na(schema_root_kind(xml$kind))) {
+    meta <- source_meta(unsupported_root = xml$kind)
+    return(list(validate_classification(meta, src$base)))
+  }
+
+  layer_sink_record(src$layer_sink, "schema")
+  schema <- validate_schema(xml$doc, src$base)
+  if (identical(xml$kind, "sitemapindex")) {
+    return(list(schema))
+  }
+
+  replay_xml_warnings(xml)
+  list(
+    schema,
+    validate_protocol(
+      xml$rows,
+      sitemap_url = src$final_url,
+      subject_ref = src$base,
+      byte_size = src$byte_size,
+      fetched_at = src$fetched_at,
+      source_meta = NULL,
+      ruleset = ruleset
+    )
+  )
+}
+
+# Build the producer parts for a resolved XML source.
 validate_xml_parts <- function(
   src,
   user_agent,
@@ -678,45 +707,20 @@ validate_xml_parts <- function(
   policy,
   ruleset = NULL
 ) {
-  doc <- read_sitemap_xml(src$bytes)
-  root <- xml2::xml_name(xml2::xml_root(doc))
-
-  if (is.na(schema_root_kind(root))) {
-    # An unsupported root becomes a classification finding, never an error;
-    # validate_schema() already returns empty for it, and there are no rows.
-    return(list(
-      validate_classification(source_meta(unsupported_root = root), src$base)
-    ))
-  }
-
-  # Reached only for a supported root, and `src$bytes` are already inflated
-  # here, so this is the one point that knows the schema layer ran on THIS
-  # document. The source record keeps the outer format ("gzip"), which is why
-  # the report cannot work it out afterwards.
-  layer_sink_record(src$layer_sink, "schema")
-  schema <- validate_schema(doc, src$base)
-
-  if (identical(root, "urlset")) {
-    rows <- parse_sitemap_xml(src$bytes, source_sitemap = src$final_url)$rows
+  xml <- sitemap_xml_document(src$bytes, src$final_url)
+  parts <- validate_xml_document(xml, src, ruleset)
+  if (identical(xml$kind, "urlset")) {
     return(append_robots_part(
-      list(
-        schema,
-        validate_protocol(
-          rows,
-          sitemap_url = src$final_url,
-          subject_ref = src$base,
-          byte_size = src$byte_size,
-          fetched_at = src$fetched_at,
-          source_meta = NULL,
-          ruleset = ruleset
-        )
-      ),
-      rows$loc,
+      parts,
+      xml$rows$loc,
       src$robots_ctx,
       src$base,
       src$page_sink,
-      rows$alternates
+      xml$rows$alternates
     ))
+  }
+  if (!identical(xml$kind, "sitemapindex")) {
+    return(parts)
   }
 
   # sitemapindex: schema + bounded expansion. The expansion problems become
@@ -725,8 +729,8 @@ validate_xml_parts <- function(
   # (urlset/text/feed) feed the protocol layer.
   validate_index_parts(
     src,
-    schema,
-    doc,
+    parts[[1L]],
+    xml$children,
     user_agent,
     limits,
     index_limits,
@@ -740,15 +744,13 @@ validate_xml_parts <- function(
 validate_index_parts <- function(
   src,
   schema,
-  doc,
+  children,
   user_agent,
   limits,
   index_limits,
   policy,
   ruleset = NULL
 ) {
-  children <- parse_sitemapindex(xml2::xml_root(doc))
-
   # Index-entry <lastmod> and <loc> are document-local, so they are judged
   # before the expansion gate below: a local index has no origin to fetch
   # children from, but its own field values are right here and stay reportable.
