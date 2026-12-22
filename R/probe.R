@@ -102,9 +102,7 @@ probe_text_url_count <- function(bytes) {
   if (is.null(bytes) || length(bytes) == 0L) {
     return(NA_integer_)
   }
-  s <- text_as_string(bytes)
-  lines <- trimws(split_lines(s))
-  as.integer(sum(nzchar(lines)))
+  length(text_sitemap_locs(text_sitemap_lines(bytes)))
 }
 
 # Is this a robots.txt resource? True when the URL path is `/robots.txt`, or a

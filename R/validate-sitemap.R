@@ -1172,13 +1172,10 @@ validate_sitemap_source <- function(
   } else if (identical(src$format, "html")) {
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {
-    # Decode via the parser's own helper, not a bare `rawToChar()`: it strips a
-    # leading UTF-8 BOM (which `trimws()` would not) so the first URL line is
-    # not reported with U+FEFF prepended, and it classes decode failures.
-    text <- text_as_string(src$bytes)
+    lines <- text_sitemap_lines(src$bytes)
     append_robots_part(
-      list(validate_text_protocol(text, src$base)),
-      split_lines(text),
+      list(validate_text_lines(lines, src$base)),
+      lines[!is.na(lines)],
       src$robots_ctx,
       src$base,
       src$page_sink

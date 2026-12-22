@@ -114,8 +114,47 @@ decode_text_or_null <- function(bytes) {
 # construction -- verified identical over line-ending, whitespace, multibyte
 # UTF-8, latin1 and invalid-UTF-8 inputs, not assumed. `useBytes` does not
 # recover the cost, which rules out an encoding-conversion explanation.
-split_lines <- function(s) {
-  strsplit(s, "\r\n|\r|\n")[[1L]]
+split_lines <- function(s, use_bytes = FALSE) {
+  strsplit(s, "\r\n|\r|\n", useBytes = use_bytes)[[1L]]
+}
+
+# CR and LF are single bytes in UTF-8. Split before decoding so one malformed
+# sequence cannot turn the whole document into NA. Keep its slot for line
+# references, distinct from a genuinely blank line.
+text_sitemap_lines <- function(x) {
+  s <- text_as_string(x)
+  if (!is.raw(x) && Encoding(s) != "UTF-8") {
+    return(split_lines(s))
+  }
+  lines <- split_lines(s, use_bytes = TRUE)
+  lines[!validUTF8(lines)] <- NA_character_
+  Encoding(lines) <- "UTF-8"
+  lines
+}
+
+text_sitemap_locs <- function(lines) {
+  locs <- trimws(lines[!is.na(lines)])
+  locs[nzchar(locs)]
+}
+
+parse_text_document <- function(bytes, source_sitemap) {
+  lines <- text_sitemap_lines(bytes)
+  bad <- which(is.na(lines))
+  problems <- empty_problems()
+  if (length(bad)) {
+    problems <- parse_problems(
+      severity = "warning",
+      category = "classification",
+      subject_ref = paste0(source_sitemap, "#line:", bad),
+      message = sprintf("Skipped line %d because it is not valid UTF-8.", bad)
+    )
+  }
+  list(
+    kind = "text",
+    rows = text_sitemap_rows(lines, source_sitemap),
+    children = NULL,
+    problems = problems
+  )
 }
 
 #' Parse a text sitemap document into rows
@@ -133,10 +172,11 @@ split_lines <- function(s) {
 #' @keywords internal
 #' @noRd
 parse_sitemap_text <- function(x, source_sitemap = NA_character_) {
-  s <- text_as_string(x)
-  lines <- split_lines(s)
-  lines <- trimws(lines)
-  locs <- lines[nzchar(lines)]
+  text_sitemap_rows(text_sitemap_lines(x), source_sitemap)
+}
+
+text_sitemap_rows <- function(lines, source_sitemap) {
+  locs <- text_sitemap_locs(lines)
 
   if (length(locs) == 0L) {
     return(empty_sitemap_rows())

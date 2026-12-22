@@ -26,11 +26,7 @@
 # Sections:
 #   - required behavior: must keep passing through any consolidation;
 #   - mutation checks: the comparator catches a dropped repeat, a foreign loc
-#     at the same count and a removed finding;
-#   - known defect invalid UTF-8: today's wrong answer, asserted as observed,
-#     with the intended answer kept beside it as a constant that an assertion
-#     reads. Its owning fix flips it into a required section (SITE-cdtaemxi's
-#     oversize URL and SITE-mhpogeou's foreign loc were flipped this way).
+#     at the same count and a removed finding.
 
 # ---- helpers -----------------------------------------------------------------
 
@@ -768,8 +764,6 @@ test_that("an HTML page is refused by read and flagged by validate", {
 })
 
 test_that("a NUL byte in a text sitemap is refused as binary content", {
-  # Loud, not silent: read refuses the input and validate reports it. The
-  # invalid UTF-8 case is a known defect (its own section, below).
   rp_expect_replay(
     rp_observe(rp_inputs()$nul),
     rp_expected(
@@ -1219,34 +1213,22 @@ test_that("the comparator detects a removed finding", {
   expect_true(any(startsWith(diffs, "$validate$code: 7 values, expected 8")))
 })
 
-# ---- known defect: invalid UTF-8 in a text sitemap is dropped silently -------
+# ---- required behavior: invalid UTF-8 in a text sitemap (#40) ----------------
 
-# parse_sitemap_text() in R/parse-text.R marks the decoded text UTF-8 without
-# checking it, so split_lines() returns NA for the whole document: a three-line
-# file with one invalid byte reads as one NA row and no problems row. Intended
-# once the owning fix lands: the valid lines read as rows, and the invalid line
-# is reported as one problems row naming it, never dropped silently.
-utf8_intended_loc <- c("https://example.org/a", "https://example.org/c")
-utf8_intended_problem_ref <- "<src>#line:2"
-
-test_that("invalid UTF-8 in a text sitemap is lost silently today", {
-  observed <- rp_observe(rp_inputs()$bad_utf8)
-  today <- rp_expected(
-    rp_rows_of(loc = NA_character_),
+test_that("a bad byte costs one line and leaves a problem at that line", {
+  expected <- rp_expected(
+    rp_rows_of(loc = c("https://example.org/a", "https://example.org/c")),
     rp_found(
-      code = c("ENCODING_NOT_UTF8", "PROTOCOL_URL_NOT_ABSOLUTE"),
-      subject_ref = c("<src>", "<src>#line:1"),
-      excerpt = c("UTF-8", NA),
-      line = c(NA, 1L),
-      detail = "6d4ccbb4",
+      code = "ENCODING_NOT_UTF8",
+      excerpt = "UTF-8",
+      detail = "42b1a910",
       layers_run = NULL
     ),
-    state = "1/0/0 16e1ec3c"
+    state = "1/1/0 7ffd0cef"
   )
-  rp_expect_replay(observed, today)
-  expect_false(identical(observed$read$loc, utf8_intended_loc))
-  expect_false(identical(
-    observed$read$problems$subject_ref,
-    utf8_intended_problem_ref
-  ))
+  expected$read$problems <- list(
+    category = "classification",
+    subject_ref = "<src>#line:2"
+  )
+  rp_expect_replay(rp_observe(rp_inputs()$bad_utf8), expected)
 })

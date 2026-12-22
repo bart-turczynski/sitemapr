@@ -6,6 +6,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `read_sitemap()` reads a sitemap from a URL or a local file (`.xml`, `.txt`, `.gz`, `.tar.gz`) into one tidy tibble row per URL, with list-columns for the image, video, news, and hreflang extensions.
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
+* Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).

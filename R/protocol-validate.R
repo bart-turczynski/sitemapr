@@ -2365,22 +2365,24 @@ validate_text_protocol <- function(
   subject_ref = NA_character_,
   limits = protocol_limits()
 ) {
-  s <- text_as_string(text)
-  if (!nzchar(s)) {
-    return(empty_protocol_findings())
-  }
-  lines <- split_lines(s)
+  validate_text_lines(text_sitemap_lines(text), subject_ref, limits)
+}
+
+validate_text_lines <- function(
+  lines,
+  subject_ref,
+  limits = protocol_limits()
+) {
+  # Undecodable lines are parse problems, neither blank lines nor URLs.
   trimmed <- trimws(lines)
-  blank <- !nzchar(trimmed)
+  blank <- !nzchar(trimmed, keepNA = TRUE)
 
   out <- text_blank_findings(blank, subject_ref)
 
   url_idx <- which(!blank)
   if (length(url_idx) == 0L) {
-    # Unreachable empty-guard: a non-empty document with no URL lines is
-    # all-blank, so the blank-line findings above already populated `out`.
     if (length(out) == 0L) {
-      return(empty_protocol_findings()) # nocov
+      return(empty_protocol_findings())
     }
     return(do.call(rbind, out))
   }

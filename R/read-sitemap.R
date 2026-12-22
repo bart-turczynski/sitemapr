@@ -46,11 +46,7 @@ parse_dispatch <- function(bytes, source_sitemap) {
     return(parse_sitemap_xml(bytes, source_sitemap = source_sitemap))
   }
   if (identical(fmt, "text")) {
-    return(list(
-      kind = "text",
-      rows = parse_sitemap_text(bytes, source_sitemap = source_sitemap),
-      children = NULL
-    ))
+    return(parse_text_document(bytes, source_sitemap))
   }
   # An RSS 2.0 / Atom 0.3 / Atom 1.0 feed is a first-class sitemap substitute:
   # parse it into the faithful row schema. An unrecognized feed dialect (e.g. a
@@ -66,6 +62,11 @@ parse_dispatch <- function(bytes, source_sitemap) {
     class = "sitemapr_unsupported_format",
     format = fmt
   )
+}
+
+# Only text parsing currently reports non-fatal problems within a document.
+document_problems <- function(parsed) {
+  if (is.null(parsed$problems)) empty_problems() else parsed$problems
 }
 
 # A zero-row source-metadata frame, used when a batched read has no successful
@@ -113,7 +114,7 @@ read_sitemap_local <- function(path) {
     bytes = as.integer(size),
     format = fmt
   )
-  list(rows = parsed$rows, sources = meta, problems = empty_problems())
+  list(rows = parsed$rows, sources = meta, problems = document_problems(parsed))
 }
 
 # Fetch and dispatch a URL source record. Returns list(rows, sources, problems).
@@ -155,7 +156,7 @@ read_sitemap_url <- function(source, user_agent, limits, idx_limits, policy) {
     sources <- if (is.null(ex$sources)) rec else rbind(rec, ex$sources)
     return(list(rows = ex$rows, sources = sources, problems = ex$problems))
   }
-  list(rows = parsed$rows, sources = rec, problems = empty_problems())
+  list(rows = parsed$rows, sources = rec, problems = document_problems(parsed))
 }
 
 # Read one normalized source record.
