@@ -37,6 +37,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * An index child that fails to parse (HTML, another root, a corrupt gzip or one over the ceiling, an empty or binary body) gets the finding it gets when submitted alone.
 * Index validation and audits now report text sitemap decoding failures (#28).
+* Audits and batched validation no longer report empty archives or undecodable text sitemaps as fetch failures (#19).
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
 * `DECOMPRESS_NOT_SITEMAP` now percent-encodes archive member paths in `subject_ref` (RFC 3986 §2.1, #20).

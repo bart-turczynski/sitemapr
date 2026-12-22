@@ -1471,7 +1471,7 @@ test_that("a text decode failure is coded but a binary urlset is not", {
   httr2::local_mocked_responses(safety_server(bodies = bodies))
   for (f in list(parse_validate(), audit_findings(parse_audit()))) {
     expect_identical(
-      f$subject_ref[f$code == "FETCH_FAILED"],
+      f$subject_ref[f$code == "UNSUPPORTED_FORMAT"],
       sitemap_subject_ref(text)
     )
     expect_false(sitemap_subject_ref(utf16) %in% f$subject_ref)
@@ -1484,7 +1484,7 @@ test_that("a text decode failure is coded but a binary urlset is not", {
   expect_identical(res$problems$subject_ref, lost)
   expect_identical(res$problems$category, c("classification", "classification"))
   expect_identical(res$child_codes$subject, lost)
-  expect_identical(res$child_codes$code, c("FETCH_FAILED", NA_character_))
+  expect_identical(res$child_codes$code, c("UNSUPPORTED_FORMAT", NA_character_))
   rows <- res$tree[res$tree$sitemap_url %in% lost, ]
   expect_identical(rows$status, c("rejected", "rejected"))
   expect_identical(rows$reason, c("unparseable", "unparseable"))
@@ -1516,7 +1516,8 @@ test_that("text decode failures match direct findings once in either order", {
     ))
     expect_error(validate(listed), class = "sitemapr_text_parse_error")
     own <- audit(listed)
-    expect_identical(own$code, "FETCH_FAILED")
+    expect_identical(own$code, "UNSUPPORTED_FORMAT")
+    expect_identical(own$layer, "classification")
     expect_identical(own$subject_ref, sitemap_subject_ref(listed))
     expect_identical(validate(c(listed, parse_ok)), own)
     for (sources in list(index, c(index, listed), c(listed, index))) {
