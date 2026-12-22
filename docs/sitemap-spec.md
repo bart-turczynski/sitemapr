@@ -378,8 +378,9 @@ Rules XSD 1.0 cannot express (SPEC §19):
    rule (sitemaps.org is silent on duplicates and on URL comparison; ADR-005).
    Two tiers by confidence, both `warning`: byte-identical repeats →
    `PROTOCOL_DUPLICATE_LOC`; non-identical raw forms that share the
-   RFC-3986/3987-canonical key → `PROTOCOL_URL_EQUIVALENT` (names the resolved
-   URL). The
+   same URL key → `PROTOCOL_URL_EQUIVALENT` (names the resolved URL).
+   `<loc>` identity follows the WHATWG URL standard with RFC 3986
+   percent-triplet normalization (ADR-005 amendment, 2026-12-16). The
    canonical key is `sitemapr`-owned (assembled from `rurl` components, *not*
    `rurl::clean_url` — `architecture.md` §5).
 3. **Field rules** — `lastmod` / `changefreq` / `priority` (§4); must run
