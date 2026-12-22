@@ -123,6 +123,16 @@ report_check_states <- function(urls, sources, findings) {
   ran <- report_layer_ran(urls, sources, findings)
   reachable <- report_code_reachable(codes, findings_ruleset_run(findings))
 
+  # A failed text decode can fire UNSUPPORTED_FORMAT before encoding checks
+  # run. On its own it proves no other classification check was exercised.
+  classification <- findings$code[findings$layer == "classification"]
+  if (
+    !anyNA(sources$error_class) &&
+      identical(unique(classification), "UNSUPPORTED_FORMAT")
+  ) {
+    ran[["classification"]] <- FALSE
+  }
+
   state <- rep("not-run", nrow(codes))
   state[ran[codes$layer] & reachable] <- "passed"
   # A fired code is proof of its own reachability, and outranks both gates for

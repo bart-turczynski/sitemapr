@@ -801,7 +801,7 @@ fetch_and_parse_child <- function(
   # redirects. Keep the condition for validate_failure_finding().
   source_failure <- function(e) {
     child_parse_failure(
-      fetch_failure_code(e),
+      source_failure_code(e),
       e,
       subject = index_loc_key(child_url, hostless = child_url)
     )

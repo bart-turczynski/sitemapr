@@ -150,7 +150,7 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
   if (
     target$is_local &&
       identical(fmt, "gzip") &&
-      identical(sniff_format(gzip_decompress(bytes)), "tar")
+      local_archive_payload(gzip_decompress(bytes))
   ) {
     return(validation_archive_source(target$target, bytes, final_url, base))
   }
@@ -509,6 +509,12 @@ index_child_fetch_failed <- function(category, message) {
 # decompression ceiling and text decode errors on the URL as listed, using
 # the condition kept as `detail`.
 index_child_parse_finding <- function(coded) {
+  if (inherits(coded$detail, "condition")) {
+    return(validate_failure_finding(
+      list(normalized_url = coded$subject),
+      coded$detail
+    ))
+  }
   ref <- sitemap_subject_ref(coded$subject)
   switch(
     coded$code,
@@ -527,11 +533,6 @@ index_child_parse_finding <- function(coded) {
     UNSUPPORTED_MALFORMED_GZIP = decompression_source_finding(
       coded$code,
       ref,
-      coded$detail
-    ),
-    FETCH_FAILED = ,
-    FETCH_BODY_CEILING_EXCEEDED = validate_failure_finding(
-      list(normalized_url = coded$subject),
       coded$detail
     )
   )
@@ -906,17 +907,38 @@ index_protocol_parts <- function(
   parts
 }
 
-# Build a fetch-layer finding for a source that failed during batched
-# validation. Scalar validate_sitemap() calls still propagate these conditions.
+# Keep the index child's code and the submitted source's finding in sync.
+source_failure_code <- function(cnd) {
+  if (inherits(cnd, "sitemapr_text_parse_error")) {
+    "UNSUPPORTED_FORMAT"
+  } else if (inherits(cnd, "sitemapr_empty_archive")) {
+    "UNSUPPORTED_MALFORMED_ARCHIVE"
+  } else {
+    fetch_failure_code(cnd)
+  }
+}
+
+# Scalar validate_sitemap() still propagates these conditions. Audits and
+# batched validation report them on the source as submitted.
 validate_failure_finding <- function(source, cnd) {
-  code <- fetch_failure_code(cnd)
+  code <- source_failure_code(cnd)
   subject <- source$normalized_url[[1L]]
+  ref <- sitemap_subject_ref(subject)
+  if (code == "UNSUPPORTED_FORMAT") {
+    # The rawToChar() parent can quote the entire body.
+    detail <- rlang::cnd_message(cnd, inherit = FALSE)
+    return(classification_source_finding(code, ref, detail, excerpt = detail))
+  }
+  if (code == "UNSUPPORTED_MALFORMED_ARCHIVE") {
+    # No individual member to name, as for a truncated tar.
+    return(archive_malformed_part(cnd, list(base = ref))$finding)
+  }
   tibble::tibble(
     code = code,
     severity = "fatal",
     layer = "fetch",
     subject_type = "source",
-    subject_ref = sitemap_subject_ref(subject),
+    subject_ref = ref,
     message = sprintf(
       "Submitted sitemap source %s failed: %s",
       subject,
@@ -1291,7 +1313,7 @@ combine_findings_contracts <- function(parts, ruleset = NULL) {
 }
 
 # Validate multiple normalized source records, converting source-level failures
-# into fetch-layer findings so successful sources still contribute rows.
+# into findings so successful sources still contribute rows.
 validate_sitemap_batch <- function(
   sources,
   mode,
@@ -1453,10 +1475,11 @@ validate_sitemap_core <- function(
 #' findings.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
-#' and capped using the submitted-list source-record policy. Per-source failures
-#' are returned as fetch-layer findings and successful sources still contribute
-#' their findings. Scalar calls keep the stricter historical behavior: genuine
-#' transport, SSRF, or HTTP failures raise classed conditions.
+#' and capped using the submitted-list source-record policy. Validation
+#' reports fetch failures in the fetch layer, text decoding failures in
+#' classification, and archives with no regular files in decompression.
+#' Other sources still contribute their findings. For a single submitted
+#' source, these failures raise classed conditions.
 #'
 #' When `check_robots = TRUE`, each sitemap-advertised URL is additionally
 #' tested against its governing robots.txt (via the optional `robotstxtr`

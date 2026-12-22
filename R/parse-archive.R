@@ -59,6 +59,20 @@ archive_limits <- function(
 
 tar_block_size <- 512L
 
+# Only local gzip payloads can be archives. A tar with no entries has no
+# ustar header, just two zero blocks and optional zero record padding.
+local_archive_payload <- function(bytes, format = sniff_format(bytes)) {
+  if (identical(format, "tar")) {
+    return(TRUE)
+  }
+  n <- length(bytes)
+  identical(format, "binary") &&
+    n >= 2L * tar_block_size &&
+    n %% tar_block_size == 0L &&
+    bytes[[1L]] == as.raw(0L) &&
+    identical(bytes, raw(n))
+}
+
 # Extract bytes [offset, offset+len) (0-based offset) from a 512-byte header,
 # truncate at the first NUL, and return the trimmed ASCII string.
 tar_field_string <- function(header, offset, len) {
@@ -318,6 +332,13 @@ archive_abort_decompressed <- function(limit) {
   )
 }
 
+# Only for messages. Tar names have passed validUTF8() but rawToChar() leaves
+# them unmarked. Keep the original name for parsing and member identity.
+archive_display_name <- function(name) {
+  Encoding(name) <- "UTF-8"
+  encodeString(name)
+}
+
 archive_unsafe_problem <- function(member_ref, name) {
   parse_problems(
     severity = "warning",
@@ -325,7 +346,7 @@ archive_unsafe_problem <- function(member_ref, name) {
     subject_ref = member_ref,
     message = sprintf(
       "Rejected unsafe archive member path '%s' (path traversal).",
-      name
+      archive_display_name(name)
     )
   )
 }
@@ -400,30 +421,32 @@ archive_member_result <- function(entry, source_ref, limits) {
     return(list(problem = archive_unsafe_problem(member_ref, entry$name)))
   }
 
+  # Keep row provenance unchanged. Skips and parse failures share the
+  # percent-encoded path used by their findings.
+  name <- entry$name
+  Encoding(name) <- "UTF-8"
+  escaped <- ref_encode_payload(name)
+  problem_ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
   member <- tryCatch(
     archive_parse_member(entry$content, entry$name, member_ref, limits),
     sitemapr_xml_parse_error = function(cnd) {
       detail <- xml_parse_detail(cnd)
       message <- sprintf(
         "Member %s could not be parsed as XML: %s; skipped.",
-        entry$name,
+        archive_display_name(entry$name),
         detail
       )
-      archive_parse_error_result(member_ref, entry$name, detail, message)
+      archive_parse_error_result(problem_ref, name, detail, message)
     },
     sitemapr_text_parse_error = function(cnd) {
       # The parent rawToChar() error can quote the member's entire body.
       detail <- rlang::cnd_message(cnd, inherit = FALSE)
-      name <- entry$name
-      Encoding(name) <- "UTF-8"
-      escaped <- ref_encode_payload(name)
-      ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
       message <- sprintf(
         "Member %s could not be decoded as text: %s; skipped.",
-        escaped,
+        archive_display_name(name),
         detail
       )
-      archive_parse_error_result(ref, name, detail, message)
+      archive_parse_error_result(problem_ref, name, detail, message)
     }
   )
   if (!is.null(member$problem)) {
@@ -434,8 +457,12 @@ archive_member_result <- function(entry, source_ref, limits) {
       problem = parse_problems(
         severity = "info",
         category = "classification",
-        subject_ref = member_ref,
-        message = sprintf("Skipped %s: %s.", entry$name, member$reason)
+        subject_ref = problem_ref,
+        message = sprintf(
+          "Skipped %s: %s.",
+          archive_display_name(entry$name),
+          member$reason
+        )
       )
     ))
   }

@@ -114,8 +114,8 @@ decompression_member_finding <- function(
 # DECOMPRESS_NOT_SITEMAP findings: one per INFO-severity problem (a member that
 # was not a parseable sitemap and was skipped). The problem's `subject_ref` is
 # already the contract's `<base>#archive-member:<path>` form when the extractor
-# is called with `source_ref = base`, so it is reused verbatim; the member path
-# is recovered from it for the evidence excerpt. Warning-severity problems
+# is called with `source_ref = base`, so it is reused verbatim. Decode only
+# the path for the evidence excerpt. Warning-severity problems
 # (path-traversal rejections) are a distinct concern and are not mapped here.
 # Returns a (possibly empty) decompression-findings tibble.
 # Block-scoped rather than a trailing `# nolint`: air relocates an end-of-line
@@ -130,7 +130,9 @@ decompression_findings_from_problems <- function(problems) {
   if (nrow(info) == 0L) {
     return(empty_decompression_findings())
   }
-  member_path <- sub("^.*#archive-member:", "", info$subject_ref)
+  payload <- sub("^.*#archive-member:", "", info$subject_ref)
+  member_path <- utils::URLdecode(payload)
+  Encoding(member_path) <- "UTF-8"
   decompression_findings(
     code = rep("DECOMPRESS_NOT_SITEMAP", nrow(info)),
     severity = rep("info", nrow(info)),

@@ -8,6 +8,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
+* Problem and finding messages now escape control characters in archive member names (#23).
 * A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
@@ -36,8 +37,10 @@ First development release: a deterministic toolkit for reading and validating XM
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * An index child that fails to parse (HTML, another root, a corrupt gzip or one over the ceiling, an empty or binary body) gets the finding it gets when submitted alone.
 * Index validation and audits now report text sitemap decoding failures (#28).
+* Audits and batched validation no longer report empty archives or text decoding errors as fetch failures (#19).
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
+* `DECOMPRESS_NOT_SITEMAP` now percent-encodes archive member paths in `subject_ref` (RFC 3986 §2.1, #20).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.

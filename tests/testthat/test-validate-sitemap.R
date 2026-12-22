@@ -964,6 +964,49 @@ test_that("a non-sitemap archive member yields DECOMPRESS_NOT_SITEMAP", {
   expect_match(row$subject_ref, "#archive-member:README.md", fixed = TRUE)
 })
 
+test_that("skips and parse failures encode the same archive member alike", {
+  name <- "sub/\u00e9 #archive-member:%2F?.txt"
+  bad <- rawToChar(c(as.raw(c(0xff, 0xfe)), charToRaw("https://bad/")))
+  path <- vs_write_tar_gz(list(
+    list(name = "good.xml", content = vs_urlset("https://a/1")),
+    list(name = name, content = ""),
+    list(name = name, content = bad)
+  ))
+  ref <- paste0(
+    path,
+    "#archive-member:sub%2F%C3%A9%20%23archive-member%3A%252F%3F.txt"
+  )
+  problems <- attr(read_sitemap(path), "problems")
+  expect_identical(problems$subject_ref, c(ref, ref))
+
+  audit <- audit_sitemap(path)
+  for (out in list(validate_sitemap(path), audit_findings(audit))) {
+    skip <- out[out$code == "DECOMPRESS_NOT_SITEMAP", ]
+    expect_identical(skip$subject_ref, ref)
+    expect_identical(skip$evidence[[1L]]$excerpt, name)
+    expect_identical(out$subject_ref[out$code == "UNSUPPORTED_FORMAT"], ref)
+  }
+})
+
+test_that("XML member problems distinguish slashes from literal escapes", {
+  path <- vs_write_tar_gz(list(
+    list(name = "sub/a.xml", content = ""),
+    list(name = "sub/a.xml", content = "<urlset><oops"),
+    list(name = "sub%2Fa.xml", content = "<urlset><oops")
+  ))
+  slash <- paste0(path, "#archive-member:sub%2Fa.xml")
+  literal <- paste0(path, "#archive-member:sub%252Fa.xml")
+  problems <- attr(read_sitemap(path), "problems")
+  expect_identical(problems$subject_ref, c(slash, slash, literal))
+
+  out <- validate_sitemap(path)
+  expect_identical(out$subject_ref[out$code == "DECOMPRESS_NOT_SITEMAP"], slash)
+  expect_setequal(
+    out$subject_ref[out$code == "UNSUPPORTED_FORMAT"],
+    c(slash, literal)
+  )
+})
+
 test_that("a clean archive yields no decompression findings", {
   path <- vs_write_tar_gz(list(
     list(name = "a.xml", content = vs_urlset("https://a/1", "https://a/2")),
@@ -1354,7 +1397,7 @@ test_that("a member name with the parse-error wording is not misread", {
   expect_false("UNSUPPORTED_FORMAT" %in% out$code)
   # As for any other name: the .png is DECOMPRESS_NOT_SITEMAP, the traversal
   # rejection gets no finding.
-  png_ref <- paste0(path, "#archive-member:", png)
+  png_ref <- paste0(path, "#archive-member:", ref_encode_payload(png))
   expect_identical(
     out$code[out$subject_ref == png_ref],
     "DECOMPRESS_NOT_SITEMAP"

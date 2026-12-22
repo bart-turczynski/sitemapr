@@ -94,10 +94,11 @@ guaranteed to describe the same snapshot of the source.
 \code{audit_urls()} on the result equals \code{\link[=read_sitemap]{read_sitemap()}} on the same source, and
 \code{audit_findings()} equals \code{\link[=validate_sitemap]{validate_sitemap()}} on the same source and \code{mode}.
 The audit also carries the per-source fetch metadata, the non-fatal parse
-problems, and — for an expanded sitemap index — the discovery tree. A
-source-level failure (an unreachable source, a corrupt archive, an
-unsupported root) is recorded as a problem and a fetch-layer finding rather
-than aborting the whole audit, so every source stays attributable.
+problems, and — for an expanded sitemap index — the discovery tree.
+A source failure produces a problem and a finding without stopping the
+audit. The finding identifies the layer that failed. For example, an
+unreachable source fails at fetch, an empty archive at decompression,
+and a text sitemap that cannot be decoded at classification.
 
 With \code{from = "root"}, \code{x} is a site root instead, and the audit starts with
 the discovery \code{\link[=sitemap_tree]{sitemap_tree()}} runs: robots.txt \verb{Sitemap:} directives (or the

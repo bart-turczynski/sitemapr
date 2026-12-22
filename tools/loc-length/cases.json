@@ -1,0 +1,32 @@
+{
+  "schema": "inst/schemas/sitemap.xsd",
+  "sha256": "6b0fe13c5c97fe3e8f40393cb6153096de2dad31335de7da1badce97d8654649",
+  "facet": "tLoc maxLength 2048 (inclusive)",
+  "protocol": "Sitemaps 0.9, XML tag definitions, url/loc, less than 2,048 characters",
+  "source": "https://www.sitemaps.org/protocol.html#xmlTagDefinitions",
+  "unit": "ASCII characters in the whole loc, including the prefix",
+  "before": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>",
+  "prefix": "https://example.com/",
+  "pad": "a",
+  "after": "</loc></url></urlset>",
+  "cases": [
+    {
+      "id": "below",
+      "length": 2047,
+      "schema": [],
+      "protocol": []
+    },
+    {
+      "id": "at",
+      "length": 2048,
+      "schema": [],
+      "protocol": [{"code": "PROTOCOL_URL_TOO_LONG", "severity": "warning"}]
+    },
+    {
+      "id": "above",
+      "length": 2049,
+      "schema": [{"code": "SCHEMA_INVALID", "severity": "error"}],
+      "protocol": [{"code": "PROTOCOL_URL_TOO_LONG", "severity": "warning"}]
+    }
+  ]
+}

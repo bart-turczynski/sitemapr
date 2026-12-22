@@ -138,10 +138,11 @@ depth-, and count-capped), with the traversal events surfaced as \verb{INDEX_*}
 findings.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
-and capped using the submitted-list source-record policy. Per-source failures
-are returned as fetch-layer findings and successful sources still contribute
-their findings. Scalar calls keep the stricter historical behavior: genuine
-transport, SSRF, or HTTP failures raise classed conditions.
+and capped using the submitted-list source-record policy. Validation
+reports fetch failures in the fetch layer, text decoding failures in
+classification, and archives with no regular files in decompression.
+Other sources still contribute their findings. For a single submitted
+source, these failures raise classed conditions.
 
 When \code{check_robots = TRUE}, each sitemap-advertised URL is additionally
 tested against its governing robots.txt (via the optional \code{robotstxtr}
