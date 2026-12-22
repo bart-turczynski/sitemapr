@@ -611,12 +611,9 @@ Yandex file-analysis tool) enters as `application_choice` (executable) or
   inheritance), *including a baseline call*. All pre-ADR-009 codes are
   `baseline`; for the sibling validator this is a semantic no-op.
 - `overlay` — a code that applies under **every engine overlay but never on a
-  baseline call**. The rule is an engine interpretation rather than an RFC
-  baseline requirement, so all engines carry it (possibly with different
-  strictness) and `sitemaps.org` carries none of it. One code today:
-  `INDEX_CHILD_OUT_OF_SCOPE` (sitemap-spec §12.2b; google additionally requires
-  the child in the same-or-lower directory, bing and yandex require same
-  authority only).
+  baseline call**. The sole example is `INDEX_CHILD_OUT_OF_SCOPE`. All three
+  overlays check the protocol's same-site requirement (sitemap-spec §12.2b).
+  Google also checks that the child is in the same or a lower directory.
 - an engine name (`google` / `bing` / `yandex`) — a **genuinely engine-specific**
   code (ADR-009 §6). Only mint one where semantics differ from an existing code;
   otherwise reuse the existing code and let the runtime `ruleset`/`provenance`
@@ -686,10 +683,8 @@ Backwards compatibility is preserved **by construction** (ADR-009 §5):
   no implicit fall-through to `google` or any overlay. Any change of the *default*
   ruleset rides an explicit, documented **major-version** migration.
 - **Additive registry.** The `ruleset` column defaults to `baseline` for every
-  existing code (a no-op for current consumers); engine-specific codes are the
-  only non-`baseline` rows, and they are emitted only under the overlay that
-  owns them. Adding the column and these rows is a documented addition, not a
-  breaking change.
+  existing code (a no-op for current consumers). Non-`baseline` rows apply
+  either to all engine overlays (`overlay`) or to one named engine.
 - **Cross-repo cadence.** sitemapr's registry stays canonical; the sibling
   `sitemap-validator` adopts the additive `ruleset` column and any engine codes on
   its own version cadence. A shared-artifact shape change (the new CSV column) is

@@ -652,6 +652,12 @@ forbidden by sitemaps.org, §8):
 | `bing` | inherits the baseline same-site rule; modern cross-site child behavior is not documented (a `documentation_gap`, noted after the table — the *enforced* rule is the inherited same-site one) | `inherited_protocol` |
 | `yandex` | same-site children; no ownership exception documented | `documented` |
 
+**Validation coverage.** The protocol requires same-site children. For
+compatibility, `sitemapr` skips this check both by default and when you
+explicitly select `sitemaps.org`. A baseline result therefore leaves
+index-child scope unevaluated. Only the Google, Bing and Yandex overlays
+can emit the [`INDEX_CHILD_OUT_OF_SCOPE` warning](findings-contract.md#registry-ruleset-column).
+
 **(c) authority evidence → represented site** (cross-site authority; structured
 `authority_evidence` from §12.1):
 
