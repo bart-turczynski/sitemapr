@@ -6,10 +6,13 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `read_sitemap()` reads a sitemap from a URL or a local file (`.xml`, `.txt`, `.gz`, `.tar.gz`) into one tidy tibble row per URL, with list-columns for the image, video, news, and hreflang extensions.
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
+* Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * A top-level sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
+* Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
+* RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
@@ -31,6 +34,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * An index child that fails to parse (HTML, another root, a corrupt gzip or one over the ceiling, an empty or binary body) gets the finding it gets when submitted alone.
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
+* `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.

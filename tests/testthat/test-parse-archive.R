@@ -309,6 +309,43 @@ test_that("a blank octal header field parses as zero", {
   expect_identical(tar_field_octal(raw(512L), 124L, 12L), 0)
 })
 
+test_that("a space-padded octal size reads exactly the member body", {
+  h <- tar_header("a.txt", 0L)
+  h[125:136] <- c(charToRaw("   12 "), raw(5L), charToRaw(" "))
+  body <- charToRaw("0123456789")
+  entries <- tar_read_entries(c(h, pad_block(body), raw(1024L)))
+  expect_identical(entries[[1L]]$content, body)
+})
+
+test_that("a non-UTF-8 size byte makes the archive malformed", {
+  h <- tar_header("a.txt", 1L)
+  h[130L] <- as.raw(0xff)
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  con <- gzfile(path, "wb")
+  writeBin(c(h, raw(1536L)), con)
+  close(con)
+
+  expect_error(read_sitemap(path), class = "sitemapr_malformed_archive")
+  out <- validate_sitemap(path)
+  expect_identical(out$code, "UNSUPPORTED_MALFORMED_ARCHIVE")
+})
+
+test_that("a corrupt size cannot be repaired by dropping bytes", {
+  for (byte in c(charToRaw("8x "), raw(1L))) {
+    h <- tar_header("a.txt", 1L)
+    h[130L] <- byte
+    expect_error(
+      tar_read_entries(c(h, raw(1536L))),
+      class = "sitemapr_malformed_archive"
+    )
+  }
+})
+
+test_that("a maximum integer size with no body is malformed", {
+  h <- tar_header("a.txt", .Machine$integer.max)
+  expect_error(tar_read_entries(h), class = "sitemapr_malformed_archive")
+})
+
 test_that("an unparseable (overflowing) octal field is malformed", {
   h <- raw(512L)
   h[125:136] <- charToRaw("777777777777") # overflows a 32-bit integer

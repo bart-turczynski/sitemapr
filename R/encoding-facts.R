@@ -177,15 +177,13 @@ encoding_findings <- function(bytes, http_charset, base) {
 # judge. The last tier of the `ENCODING_NOT_UTF8` cascade, which only matters
 # for a source that declares no encoding at all.
 #
-# NUL bytes are dropped before the test. `iconv()` raises on an embedded NUL
-# rather than judging it, and dropping them cannot change the verdict: a NUL is
-# itself a valid UTF-8 sequence (U+0000) and can never appear INSIDE a
-# multi-byte one, whose continuation bytes are all 0x80-0xBF. So removing a NUL
-# only splices together sequences that were already independent.
+# Use the text reader's validity check. Some iconv implementations accept
+# code points above U+10FFFF on a UTF-8 to UTF-8 conversion. As before, drop
+# NULs before constructing an R string because rawToChar rejects embedded NULs.
 bytes_are_valid_utf8 <- function(bytes) {
   if (!is.raw(bytes)) {
     return(NA)
   }
   bytes <- bytes[bytes != as.raw(0L)]
-  !is.na(iconv(list(bytes), "UTF-8", "UTF-8"))
+  validUTF8(rawToChar(bytes))
 }

@@ -72,6 +72,86 @@ test_that("a local text sitemap file yields rows", {
   expect_identical(read_sitemap(path)$loc, c("https://a/", "https://b/"))
 })
 
+test_that("a text read reports each undecodable line and keeps its neighbors", {
+  bytes <- c(
+    as.raw(c(0xef, 0xbb, 0xbf)),
+    charToRaw(" https://a/\u00e9 \r\n\rhttps://a/"),
+    as.raw(c(0xff, 0xff)),
+    charToRaw("\nhttps://a/b\rhttps://a/"),
+    as.raw(0xc3)
+  )
+  path <- write_tempfile(bytes, ".txt")
+  expect_no_warning(rows <- read_sitemap(path))
+  expect_identical(rows$loc, c("https://a/\u00e9", "https://a/b"))
+  expect_identical(rows$source_sitemap, rep(path, 2L))
+  problems <- attr(rows, "problems")
+  expect_identical(problems$subject_ref, paste0(path, "#line:", c(3, 5)))
+  expect_identical(problems$category, rep("classification", 2L))
+  expect_identical(problems$severity, rep("warning", 2L))
+  expect_match(problems$message, "UTF-8")
+  expect_identical(audit_problems(audit_sitemap(path)), problems)
+  expect_identical(probe_text_url_count(bytes), 2L)
+})
+
+test_that("reading and validation both report a code point above U+10FFFF", {
+  path <- write_tempfile(
+    c(charToRaw("https://a/\nhttps://b/"), as.raw(c(0xf4, 0x90, 0x80, 0x80))),
+    ".txt"
+  )
+  rows <- read_sitemap(path)
+  expect_identical(rows$loc, "https://a/")
+  expect_identical(
+    attr(rows, "problems")$subject_ref,
+    paste0(path, "#line:2")
+  )
+  expect_identical(validate_sitemap(path)$code, "ENCODING_NOT_UTF8")
+  findings <- audit_findings(audit_sitemap(path))
+  expect_identical(findings$code, "ENCODING_NOT_UTF8")
+})
+
+test_that("optional checks see the trimmed URL beside a rejected line", {
+  skip_if_not_installed("robotstxtr")
+  url <- "https://disallow.example/private/x"
+  path <- write_tempfile(
+    c(charToRaw(paste0(" ", url, " \nhttps://a/")), as.raw(0xff)),
+    ".txt"
+  )
+  robots <- with_robots(validate_sitemap(path, check_robots = TRUE))
+  expect_true("ROBOTS_DISALLOWED" %in% robots$code)
+
+  httr2::local_mocked_responses(mock_by_url(setNames(list(""), url), 404L))
+  pages <- validate_sitemap(path, inspect_pages = TRUE)
+  expect_identical(attr(pages, "page_coverage")$eligible, 1L)
+  expect_true("PAGE_STATUS_ERROR" %in% pages$code)
+})
+
+test_that("an all-invalid source contributes problems but no rows to a batch", {
+  bad <- write_tempfile(c(charToRaw("https://a/"), as.raw(0xff)), ".txt")
+  good <- write_tempfile("https://b/", ".txt")
+  rows <- read_sitemaps(c(bad, good))
+  expect_identical(rows$loc, "https://b/")
+  expect_identical(attr(rows, "problems")$subject_ref, paste0(bad, "#line:1"))
+})
+
+test_that("a gzipped text URL keeps line numbers after an invalid line", {
+  url <- "https://example.org/map.txt.gz"
+  bytes <- c(charToRaw("https://a/"), as.raw(0xff), charToRaw("\nrelative"))
+  httr2::local_mocked_responses(
+    mock_by_url(
+      setNames(list(gz_of_raw(bytes)), url),
+      content_type = "application/gzip"
+    )
+  )
+  rows <- read_sitemap(url)
+  expect_identical(rows$loc, "relative")
+  expect_identical(attr(rows, "problems")$subject_ref, paste0(url, "#line:1"))
+  findings <- validate_sitemap(url)
+  expect_identical(
+    findings$subject_ref[findings$code == "PROTOCOL_URL_NOT_ABSOLUTE"],
+    paste0(url, "#line:2")
+  )
+})
+
 test_that("a local RSS/Atom feed yields one row per item, with format", {
   res <- read_sitemap(test_path("fixtures", "feed-rss2.xml"))
   expect_identical(
