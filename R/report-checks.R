@@ -112,11 +112,15 @@ report_code_reachable <- function(codes, run) {
 }
 
 # Whether an archive in this run has sitemap members whose encoding is not
-# proven checked. An archive source without the stamp proves nothing.
+# proven checked. An archive source without the stamp proves nothing, and an
+# archive without sitemaps leaves any proof to the sources beside it.
 report_archive_encoding_gap <- function(sources, findings) {
   covered <- findings_archive_encoding(findings)
   if (is.null(covered)) {
     return("tar" %in% sources$format)
+  }
+  if (is.na(covered)) {
+    return(all(sources$format == "tar"))
   }
   !covered
 }

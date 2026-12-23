@@ -351,7 +351,16 @@ test_that("encoding findings name only the bad members of an archive (#56)", {
       list(name = "good.xml", content = xml_document("urlset", "UTF-8")),
       list(name = "latin1.xml", content = latin1),
       list(name = "bom.txt", content = c(utf8_bom, charToRaw("https://b/"))),
+      list(
+        name = "feed.xml",
+        content = '<?xml version="1.0" encoding="ISO-8859-1"?><rss/>'
+      ),
+      list(name = "misnamed.txt", content = latin1),
       # Not sitemaps: skipped, and no reason to report their encoding.
+      list(
+        name = "config.txt",
+        content = c(utf8_bom, charToRaw('<?xml version="1.0"?><config/>'))
+      ),
       list(
         name = "config.xml",
         content = '<?xml version="1.0" encoding="ISO-8859-1"?><config/>'
@@ -361,15 +370,30 @@ test_that("encoding findings name only the bad members of an archive (#56)", {
     path
   )
   rows <- encoding_rows(validate_sitemap(path))
-  expect_identical(rows$code, c("ENCODING_BOM_DETECTED", "ENCODING_NOT_UTF8"))
+  expect_identical(
+    rows$code,
+    rep(c("ENCODING_BOM_DETECTED", "ENCODING_NOT_UTF8"), c(1L, 3L))
+  )
   expect_identical(
     rows$subject_ref,
-    paste0(path, "#archive-member:", c("bom.txt", "latin1.xml"))
+    paste0(
+      path,
+      "#archive-member:",
+      c("bom.txt", "feed.xml", "latin1.xml", "misnamed.txt")
+    )
   )
   expect_identical(
     unname(encoding_states(path)),
     c("passed", "fired", "passed", "fired")
   )
+})
+
+test_that("a member's encoding is not why an archive gave no rows (#56)", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  index <- c(utf8_bom, charToRaw(xml_document("sitemapindex")))
+  write_tar_gz(list(list(name = "index.xml", content = index)), path)
+  checks <- attr(validate_sitemap(path), "source_checks")
+  expect_setequal(checks$reason, "DECOMPRESS_NOT_SITEMAP")
 })
 
 test_that("encoding checks pass only when every member was checked (#56)", {
@@ -392,7 +416,24 @@ test_that("encoding checks pass only when every member was checked (#56)", {
 
   expect_setequal(encoding_states(covered), "passed")
   expect_setequal(encoding_states(covered, bare), "passed")
-  for (path in c(unsafe, unnamed, no_sitemap)) {
+  # An archive without sitemaps has no say beside a readable source.
+  expect_setequal(encoding_states(no_sitemap, bare), "passed")
+  expect_setequal(encoding_states(no_sitemap, covered), "passed")
+
+  # The reader does not follow long names, so that member may be a sitemap.
+  gnu <- archive(good, list(name = "L", content = "long.xml", typeflag = "L"))
+  pax <- archive(
+    good,
+    list(name = "x", content = "17 path=long.xml\n", typeflag = "x")
+  )
+  other <- archive(
+    good,
+    list(name = "x", content = "20 mtime=1700000000\n", typeflag = "x")
+  )
+  bare_pax <- archive(good, list(name = "x", content = NULL, typeflag = "x"))
+  expect_setequal(encoding_states(other), "passed")
+  expect_setequal(encoding_states(bare_pax), "passed")
+  for (path in c(unsafe, unnamed, no_sitemap, gnu, pax)) {
     expect_setequal(encoding_states(path), "not-run")
   }
   # A covered source does not speak for an unread member elsewhere.
@@ -412,6 +453,20 @@ test_that("encoding checks pass only when every member was checked (#56)", {
   writeBin(c(tar_header("a.xml", 5000L), raw(512L)), con)
   close(con)
   expect_setequal(encoding_states(bare, truncated), "not-run")
+  cut_gzip <- withr::local_tempfile(fileext = ".tar.gz")
+  bytes <- readBin(covered, "raw", file.size(covered))
+  writeBin(utils::head(bytes, -30L), cut_gzip)
+  expect_setequal(encoding_states(bare, cut_gzip), "not-run")
+  oversize <- structure(
+    class = c("sitemapr_body_ceiling", "error", "condition"),
+    list(message = "too large", call = NULL)
+  )
+  expect_false(findings_archive_encoding(
+    failed_source_findings(create_source_records(covered), oversize, "strict")
+  ))
+  expect_null(findings_archive_encoding(
+    failed_source_findings(create_source_records(bare), oversize, "strict")
+  ))
   withr::with_options(
     list(sitemapr.archive.max_decompressed = 1024),
     expect_setequal(encoding_states(bare, covered), "not-run")

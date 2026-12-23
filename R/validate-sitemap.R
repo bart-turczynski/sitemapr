@@ -262,15 +262,7 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     res$encodings,
     src$base
   )
-  # A rejected member was never opened, so its encoding is unknown.
-  record_archive_encoding(
-    src$layer_sink,
-    if (length(res$unsafe_names) + length(res$undecodable_names) > 0L) {
-      FALSE
-    } else if (length(res$encodings) > 0L) {
-      TRUE
-    }
-  )
+  record_archive_encoding(src$layer_sink, archive_encoding_covered(res))
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -1245,6 +1237,7 @@ validate_sitemap_source <- function(
   src$layer_sink <- layer_sink
 
   parts <- if (identical(src$kind, "malformed-gzip")) {
+    record_unread_archive(layer_sink, source, src$cnd)
     list(decompression_source_finding(
       "UNSUPPORTED_MALFORMED_GZIP",
       src$base,

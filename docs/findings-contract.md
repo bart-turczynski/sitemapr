@@ -428,10 +428,9 @@ Emitted under `layer = "classification"`.
 - In an archive, each sitemap member gets the encoding findings the same file
   gets alone, on that member (`subject_type = source`, `subject_ref`
   `<base>#archive-member:<path>`, the path percent-encoded). Sitemap members are
-  a `urlset` or `sitemapindex` in an `.xml` file, and a `.txt` file that is text
-  or starts with a byte-order mark, each also as `.gz`. A member the archive
-  reader skips or cannot parse is included. A text member's valid lines are
-  still read and validated
+  the `.xml` and `.txt` files, also as `.gz`, that hold a `urlset`, a
+  `sitemapindex`, a feed or text, even when the archive reader skips or cannot
+  parse them. A text member's valid lines are still read and validated
 
 ### Index expansion codes (`INDEX_*`)
 - `SITEMAP_INDEX_NESTED` — a `sitemapindex` appears as a child of another
@@ -699,8 +698,8 @@ and complete coverage across sources. A fired code takes precedence.
 Without the attribute, a layer stamp alone cannot establish these passes.
 Other checks retain their layer and ruleset gates. For an archive, the
 `ENCODING_*` checks also need every sitemap member to have been checked, which
-the optional `archive_encoding` attribute records. A member rejected unread
-leaves them not run.
+the optional `archive_encoding` attribute records. A member or an archive that
+could not be read leaves them not run.
 
 Rejected children and unread archive members retain their own references.
 Traversal caps use a separate budget reference. Nested indexes have no

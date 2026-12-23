@@ -181,6 +181,16 @@ tar_is_directory <- function(typeflag) {
   typeflag == 0x35L
 }
 
+# Whether a special entry carries the real path of the member after it: a GNU
+# long name, or a PAX header with a `path` record. The reader skips it, so that
+# member keeps a cut or mangled name and may be passed over as no sitemap.
+tar_is_long_name <- function(entry) {
+  entry$typeflag == 0x4cL ||
+    (entry$typeflag == 0x78L &&
+      !is.null(entry$content) &&
+      length(grepRaw("[0-9]+ path=", entry$content)) > 0L)
+}
+
 # An archive member name is unsafe if it is empty, absolute, carries a Windows
 # drive letter, or contains a `..` path component.
 tar_is_unsafe_name <- function(name) {
@@ -248,18 +258,17 @@ archive_open_member <- function(content, name, limits = archive_limits()) {
 
 # The encoding facts of a sitemap member, or NULL for a member that is not a
 # sitemap. Decided apart from `member_skip_reason()`, because a sitemap the
-# extractor cannot read still has an encoding to report: an index is skipped,
-# and so is a UTF-16 text sitemap, whose NULs sniff as binary. There the
-# byte-order mark is what says the member is text.
+# extractor does not read still has an encoding to report: an index, a feed, or
+# a sitemap under the other extension. A UTF-16 text sitemap sniffs as binary
+# for its NULs, and there the byte-order mark is what says it is text.
 archive_member_encoding <- function(doc) {
-  is_sitemap <- switch(
-    doc$ext,
-    xml = doc$format %in% c("xml-urlset", "xml-sitemapindex"),
-    txt = identical(doc$format, "text") ||
-      !is.null(text_detect_bom(doc$content)),
-    FALSE
-  )
-  if (is_sitemap) encoding_meta(doc$content)
+  if (!doc$ext %in% c("xml", "txt")) {
+    return(NULL)
+  }
+  sitemap <- c("xml-urlset", "xml-sitemapindex", "feed", "text")
+  marked <- identical(doc$format, "binary") &&
+    !is.null(text_detect_bom(doc$content))
+  if (marked || doc$format %in% sitemap) encoding_meta(doc$content)
 }
 
 # Parse one opened member into rows. Returns
@@ -300,7 +309,8 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   `archive_not_well_formed()` table of XML and text parse failures),
 #'   `encodings` (one `list(member, meta)` of encoding facts per sitemap
 #'   member, readable or not), `undecodable_names` and `unsafe_names` (escaped
-#'   names rejected for invalid UTF-8 or unsafe paths, respectively).
+#'   names rejected for invalid UTF-8 or unsafe paths, respectively), and
+#'   `long_names` (whether a member's real path was in a header not read here).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -542,6 +552,7 @@ parse_sitemap_archive <- function(
   undecodable <- character(0)
   unsafe <- character(0)
   file_count <- 0L
+  long_names <- any(vapply(entries, tar_is_long_name, NA))
 
   for (e in entries) {
     if (tar_is_directory(e$typeflag) || !tar_is_regular_file(e$typeflag)) {
@@ -574,6 +585,7 @@ parse_sitemap_archive <- function(
     not_well_formed = do.call(rbind, nwf_parts),
     encodings = encodings,
     undecodable_names = undecodable,
-    unsafe_names = unsafe
+    unsafe_names = unsafe,
+    long_names = long_names
   )
 }
