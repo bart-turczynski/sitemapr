@@ -1035,6 +1035,7 @@ test_that("a blank or missing loc in a nested index is as its own XSD says", {
 # Through the root, a nested index gets only the rows its no-loc entries cause
 # in its own XSD check: the rows that check gives the whole index and not the
 # index without those entries. Its other faults are its own check's alone.
+# PROTOCOL_LOC_MISSING does not come from that check; every body here has one.
 nested_rows_via_root <- function(body) {
   nested <- sitemap_subject_ref("https://ex.com/nested.xml")
   httr2::local_mocked_responses(safety_server(
@@ -1054,7 +1055,11 @@ nested_rows_via_root <- function(body) {
       suppressWarnings(validate_sitemap(url)),
       audit_findings(suppressWarnings(audit_sitemap(url)))
     ),
-    function(f) f[startsWith(f$subject_ref, nested), ]
+    function(f) {
+      f <- f[startsWith(f$subject_ref, nested), ]
+      expect_identical(sum(f$code == "PROTOCOL_LOC_MISSING"), 1L)
+      f[f$layer == "schema", ]
+    }
   )
 }
 nested_index_body <- function(open, ...) {
@@ -1095,7 +1100,7 @@ test_that("a nested no-loc entry does not report a stray element", {
   }
 })
 
-test_that("a nested index whose own check stops at a namespace adds no row", {
+test_that("a nested index stopped at a namespace adds no schema row", {
   body <- nested_index_body(
     sitemaps_open,
     '<sitemap xmlns:z="urn:zzz"><loc>https://ex.com/ok.xml</loc>',
@@ -1123,7 +1128,10 @@ test_that("a nested index whose own check stops at a namespace adds no row", {
   expect_nested_checks(own, "nested")
   expect_nested_checks(both, "both")
   pick <- function(f) nested_loc_rows(f, schema_only = FALSE)
-  expect_identical(pick(own)$code, "SCHEMA_UNKNOWN_NAMESPACE")
+  expect_identical(
+    pick(own)$code,
+    c("SCHEMA_UNKNOWN_NAMESPACE", "PROTOCOL_LOC_MISSING")
+  )
   expect_identical(pick(both), pick(own))
 })
 

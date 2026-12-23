@@ -207,6 +207,7 @@ stamp_source_checks <- function(findings, src, mode) {
   }
   attr(findings, "source_checks") <- checks
   attr(findings, "archive_encoding") <- src$layer_sink$archive_encoding
+  attr(findings, "loc_check") <- source_loc_check(src)
   findings
 }
 

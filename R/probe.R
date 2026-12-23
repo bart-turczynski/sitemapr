@@ -158,7 +158,12 @@ probe_prepare_bytes <- function(body) {
 probe_xml_details <- function(bytes, fmt) {
   doc <- tryCatch(read_sitemap_xml(bytes), error = function(e) NULL)
   if (is.null(doc)) {
-    return(list(root = NA_character_, count = NA_integer_, ok = FALSE))
+    return(list(
+      root = NA_character_,
+      count = NA_integer_,
+      missing_locs = NULL,
+      ok = FALSE
+    ))
   }
   root <- xml2::xml_root(doc)
   child <- switch(
@@ -167,12 +172,25 @@ probe_xml_details <- function(bytes, fmt) {
     "xml-urlset" = "url",
     NA_character_
   )
-  count <- if (is.na(child)) {
-    NA_integer_
-  } else {
-    length(xml2::xml_find_all(root, xpath_child_core(child)))
+  count <- NA_integer_
+  no_loc <- NULL
+  if (!is.na(child)) {
+    entries <- xml2::xml_find_all(root, xpath_child_core(child))
+    count <- length(entries)
+    # No prefix to resolve, so skip the default `ns` (see missing_locs()).
+    loc <- xml2::xml_find_first(
+      entries,
+      xpath_child_core("loc"),
+      ns = character()
+    )
+    no_loc <- missing_locs(root, child, trimws(xml2::xml_text(loc)))
   }
-  list(root = xml2::xml_name(root), count = as.integer(count), ok = TRUE)
+  list(
+    root = xml2::xml_name(root),
+    count = count,
+    missing_locs = no_loc,
+    ok = TRUE
+  )
 }
 
 # The empty classification skeleton shared by every body-classification path.
@@ -204,6 +222,7 @@ probe_finish_known <- function(base, type, fmt, bytes, url) {
   }
   base$xml_root <- det$root
   base$child_count <- det$count
+  base$problems <- missing_loc_problems(det$missing_locs, url)
   base
 }
 
@@ -388,7 +407,10 @@ probe_check_url <- function(url) {
 #' A fetch or parse failure is represented in the returned record
 #' (`detected_type` becomes `"fetch_error"`, `"not_found"`, or `"parse_error"`,
 #' with an explanatory `problems` row), not thrown — `probe_url()` is
-#' diagnostic. Only invalid input (a non-string `url`) raises an error.
+#' diagnostic. `problems` also lists sitemap entries with no usable `<loc>`.
+#' `child_count` counts one with an empty or missing `<loc>`, but not one
+#' outside the sitemap's namespace. Only invalid input (a non-string `url`)
+#' raises an error.
 #'
 #' @param url A single sitemap URL or local file path to inspect.
 #' @param limits Network limits for the fetch, as from [fetch_limits()].

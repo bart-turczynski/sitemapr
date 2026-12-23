@@ -240,16 +240,23 @@ sitemap_xml_document <- function(x, source_sitemap) {
   )
   root <- xml2::xml_root(doc)
   kind <- xml2::xml_name(root)
+  rows <- if (identical(kind, "urlset")) {
+    parse_urlset(root, source_sitemap)
+  } else {
+    empty_sitemap_rows()
+  }
+  children <- if (identical(kind, "sitemapindex")) parse_sitemapindex(root)
   list(
     doc = doc,
     kind = kind,
     warnings = signals$warnings,
-    rows = if (identical(kind, "urlset")) {
-      parse_urlset(root, source_sitemap)
-    } else {
-      empty_sitemap_rows()
-    },
-    children = if (identical(kind, "sitemapindex")) parse_sitemapindex(root)
+    rows = rows,
+    children = children,
+    missing_locs = switch(
+      kind,
+      urlset = missing_locs(root, "url", rows$loc),
+      sitemapindex = missing_locs(root, "sitemap", children$loc)
+    )
   )
 }
 
@@ -276,7 +283,7 @@ xml_read_result <- function(xml) {
       root = xml$kind
     )
   }
-  xml[c("kind", "rows", "children")]
+  xml[c("kind", "rows", "children", "missing_locs")]
 }
 
 #' Parse an XML sitemap document into rows
@@ -289,8 +296,9 @@ xml_read_result <- function(xml) {
 #' @param source_sitemap Provenance value written to the `source_sitemap`
 #'   column of `urlset` rows. Defaults to `NA`.
 #' @return A list with `kind` (`"urlset"` or `"sitemapindex"`), `rows` (the
-#'   tidy row tibble; empty for an index), and `children` (the child-sitemap
-#'   tibble for an index, otherwise `NULL`).
+#'   tidy row tibble; empty for an index), `children` (the child-sitemap
+#'   tibble for an index, otherwise `NULL`), and `missing_locs` (the entries
+#'   with no usable `<loc>`, R/missing-loc.R).
 #' @keywords internal
 #' @noRd
 parse_sitemap_xml <- function(

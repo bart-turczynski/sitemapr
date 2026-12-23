@@ -382,7 +382,13 @@ audit_read_document <- function(artifact) {
     return(list(
       rows = ex$rows,
       sources = sources,
-      problems = ex$problems,
+      problems = rbind(
+        ex$problems,
+        expanded_missing_loc_problems(
+          artifact$xml$missing_locs,
+          source_sitemap
+        )
+      ),
       tree = ex$tree
     ))
   }
@@ -401,7 +407,7 @@ audit_read_document <- function(artifact) {
   list(
     rows = parsed$rows,
     sources = artifact$root_meta,
-    problems = document_problems(parsed),
+    problems = document_problems(parsed, source_sitemap),
     tree = empty_sitemap_tree()
   )
 }
@@ -481,6 +487,7 @@ audit_validate_feed_parts <- function(artifact) {
   if (is.null(parsed)) {
     return(audit_validate_xml_parts(artifact))
   }
+  record_loc_check(artifact$layer_sink, NA)
   list(validate_protocol(
     parsed$rows,
     sitemap_url = artifact$final_url,
@@ -529,6 +536,8 @@ audit_validate_xml_parts <- function(artifact) {
     ex$child_codes
   )
   parts[[length(parts) + 1L]] <- issues
+  parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
+  record_index_loc_check(artifact$layer_sink, ex, issues)
   feeds <- index_feed_children(ex$problems)
   if (length(feeds) > 0L) {
     parts[[length(parts) + 1L]] <- validate_classification(

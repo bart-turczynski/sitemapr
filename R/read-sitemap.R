@@ -64,9 +64,13 @@ parse_dispatch <- function(bytes, source_sitemap, evidence = NULL) {
   )
 }
 
-# Only text parsing currently reports non-fatal problems within a document.
-document_problems <- function(parsed) {
-  if (is.null(parsed$problems)) empty_problems() else parsed$problems
+# Non-fatal problems within a document: undecodable text lines, or XML entries
+# with no usable loc, on `ref`.
+document_problems <- function(parsed, ref) {
+  combine_problems(list(
+    parsed$problems,
+    missing_loc_problems(parsed$missing_locs, ref)
+  ))
 }
 
 # A zero-row source-metadata frame, used when a batched read has no successful
@@ -114,10 +118,9 @@ read_sitemap_local <- function(path) {
     bytes = as.integer(size),
     format = fmt
   )
-  problems <- if (
-    identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L
-  ) {
-    parse_problems(
+  problems <- document_problems(parsed, path)
+  if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
+    unread <- parse_problems(
       severity = "warning",
       category = "index-expansion",
       subject_ref = path,
@@ -126,8 +129,7 @@ read_sitemap_local <- function(path) {
         "so child sitemaps were not read."
       )
     )
-  } else {
-    document_problems(parsed)
+    problems <- rbind(unread, problems)
   }
   list(rows = parsed$rows, sources = meta, problems = problems)
 }
@@ -169,9 +171,17 @@ read_sitemap_url <- function(source, user_agent, limits, idx_limits, policy) {
       policy = policy
     )
     sources <- if (is.null(ex$sources)) rec else rbind(rec, ex$sources)
-    return(list(rows = ex$rows, sources = sources, problems = ex$problems))
+    problems <- rbind(
+      ex$problems,
+      expanded_missing_loc_problems(parsed$missing_locs, rec$final_url)
+    )
+    return(list(rows = ex$rows, sources = sources, problems = problems))
   }
-  list(rows = parsed$rows, sources = rec, problems = document_problems(parsed))
+  list(
+    rows = parsed$rows,
+    sources = rec,
+    problems = document_problems(parsed, rec$final_url)
+  )
 }
 
 # Read one normalized source record.
@@ -300,9 +310,9 @@ read_sitemap_batch <- function(
 #'
 #' The result carries a `sources` attribute (the per-source fetch-metadata
 #' records) and a `problems` attribute (a tibble of non-fatal issues such as
-#' skipped archive members, unfetchable index children, or failed members of a
-#' submitted vector). `read_sitemap()` never returns a validation findings
-#' tibble; use `validate_sitemap()` for that.
+#' skipped archive members, unfetchable index children, entries with no usable
+#' `<loc>`, or failed members of a submitted vector). `read_sitemap()` never
+#' returns a validation findings tibble; use `validate_sitemap()` for that.
 #'
 #' For a sitemap index supplied by URL, `read_sitemap()` follows child
 #' sitemaps recursively, detects cycles and applies the depth and count
@@ -310,6 +320,11 @@ read_sitemap_batch <- function(
 #' A local index contributes no URL rows. If it lists children, [problems()]
 #' records one warning for the index file because its children were neither
 #' fetched nor opened locally.
+#'
+#' A `<url>` with an empty or missing `<loc>` stays a row without a URL. A
+#' `<url>` or `<sitemap>` outside the sitemap's namespace, such as
+#' `<url xmlns="">`, is skipped. [problems()] records both, listing up to 100
+#' such entries per sitemap and then counting the rest.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Per-source failures

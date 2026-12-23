@@ -130,8 +130,9 @@ report_archive_encoding_gap <- function(sources, findings) {
 # (its layer ran, its emitter was reachable, and it did not fire), or "not-run".
 # A `reason` accompanies each "not-run" — "layer" when the layer itself is
 # unproven, "ruleset" when the layer ran but this run could not reach the
-# emitter, "member" when an archive's encoding checks did not cover it — because
-# they are reported to the reader differently.
+# emitter, "member" when an archive's encoding checks did not cover it,
+# "document" when some sitemap was not read for missing locs — because they are
+# reported to the reader differently.
 # Sorted by layer order, then code, so the table reads in pipeline order.
 report_check_states <- function(urls, sources, findings) {
   codes <- findings_active_codes()
@@ -168,6 +169,11 @@ report_check_states <- function(urls, sources, findings) {
     startsWith(codes$code, "ENCODING_") &
     report_archive_encoding_gap(sources, findings)
   state[unread] <- "not-run"
+  # Rows of one sitemap do not prove that another was read for missing locs.
+  unproven <- state == "passed" &
+    codes$code == "PROTOCOL_LOC_MISSING" &
+    !isTRUE(findings_loc_check(findings))
+  state[unproven] <- "not-run"
   # A fired code is proof of its own reachability, and outranks both gates for
   # the same reason `report_layer_ran()` lets it outrank the layer inference.
   state[codes$code %in% findings$code] <- "fired"
@@ -175,6 +181,7 @@ report_check_states <- function(urls, sources, findings) {
   codes$reason <- ifelse(ran[codes$layer], "ruleset", "layer")
   codes$reason[codes$code %in% source_check_codes] <- "source"
   codes$reason[unread] <- "member"
+  codes$reason[unproven] <- "document"
   codes$reason[state != "not-run"] <- NA_character_
 
   codes[order(factor(codes$layer, levels = report_layer_order), codes$code), ]
@@ -299,9 +306,9 @@ report_checks_ruleset_note <- function(skipped, run) {
   )
 }
 
-# The encoding checks an archive leaves open. Named by code, because the rest of
-# their layer did run.
-report_checks_member_note <- function(skipped) {
+# The encoding checks an archive leaves open, or the missing-loc check when a
+# sitemap was not read. Named by code, because the rest of their layer did run.
+report_checks_member_note <- function(skipped, scope) {
   if (nrow(skipped) == 0L) {
     return(NULL)
   }
@@ -309,9 +316,10 @@ report_checks_member_note <- function(skipped) {
     class = "smr-note",
     sprintf(
       paste(
-        "Not proven for every file in an archive (%s): %s. These checks are",
+        "Not proven for every %s (%s): %s. These checks are",
         "reported as unknown rather than clean."
       ),
+      scope,
       format(nrow(skipped), big.mark = ","),
       toString(skipped$code)
     )
@@ -372,7 +380,12 @@ report_checks_section <- function(urls, sources, findings) {
       skipped[skipped$reason == "layer", , drop = FALSE]
     ),
     report_checks_member_note(
-      skipped[skipped$reason == "member", , drop = FALSE]
+      skipped[skipped$reason == "member", , drop = FALSE],
+      "file in an archive"
+    ),
+    report_checks_member_note(
+      skipped[skipped$reason == "document", , drop = FALSE],
+      "XML sitemap in this run"
     ),
     report_checks_ruleset_note(
       skipped[skipped$reason == "ruleset", , drop = FALSE],

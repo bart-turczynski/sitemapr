@@ -424,7 +424,8 @@ archive_member_encoding <- function(doc) {
 
 # Parse one opened member into rows. Returns
 # list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
-# skipped>, problem = <text lines skipped inside a parsed member, or NULL>).
+# skipped>, problem = <text lines and entries with no loc inside a parsed
+# member>, missing_locs = <those entries of an XML member, or NULL>).
 archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
   if (length(doc$content) == 0L) {
     return(list(rows = NULL, reason = "empty member"))
@@ -439,7 +440,12 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
   } else {
     parse_text_document(doc$content, source_ref, problem_ref)
   }
-  list(rows = parsed$rows, reason = NULL, problem = parsed$problems)
+  list(
+    rows = parsed$rows,
+    reason = NULL,
+    problem = document_problems(parsed, problem_ref),
+    missing_locs = parsed$missing_locs
+  )
 }
 
 # ---- entry point -------------------------------------------------------------
@@ -461,8 +467,10 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   `encodings` (one `list(member, meta)` of encoding facts per sitemap
 #'   member, readable or not), `undecodable_names` and `unsafe_names`
 #'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
-#'   and `sparse` (whether a member is a sparse file, whose content is not
-#'   decoded).
+#'   `missing_locs` (one `list(member, entries)` of entries with no usable
+#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is a
+#'   sitemap the extractor does not read) and `sparse` (whether a member is a
+#'   sparse file, whose content is not decoded).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -663,8 +671,14 @@ archive_read_member <- function(doc, entry, name, member_ref, source_ref) {
     ))
   }
 
-  # Only a text member reports problems beside its rows: its undecodable lines.
-  list(rows = member$rows, problem = member$problem)
+  # `missing_locs` is a table for every XML member read, empty for a clean one.
+  list(
+    rows = member$rows,
+    problem = member$problem,
+    missing_locs = if (!is.null(member$missing_locs)) {
+      list(member = name, entries = member$missing_locs)
+    }
+  )
 }
 
 archive_check_file_count <- function(file_count, limits) {
@@ -703,6 +717,8 @@ parse_sitemap_archive <- function(
   encodings <- list()
   undecodable <- character(0)
   unsafe <- character(0)
+  no_loc <- list()
+  unread <- FALSE
   file_count <- 0L
 
   for (e in entries) {
@@ -721,6 +737,8 @@ parse_sitemap_archive <- function(
     encodings[[length(encodings) + 1L]] <- result$encoding
     undecodable <- c(undecodable, result$undecodable_name)
     unsafe <- c(unsafe, result$unsafe_name)
+    no_loc[[length(no_loc) + 1L]] <- result$missing_locs
+    unread <- unread || (!is.null(result$encoding) && is.null(result$rows))
   }
 
   if (file_count == 0L) {
@@ -737,6 +755,8 @@ parse_sitemap_archive <- function(
     encodings = encodings,
     undecodable_names = undecodable,
     unsafe_names = unsafe,
+    missing_locs = no_loc,
+    unread_sitemap = unread,
     sparse = any(vapply(entries, `[[`, NA, "sparse"))
   )
 }

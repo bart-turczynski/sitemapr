@@ -263,6 +263,8 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     src$base
   )
   record_archive_encoding(src$layer_sink, archive_encoding_covered(res))
+  parts <- c(parts, archive_missing_loc_parts(res$missing_locs, src$base))
+  record_loc_check(src$layer_sink, archive_loc_covered(res))
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -685,6 +687,7 @@ validate_feed_parts <- function(
       ruleset
     ))
   }
+  record_loc_check(src$layer_sink, NA)
   append_robots_part(
     list(
       validate_engine_format(parsed$variant, src$base, ruleset),
@@ -718,13 +721,16 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
 
   layer_sink_record(src$layer_sink, "schema")
   schema <- validate_schema(xml$doc, src$base)
+  record_loc_check(src$layer_sink, TRUE)
+  no_loc <- missing_loc_findings(xml$missing_locs, src$base)
   if (identical(xml$kind, "sitemapindex")) {
-    return(list(schema))
+    return(list(schema, no_loc))
   }
 
   replay_xml_warnings(xml)
   list(
     schema,
+    no_loc,
     validate_protocol(
       xml$rows,
       sitemap_url = src$final_url,
@@ -769,7 +775,7 @@ validate_xml_parts <- function(
   # (urlset/text/feed) feed the protocol layer.
   validate_index_parts(
     src,
-    parts[[1L]],
+    parts,
     xml$children,
     user_agent,
     limits,
@@ -783,7 +789,7 @@ validate_xml_parts <- function(
 # origin URL to fetch children from, so expansion only runs for a URL source.
 validate_index_parts <- function(
   src,
-  schema,
+  parts,
   children,
   user_agent,
   limits,
@@ -796,10 +802,12 @@ validate_index_parts <- function(
   # children from, but its own field values are right here and stay reportable.
   # The <loc> pass also runs pre-dedup, so a child listed twice is reported
   # before expansion silently collapses it.
-  parts <- list(
-    schema,
-    checked_index_lastmod(children, src),
-    validate_index_locs(children, src$base, ruleset)
+  parts <- c(
+    parts,
+    list(
+      checked_index_lastmod(children, src),
+      validate_index_locs(children, src$base, ruleset)
+    )
   )
   if (is.na(src$final_url)) {
     return(parts)
@@ -817,6 +825,8 @@ validate_index_parts <- function(
 
   issues <- index_findings_from_problems(ex$problems, src$base, ex$child_codes)
   parts[[length(parts) + 1L]] <- issues
+  parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
+  record_index_loc_check(src$layer_sink, ex, issues)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
     src$final_url,
@@ -1370,6 +1380,10 @@ combine_findings_contracts <- function(parts, ruleset = NULL) {
   out <- combine_findings_rows(parts, ruleset)
   attr(out, "source_checks") <- checks
   attr(out, "archive_encoding") <- archive_encoding_union(parts)
+  covered <- unlist(lapply(parts, findings_loc_check))
+  if (!is.null(covered)) {
+    attr(out, "loc_check") <- loc_check_union(covered)
+  }
   out
 }
 
