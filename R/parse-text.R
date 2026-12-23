@@ -106,25 +106,20 @@ decode_text_or_null <- function(bytes) {
 # Split a document into lines on LF, CRLF, or a lone CR. The one place the
 # line-ending rule is spelled out; every caller that needs lines uses this.
 #
-# CR and LF are single bytes in UTF-8, so the split runs on bytes and a
-# malformed sequence costs only its own line. That line is NA, which keeps its
-# slot for line references, distinct from a genuinely blank line.
+# CR and LF are single bytes in UTF-8 and latin1, so the split runs on bytes
+# and a malformed sequence costs only its own line. That line is NA, which
+# keeps its slot for line references, distinct from a genuinely blank line.
 #
 # Deliberately not a regex. R 4.1's strsplit() ignores `useBytes` for the
-# default engine, so there an invalid byte hides the line breaks near it
-# (#54), and PCRE took ~17s on a 50,000-line document (SITE-hwemiqne).
+# default engine, so there an invalid byte hides the line breaks before and
+# after it (#54), and PCRE took ~17s on a 50,000-line document
+# (SITE-hwemiqne).
 split_lines <- function(s) {
-  bytes <- charToRaw(s)
-  cr <- bytes == as.raw(0x0D)
-  lf_of_crlf <- bytes == as.raw(0x0A) & c(FALSE, cr[-length(cr)])
-  bytes[cr] <- as.raw(0x0A)
-  lines <- strsplit(
-    rawToChar(bytes[!lf_of_crlf]),
-    "\n",
-    fixed = TRUE,
-    useBytes = TRUE
-  )[[1L]]
-  Encoding(lines) <- Encoding(s)
+  encoding <- Encoding(s)
+  s <- gsub("\r\n", "\n", s, fixed = TRUE, useBytes = TRUE)
+  s <- gsub("\r", "\n", s, fixed = TRUE, useBytes = TRUE)
+  lines <- strsplit(s, "\n", fixed = TRUE, useBytes = TRUE)[[1L]]
+  Encoding(lines) <- encoding
   lines[!validEnc(lines)] <- NA_character_
   lines
 }
