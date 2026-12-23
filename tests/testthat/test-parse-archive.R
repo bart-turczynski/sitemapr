@@ -207,6 +207,296 @@ test_that("a text member reports its undecodable lines (#55)", {
   }
 })
 
+# ---- encoding findings per member (#56) --------------------------------------
+
+xml_document <- function(root, encoding = NULL) {
+  entry <- if (identical(root, "urlset")) "url" else "sitemap"
+  sprintf(
+    paste0(
+      '<?xml version="1.0"%s?><%s ',
+      'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "<%s><loc>https://a/</loc></%s></%s>"
+    ),
+    if (is.null(encoding)) "" else sprintf(' encoding="%s"', encoding),
+    root,
+    entry,
+    entry,
+    root
+  )
+}
+
+utf8_bom <- as.raw(c(0xef, 0xbb, 0xbf))
+
+utf16_bytes <- function(text) {
+  c(
+    as.raw(c(0xff, 0xfe)),
+    iconv(text, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1L]]
+  )
+}
+
+# Each case as list(name, content), for one kind of XML root.
+xml_encoding_cases <- function(root) {
+  undecodable <- charToRaw(xml_document(root))
+  undecodable[grepRaw("a/</loc>", undecodable)] <- as.raw(0xff)
+  list(
+    declared = charToRaw(xml_document(root, "ISO-8859-1")),
+    utf8_bom = c(utf8_bom, charToRaw(xml_document(root, "UTF-8"))),
+    conflict = c(utf8_bom, charToRaw(xml_document(root, "ISO-8859-1"))),
+    utf16_bom = utf16_bytes(xml_document(root, "UTF-16")),
+    undecodable = undecodable,
+    clean = charToRaw(xml_document(root, "UTF-8"))
+  )
+}
+
+encoding_rows <- function(findings) {
+  rows <- findings[startsWith(findings$code, "ENCODING_"), ]
+  rows[order(rows$code), ]
+}
+
+# libxml2 warns, alone and in an archive, when a BOM and a declaration disagree.
+encoding_states <- function(...) {
+  audit <- suppressWarnings(audit_sitemap(c(...)))
+  states <- report_check_states(
+    audit_urls(audit),
+    audit_sources(audit),
+    audit_findings(audit)
+  )
+  states <- states[startsWith(states$code, "ENCODING_"), ]
+  stats::setNames(states$state, states$code)
+}
+
+test_that("a member gets the encoding findings of the same file alone (#56)", {
+  text <- charToRaw("https://a/\nhttps://b/\n")
+  cases <- list(
+    urlset = xml_encoding_cases("urlset"),
+    sitemapindex = xml_encoding_cases("sitemapindex"),
+    text = list(
+      utf8_bom = c(utf8_bom, text),
+      utf16_bom = utf16_bytes(rawToChar(text)),
+      undecodable = c(text, as.raw(0xff)),
+      clean = text
+    )
+  )
+  expected <- list(
+    declared = "ENCODING_NOT_UTF8",
+    utf8_bom = "ENCODING_BOM_DETECTED",
+    conflict = c(
+      "ENCODING_BOM_DECLARATION_CONFLICT",
+      "ENCODING_BOM_DETECTED",
+      "ENCODING_NOT_UTF8"
+    ),
+    utf16_bom = c("ENCODING_BOM_DETECTED", "ENCODING_NOT_UTF8"),
+    undecodable = "ENCODING_NOT_UTF8",
+    clean = character(0)
+  )
+  same <- c("code", "severity", "layer", "subject_type", "message", "evidence")
+
+  for (kind in names(cases)) {
+    ext <- if (identical(kind, "text")) "txt" else "xml"
+    for (case in names(cases[[kind]])) {
+      bytes <- cases[[kind]][[case]]
+      bare <- withr::local_tempfile(fileext = paste0(".", ext))
+      writeBin(bytes, bare)
+      gz <- withr::local_tempfile(fileext = paste0(".", ext, ".gz"))
+      writeBin(gz_bytes(bytes), gz)
+      tar <- withr::local_tempfile(fileext = ".tar.gz")
+      names <- paste0(c("d/m.", "z."), ext, c("", ".gz"))
+      write_tar_gz(
+        list(
+          list(name = names[1L], content = bytes),
+          list(name = names[2L], content = gz_bytes(bytes))
+        ),
+        tar
+      )
+      refs <- paste0(
+        tar,
+        "#archive-member:",
+        gsub("/", "%2F", names, fixed = TRUE)
+      )
+
+      info <- paste(kind, case)
+      alone <- encoding_rows(suppressWarnings(validate_sitemap(bare)))
+      expect_identical(alone$code, expected[[case]], info = info)
+      expect_identical(
+        encoding_rows(suppressWarnings(validate_sitemap(gz)))[same],
+        alone[same],
+        info = info,
+        ignore_attr = TRUE
+      )
+      for (findings in list(
+        suppressWarnings(validate_sitemap(tar)),
+        suppressWarnings(audit_findings(audit_sitemap(tar)))
+      )) {
+        rows <- encoding_rows(findings)
+        expect_identical(nrow(rows), 2L * nrow(alone), info = info)
+        for (ref in refs) {
+          expect_identical(
+            rows[rows$subject_ref == ref, same],
+            alone[same],
+            info = info,
+            ignore_attr = TRUE
+          )
+        }
+      }
+      expect_identical(encoding_states(tar), encoding_states(bare), info = info)
+    }
+  }
+})
+
+test_that("encoding findings name only the bad members of an archive (#56)", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  latin1 <- xml_document("urlset", "ISO-8859-1")
+  write_tar_gz(
+    list(
+      list(name = "good.xml", content = xml_document("urlset", "UTF-8")),
+      list(name = "latin1.xml", content = latin1),
+      list(name = "bom.txt", content = c(utf8_bom, charToRaw("https://b/"))),
+      list(
+        name = "feed.xml",
+        content = '<?xml version="1.0" encoding="ISO-8859-1"?><rss/>'
+      ),
+      list(name = "misnamed.txt", content = latin1),
+      # Not sitemaps: skipped, and no reason to report their encoding.
+      list(
+        name = "config.txt",
+        content = c(utf8_bom, charToRaw('<?xml version="1.0"?><config/>'))
+      ),
+      list(
+        name = "config.xml",
+        content = '<?xml version="1.0" encoding="ISO-8859-1"?><config/>'
+      ),
+      list(name = "notes.md", content = as.raw(c(0x61, 0xff)))
+    ),
+    path
+  )
+  rows <- encoding_rows(validate_sitemap(path))
+  expect_identical(
+    rows$code,
+    rep(c("ENCODING_BOM_DETECTED", "ENCODING_NOT_UTF8"), c(1L, 3L))
+  )
+  expect_identical(
+    rows$subject_ref,
+    paste0(
+      path,
+      "#archive-member:",
+      c("bom.txt", "feed.xml", "latin1.xml", "misnamed.txt")
+    )
+  )
+  expect_identical(
+    unname(encoding_states(path)),
+    c("passed", "fired", "passed", "fired")
+  )
+})
+
+test_that("a member's encoding is not why an archive gave no rows (#56)", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  index <- c(utf8_bom, charToRaw(xml_document("sitemapindex")))
+  write_tar_gz(list(list(name = "index.xml", content = index)), path)
+  checks <- attr(validate_sitemap(path), "source_checks")
+  expect_setequal(checks$reason, "DECOMPRESS_NOT_SITEMAP")
+})
+
+test_that("encoding checks pass only when every member was checked (#56)", {
+  archive <- function(..., env = parent.frame()) {
+    path <- withr::local_tempfile(fileext = ".tar.gz", .local_envir = env)
+    write_tar_gz(list(...), path)
+    path
+  }
+  good <- list(name = "good.xml", content = urlset_xml("https://a/"))
+  bom <- list(
+    name = "bom.xml",
+    content = c(utf8_bom, charToRaw(urlset_xml("https://b/")))
+  )
+  bare <- withr::local_tempfile(fileext = ".xml")
+  writeLines(urlset_xml("https://c/"), bare)
+  covered <- archive(good, list(name = "notes.md", content = "x"))
+  unsafe <- archive(good, list(name = "../up.xml", content = "x"))
+  unnamed <- archive(good, list(name = rawToChar(as.raw(0xff)), content = "x"))
+  no_sitemap <- archive(list(name = "notes.md", content = "x"))
+
+  expect_setequal(encoding_states(covered), "passed")
+  expect_setequal(encoding_states(covered, bare), "passed")
+  # An archive without sitemaps has no say beside a readable source.
+  expect_setequal(encoding_states(no_sitemap, bare), "passed")
+  expect_setequal(encoding_states(no_sitemap, covered), "passed")
+
+  # The reader does not follow long names, so that member may be a sitemap.
+  gnu <- archive(good, list(name = "L", content = "long.xml", typeflag = "L"))
+  pax <- archive(
+    good,
+    list(name = "x", content = "17 path=long.xml\n", typeflag = "x")
+  )
+  other <- archive(
+    good,
+    list(name = "x", content = "20 mtime=1700000000\n", typeflag = "x")
+  )
+  bare_pax <- archive(good, list(name = "x", content = NULL, typeflag = "x"))
+  expect_setequal(encoding_states(other), "passed")
+  expect_setequal(encoding_states(bare_pax), "passed")
+  for (path in c(unsafe, unnamed, no_sitemap, gnu, pax)) {
+    expect_setequal(encoding_states(path), "not-run")
+  }
+  # A covered source does not speak for an unread member elsewhere.
+  expect_setequal(encoding_states(covered, unsafe, bare), "not-run")
+
+  # A finding still counts beside an unread member; the other checks stay open.
+  fired <- encoding_states(archive(
+    bom,
+    list(name = "../up.xml", content = "x")
+  ))
+  expect_identical(fired[["ENCODING_BOM_DETECTED"]], "fired")
+  expect_identical(fired[["ENCODING_NOT_UTF8"]], "not-run")
+
+  # An archive that fails as a whole was not checked either.
+  truncated <- withr::local_tempfile(fileext = ".tar.gz")
+  con <- gzfile(truncated, "wb")
+  writeBin(c(tar_header("a.xml", 5000L), raw(512L)), con)
+  close(con)
+  expect_setequal(encoding_states(bare, truncated), "not-run")
+  cut_gzip <- withr::local_tempfile(fileext = ".tar.gz")
+  bytes <- readBin(covered, "raw", file.size(covered))
+  writeBin(utils::head(bytes, -30L), cut_gzip)
+  expect_setequal(encoding_states(bare, cut_gzip), "not-run")
+  oversize <- structure(
+    class = c("sitemapr_body_ceiling", "error", "condition"),
+    list(message = "too large", call = NULL)
+  )
+  expect_false(findings_archive_encoding(
+    failed_source_findings(create_source_records(covered), oversize, "strict")
+  ))
+  expect_null(findings_archive_encoding(
+    failed_source_findings(create_source_records(bare), oversize, "strict")
+  ))
+  withr::with_options(
+    list(sitemapr.archive.max_decompressed = 1024),
+    expect_setequal(encoding_states(bare, covered), "not-run")
+  )
+
+  # Without the stamp an archive source proves nothing.
+  audit <- audit_sitemap(covered)
+  findings <- audit_findings(audit)
+  attr(findings, "archive_encoding") <- NULL
+  states <- report_check_states(
+    audit_urls(audit),
+    audit_sources(audit),
+    findings
+  )
+  open <- states[startsWith(states$code, "ENCODING_"), ]
+  expect_setequal(open$state, "not-run")
+  expect_setequal(open$reason, "member")
+
+  html <- as.character(report_checks_section(
+    audit_urls(audit),
+    audit_sources(audit),
+    findings
+  ))
+  expect_match(
+    html,
+    "Not proven for every file in an archive (4)",
+    fixed = TRUE
+  )
+})
+
 test_that("inner text gzip failures omit the raw decoder's input", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   # A NUL beyond the sniffer's sample reaches the text decoder.
@@ -267,7 +557,9 @@ test_that("member names cannot add lines or terminal controls to messages", {
 
   audit <- audit_sitemap(path)
   for (out in list(validate_sitemap(path), audit_findings(audit))) {
-    expect_setequal(out$message, messages[c(1L, 3L, 4L)])
+    encoding <- startsWith(out$code, "ENCODING_") # the .txt member's UTF-16
+    expect_setequal(out$message[!encoding], messages[c(1L, 3L, 4L)])
+    expect_false(any(grepl("[[:cntrl:]]", out$message)))
   }
 })
 
@@ -411,10 +703,9 @@ test_that("an inner .gz member is bounded by the decompressed limit", {
   gz_member <- readBin(inner, what = "raw", n = file.info(inner)$size)
 
   expect_error(
-    archive_parse_member(
+    archive_open_member(
       gz_member,
       "big.txt.gz",
-      "ref",
       limits = archive_limits(max_decompressed_bytes = 1024L)
     ),
     class = "sitemapr_body_ceiling"
@@ -540,7 +831,7 @@ test_that("a ustar prefix field is prepended to the member name", {
 # ---- per-member content dispatch ---------------------------------------------
 
 test_that("an empty member is skipped", {
-  out <- archive_parse_member(NULL, "empty.xml", "ref")
+  out <- archive_parse_member(archive_open_member(NULL, "empty.xml"), "ref")
   expect_null(out$rows)
   expect_identical(out$reason, "empty member")
 })
@@ -551,21 +842,26 @@ test_that("a sitemap index member is skipped, not expanded", {
     "<sitemap><loc>https://a/s.xml</loc></sitemap>",
     "</sitemapindex>"
   )
-  out <- archive_parse_member(charToRaw(idx), "idx.xml", "ref")
+  out <- archive_parse_member(
+    archive_open_member(charToRaw(idx), "idx.xml"),
+    "ref"
+  )
   expect_null(out$rows)
   expect_identical(out$reason, "sitemap index inside archive is not expanded")
 })
 
 test_that("a non-sitemap XML member is skipped", {
-  out <- archive_parse_member(charToRaw("<foo>bar</foo>"), "x.xml", "ref")
+  out <- archive_parse_member(
+    archive_open_member(charToRaw("<foo>bar</foo>"), "x.xml"),
+    "ref"
+  )
   expect_null(out$rows)
   expect_identical(out$reason, "non-sitemap XML content")
 })
 
 test_that("a .txt member with non-text content is skipped", {
   out <- archive_parse_member(
-    as.raw(c(0x00L, 0x01L, 0x02L, 0x03L)),
-    "x.txt",
+    archive_open_member(as.raw(c(0x00L, 0x01L, 0x02L, 0x03L)), "x.txt"),
     "ref"
   )
   expect_null(out$rows)

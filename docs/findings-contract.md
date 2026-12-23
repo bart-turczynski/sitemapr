@@ -425,10 +425,12 @@ Emitted under `layer = "classification"`.
   `info` → `warning` in strict
 - `ENCODING_CONFLICT` — HTTP charset, BOM, and XML declaration are
   inconsistent; `info`
-- `ENCODING_NOT_UTF8` on an archive: a text member with lines that are not valid
-  UTF-8 gets one on that member alone (`subject_type = source`, `subject_ref`
-  `<base>#archive-member:<path>`, the path percent-encoded); its valid lines
-  are still read and validated. `error`
+- In an archive, each sitemap member gets the encoding findings the same file
+  gets alone, on that member (`subject_type = source`, `subject_ref`
+  `<base>#archive-member:<path>`, the path percent-encoded). Sitemap members are
+  the `.xml` and `.txt` files, also as `.gz`, that hold a `urlset`, a
+  `sitemapindex`, a feed or text, even when the archive reader skips or cannot
+  parse them. A text member's valid lines are still read and validated
 
 ### Index expansion codes (`INDEX_*`)
 - `SITEMAP_INDEX_NESTED` — a `sitemapindex` appears as a child of another
@@ -694,7 +696,10 @@ when their findings tables have zero rows. The report uses these states.
 The last two states are incomplete. A run-wide pass needs a checked pass
 and complete coverage across sources. A fired code takes precedence.
 Without the attribute, a layer stamp alone cannot establish these passes.
-Other checks retain their layer and ruleset gates.
+Other checks retain their layer and ruleset gates. For an archive, the
+`ENCODING_*` checks also need every sitemap member to have been checked, which
+the optional `archive_encoding` attribute records. A member or an archive that
+could not be read leaves them not run.
 
 Rejected children and unread archive members retain their own references.
 Traversal caps use a separate budget reference. Nested indexes have no

@@ -417,6 +417,9 @@ audit_findings_projection <- function(artifact, mode) {
   # `inspect_pages`, so `schema` is the only layer this branch can record.
   layer_sink <- layer_sink_new()
   artifact$layer_sink <- layer_sink
+  if (identical(artifact$kind, "malformed-gzip")) {
+    record_unread_archive(layer_sink, artifact$source, artifact$cnd)
+  }
   parts <- switch(
     artifact$kind,
     "malformed-gzip" = list(decompression_source_finding(
