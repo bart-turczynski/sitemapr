@@ -171,7 +171,21 @@ tar_decimal <- function(bytes) {
   as.numeric(rawToChar(bytes))
 }
 
-# The last `path` and `size` values of a PAX header, as raw vectors. A record
+# A PAX `size` value as a double, or numeric(0) when it is empty.
+tar_pax_size <- function(value) {
+  if (length(value) == 0L) {
+    return(numeric(0))
+  }
+  size <- tar_decimal(value)
+  if (is.na(size)) {
+    archive_abort_malformed("a PAX size is not a decimal number")
+  }
+  size
+}
+
+# The last `path` (raw) and `size` (a double) of a PAX header, and `sparse`
+# when it describes a sparse file. The size is parsed here, once per header: a
+# global one is used by every later entry, however many digits it has. A record
 # that does not fit its own length makes the archive malformed: guessing would
 # read the member under a wrong name.
 tar_pax_records <- function(body) {
@@ -200,10 +214,13 @@ tar_pax_records <- function(body) {
     if (is.na(equals) || equals == 1L) {
       archive_abort_malformed("a PAX header record is invalid")
     }
-    for (key in c("path", "size")) {
-      if (identical(record[seq_len(equals - 1L)], charToRaw(key))) {
-        records[[key]] <- record[-seq_len(equals)]
-      }
+    key <- record[seq_len(equals - 1L)]
+    if (identical(key, charToRaw("path"))) {
+      records$path <- record[-seq_len(equals)]
+    } else if (identical(key, charToRaw("size"))) {
+      records$size <- tar_pax_size(record[-seq_len(equals)])
+    } else if (sniff_starts_with(key, charToRaw("GNU.sparse."))) {
+      records$sparse <- TRUE
     }
     pos <- pos + len
   }
@@ -224,43 +241,43 @@ tar_extend <- function(pending, typeflag, body) {
   pending
 }
 
-# Name and size of a member: its own PAX header first, then a global one, then
-# the plain header. An empty PAX value cancels a global one. A GNU long name
-# outranks a global path, which was not written for this member.
-tar_member_fields <- function(header, pending) {
-  pax <- utils::modifyList(pending$global, pending$pax)
-  path <- pax$path
-  if (length(pending$pax$path) == 0L && length(pending$long) > 0L) {
+# The name of a regular file: from its own PAX header first, then its GNU long
+# name, a global PAX header and the plain header. An empty PAX path cancels a
+# global one.
+tar_member_name <- function(header, pending) {
+  path <- pending$pax$path
+  if (length(path) == 0L && length(pending$long) > 0L) {
     path <- pending$long
+  } else if (is.null(path)) {
+    path <- pending$global$path
   }
   if (length(path) == 0L) {
     name <- tar_field_string(header, 0L, 100L)
     prefix <- tar_field_string(header, 345L, 155L)
-    if (nzchar(prefix)) {
-      name <- file.path(prefix, name)
-    }
-  } else if (any(path == as.raw(0L))) {
-    archive_abort_malformed("a PAX path contains a NUL byte")
-  } else if (length(path) > tar_max_path_bytes) {
+    return(if (nzchar(prefix)) file.path(prefix, name) else name)
+  }
+  if (length(path) > tar_max_path_bytes) {
     archive_abort_malformed("a member path is too long")
-  } else {
-    name <- rawToChar(path)
   }
+  if (any(path == as.raw(0L))) {
+    archive_abort_malformed("a PAX path contains a NUL byte")
+  }
+  rawToChar(path)
+}
 
-  if (length(pax$size) == 0L) {
-    size <- tar_field_octal(header, 124L, 12L)
-  } else {
-    size <- tar_decimal(pax$size)
-    if (is.na(size)) {
-      archive_abort_malformed("a PAX size is not a decimal number")
-    }
+# The size of an entry's body, from the same headers.
+tar_member_size <- function(header, pending) {
+  size <- pending$pax$size
+  if (is.null(size)) {
+    size <- pending$global$size
   }
-  list(name = name, size = size)
+  if (length(size) == 0L) tar_field_octal(header, 124L, 12L) else size
 }
 
 # Read all entries of an (already decompressed) tar stream into a list of
-# records: list(name, typeflag, content). Extended headers are applied to the
-# entries they describe and are not entries themselves; one with no member
+# records: list(name, typeflag, content, sparse). Only a regular file has a
+# name, as nothing else is read; others have NA. Extended headers are applied to
+# the entries they describe and are not entries themselves; one with no member
 # after it is ignored. Stops at the end-of-archive marker (a zero block).
 # Structural inconsistencies raise sitemapr_malformed_archive.
 tar_read_entries <- function(tar_bytes) {
@@ -297,12 +314,13 @@ tar_read_entries <- function(tar_bytes) {
       body <- tar_body(tar_bytes, pos, size)
       pending <- tar_extend(pending, typeflag, body)
     } else {
-      fields <- tar_member_fields(header, pending)
-      size <- fields$size
+      size <- tar_member_size(header, pending)
+      regular <- tar_is_regular_file(typeflag)
       entries[[length(entries) + 1L]] <- list(
-        name = fields$name,
+        name = if (regular) tar_member_name(header, pending) else NA,
         typeflag = typeflag,
-        content = tar_body(tar_bytes, pos, size)
+        content = tar_body(tar_bytes, pos, size),
+        sparse = regular && isTRUE(pending$pax$sparse)
       )
       pending$long <- NULL
       pending$pax <- list()
@@ -441,8 +459,10 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   skipped/rejected members), `not_well_formed` (the
 #'   `archive_not_well_formed()` table of XML and text parse failures),
 #'   `encodings` (one `list(member, meta)` of encoding facts per sitemap
-#'   member, readable or not), and `undecodable_names` and `unsafe_names`
-#'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively).
+#'   member, readable or not), `undecodable_names` and `unsafe_names`
+#'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
+#'   and `sparse` (whether a member is a sparse file, whose content is not
+#'   decoded).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -716,6 +736,7 @@ parse_sitemap_archive <- function(
     not_well_formed = do.call(rbind, nwf_parts),
     encodings = encodings,
     undecodable_names = undecodable,
-    unsafe_names = unsafe
+    unsafe_names = unsafe,
+    sparse = any(vapply(entries, `[[`, NA, "sparse"))
   )
 }

@@ -459,7 +459,13 @@ test_that("encoding checks pass only when every member was checked (#56)", {
     expect_identical(long[["ENCODING_BOM_DETECTED"]], "fired")
     expect_identical(long[["ENCODING_NOT_UTF8"]], "passed")
   }
-  for (path in c(unsafe, unnamed, no_sitemap)) {
+  # A sparse member is not decoded, so its encoding is not known.
+  sparse <- archive(
+    good,
+    pax_header(GNU.sparse.major = "1", GNU.sparse.name = "s.xml", path = "p"),
+    list(name = "p", content = paste0("1\n0\n9\n", urlset_xml("https://b/")))
+  )
+  for (path in c(unsafe, unnamed, no_sitemap, sparse)) {
     expect_setequal(encoding_states(path), "not-run")
   }
   # A covered source does not speak for an unread member elsewhere.
@@ -869,7 +875,10 @@ archive_entries <- function(...) {
   tar_read_entries(gzip_decompress(readBin(path, "raw", file.size(path))))
 }
 
-entry_names <- function(...) vapply(archive_entries(...), `[[`, "", "name")
+entry_names <- function(...) {
+  entries <- archive_entries(...)
+  vapply(entries, function(e) as.character(e$name), "")
+}
 
 test_that("a member with a path over 100 characters is read (#57)", {
   xml <- file.path(long_dir, "sitemap.xml")
@@ -946,13 +955,15 @@ test_that("a long name reaches the next entry only (#57)", {
   for (header in list(gnu_name, function(x) pax_header(path = x))) {
     expect_identical(entry_names(header("long"), a, b), c("long", "b.xml"))
     # A link takes the name with it; a long link target does not.
-    expect_identical(entry_names(header("long"), link, b), c("long", "b.xml"))
+    expect_identical(entry_names(header("long"), link, b), c(NA, "b.xml"))
     expect_identical(entry_names(header("long"), target, a, b)[1L], "long")
     # The last of several wins, and one with no member after it is dropped.
     expect_identical(entry_names(header("one"), header("two"), a), "two")
     expect_identical(entry_names(a, header("orphan")), "a.xml")
     # An empty one leaves the plain name.
     expect_identical(entry_names(header(""), a), "a.xml")
+    empty <- list(name = "h", content = NULL, typeflag = header("x")$typeflag)
+    expect_identical(entry_names(empty, a), "a.xml")
   }
 })
 
@@ -1009,6 +1020,14 @@ test_that("a PAX size replaces the plain one (#57)", {
   ))
   expect_identical(vapply(entries, `[[`, "", "name"), c("a.xml", "a.xml"))
   expect_identical(entries[[2L]]$content, body)
+
+  # Parsed once, not again for each entry after it.
+  zeros <- tar_extend(
+    list(pax = list(), global = list()),
+    0x67L,
+    pax_header(size = strrep("0", 1e5L), typeflag = "g")$content
+  )
+  expect_identical(zeros$global$size, 0)
 
   bad <- c("-1", "1e2", "0x10", " 600", "99999999999", strrep("9", 400L))
   for (size in bad) {
@@ -1068,6 +1087,12 @@ test_that("extended headers stay within the archive bounds (#57)", {
       entry_names(header(paste0(longest, "x")), a),
       "too long",
       class = "sitemapr_malformed_archive"
+    )
+    # Only a member's own path matters: a directory's is never used.
+    dir <- list(name = "d/", content = NULL, typeflag = "5")
+    expect_identical(
+      entry_names(header(paste0(longest, "x")), dir, a),
+      c(NA, "a.xml")
     )
   }
 
