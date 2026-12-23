@@ -426,7 +426,7 @@ Emitted under `layer = "classification"`.
 - `ENCODING_CONFLICT` — HTTP charset, BOM, and XML declaration are
   inconsistent; `info`
 - `ENCODING_NOT_UTF8` on an archive: a text member with lines that are not valid
-  UTF-8 gets one on that member alone (`subject_ref`
+  UTF-8 gets one on that member alone (`subject_type = source`, `subject_ref`
   `<base>#archive-member:<path>`, the path percent-encoded); its valid lines
   are still read and validated. `error`
 

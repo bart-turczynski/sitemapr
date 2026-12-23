@@ -309,9 +309,10 @@ archive_member_format_findings <- function(nwf, base) {
 }
 
 # ENCODING_NOT_UTF8 for each text member read without its undecodable lines,
-# with the message and excerpt the same file gets outside an archive. No check
-# is recorded as blocked: a text line has no dates, and an archive has no
-# origin to check page scope against. Returns a (possibly empty) findings
+# with the message and excerpt the same file gets outside an archive. This
+# blocks no source check itself: a text line has no dates, and an archive has
+# no origin to check page scope against. An archive with no rows at all still
+# gets the blocked fallback of `stamp_source_checks()`. Returns a (possibly empty) findings
 # tibble.
 archive_member_encoding_findings <- function(members, base) {
   if (length(members) == 0L) {
