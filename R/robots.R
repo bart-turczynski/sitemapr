@@ -90,8 +90,8 @@ check_robots_txt <- function(robots_txt) {
       class = "sitemapr_bad_input"
     )
   }
-  # Declared-latin1 text converts; text that still is not UTF-8 would make
-  # split_lines() return NA and silently read as "no directives".
+  # Declared-latin1 text converts; a line that still is not UTF-8 would be NA
+  # from split_lines() and its directive silently lost.
   robots_txt <- enc2utf8(robots_txt)
   if (!all(validUTF8(robots_txt))) {
     rlang::abort(

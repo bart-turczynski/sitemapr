@@ -356,6 +356,19 @@ test_that("a soft-404 HTML or plain-text guess is a tree row, not a finding", {
   expect_identical(row$provenance, "guessed-path")
 })
 
+test_that("a text guess qualifies despite an undecodable line (#54)", {
+  guess <- function(...) structure(list(), body = c(...))
+  bad <- as.raw(0xE9)
+  expect_no_warning({
+    expect_true(audit_guess_qualifies(
+      guess(charToRaw("https://ex.com/a\n# caf"), bad, charToRaw("\n"))
+    ))
+    expect_false(audit_guess_qualifies(
+      guess(bad, charToRaw("\nNot found\n"))
+    ))
+  })
+})
+
 test_that("a recognized guess is audited, broken or not", {
   seen <- new.env(parent = emptyenv())
   httr2::local_mocked_responses(root_mock(

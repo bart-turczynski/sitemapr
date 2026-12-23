@@ -140,6 +140,23 @@ test_that("split_lines() preserves empty and edge-position lines", {
   expect_identical(split_lines("abc"), "abc")
 })
 
+test_that("split_lines() loses only the undecodable line (#54)", {
+  # R 4.1's strsplit(useBytes = TRUE) left lines joined around such a byte.
+  bad <- c("a\nb\xff\nc\n\xc3\xa9", "\xc3\r\nb\rc", "a\n\nb\nc\xf4\x90\x80\x80")
+  Encoding(bad) <- "UTF-8"
+  expect_no_warning({
+    expect_identical(split_lines(bad[[1L]]), c("a", NA, "c", "\u00e9"))
+    expect_identical(split_lines(bad[[2L]]), c(NA, "b", "c"))
+    expect_identical(split_lines(bad[[3L]]), c("a", "", "b", NA))
+  })
+})
+
+test_that("split_lines() keeps the declared encoding of its input", {
+  latin1 <- "a\n\xe9"
+  Encoding(latin1) <- "latin1"
+  expect_identical(split_lines(latin1), c("a", "\u00e9"))
+})
+
 test_that("split_lines() agrees with the PCRE engine it replaced", {
   # The perl = TRUE form was ~290x slower on large documents but must remain
   # behaviorally identical: the pattern is a plain alternation of literals

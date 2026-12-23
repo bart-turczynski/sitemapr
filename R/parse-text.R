@@ -106,30 +106,26 @@ decode_text_or_null <- function(bytes) {
 # Split a document into lines on LF, CRLF, or a lone CR. The one place the
 # line-ending rule is spelled out; every caller that needs lines uses this.
 #
-# Deliberately NOT `perl = TRUE`. PCRE is pathologically slow on this pattern:
-# on a 50,000-line document the same split costs ~17s under PCRE and ~0.06s
-# under the default TRE engine, a ~290x difference that dominated the whole
-# text-validation path (SITE-hwemiqne). The pattern is a plain alternation of
-# literals with no PCRE-only syntax, so the two engines agree on it by
-# construction -- verified identical over line-ending, whitespace, multibyte
-# UTF-8, latin1 and invalid-UTF-8 inputs, not assumed. `useBytes` does not
-# recover the cost, which rules out an encoding-conversion explanation.
-split_lines <- function(s, use_bytes = FALSE) {
-  strsplit(s, "\r\n|\r|\n", useBytes = use_bytes)[[1L]]
+# CR and LF are single bytes in UTF-8 and latin1, so the split runs on bytes
+# and a malformed sequence costs only its own line. That line is NA, which
+# keeps its slot for line references, distinct from a genuinely blank line.
+#
+# Deliberately not a regex. R 4.1's strsplit() ignores `useBytes` for the
+# default engine, so there an invalid byte hides the line breaks before and
+# after it (#54), and PCRE took ~17s on a 50,000-line document
+# (SITE-hwemiqne).
+split_lines <- function(s) {
+  encoding <- Encoding(s)
+  s <- gsub("\r\n", "\n", s, fixed = TRUE, useBytes = TRUE)
+  s <- gsub("\r", "\n", s, fixed = TRUE, useBytes = TRUE)
+  lines <- strsplit(s, "\n", fixed = TRUE, useBytes = TRUE)[[1L]]
+  Encoding(lines) <- encoding
+  lines[!validEnc(lines)] <- NA_character_
+  lines
 }
 
-# CR and LF are single bytes in UTF-8. Split before decoding so one malformed
-# sequence cannot turn the whole document into NA. Keep its slot for line
-# references, distinct from a genuinely blank line.
 text_sitemap_lines <- function(x) {
-  s <- text_as_string(x)
-  if (!is.raw(x) && Encoding(s) != "UTF-8") {
-    return(split_lines(s))
-  }
-  lines <- split_lines(s, use_bytes = TRUE)
-  lines[!validUTF8(lines)] <- NA_character_
-  Encoding(lines) <- "UTF-8"
-  lines
+  split_lines(text_as_string(x))
 }
 
 text_sitemap_locs <- function(lines) {
