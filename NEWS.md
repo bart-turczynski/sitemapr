@@ -10,6 +10,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Reads, audits and validation now report lines with invalid UTF-8 in text sitemaps inside a `.tar.gz` archive (#55).
 * Validation and audits now report encoding problems in XML sitemaps and byte-order marks inside a `.tar.gz` archive (#56).
 * Sitemaps with a path over 100 characters in a GNU or PAX `.tar.gz` archive are now read (#57).
+* Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
 * Problem and finding messages now escape control characters in archive member names (#23).
 * A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.

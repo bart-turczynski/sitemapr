@@ -177,13 +177,7 @@ probe_xml_details <- function(bytes, fmt) {
   if (!is.na(child)) {
     entries <- xml2::xml_find_all(root, xpath_child_core(child))
     count <- length(entries)
-    # No prefix to resolve, so skip the default `ns` (see missing_locs()).
-    loc <- xml2::xml_find_first(
-      entries,
-      xpath_child_core("loc"),
-      ns = character()
-    )
-    no_loc <- missing_locs(root, child, trimws(xml2::xml_text(loc)))
+    no_loc <- missing_locs(root, child, core_child_text(entries, "loc"))
   }
   list(
     root = xml2::xml_name(root),
