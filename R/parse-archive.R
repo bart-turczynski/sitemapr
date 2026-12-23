@@ -422,6 +422,15 @@ archive_member_encoding <- function(doc) {
   if (marked || doc$format %in% sitemap) encoding_meta(doc$content)
 }
 
+# Whether a member holds an XML sitemap, or may: UTF-16 sniffs as binary, and
+# only its byte-order mark tells it from other files. Unlike the rule above, the
+# name does not matter, because a skipped sitemap is still one not read.
+archive_member_is_xml_sitemap <- function(doc) {
+  doc$format %in%
+    c("xml-urlset", "xml-sitemapindex") ||
+    (identical(doc$format, "binary") && !is.null(text_detect_bom(doc$content)))
+}
+
 # Parse one opened member into rows. Returns
 # list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
 # skipped>, problem = <text lines and entries with no loc inside a parsed
@@ -468,9 +477,9 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   member, readable or not), `undecodable_names` and `unsafe_names`
 #'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
 #'   `missing_locs` (one `list(member, entries)` of entries with no usable
-#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is a
-#'   sitemap the extractor does not read) and `sparse` (whether a member is a
-#'   sparse file, whose content is not decoded).
+#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is an
+#'   XML sitemap the extractor does not read) and `sparse` (whether a member
+#'   is a sparse file, whose content is not decoded).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -622,6 +631,8 @@ archive_member_result <- function(entry, source_ref, limits) {
   if (!is.null(meta)) {
     result$encoding <- list(member = name, meta = meta)
   }
+  result$unread_sitemap <- is.null(result$rows) &&
+    archive_member_is_xml_sitemap(doc)
   result
 }
 
@@ -738,7 +749,7 @@ parse_sitemap_archive <- function(
     undecodable <- c(undecodable, result$undecodable_name)
     unsafe <- c(unsafe, result$unsafe_name)
     no_loc[[length(no_loc) + 1L]] <- result$missing_locs
-    unread <- unread || (!is.null(result$encoding) && is.null(result$rows))
+    unread <- unread || isTRUE(result$unread_sitemap)
   }
 
   if (file_count == 0L) {

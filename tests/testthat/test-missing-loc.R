@@ -385,3 +385,96 @@ test_that("a check left open is named in the report", {
     "Not proven for every XML sitemap in this run \\(1\\): PROTOCOL_LOC_MISSING"
   )
 })
+
+test_that("a sitemap the run never read keeps the check open", {
+  body <- ml_urlset(ml_url("https://e.com/a"))
+  clean <- ml_file(body)
+  # A local index: its children are not fetched.
+  index <- ml_file(ml_index(ml_child("https://e.com/s.xml")))
+  expect_identical(ml_state(index, clean), "not-run")
+  expect_false(attr(validate_sitemap(index), "loc_check"))
+  # An archive member skipped for its name. A feed or a note is no gap.
+  named <- ml_archive(list("a.xml" = body, "sitemap" = ml_urlset("<url/>")))
+  expect_identical(ml_state(named), "not-run")
+  feed <- '<rss version="2.0"><channel/></rss>'
+  other <- ml_archive(list("a.xml" = body, "f.xml" = feed, "note.md" = "x"))
+  expect_identical(ml_state(other), "passed")
+
+  # A sitemap that robots.txt declares and that cannot be fetched.
+  ml_serve(list("https://e.com/ok.xml" = body))
+  root_state <- function(...) {
+    audit <- suppressWarnings(audit_sitemap(
+      "https://e.com/",
+      from = "root",
+      use_known_paths = FALSE,
+      robots_txt = paste0("Sitemap: https://e.com/", c(...), collapse = "\n")
+    ))
+    states <- report_check_states(
+      audit_urls(audit),
+      audit_sources(audit),
+      audit_findings(audit)
+    )
+    states$state[states$code == ml_code]
+  }
+  expect_identical(root_state("ok.xml"), "passed")
+  expect_identical(root_state("ok.xml", "gone.xml"), "not-run")
+})
+
+test_that("a child listed again is no unread sitemap", {
+  ok <- ml_child("https://e.com/ok.xml")
+  ml_serve(list(
+    "https://e.com/index.xml" = ml_index(
+      ok,
+      ml_child("https://e.com/nested.xml")
+    ),
+    "https://e.com/nested.xml" = ml_index(ok),
+    "https://e.com/ok.xml" = ml_urlset(ml_url("https://e.com/a"))
+  ))
+  expect_identical(ml_state("https://e.com/index.xml"), "passed")
+})
+
+test_that("an entry with no loc past an expansion limit has a problem", {
+  root <- "https://e.com/index.xml"
+  ml_serve(list(
+    "https://e.com/index.xml" = ml_index(
+      ml_child("https://e.com/ok.xml"),
+      "<sitemap/>"
+    ),
+    "https://e.com/ok.xml" = ml_urlset(ml_url("https://e.com/a"))
+  ))
+  for (limits in list(
+    index_limits(max_children = 1L),
+    index_limits(max_total_sitemaps = 1L)
+  )) {
+    got <- list(
+      problems(suppressWarnings(read_sitemap(root, index_limits = limits))),
+      audit_problems(suppressWarnings(audit_sitemap(
+        root,
+        index_limits = limits
+      )))
+    )
+    for (p in got) {
+      expect_identical(
+        p$message[p$category == "protocol"],
+        "Index entry 2 has an empty or missing <loc>; skipped."
+      )
+    }
+  }
+})
+
+test_that("the report says when there was no XML sitemap to check", {
+  text <- withr::local_tempfile(fileext = ".txt")
+  writeLines("https://e.com/a", text)
+  audit <- audit_sitemap(text)
+  section <- as.character(report_checks_section(
+    audit_urls(audit),
+    audit_sources(audit),
+    audit_findings(audit)
+  ))
+  expect_match(
+    section,
+    "this run read no XML sitemap: PROTOCOL_LOC_MISSING",
+    fixed = TRUE
+  )
+  expect_no_match(section, "Not proven for every XML sitemap", fixed = TRUE)
+})

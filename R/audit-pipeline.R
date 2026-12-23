@@ -386,7 +386,8 @@ audit_read_document <- function(artifact) {
         ex$problems,
         expanded_missing_loc_problems(
           artifact$xml$missing_locs,
-          source_sitemap
+          source_sitemap,
+          ex$no_loc_indexes
         )
       ),
       tree = ex$tree
@@ -526,6 +527,7 @@ audit_validate_xml_parts <- function(artifact) {
     )
   )
   if (is.null(artifact$ex)) {
+    record_local_index_loc_check(artifact$layer_sink, children)
     return(parts)
   }
 

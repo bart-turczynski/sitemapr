@@ -173,7 +173,11 @@ read_sitemap_url <- function(source, user_agent, limits, idx_limits, policy) {
     sources <- if (is.null(ex$sources)) rec else rbind(rec, ex$sources)
     problems <- rbind(
       ex$problems,
-      expanded_missing_loc_problems(parsed$missing_locs, rec$final_url)
+      expanded_missing_loc_problems(
+        parsed$missing_locs,
+        rec$final_url,
+        ex$no_loc_indexes
+      )
     )
     return(list(rows = ex$rows, sources = sources, problems = problems))
   }

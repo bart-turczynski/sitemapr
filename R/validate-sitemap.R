@@ -810,6 +810,7 @@ validate_index_parts <- function(
     )
   )
   if (is.na(src$final_url)) {
+    record_local_index_loc_check(src$layer_sink, children)
     return(parts)
   }
 

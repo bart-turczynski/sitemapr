@@ -414,6 +414,7 @@ index_unfetchable_child <- function(
         "skipped."
       )
     )
+    acc$no_loc_indexes <- c(acc$no_loc_indexes, parent_url)
     if (isTRUE(child_depth > acc$root_depth + 1L)) {
       docs <- acc$missing_loc_docs[[parent_url]]
       # Released once taken: the index's later no-loc entries carry nothing,
@@ -1180,7 +1181,7 @@ expand_index_node <- function(
 # cycle.
 #
 # Returns `list(rows, sources, problems, tree, child_codes, feeds,
-# missing_locs)`:
+# missing_locs, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -1194,6 +1195,7 @@ expand_index_node <- function(
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
+#   no_loc_indexes the indexes with a problem for a child with no loc.
 expand_index <- function(
   root_url,
   root_children,
@@ -1219,6 +1221,7 @@ expand_index <- function(
   acc$feeds <- list()
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
+  acc$no_loc_indexes <- character(0)
   acc$tree <- list()
   acc$root_depth <- depth
   acc$visited <- if (is.null(visited)) {
@@ -1276,7 +1279,7 @@ expand_index <- function(
 
   # Last, so that `child_codes` still names the row it was recorded for.
   no_loc <- lapply(acc$missing_locs, function(d) {
-    expanded_missing_loc_problems(d$entries, d$url)
+    expanded_missing_loc_problems(d$entries, d$url, acc$no_loc_indexes)
   })
 
   list(
@@ -1290,6 +1293,7 @@ expand_index <- function(
       empty_child_codes()
     },
     feeds = acc$feeds,
-    missing_locs = acc$missing_locs
+    missing_locs = acc$missing_locs,
+    no_loc_indexes = acc$no_loc_indexes
   )
 }

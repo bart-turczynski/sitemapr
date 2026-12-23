@@ -131,8 +131,9 @@ report_archive_encoding_gap <- function(sources, findings) {
 # A `reason` accompanies each "not-run" — "layer" when the layer itself is
 # unproven, "ruleset" when the layer ran but this run could not reach the
 # emitter, "member" when an archive's encoding checks did not cover it,
-# "document" when some sitemap was not read for missing locs — because they are
-# reported to the reader differently.
+# "document" when some sitemap was not read for missing locs, "not-applicable"
+# when the run had no XML sitemap to read for them — because they are reported
+# to the reader differently.
 # Sorted by layer order, then code, so the table reads in pipeline order.
 report_check_states <- function(urls, sources, findings) {
   codes <- findings_active_codes()
@@ -181,7 +182,8 @@ report_check_states <- function(urls, sources, findings) {
   codes$reason <- ifelse(ran[codes$layer], "ruleset", "layer")
   codes$reason[codes$code %in% source_check_codes] <- "source"
   codes$reason[unread] <- "member"
-  codes$reason[unproven] <- "document"
+  no_xml <- identical(findings_loc_check(findings), NA)
+  codes$reason[unproven] <- if (no_xml) "not-applicable" else "document"
   codes$reason[state != "not-run"] <- NA_character_
 
   codes[order(factor(codes$layer, levels = report_layer_order), codes$code), ]
@@ -326,6 +328,20 @@ report_checks_member_note <- function(skipped, scope) {
   )
 }
 
+# The missing-loc check on a run of text sitemaps and feeds alone.
+report_checks_no_xml_note <- function(skipped) {
+  if (nrow(skipped) == 0L) {
+    return(NULL)
+  }
+  htmltools::tags$p(
+    class = "smr-note",
+    sprintf(
+      "Not applicable, as this run read no XML sitemap: %s.",
+      toString(skipped$code)
+    )
+  )
+}
+
 report_source_checks <- function(findings) {
   checks <- findings_source_checks(findings)
   if (is.null(checks)) {
@@ -386,6 +402,9 @@ report_checks_section <- function(urls, sources, findings) {
     report_checks_member_note(
       skipped[skipped$reason == "document", , drop = FALSE],
       "XML sitemap in this run"
+    ),
+    report_checks_no_xml_note(
+      skipped[skipped$reason == "not-applicable", , drop = FALSE]
     ),
     report_checks_ruleset_note(
       skipped[skipped$reason == "ruleset", , drop = FALSE],

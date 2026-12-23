@@ -166,9 +166,10 @@ missing_loc_problems <- function(x, base) {
 }
 
 # For an expanded index. Its core entries with no loc already have a problem,
-# which names the index (index_unfetchable_child()).
-expanded_missing_loc_problems <- function(x, base) {
-  reported <- !is.na(x$entry) & x$tag == "sitemap"
+# which names the index (index_unfetchable_child()), unless the expansion
+# stopped at a limit before it reached one. `reported` lists those indexes.
+expanded_missing_loc_problems <- function(x, base, reported) {
+  reported <- !is.na(x$entry) & x$tag == "sitemap" & base %in% reported
   missing_loc_problems(x[!reported, , drop = FALSE], base)
 }
 
@@ -186,10 +187,21 @@ record_loc_check <- function(sink, covered) {
   invisible(NULL)
 }
 
-# An expansion that rejected a child, or stopped at a cap, left one unread.
+# An expansion that rejected a child, or stopped at a cap, left one unread. A
+# cycle did not: that sitemap has a tree row of its own, or is the root.
 record_index_loc_check <- function(sink, ex, issues) {
   capped <- c(index_budget_codes, "INDEX_CHILD_COUNT_EXCEEDED")
-  if (any(ex$tree$status != "accepted") || any(capped %in% issues$code)) {
+  tree <- ex$tree
+  cycle <- !is.na(tree$reason) & tree$reason == "cycle"
+  unread <- tree$status != "accepted" & !cycle
+  if (any(unread) || any(capped %in% issues$code)) {
+    record_loc_check(sink, FALSE)
+  }
+}
+
+# A local index lists children that are never fetched.
+record_local_index_loc_check <- function(sink, children) {
+  if (nrow(children) > 0L) {
     record_loc_check(sink, FALSE)
   }
 }
