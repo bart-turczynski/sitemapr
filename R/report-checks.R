@@ -111,12 +111,23 @@ report_code_reachable <- function(codes, run) {
   codes$ruleset %in% reachable
 }
 
+# Whether an archive in this run has sitemap members whose encoding is not
+# proven checked. An archive source without the stamp proves nothing.
+report_archive_encoding_gap <- function(sources, findings) {
+  covered <- findings_archive_encoding(findings)
+  if (is.null(covered)) {
+    return("tar" %in% sources$format)
+  }
+  !covered
+}
+
 # One row per active registry code with its outcome: "fired" (it is in the
 # findings, and therefore already rendered in the findings section), "passed"
 # (its layer ran, its emitter was reachable, and it did not fire), or "not-run".
 # A `reason` accompanies each "not-run" — "layer" when the layer itself is
 # unproven, "ruleset" when the layer ran but this run could not reach the
-# emitter — because the two are reported to the reader differently.
+# emitter, "member" when an archive's encoding checks did not cover it — because
+# they are reported to the reader differently.
 # Sorted by layer order, then code, so the table reads in pipeline order.
 report_check_states <- function(urls, sources, findings) {
   codes <- findings_active_codes()
@@ -148,12 +159,18 @@ report_check_states <- function(urls, sources, findings) {
       "not-run"
     }
   }
+  # An archive's encoding is checked per member, which its layer cannot prove.
+  unread <- state == "passed" &
+    startsWith(codes$code, "ENCODING_") &
+    report_archive_encoding_gap(sources, findings)
+  state[unread] <- "not-run"
   # A fired code is proof of its own reachability, and outranks both gates for
   # the same reason `report_layer_ran()` lets it outrank the layer inference.
   state[codes$code %in% findings$code] <- "fired"
   codes$state <- state
   codes$reason <- ifelse(ran[codes$layer], "ruleset", "layer")
   codes$reason[codes$code %in% source_check_codes] <- "source"
+  codes$reason[unread] <- "member"
   codes$reason[state != "not-run"] <- NA_character_
 
   codes[order(factor(codes$layer, levels = report_layer_order), codes$code), ]
@@ -278,6 +295,25 @@ report_checks_ruleset_note <- function(skipped, run) {
   )
 }
 
+# The encoding checks an archive leaves open. Named by code, because the rest of
+# their layer did run.
+report_checks_member_note <- function(skipped) {
+  if (nrow(skipped) == 0L) {
+    return(NULL)
+  }
+  htmltools::tags$p(
+    class = "smr-note",
+    sprintf(
+      paste(
+        "Not proven for every file in an archive (%s): %s. These checks are",
+        "reported as unknown rather than clean."
+      ),
+      format(nrow(skipped), big.mark = ","),
+      toString(skipped$code)
+    )
+  )
+}
+
 report_source_checks <- function(findings) {
   checks <- findings_source_checks(findings)
   if (is.null(checks)) {
@@ -330,6 +366,9 @@ report_checks_section <- function(urls, sources, findings) {
     report_checks_table(states[states$state == "passed", , drop = FALSE]),
     report_checks_skipped_note(
       skipped[skipped$reason == "layer", , drop = FALSE]
+    ),
+    report_checks_member_note(
+      skipped[skipped$reason == "member", , drop = FALSE]
     ),
     report_checks_ruleset_note(
       skipped[skipped$reason == "ruleset", , drop = FALSE],

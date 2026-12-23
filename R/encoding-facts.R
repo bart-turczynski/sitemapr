@@ -162,14 +162,17 @@ charset_for_document <- function(charset, content_type, was_gzip) {
 # a compressed body whose Content-Type named a binary container (see
 # `charset_for_document()`).
 encoding_findings <- function(bytes, http_charset, base) {
-  validate_encoding(
-    source_meta(
-      bom_encoding = bom_encoding_of(bytes),
-      declared_encoding = declared_xml_encoding(bytes),
-      http_charset = http_charset,
-      bytes_valid_utf8 = bytes_are_valid_utf8(bytes)
-    ),
-    base
+  validate_encoding(encoding_meta(bytes, http_charset), base)
+}
+
+# The facts alone. The archive extractor reads them per member and leaves the
+# findings to `archive_member_encoding_findings()`.
+encoding_meta <- function(bytes, http_charset = NA_character_) {
+  source_meta(
+    bom_encoding = bom_encoding_of(bytes),
+    declared_encoding = declared_xml_encoding(bytes),
+    http_charset = http_charset,
+    bytes_valid_utf8 = bytes_are_valid_utf8(bytes)
   )
 }
 

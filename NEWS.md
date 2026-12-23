@@ -8,6 +8,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * Reads, audits and validation now report lines with invalid UTF-8 in text sitemaps inside a `.tar.gz` archive (#55).
+* Validation and audits now report encoding problems in XML sitemaps and byte-order marks inside a `.tar.gz` archive (#56).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
 * Problem and finding messages now escape control characters in archive member names (#23).
 * A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.

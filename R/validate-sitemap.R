@@ -217,6 +217,8 @@ archive_limit_part <- function(cnd, src) {
 # in this mapping and re-propagate as the existing condition, preserving the
 # guard behavior.
 validate_archive_parts <- function(src, ruleset = NULL) {
+  # Holds for every early return below: no member was read.
+  record_archive_encoding(src$layer_sink, FALSE)
   result <- tryCatch(
     list(ok = parse_sitemap_archive(src$path, source_ref = src$base)),
     sitemapr_decompression_error = function(cnd) {
@@ -257,8 +259,17 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     }
   }
   parts[[length(parts) + 1L]] <- archive_member_encoding_findings(
-    res$not_utf8_members,
+    res$encodings,
     src$base
+  )
+  # A rejected member was never opened, so its encoding is unknown.
+  record_archive_encoding(
+    src$layer_sink,
+    if (length(res$unsafe_names) + length(res$undecodable_names) > 0L) {
+      FALSE
+    } else if (length(res$encodings) > 0L) {
+      TRUE
+    }
   )
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
@@ -308,22 +319,18 @@ archive_member_format_findings <- function(nwf, base) {
   do.call(rbind, rows)
 }
 
-# ENCODING_NOT_UTF8 for each text member read without its undecodable lines,
-# with the message and excerpt the same file gets outside an archive. This
-# blocks no source check itself: a text line has no dates, and an archive has
-# no origin to check page scope against. An archive with no rows at all still
-# gets the blocked fallback of `stamp_source_checks()`. Returns a (possibly
-# empty) findings tibble.
-archive_member_encoding_findings <- function(members, base) {
-  if (length(members) == 0L) {
-    return(empty_classification_findings())
-  }
-  refs <- protocol_ref_fragment(
-    base,
-    paste0("#archive-member:", ref_encode_payload(members))
-  )
-  meta <- source_meta(bytes_valid_utf8 = FALSE)
-  do.call(rbind, lapply(refs, validate_encoding, meta = meta))
+# The ENCODING_* findings for each sitemap member, with the message and excerpt
+# the same file gets outside an archive. `encodings` is the extractor's list of
+# per-member facts. This blocks no source check itself: a text line has no
+# dates, and an archive has no origin to check page scope against. An archive
+# with no rows at all still gets the blocked fallback of
+# `stamp_source_checks()`. Returns a (possibly empty) findings tibble.
+archive_member_encoding_findings <- function(encodings, base) {
+  rows <- lapply(encodings, function(x) {
+    ref <- paste0("#archive-member:", ref_encode_payload(x$member))
+    validate_encoding(x$meta, protocol_ref_fragment(base, ref))
+  })
+  do.call(rbind, c(list(empty_classification_findings()), rows))
 }
 
 # UNSUPPORTED_MALFORMED_ARCHIVE (error, archive-member) for each archive member
@@ -1314,7 +1321,7 @@ validate_sitemap_source <- function(
 
 # Append the encoding-conflict part for a resolved source. Only a "document"
 # source has bytes to read: the malformed-gzip branch never inflated any, and an
-# archive's encoding is a per-member property, reported for text members by
+# archive's encoding is a per-member property, reported by
 # `archive_member_encoding_findings()`.
 append_encoding_part <- function(parts, src) {
   if (!identical(src$kind, "document")) {
@@ -1369,6 +1376,7 @@ combine_findings_contracts <- function(parts, ruleset = NULL) {
   checks <- do.call(rbind, lapply(parts, findings_source_checks))
   out <- combine_findings_rows(parts, ruleset)
   attr(out, "source_checks") <- checks
+  attr(out, "archive_encoding") <- archive_encoding_union(parts)
   out
 }
 

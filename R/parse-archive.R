@@ -224,21 +224,10 @@ member_skip_reason <- function(ext, fmt) {
   NULL
 }
 
-# Classify and parse one regular-file member's bytes into rows. An inner `.gz`
-# member is decompressed once before classification. Returns
-# list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
-# skipped>, problem = <text lines skipped inside a parsed member, or NULL>).
-archive_parse_member <- function(
-  content,
-  name,
-  source_ref,
-  limits = archive_limits(),
-  problem_ref = source_ref
-) {
-  if (is.null(content) || length(content) == 0L) {
-    return(list(rows = NULL, reason = "empty member"))
-  }
-
+# Classify one regular-file member. An inner `.gz` member is decompressed once
+# first, so `content` is always the document itself. Returns
+# list(content, ext, format), with the extension peeled of `.gz`.
+archive_open_member <- function(content, name, limits = archive_limits()) {
   display_name <- name
   if (identical(sniff_format(content), "gzip")) {
     # A member may itself be a bomb, so it carries the same inflated-size
@@ -250,17 +239,45 @@ archive_parse_member <- function(
     display_name <- sub("\\.gz$", "", name, ignore.case = TRUE)
   }
 
-  ext <- ascii_lower(tools::file_ext(display_name))
-  fmt <- sniff_format(content)
-  reason <- member_skip_reason(ext, fmt)
+  list(
+    content = content,
+    ext = ascii_lower(tools::file_ext(display_name)),
+    format = sniff_format(content)
+  )
+}
+
+# The encoding facts of a sitemap member, or NULL for a member that is not a
+# sitemap. Decided apart from `member_skip_reason()`, because a sitemap the
+# extractor cannot read still has an encoding to report: an index is skipped,
+# and so is a UTF-16 text sitemap, whose NULs sniff as binary. There the
+# byte-order mark is what says the member is text.
+archive_member_encoding <- function(doc) {
+  is_sitemap <- switch(
+    doc$ext,
+    xml = doc$format %in% c("xml-urlset", "xml-sitemapindex"),
+    txt = identical(doc$format, "text") ||
+      !is.null(text_detect_bom(doc$content)),
+    FALSE
+  )
+  if (is_sitemap) encoding_meta(doc$content)
+}
+
+# Parse one opened member into rows. Returns
+# list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
+# skipped>, problem = <text lines skipped inside a parsed member, or NULL>).
+archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
+  if (length(doc$content) == 0L) {
+    return(list(rows = NULL, reason = "empty member"))
+  }
+  reason <- member_skip_reason(doc$ext, doc$format)
   if (!is.null(reason)) {
     return(list(rows = NULL, reason = reason))
   }
 
-  parsed <- if (identical(ext, "xml")) {
-    parse_sitemap_xml(content, source_sitemap = source_ref)
+  parsed <- if (identical(doc$ext, "xml")) {
+    parse_sitemap_xml(doc$content, source_sitemap = source_ref)
   } else {
-    parse_text_document(content, source_ref, problem_ref)
+    parse_text_document(doc$content, source_ref, problem_ref)
   }
   list(rows = parsed$rows, reason = NULL, problem = parsed$problems)
 }
@@ -281,9 +298,9 @@ archive_parse_member <- function(
 #'   contributed rows), `problems` (the `parse_problems()` table of
 #'   skipped/rejected members), `not_well_formed` (the
 #'   `archive_not_well_formed()` table of XML and text parse failures),
-#'   `not_utf8_members` (names of text members read without their undecodable
-#'   lines), `undecodable_names` and `unsafe_names` (escaped names rejected for
-#'   invalid UTF-8 or unsafe paths, respectively).
+#'   `encodings` (one `list(member, meta)` of encoding facts per sitemap
+#'   member, readable or not), `undecodable_names` and `unsafe_names` (escaped
+#'   names rejected for invalid UTF-8 or unsafe paths, respectively).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -426,20 +443,26 @@ archive_member_result <- function(entry, source_ref, limits) {
     ))
   }
 
-  # Keep row provenance unchanged. Skips and parse failures share the
-  # percent-encoded path used by their findings.
   name <- entry$name
   Encoding(name) <- "UTF-8"
+  doc <- archive_open_member(entry$content, entry$name, limits)
+  result <- archive_read_member(doc, entry, name, member_ref, source_ref)
+  # Read off the bytes, so it holds whether or not the member parsed.
+  meta <- archive_member_encoding(doc)
+  if (!is.null(meta)) {
+    result$encoding <- list(member = name, meta = meta)
+  }
+  result
+}
+
+# Keep row provenance unchanged. Skips and parse failures share the
+# percent-encoded path used by their findings. `name` is `entry$name` marked as
+# UTF-8.
+archive_read_member <- function(doc, entry, name, member_ref, source_ref) {
   escaped <- ref_encode_payload(name)
   problem_ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
   member <- tryCatch(
-    archive_parse_member(
-      entry$content,
-      entry$name,
-      member_ref,
-      limits,
-      problem_ref
-    ),
+    archive_parse_member(doc, member_ref, problem_ref),
     sitemapr_xml_parse_error = function(cnd) {
       detail <- xml_parse_detail(cnd)
       message <- sprintf(
@@ -479,12 +502,7 @@ archive_member_result <- function(entry, source_ref, limits) {
   }
 
   # Only a text member reports problems beside its rows: its undecodable lines.
-  not_utf8 <- !is.null(member$problem) && nrow(member$problem) > 0L
-  list(
-    rows = member$rows,
-    problem = member$problem,
-    not_utf8_member = if (not_utf8) name
-  )
+  list(rows = member$rows, problem = member$problem)
 }
 
 archive_check_file_count <- function(file_count, limits) {
@@ -520,7 +538,7 @@ parse_sitemap_archive <- function(
   rows_parts <- list()
   problem_parts <- list()
   nwf_parts <- list(archive_not_well_formed())
-  not_utf8 <- character(0)
+  encodings <- list()
   undecodable <- character(0)
   unsafe <- character(0)
   file_count <- 0L
@@ -538,7 +556,7 @@ parse_sitemap_archive <- function(
     rows_parts[[length(rows_parts) + 1L]] <- result$rows
     problem_parts[[length(problem_parts) + 1L]] <- result$problem
     nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
-    not_utf8 <- c(not_utf8, result$not_utf8_member)
+    encodings[[length(encodings) + 1L]] <- result$encoding
     undecodable <- c(undecodable, result$undecodable_name)
     unsafe <- c(unsafe, result$unsafe_name)
   }
@@ -554,7 +572,7 @@ parse_sitemap_archive <- function(
     rows = archive_rows(rows_parts),
     problems = combine_problems(problem_parts),
     not_well_formed = do.call(rbind, nwf_parts),
-    not_utf8_members = not_utf8,
+    encodings = encodings,
     undecodable_names = undecodable,
     unsafe_names = unsafe
   )

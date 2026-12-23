@@ -201,14 +201,39 @@ stamp_source_checks <- function(findings, src, mode) {
     }
   }
   attr(findings, "source_checks") <- checks
+  attr(findings, "archive_encoding") <- src$layer_sink$archive_encoding
   findings
+}
+
+# Whether the encoding checks covered an archive. TRUE: they ran on every
+# sitemap member. FALSE: some member was never read. NULL: the archive holds no
+# sitemap, or the source is not an archive. Carried as the `archive_encoding`
+# attribute, because a clean member leaves no finding to prove it was checked.
+record_archive_encoding <- function(sink, covered) {
+  if (!is.null(sink)) {
+    sink$archive_encoding <- covered
+  }
+}
+
+# One archive with an unread member outweighs any number of covered ones.
+archive_encoding_union <- function(parts) {
+  covered <- unlist(lapply(parts, findings_archive_encoding))
+  if (!is.null(covered)) all(covered)
+}
+
+findings_archive_encoding <- function(findings) {
+  attr(findings, "archive_encoding", exact = TRUE)
 }
 
 failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
   part <- validate_failure_finding(source, cnd)
+  sink <- layer_sink_new()
+  if (inherits(cnd, "sitemapr_archive_limit")) {
+    record_archive_encoding(sink, FALSE)
+  }
   stamp_source_checks(
     assemble_findings(list(part), mode, ruleset),
-    list(base = source$normalized_url[[1L]]),
+    list(base = source$normalized_url[[1L]], layer_sink = sink),
     mode
   )
 }
