@@ -227,12 +227,13 @@ member_skip_reason <- function(ext, fmt) {
 # Classify and parse one regular-file member's bytes into rows. An inner `.gz`
 # member is decompressed once before classification. Returns
 # list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
-# skipped>).
+# skipped>, problem = <text lines skipped inside a parsed member, or NULL>).
 archive_parse_member <- function(
   content,
   name,
   source_ref,
-  limits = archive_limits()
+  limits = archive_limits(),
+  problem_ref = source_ref
 ) {
   if (is.null(content) || length(content) == 0L) {
     return(list(rows = NULL, reason = "empty member"))
@@ -256,12 +257,12 @@ archive_parse_member <- function(
     return(list(rows = NULL, reason = reason))
   }
 
-  rows <- if (identical(ext, "xml")) {
-    parse_sitemap_xml(content, source_sitemap = source_ref)$rows
+  parsed <- if (identical(ext, "xml")) {
+    parse_sitemap_xml(content, source_sitemap = source_ref)
   } else {
-    parse_sitemap_text(content, source_sitemap = source_ref)
+    parse_text_document(content, source_ref, problem_ref)
   }
-  list(rows = rows, reason = NULL)
+  list(rows = parsed$rows, reason = NULL, problem = parsed$problems)
 }
 
 # ---- entry point -------------------------------------------------------------
@@ -280,7 +281,8 @@ archive_parse_member <- function(
 #'   contributed rows), `problems` (the `parse_problems()` table of
 #'   skipped/rejected members), `not_well_formed` (the
 #'   `archive_not_well_formed()` table of XML and text parse failures),
-#'   `undecodable_names` and `unsafe_names` (escaped names rejected for
+#'   `not_utf8_members` (names of text members read without their undecodable
+#'   lines), `undecodable_names` and `unsafe_names` (escaped names rejected for
 #'   invalid UTF-8 or unsafe paths, respectively).
 #' @keywords internal
 #' @noRd
@@ -431,7 +433,13 @@ archive_member_result <- function(entry, source_ref, limits) {
   escaped <- ref_encode_payload(name)
   problem_ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
   member <- tryCatch(
-    archive_parse_member(entry$content, entry$name, member_ref, limits),
+    archive_parse_member(
+      entry$content,
+      entry$name,
+      member_ref,
+      limits,
+      problem_ref
+    ),
     sitemapr_xml_parse_error = function(cnd) {
       detail <- xml_parse_detail(cnd)
       message <- sprintf(
@@ -452,7 +460,7 @@ archive_member_result <- function(entry, source_ref, limits) {
       archive_parse_error_result(problem_ref, name, detail, message)
     }
   )
-  if (!is.null(member$problem)) {
+  if (!is.null(member$not_well_formed)) {
     return(member)
   }
   if (is.null(member$rows)) {
@@ -470,7 +478,13 @@ archive_member_result <- function(entry, source_ref, limits) {
     ))
   }
 
-  list(rows = member$rows)
+  # Only a text member reports problems beside its rows: its undecodable lines.
+  not_utf8 <- !is.null(member$problem) && nrow(member$problem) > 0L
+  list(
+    rows = member$rows,
+    problem = member$problem,
+    not_utf8_member = if (not_utf8) name
+  )
 }
 
 archive_check_file_count <- function(file_count, limits) {
@@ -506,6 +520,7 @@ parse_sitemap_archive <- function(
   rows_parts <- list()
   problem_parts <- list()
   nwf_parts <- list(archive_not_well_formed())
+  not_utf8 <- character(0)
   undecodable <- character(0)
   unsafe <- character(0)
   file_count <- 0L
@@ -519,14 +534,13 @@ parse_sitemap_archive <- function(
     archive_check_file_count(file_count, limits)
 
     result <- archive_member_result(e, source_ref, limits)
-    if (!is.null(result$problem)) {
-      problem_parts[[length(problem_parts) + 1L]] <- result$problem
-      nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
-      undecodable <- c(undecodable, result$undecodable_name)
-      unsafe <- c(unsafe, result$unsafe_name)
-    } else {
-      rows_parts[[length(rows_parts) + 1L]] <- result$rows
-    }
+    # A member can add both rows and problems. Assigning NULL adds nothing.
+    rows_parts[[length(rows_parts) + 1L]] <- result$rows
+    problem_parts[[length(problem_parts) + 1L]] <- result$problem
+    nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
+    not_utf8 <- c(not_utf8, result$not_utf8_member)
+    undecodable <- c(undecodable, result$undecodable_name)
+    unsafe <- c(unsafe, result$unsafe_name)
   }
 
   if (file_count == 0L) {
@@ -540,6 +554,7 @@ parse_sitemap_archive <- function(
     rows = archive_rows(rows_parts),
     problems = combine_problems(problem_parts),
     not_well_formed = do.call(rbind, nwf_parts),
+    not_utf8_members = not_utf8,
     undecodable_names = undecodable,
     unsafe_names = unsafe
   )

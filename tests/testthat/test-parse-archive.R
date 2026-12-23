@@ -150,6 +150,63 @@ test_that("a text decode failure is reported only on its archive member", {
   }
 })
 
+test_that("a text member reports its undecodable lines (#55)", {
+  bad <- c(
+    charToRaw("https://a/\r\nhttps://a/"),
+    as.raw(0xff),
+    charToRaw("\nhttps://a/b\nhttps://a/"),
+    as.raw(0xc3)
+  )
+  bare <- withr::local_tempfile(fileext = ".txt")
+  writeBin(bad, bare)
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(
+      list(name = "sub/u #\u00e9.txt", content = bad),
+      list(name = "all-bad.txt.gz", content = gz_bytes(as.raw(c(0xff, 0x0a)))),
+      list(name = "good.txt", content = "https://c/"),
+      list(name = "last.xml", content = urlset_xml("/relative"))
+    ),
+    path
+  )
+  refs <- paste0(
+    path,
+    "#archive-member:",
+    c("sub%2Fu%20%23%C3%A9.txt", "all-bad.txt.gz")
+  )
+
+  expect_no_warning(out <- read_sitemap(path))
+  expect_identical(
+    out$loc,
+    c("https://a/", "https://a/b", "https://c/", "/relative")
+  )
+  problems <- attr(out, "problems")
+  expect_identical(
+    problems$subject_ref,
+    paste0(refs[c(1, 1, 2)], "#line:", c(2, 4, 1))
+  )
+  same <- c("severity", "category", "message")
+  expect_identical(
+    problems[1:2, same],
+    attr(read_sitemap(bare), "problems")[same]
+  )
+
+  audit <- audit_sitemap(path)
+  expect_identical(audit_problems(audit), problems)
+  expect_identical(audit_urls(audit)$loc, out$loc)
+
+  alone <- validate_sitemap(bare)
+  expect_identical(alone$code, "ENCODING_NOT_UTF8")
+  same <- c("severity", "layer", "subject_type", "message", "evidence")
+  for (findings in list(validate_sitemap(path), audit_findings(audit))) {
+    rows <- findings[findings$code == "ENCODING_NOT_UTF8", ]
+    expect_setequal(rows$subject_ref, refs)
+    expect_identical(rows[1L, same], alone[same], ignore_attr = TRUE)
+    expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% findings$code)
+    expect_false("DECOMPRESS_NOT_SITEMAP" %in% findings$code)
+  }
+})
+
 test_that("inner text gzip failures omit the raw decoder's input", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   # A NUL beyond the sniffer's sample reaches the text decoder.

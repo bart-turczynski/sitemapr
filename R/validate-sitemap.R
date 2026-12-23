@@ -256,6 +256,10 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       )
     }
   }
+  parts[[length(parts) + 1L]] <- archive_member_encoding_findings(
+    res$not_utf8_members,
+    src$base
+  )
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -302,6 +306,24 @@ archive_member_format_findings <- function(nwf, base) {
     )
   })
   do.call(rbind, rows)
+}
+
+# ENCODING_NOT_UTF8 for each text member read without its undecodable lines,
+# with the message and excerpt the same file gets outside an archive. This
+# blocks no source check itself: a text line has no dates, and an archive has
+# no origin to check page scope against. An archive with no rows at all still
+# gets the blocked fallback of `stamp_source_checks()`. Returns a (possibly
+# empty) findings tibble.
+archive_member_encoding_findings <- function(members, base) {
+  if (length(members) == 0L) {
+    return(empty_classification_findings())
+  }
+  refs <- protocol_ref_fragment(
+    base,
+    paste0("#archive-member:", ref_encode_payload(members))
+  )
+  meta <- source_meta(bytes_valid_utf8 = FALSE)
+  do.call(rbind, lapply(refs, validate_encoding, meta = meta))
 }
 
 # UNSUPPORTED_MALFORMED_ARCHIVE (error, archive-member) for each archive member
@@ -1292,8 +1314,8 @@ validate_sitemap_source <- function(
 
 # Append the encoding-conflict part for a resolved source. Only a "document"
 # source has bytes to read: the malformed-gzip branch never inflated any, and an
-# archive's encoding is a per-member property outside this document-level
-# contract.
+# archive's encoding is a per-member property, reported for text members by
+# `archive_member_encoding_findings()`.
 append_encoding_part <- function(parts, src) {
   if (!identical(src$kind, "document")) {
     return(parts)
