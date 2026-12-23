@@ -296,6 +296,10 @@ Extraction limits (configurable):
 
 Additional rules:
 - Skip directories and special entries.
+- Read a member under its full path when a GNU or PAX header holds one, and
+  apply the checks below to that path. The path may take 4,096 bytes and all
+  such headers together 4 MiB; longer or invalid ones make the archive
+  malformed.
 - Reject path-traversal components (e.g., `../`).
 - Skip non-sitemap files with an `info`-severity finding.
 - Support inner `.gz` within the archive.

@@ -72,6 +72,36 @@ gz_bytes <- function(text) {
   readBin(tf, what = "raw", n = file.info(tf)$size)
 }
 
+# Extended headers, as entries for write_tar_gz(). Each describes the entry
+# after it, bar a "g", which describes all that follow.
+gnu_name <- function(name) {
+  list(
+    name = "././@LongLink",
+    content = c(if (nzchar(name)) charToRaw(name), raw(1L)),
+    typeflag = "L"
+  )
+}
+
+# One "<length> <key>=<value>\n" record. The length counts its own digits.
+pax_record <- function(key, value) {
+  rest <- c(charToRaw(paste0(" ", key, "=")), charToRaw(value), charToRaw("\n"))
+  size <- length(rest)
+  while (size != length(rest) + nchar(size)) {
+    size <- length(rest) + nchar(size)
+  }
+  c(charToRaw(as.character(size)), rest)
+}
+
+pax_header <- function(..., typeflag = "x") {
+  values <- c(...)
+  records <- Map(pax_record, names(values), values)
+  list(
+    name = "PaxHeader/x",
+    content = do.call(c, unname(records)),
+    typeflag = typeflag
+  )
+}
+
 # ---- happy path --------------------------------------------------------------
 
 test_that("two sitemap members both contribute rows, distinguished by source", {
@@ -420,20 +450,16 @@ test_that("encoding checks pass only when every member was checked (#56)", {
   expect_setequal(encoding_states(no_sitemap, bare), "passed")
   expect_setequal(encoding_states(no_sitemap, covered), "passed")
 
-  # The reader does not follow long names, so that member may be a sitemap.
-  gnu <- archive(good, list(name = "L", content = "long.xml", typeflag = "L"))
-  pax <- archive(
-    good,
-    list(name = "x", content = "17 path=long.xml\n", typeflag = "x")
-  )
-  other <- archive(
-    good,
-    list(name = "x", content = "20 mtime=1700000000\n", typeflag = "x")
-  )
-  bare_pax <- archive(good, list(name = "x", content = NULL, typeflag = "x"))
-  expect_setequal(encoding_states(other), "passed")
-  expect_setequal(encoding_states(bare_pax), "passed")
-  for (path in c(unsafe, unnamed, no_sitemap, gnu, pax)) {
+  # A member under a long name is read, so it is checked like any other (#57).
+  cut <- list(name = "cut", content = bom$content)
+  gnu <- archive(good, gnu_name("long.xml"), cut)
+  pax <- archive(good, pax_header(path = "long.xml"), cut)
+  for (path in c(gnu, pax)) {
+    long <- encoding_states(path)
+    expect_identical(long[["ENCODING_BOM_DETECTED"]], "fired")
+    expect_identical(long[["ENCODING_NOT_UTF8"]], "passed")
+  }
+  for (path in c(unsafe, unnamed, no_sitemap)) {
     expect_setequal(encoding_states(path), "not-run")
   }
   # A covered source does not speak for an unread member elsewhere.
@@ -826,6 +852,236 @@ test_that("a ustar prefix field is prepended to the member name", {
   bytes <- c(h, pad_block(body), raw(1024L))
   entries <- tar_read_entries(bytes)
   expect_identical(entries[[1L]]$name, "subdir/file.xml")
+})
+
+# ---- extended headers (#57) --------------------------------------------------
+
+long_dir <- paste(rep("directory", 12L), collapse = "/") # 119 characters
+
+# An entry the plain header names by the first 100 bytes of `name`.
+cut_member <- function(name, content) {
+  list(name = substr(name, 1L, 100L), content = content)
+}
+
+archive_entries <- function(...) {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(list(...), path)
+  tar_read_entries(gzip_decompress(readBin(path, "raw", file.size(path))))
+}
+
+entry_names <- function(...) vapply(archive_entries(...), `[[`, "", "name")
+
+test_that("a member with a path over 100 characters is read (#57)", {
+  xml <- file.path(long_dir, "sitemap.xml")
+  txt <- file.path(long_dir, "urls.txt")
+  headers <- list(
+    gnu = gnu_name,
+    pax = function(name) pax_header(mtime = "1700000000.5", path = name)
+  )
+  for (kind in names(headers)) {
+    header <- headers[[kind]]
+    path <- withr::local_tempfile(fileext = ".tar.gz")
+    write_tar_gz(
+      list(
+        header(xml),
+        cut_member(xml, urlset_xml("https://a/1")),
+        header(txt),
+        cut_member(txt, "https://a/2\n"),
+        list(name = "short.xml", content = urlset_xml("https://a/3"))
+      ),
+      path
+    )
+    out <- read_sitemap(path)
+    expect_identical(out$loc, paste0("https://a/", 1:3), info = kind)
+    expect_identical(
+      out$source_sitemap,
+      paste0(path, "#archive-member:", c(xml, txt, "short.xml")),
+      info = kind
+    )
+    expect_identical(nrow(attr(out, "problems")), 0L, info = kind)
+    expect_false("DECOMPRESS_NOT_SITEMAP" %in% validate_sitemap(path)$code)
+  }
+})
+
+test_that("path checks apply to the full path (#57)", {
+  up <- file.path(long_dir, "..", "evil.xml")
+  latin1 <- paste0(long_dir, "/", rawToChar(as.raw(0xe4)), ".xml")
+  for (header in list(gnu_name, function(x) pax_header(path = x))) {
+    path <- withr::local_tempfile(fileext = ".tar.gz")
+    bad <- c(up, paste0("/", long_dir, "/a.xml"), "C:/a.xml", latin1)
+    entries <- list()
+    for (name in bad) {
+      entries <- c(
+        entries,
+        list(
+          header(name),
+          list(name = "ok.xml", content = urlset_xml("https://evil/"))
+        )
+      )
+    }
+    # The full path decides, so an unsafe plain name does no harm.
+    entries <- c(
+      entries,
+      list(
+        header("good.xml"),
+        list(name = "/cut", content = urlset_xml("https://good/"))
+      )
+    )
+    write_tar_gz(entries, path)
+    res <- parse_sitemap_archive(path)
+    expect_identical(res$rows$loc, "https://good/")
+    expect_identical(
+      res$unsafe_names,
+      vapply(bad[1:3], archive_escape_name, "", USE.NAMES = FALSE)
+    )
+    expect_identical(res$undecodable_names, archive_escape_name(latin1))
+  }
+})
+
+test_that("a long name reaches the next entry only (#57)", {
+  a <- list(name = "a.xml", content = "a")
+  b <- list(name = "b.xml", content = "b")
+  link <- list(name = "l", content = NULL, typeflag = "2")
+  target <- list(name = "././@LongLink", content = "target", typeflag = "K")
+  for (header in list(gnu_name, function(x) pax_header(path = x))) {
+    expect_identical(entry_names(header("long"), a, b), c("long", "b.xml"))
+    # A link takes the name with it; a long link target does not.
+    expect_identical(entry_names(header("long"), link, b), c("long", "b.xml"))
+    expect_identical(entry_names(header("long"), target, a, b)[1L], "long")
+    # The last of several wins, and one with no member after it is dropped.
+    expect_identical(entry_names(header("one"), header("two"), a), "two")
+    expect_identical(entry_names(a, header("orphan")), "a.xml")
+    # An empty one leaves the plain name.
+    expect_identical(entry_names(header(""), a), "a.xml")
+  }
+})
+
+test_that("a PAX header outranks global and GNU ones (#57)", {
+  a <- list(name = "a.xml", content = "a")
+  b <- list(name = "b.xml", content = "b")
+  global <- pax_header(path = "global", typeflag = "g")
+  own <- pax_header(path = "own")
+  comment <- pax_header(comment = "path=no", typeflag = "g")
+  expect_identical(entry_names(comment, a), "a.xml")
+  expect_identical(
+    entry_names(global, a, own, b, a),
+    c("global", "own", "global")
+  )
+  expect_identical(entry_names(own, global, a), "own")
+  expect_identical(entry_names(global, pax_header(path = ""), a), "a.xml")
+  expect_identical(entry_names(global, gnu_name("gnu"), a), "gnu")
+  expect_identical(entry_names(own, gnu_name("gnu"), a), "own")
+  expect_identical(entry_names(gnu_name("gnu"), own, a), "own")
+  # Within one header the last record of a key wins.
+  twice <- own
+  twice$content <- c(own$content, pax_record("path", "last"))
+  expect_identical(entry_names(twice, a), "last")
+})
+
+test_that("a PAX size replaces the plain one (#57)", {
+  body <- charToRaw(strrep("x", 600L))
+  h <- tar_header("a.txt", 0L)
+  h[125:136] <- charToRaw("????????????") # not read, so it may be anything
+  read <- function(size) {
+    pax <- pax_header(size = size)$content
+    tar_read_entries(c(
+      tar_header("PaxHeader/x", length(pax), "x"),
+      pad_block(pax),
+      h,
+      pad_block(body),
+      tar_header("b.txt", 0L),
+      raw(1024L)
+    ))
+  }
+  entries <- read("600")
+  expect_identical(entries[[1L]]$content, body)
+  expect_identical(entries[[2L]]$name, "b.txt")
+
+  # A global size does not apply to an extended header, which has its own.
+  named <- c(tar_header("L", 5L, "L"), pad_block(charToRaw("a.xml")))
+  member <- c(named, h, pad_block(body))
+  pax <- pax_header(size = "600", typeflag = "g")$content
+  entries <- tar_read_entries(c(
+    tar_header("g", length(pax), "g"),
+    pad_block(pax),
+    member,
+    member
+  ))
+  expect_identical(vapply(entries, `[[`, "", "name"), c("a.xml", "a.xml"))
+  expect_identical(entries[[2L]]$content, body)
+
+  bad <- c("-1", "1e2", "0x10", " 600", "99999999999", strrep("9", 400L))
+  for (size in bad) {
+    expect_error(read(size), class = "sitemapr_malformed_archive")
+  }
+})
+
+test_that("an invalid extended header makes the archive malformed (#57)", {
+  a <- list(name = "a.xml", content = "a")
+  pax <- function(content) {
+    archive_entries(list(name = "x", content = content, typeflag = "x"), a)
+  }
+  bad <- list(
+    "path=long.xml\n",
+    "99 path=long.xml\n",
+    "16 path=long.xml\n",
+    "0 path=long.xml\n",
+    "17path=long.xml\n",
+    "17 path=long.xmlx",
+    "3 \n",
+    "5 =x\n",
+    "6 key\n",
+    "99999999999999999999999 path=x\n",
+    c(charToRaw("12 path=a"), raw(1L), charToRaw("b\n")),
+    c(pax_record("path", "a.xml"), raw(1L), charToRaw("x"))
+  )
+  for (content in bad) {
+    expect_error(pax(content), class = "sitemapr_malformed_archive")
+  }
+  padded <- pax(c(pax_record("path", "long.xml"), raw(3L)))
+  expect_identical(padded[[1L]]$name, "long.xml")
+
+  for (flag in c("L", "x")) {
+    expect_error(
+      tar_read_entries(c(tar_header("h", 600L, flag), raw(512L))),
+      class = "sitemapr_malformed_archive"
+    )
+  }
+})
+
+test_that("extended headers stay within the archive bounds (#57)", {
+  # Together, not one by one. The declared sizes are enough to refuse.
+  half <- tar_max_extended_bytes / 2
+  big <- c(tar_header("L", half, "L"), raw(half))
+  expect_length(tar_read_entries(c(big, big)), 0L)
+  expect_error(
+    tar_read_entries(c(big, big, tar_header("x", 1L, "x"), raw(512L))),
+    "too large",
+    class = "sitemapr_malformed_archive"
+  )
+
+  for (header in list(gnu_name, function(x) pax_header(path = x))) {
+    a <- list(name = "a.xml", content = "a")
+    longest <- strrep("x", tar_max_path_bytes)
+    expect_identical(entry_names(header(longest), a), longest)
+    expect_error(
+      entry_names(header(paste0(longest, "x")), a),
+      "too long",
+      class = "sitemapr_malformed_archive"
+    )
+  }
+
+  # They are not members: neither counted, nor enough to fill an archive.
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  member <- list(name = "cut", content = urlset_xml("https://a/"))
+  write_tar_gz(list(gnu_name("a.xml"), member), path)
+  limits <- archive_limits(max_file_count = 1L)
+  expect_identical(
+    parse_sitemap_archive(path, limits = limits)$rows$loc,
+    "https://a/"
+  )
+  write_tar_gz(list(gnu_name("a.xml")), path)
+  expect_error(parse_sitemap_archive(path), class = "sitemapr_empty_archive")
 })
 
 # ---- per-member content dispatch ---------------------------------------------

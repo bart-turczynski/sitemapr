@@ -220,11 +220,10 @@ record_archive_encoding <- function(sink, covered) {
   }
 }
 
-# The same answer for an extracted archive. A rejected member was never opened,
-# and one with a long name may have been passed over (`tar_is_long_name()`).
+# The same answer for an extracted archive. A rejected member was never opened.
 archive_encoding_covered <- function(res) {
   rejected <- length(res$unsafe_names) + length(res$undecodable_names)
-  if (rejected > 0L || res$long_names) {
+  if (rejected > 0L) {
     return(FALSE)
   }
   if (length(res$encodings) > 0L) TRUE else NA
