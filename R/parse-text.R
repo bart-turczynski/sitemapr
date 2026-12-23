@@ -133,7 +133,13 @@ text_sitemap_locs <- function(lines) {
   locs[nzchar(locs)]
 }
 
-parse_text_document <- function(bytes, source_sitemap) {
+# `problem_ref` is the base of the line references. An archive member passes its
+# percent-encoded ref there, while its rows keep the member path as written.
+parse_text_document <- function(
+  bytes,
+  source_sitemap,
+  problem_ref = source_sitemap
+) {
   lines <- text_sitemap_lines(bytes)
   bad <- which(is.na(lines))
   problems <- empty_problems()
@@ -141,7 +147,7 @@ parse_text_document <- function(bytes, source_sitemap) {
     problems <- parse_problems(
       severity = "warning",
       category = "classification",
-      subject_ref = paste0(source_sitemap, "#line:", bad),
+      subject_ref = paste0(problem_ref, "#line:", bad),
       message = sprintf("Skipped line %d because it is not valid UTF-8.", bad)
     )
   }
