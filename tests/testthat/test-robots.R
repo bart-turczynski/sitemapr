@@ -225,6 +225,26 @@ test_that("a UTF-8 BOM does not hide a first-line Sitemap directive", {
   expect_identical(attr(urls, "robots_url"), "https://ex.com/robots.txt")
 })
 
+test_that("an undecodable robots.txt line leaves the other directives (#54)", {
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list("Content-Type" = "text/plain"),
+      body = c(
+        charToRaw("Sitemap: https://ex.com/a.xml\n# caf"),
+        as.raw(0xE9),
+        charToRaw("\nSitemap: https://ex.com/b.xml\n")
+      )
+    )
+  })
+  expect_no_warning(urls <- discover_robots_sitemaps("https://ex.com"))
+  expect_identical(
+    as.character(urls),
+    c("https://ex.com/a.xml", "https://ex.com/b.xml")
+  )
+})
+
 test_that("decode_text_or_null degrades where text_as_string aborts", {
   expect_identical(decode_text_or_null(charToRaw("ok")), "ok")
   expect_null(decode_text_or_null(as.raw(c(0x00, 0x61))))
