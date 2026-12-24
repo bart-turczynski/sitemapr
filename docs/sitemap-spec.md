@@ -513,6 +513,9 @@ is unsettled in the sibling project, not in `sitemapr`.
 > **GSC sitemap report** page, and the anonymous-ping deprecation notes (Google
 > 2023, Bing 2022). Finding-registry changes land in the follow-up findings
 > slice, not here.
+>
+> **Rechecked 2026-12-24 (#79):** every `documented` cell in §12.2–§12.7 was read
+> again on the engine's live page. Page, quote and date are in §12.9.
 
 ### 12.0 Scope, vocabulary, and provenance
 
@@ -553,14 +556,13 @@ tester behavior supersedes current documentation or counts as `documented`
 the atomic claims are tagged thus:
 
 - an officially stated Yandex fact → `documented`;
-- a baseline behavior the tester merely confirms (BOM, raw IRI/IDN, date-only
-  `lastmod`) → `inherited_protocol`;
+- a baseline behavior the tester merely confirms (BOM, raw IRI/IDN) → `inherited_protocol`;
 - a chosen executable interpretation the probe resolved but the docs do not state
   atomically (decoded length, whole-URL vs path, treating ~1,024 as operative over
   the requirements-page 2,048) → **`application_choice`** (the ADR-legal way to make
   tester-grounded evidence executable);
-- a purely tool-observed, non-normative behavior (the soft raw-byte guard, the
-  ~100 B optional-element guard) → `advisory` (diagnostic, never a hard verdict).
+- a purely tool-observed, non-normative behavior (the soft raw-byte
+  guard on `<loc>`) → `advisory` (diagnostic, never a hard verdict).
 
 **Source precedence** (ADR-009 §0): current guidance supersedes historical;
 historical values (Bing 2008 10 MB, 2009 XML-only) support only historical
@@ -640,7 +642,7 @@ result or one "downgrade":
 | `sitemaps.org` | same scheme+host+port, same-or-lower directory (protocol scope; note `sitemapr`'s §4/§7 baseline *mechanics* currently enforce the host + directory dimensions) | `documented` |
 | `google` | same rule, **but** the page-directory restriction is waived when `submission_channel = search_console_api`, **and** the same-host restriction is likewise relaxed for a cross-site page whose host is covered by verified cross-submission (established by (c)) — context-dependent validity rules, not severity downgrades | `documented` |
 | `bing` | inherits the baseline same-host + same-or-lower-directory scope; no modern Bing directory exception is documented (the absence is itself a `documentation_gap`, noted after the table — the *enforced* rule is the inherited one) | `inherited_protocol` |
-| `yandex` | same-domain, exact host match **including scheme and `www`**, descendant-directory page scope; **no ownership exception** | `documented` |
+| `yandex` | same domain, same-or-lower directory; for details its error dictionary links to the protocol page, which requires the same scheme and host; **no ownership exception** | `documented` |
 
 **(b) sitemap index → child sitemap** (index-child scope; index nesting
 forbidden by sitemaps.org, §8):
@@ -650,7 +652,7 @@ forbidden by sitemaps.org, §8):
 | `sitemaps.org` | children must be on the **same site** as the index ("can only specify Sitemaps that are found on the same site"). The protocol states **no** directory restriction on the child *files* — the same-or-lower-directory rule applies to URLs *within* a sitemap, not to index children | `documented` |
 | `google` | same-site retained **and** children must be in the **same-or-lower directory** as the index (Google-specific, from large-sitemaps — not baseline); a cross-site child is allowed only when configured cross-submission establishes it | `documented` |
 | `bing` | inherits the baseline same-site rule; modern cross-site child behavior is not documented (a `documentation_gap`, noted after the table — the *enforced* rule is the inherited same-site one) | `inherited_protocol` |
-| `yandex` | same-site children; no ownership exception documented | `documented` |
+| `yandex` | same-site children (its error dictionary lists a mismatch as a warning); no ownership exception documented | `documented` |
 
 **Validation coverage.** The protocol requires same-site children. For
 compatibility, `sitemapr` skips this check both by default and when you
@@ -752,7 +754,8 @@ deviation (`inherited_protocol`; Bing 2025 post).
 | URL length (hard) | the error-dictionary documents a hard limit ("URL length exceeds the limit (1024 characters)"); `sitemapr` enforces it as: a `<loc>` whose **percent-decoded** length exceeds ~1,024 chars is rejected. Length is measured on the **decoded whole URL** (a `%`-encoded value that decodes short is accepted; the query string counts; **not** per path-segment) — this decoded/whole-URL reading, and treating 1,024 as operative over the requirements-page 2,048, is the executable interpretation | `application_choice` (resolves the doc conflict; error-dict 1,024 is the `documented` basis) |
 | URL length (soft) | a separate per-tag byte guard, "Data limit exceeded in tag `<loc>`", fires for long **raw** `<loc>` content — the observed WARNING boundary is **~1,200–1,500 raw bytes** (probe: raw 1,500 already warns), i.e. *below* the requirements page's 2,048; surfaced as a warning | `advisory` (tool-observed) |
 | BOM | **optional**: a missing BOM is clean, a UTF-8 BOM is tolerated, and only a **non-UTF-8** leading BOM errors ("Invalid byte sequence in BOM") — agrees with the baseline (§3), no per-engine override | `inherited_protocol` |
-| raw non-ASCII / IRI | raw Cyrillic (path + query), percent-encoded forms, and a **raw IDN host** are all accepted — the baseline RFC-3987 (IRI) allowance, tester-confirmed | `inherited_protocol` |
+| raw Cyrillic URL | accepted, raw or percent-encoded ("recognizes the Cyrillic URLs both in original and encoded format") | `documented` |
+| other raw non-ASCII / raw IDN host | accepted — the baseline RFC-3987 (IRI) allowance, tester-confirmed. The finding `PROTOCOL_URL_NOT_ESCAPED` keeps this tag, because the rule it reports comes from the protocol | `inherited_protocol` |
 
 Notes: the requirements-page "2,048 total = 1,024 domain + 1,024 path" framing is
 **superseded for the hard cap** — the operative hard limit is ~1,024 on the
@@ -782,7 +785,7 @@ tag definitions"; Google build-sitemap.
 |---|---|---|---|
 | URLs per sitemap | 50,000 | baseline / google / bing / yandex | `documented` / `inherited_protocol` |
 | child sitemaps per index | 50,000 | baseline / google / bing / yandex | `documented` / `inherited_protocol` |
-| uncompressed size | **50 MB** — baseline / Google / Bing state **52,428,800 bytes** (50 MiB); **Yandex** documents "50 MB" without a byte figure | baseline / google / bing / yandex | `documented` |
+| uncompressed size | **50 MB** — the baseline states **52,428,800 bytes** (50 MiB); Google, Bing and Yandex say "50 MB" without a byte figure | baseline / google / bing / yandex | `documented` |
 | `<loc>` length | baseline < 2,048; **yandex ~1,024 decoded** (§12.5) | — | see §12.5 |
 
 **Submission / property limits** (operational, not file conformance):
@@ -792,13 +795,14 @@ tag definitions"; Google build-sitemap.
 | sitemap-index files per Search Console site | 500 | `google` | `documented` (a **submission** cap, not a file rule) |
 
 **Historical / obsolete** (labeled, non-normative): Bing **2008 10 MB** and
-**2009 XML-only** are superseded by the 2016 announcement + current Bing help;
+**2009 XML-only** are superseded by Bing's Sep-2023 post (50 MB) and current help (formats);
 they must **not** enter the `bing` ruleset. Parity: 50 MB is **52,428,800 bytes**
 (binary MiB), *not* the round 50,000,000 — `sitemapr` is correct
 (`R/protocol-validate.R:250`); the sitemap-validator fix is tracked under
 `SMV-idhjmljf`. Sources: sitemaps.org (verbatim "50MB (52,428,800 bytes)");
-Google build-sitemap + large-sitemaps; Bing Nov-2016 size announcement + current
-help + Jul-2025 post; Yandex "File requirements".
+Google build-sitemap + large-sitemaps; Bing Sep-2023 post (size) + Jul-2025 post
+(counts); Yandex "File requirements". The text of Bing's Nov-2016 size
+announcement is no longer on its page (§12.9).
 
 ### 12.7 Metadata semantics by ruleset
 
@@ -809,7 +813,7 @@ Syntax validation stays **separate** from engine use (§4); advisory metadata is
 
 | field | `sitemaps.org` | `google` | `bing` | `yandex` |
 |---|---|---|---|---|
-| `lastmod` | optional | used **only if** consistently accurate | key recrawl signal | accepted; date & datetime; **date-only accepted** (baseline §4; tester-corroborated) |
+| `lastmod` | optional | used **only if** consistently accurate | key recrawl signal | accepted; date & datetime, **date-only included** |
 | `changefreq` | hint | ignored | ignored | accepted; effect `behavior_undocumented` |
 | `priority` | intra-site hint | ignored | ignored | accepted; **documented to affect crawl load order** (effect production-only) |
 
@@ -820,18 +824,27 @@ Provenance (each cell maps to one of the four states):
 (`documented`); Bing `changefreq`/`priority` = `accepted_but_ignored`
 (`documented`, 2025 supersedes 2023 "largely disregards"), `lastmod` =
 `validated_and_used` (`documented`); Yandex `lastmod` = `accepted_advisory`
-(accepted date & datetime, `documented`; date-only acceptance is baseline,
-`inherited_protocol`), `priority` crawl-order = `documented` (docs) but
+(accepted date & datetime, `documented`; Yandex's own example is date-only), `priority` crawl-order = `documented` (docs) but
 **production-unverified** (`SITE-jufaqaql`), `changefreq` = `behavior_undocumented`.
 
-**Yandex** (error-dictionary "Warnings"; tester-corroborated): invalid `lastmod` /
-`changefreq` / `priority` (bad format, enum, range, or non-numeric) are **warnings
-and the URL stays a valid link** (`accepted_advisory`, `documented`) — never a hard
-failure; unknown/unexpected tags are ignored with a warning ("Unknown tag X",
-`documented` accept-but-ignore). A generic per-tag byte guard also fires on
-over-long optional elements ("Data limit exceeded in tag X", **~100 bytes** for
-`lastmod`/`changefreq`/`priority`; **~1,200–1,500 raw bytes** for `<loc>`, §12.5),
-surfaced as a warning (`advisory`, tool-observed). Index `lastmod` refers to the child sitemap
+**Google** lists an invalid `lastmod` as the error "Invalid date"
+(`PROTOCOL_LASTMOD_INVALID`, `documented`) and says that `lastmod` is useful only
+"in a supported date format". For `changefreq` and `priority` it has only the
+general error "Invalid tag value", which names neither tag, so those two codes
+stay `inherited_protocol`. This is about W3C dates in XML: the same code also
+fires on correct RSS `<pubDate>` values, which is a bug (#87).
+
+**Yandex** lists an invalid `lastmod` and an invalid `priority` as warnings in its
+error dictionary (`documented`). It has no entry for `changefreq`: we saw that
+warning only in its sitemap checker (2026-07-16), so
+`PROTOCOL_CHANGEFREQ_INVALID` is `advisory`. In all three cases the checker kept
+the URL as a valid link; the dictionary does not say so (`advisory`). Unknown
+tags are ignored ("The robot ignores unsupported elements", `documented`).
+A per-tag byte guard also fires on over-long tags ("Data limit exceeded" or "Too much data in tag"). The
+limit of **100 bytes** for `lastmod`/`changefreq`/`priority` is `documented`; the
+**~1,200–1,500 raw bytes** for `<loc>` (§12.5) are tool-observed. One code,
+`PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, reports both, so it keeps the weaker tag,
+`advisory`. Index `lastmod` refers to the child sitemap
 **file**, not its pages (baseline; §4/§8; `inherited_protocol`). Sources: sitemaps.org
 "XML tag definitions"; Google "Additional notes about XML sitemaps"; Bing 2025
 post; Yandex "Formats supported" + "Warnings" + tester.
@@ -859,6 +872,126 @@ validation of robots.txt; no crawler-lifecycle emulation; **Bing** sitemap
 status/cross-site behavior is **not invented** — undocumented Bing cells stay
 `documentation_gap`; general HTTP / page-indexing guidance is **not** promoted
 into sitemap-specific behavior; historical values are labeled, never normative.
+
+### 12.9 Evidence for the documented rules, read 2026-12-24
+
+Every quote below was read on 2026-12-24 on the engine's own page. "What it does"
+is behavior the page states. "What it calls it" is only the label the engine
+gives the problem: Google labels come from G-report and Yandex labels from
+Y-errors, whatever page the quote is from ("Redirect" is from Y-submit). "Not
+stated" means that the quoted page names no effect.
+
+- **G-build**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap>
+- **G-large**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps>
+- **G-report**: <https://support.google.com/webmasters/answer/7451001>
+- **G-lastmod**: <https://developers.google.com/search/blog/2023/06/sitemaps-lastmod-ping>
+- **B-help**: <https://www.bing.com/webmasters/help/Sitemaps-3b5cf6ed>
+- **B-2025**: <https://blogs.bing.com/webmaster/July-2025/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search>
+- **B-2023-09**: <https://blogs.bing.com/webmaster/2023/9/How-to-Use-the-new-Sitemap-Index-Coverage-to-Improve-Your-Site-s-Index-Coverage/>
+- **B-2023-02**: <https://blogs.bing.com/webmaster/february-2023/The-Importance-of-Setting-the-lastmod-Tag-in-Your-Sitemap>
+- **Y-file**: <https://yandex.com/support/webmaster/en/controlling-robot/sitemap>
+- **Y-errors**: <https://yandex.com/support/webmaster/en/error-dictionary/sitemap>
+- **Y-submit**: <https://yandex.com/support/webmaster/en/indexing-options/sitemap>
+- **S-protocol**: <https://www.sitemaps.org/protocol.html>
+
+B-help shows its text only in a browser that runs JavaScript, so it was read
+from a rendered copy.
+
+| Rule | Page | Quote | What it does | What it calls it |
+|---|---|---|---|---|
+| **§12.2a page scope** | | | | |
+| sitemaps.org | S-protocol | "URLs that are not considered valid are dropped from further consideration." | drops the URL | — |
+| google | G-build | "unless you submit your sitemap through Search Console, a sitemap affects only descendants of the parent directory" | applies the sitemap only to pages in or below its directory, unless it was submitted through Search Console | — |
+| google | G-report | "Your sitemap includes some URLs that are at a higher level or different domain than the sitemap file." | not stated | error "URL not allowed", in a report that lists only submitted sitemaps |
+| yandex | Y-errors | "A file located in a directory must contain a URL from the same directory or its subdirectories." | not stated | error "Incorrect URL (doesn't match the Sitemap file location)" |
+| yandex | Y-file | "Specify only page links of the domain where the file will be located." | not stated | — |
+| **§12.2b index-child scope** | | | | |
+| sitemaps.org | S-protocol | "A Sitemap index file can only specify Sitemaps that are found on the same site as the Sitemap index file." | not stated | — |
+| google | G-large | "The referenced sitemaps must be hosted on the same site as your sitemap index file. This requirement is waived if you set up cross-site submission." | not stated | — |
+| google | G-large | "Sitemaps that are referenced in the sitemap index file must be in the same directory as the sitemap index file, or lower in the site hierarchy." | not stated | — |
+| yandex | Y-errors | "The Sitemap index file can include the URLs of sitemap files located on the same site." | not stated | warning "Incorrect URL (doesn't correspond to Sitemap index file location)" |
+| **§12.2c cross-site authority** | | | | |
+| sitemaps.org | S-protocol | "By modifying the robots.txt file on www.host1.com and having it point to the Sitemap on www.sitemaphost.com, you have implicitly proven that you own www.host1.com." | accepts the cross-host sitemap | otherwise a "cross submission" error |
+| google | G-build | "To submit cross-site sitemaps that are hosted in a single location, you can either use Search Console or robots.txt." | accepts either route | — |
+| yandex | Y-file | "Place the file on the same domain as the site that it was created for." | not stated | — |
+| yandex | Y-file | "Make sure that the site address matches, including the protocol (HTTP/HTTPS) and the www prefix (if it is included)." | may leave the file unprocessed; the line is in the list of reasons for that | — |
+| **§12.3 formats** | | | | |
+| google | G-build | "Google supports the sitemap formats defined by the sitemaps protocol." | accepts XML and text | — |
+| google | G-build | "Google accepts RSS 2.0 and Atom 1.0 feeds." | accepts them; Atom 0.3 is not mentioned | — |
+| google | G-build | "You can use an mRSS (media RSS) feed to provide Google details about video content on your site." | accepts it for video | — |
+| bing | B-help | "Atom 0.3 and 1.0" | accepts them, with XML, RSS 2.0 and text in the same list | — |
+| bing | B-2025 | "Up to 50,000 child sitemap files referenced within a single sitemap index file." | accepts index files | — |
+| yandex | Y-file | "Yandex supports XML and TXT formats." | accepts them | — |
+| yandex | Y-file | "Yandex search doesn't support sending RSS and Atom feeds with the Sitemap file." | does not use feeds (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`) | — |
+| **§12.4 fetching the sitemap** | | | | |
+| sitemaps.org | S-protocol | "The HTTP 200 response code only indicates that the search engine has received your Sitemap" | about the ping, not the file | — |
+| google | G-report | "Google encountered a 400-level HTTP error when when attempting to download your sitemap." | retries "for a few days", then stops | "HTTP error" |
+| yandex | Y-file | "an HTTP code other than 200 is returned when the robot tries accessing it, the file will not be processed by the robot" | does not process the file | "HTTP error" |
+| yandex | Y-submit | "Remove the redirect and inform the robot about the update" | not stated | status "Redirect" |
+| **§12.5 encoding and URLs** | | | | |
+| google | G-build | "The sitemap file must be UTF-8 encoded." | not stated | — |
+| google | G-build | "Use fully-qualified, absolute URLs in your sitemaps." | not stated | "URLs not followed", for relative URLs |
+| google | G-build | "Google will attempt to crawl your URLs exactly as listed." | crawls the URL as written | — |
+| yandex | Y-errors | "URL length exceeds the limit (1024 characters)." | not stated | error "URL too long" |
+| yandex | Y-file | "The total character limit is 2048." | not stated; 1,024 for the domain and 1,024 for the path | — |
+| yandex | Y-file | "The Yandex robot recognizes the Cyrillic URLs both in original and encoded format." | accepts raw Cyrillic URLs | — |
+| **§12.6 limits** | | | | |
+| sitemaps.org | S-protocol | "each Sitemap file that you provide must have no more than 50,000 URLs and must be no larger than 50MB (52,428,800 bytes)" | not stated | — |
+| sitemaps.org | S-protocol | "Sitemap index files may not list more than 50,000 Sitemaps" | not stated | — |
+| google | G-build | "All supported formats limit a single sitemap to 50MB (uncompressed) or 50,000 URLs." | not stated | errors "Too many URLs", "Sitemap file size error" |
+| google | G-large | "A sitemap index file may have up to 50,000 loc tags." | not stated | error "Too many sitemaps" |
+| google | G-large | "You can submit up to 500 sitemap index files for each site in your Search Console account." | not stated | — |
+| bing | B-2025 | "Up to 50,000 URLs per individual sitemap file." | not stated | — |
+| bing | B-2025 | "Up to 50,000 child sitemap files referenced within a single sitemap index file." | not stated | — |
+| bing | B-2023-09 | "each sitemap file size is less than 50 MB to ensure maximum discovery" | not stated | — |
+| yandex | Y-errors | "A Sitemap file can contain a maximum of 50,000 URLs." | not stated | error "URL limit exceeded" |
+| yandex | Y-errors | "The Sitemap index file can contain a maximum of 50000 URLs of Sitemap files." | not stated | error "The number of Sitemap files exceeds the limit" |
+| yandex | Y-file | "The maximum size of the uncompressed file is 50 MB." | not stated | error "Maximum file size exceeded" |
+| **§12.7 metadata** | | | | |
+| google `lastmod` | G-build | "Google uses the &lt;lastmod&gt; value if it's consistently and verifiably (for example by comparing to the last modification of the page) accurate." | uses it to schedule crawls (G-lastmod: "as a signal for scheduling crawls") | — |
+| google `lastmod`, invalid | G-lastmod | "For the lastmod element to be useful, first it needs to be in a supported date format" | needs a supported format before the date is "useful"; says nothing about the URL | error "Invalid date" |
+| google `lastmod`, time without a zone | G-build | "you must also specify a time zone offset (for example, 2026-02-21T18:00:15+00:00) or the date is treated as invalid" | treats the date as invalid; says nothing about the URL | error "Invalid date" |
+| google `priority`, `changefreq` | G-build | "Google ignores &lt;priority&gt; and &lt;changefreq&gt; values." | ignores both | none by name; a general "Invalid tag value" |
+| bing `lastmod` | B-2025 | "The lastmod field in your sitemap remains a key signal, helping Bing prioritize URLs for recrawling and reindexing" | uses it | — |
+| bing `lastmod`, dishonest | B-2023-02 | "we will suspect the validity of those dates and may disregard them" | may ignore the dates | — |
+| bing `priority`, `changefreq` | B-2025 | "Optional sitemap tags like changefreq and priority are ignored by Bing" | ignores both | — |
+| yandex `lastmod`, invalid | Y-errors | "The Lastmod tag contains an invalid date. The date must be in the the W3C Datetime format." | not stated | warning "Invalid lastmod tag value" |
+| yandex `priority` | Y-file | "The robot loads pages one by one, sorted by the presence and value of the coefficient from 0.0 to 1.0." | uses it for load order | — |
+| yandex `priority`, invalid | Y-errors | "Priority must be a number from 0.0 to 1.0." | not stated | warning "Invalid URL priority format" |
+| yandex `changefreq` | Y-file | "Frequency of page changes." | not stated | no entry for an invalid value |
+| yandex, long optional tags | Y-file | "The maximum size is 100 bytes." | not stated; given for `lastmod`, `changefreq` and `priority`, not for `loc` | "Data limit exceeded" as an error and "Too much data in tag" as a warning |
+| yandex, unknown tag | Y-file | "The robot ignores unsupported elements when processing Sitemap and takes into account the data from the supported elements." | ignores the tag only | "Unknown tag", listed both as an error and as a warning |
+
+**Statements that cover several rules.** They describe what happens to a sitemap
+with errors, whatever the error:
+
+- G-report, status "Has errors": "Any URLs that could be parsed without errors
+  from the sitemap will be queued for crawling." It does not say which errors
+  keep a URL out.
+- G-report: "Issues affecting individual URLs within a sitemap won't prevent
+  Google from continuing to read the sitemap".
+- Y-errors, "Too many errors (processing terminated)": "There are more than 100
+  errors found in the Sitemap file. Further processing of the file was
+  terminated."
+- Y-errors, "Multiple incorrect URLs in file (processing terminated)": "Sitemap
+  file begins with consecutive incorrect URLs."
+
+**Not readable on 2026-12-24.** Bing's
+[November 2016 post](https://blogs.bing.com/webmaster/November-2016/Increasing-the-size-limit-of-Sitemaps-file-to-addr)
+on the 50 MB limit shows a title and no text, also when rendered. Its byte figure
+has no readable Bing source.
+
+**Sources that disagree.**
+
+- Yandex gives two URL lengths, 1,024 and 2,048 characters (§12.5).
+- Yandex lists a missing UTF-8 byte-order mark both as the error "Wrong encoding"
+  and as the warning "Encoding not UTF-8". Its checker accepted files without one
+  (2026-07-16).
+- Yandex's sitemap page says the file can "send information about localized site
+  pages". Its page on
+  [localized pages](https://yandex.com/support/webmaster/en/yandex-indexing/locale-pages)
+  says "Yandex no longer supports using the Sitemap file for language versions."
+  §13.3 follows the second.
 
 ---
 

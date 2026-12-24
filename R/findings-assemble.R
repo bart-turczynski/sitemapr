@@ -144,7 +144,8 @@ findings_default_provenance <- function() {
 # (`PROTOCOL_URL_DECODED_TOO_LONG`): an `application_choice` verdict yandex
 # alone emits (google/bing do not, so no entry there). §12.5/§12.7 yandex
 # per-tag data-limit guard (`PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`): an `advisory`
-# (tool-observed) verdict yandex alone emits. §12.3 yandex sitemap-format
+# verdict yandex alone emits (its 100-byte limit is documented, the `<loc>` one
+# tool-observed). §12.3 yandex sitemap-format
 # acceptance (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`): a `documented` verdict
 # yandex alone emits (its rejected-format list is documented; the
 # parse-then-reject mechanism is a message detail, not the provenance). §12.6
@@ -154,9 +155,12 @@ findings_default_provenance <- function() {
 # each. §12.5 yandex raw-IRI acceptance (`PROTOCOL_URL_NOT_ESCAPED`): an
 # explicit `inherited_protocol` record (equals the default, changes nothing)
 # that a raw-IRI `<loc>` is engine-accepted under the RFC-3987 baseline. §12.7
-# yandex metadata-acceptance rules (`PROTOCOL_LASTMOD_INVALID`,
-# `PROTOCOL_CHANGEFREQ_INVALID`, `PROTOCOL_PRIORITY_OUT_OF_RANGE`): `documented`
-# (Yandex's error dictionary lists these accepted_advisory cases as Warnings).
+# invalid metadata: yandex `PROTOCOL_LASTMOD_INVALID` and
+# `PROTOCOL_PRIORITY_OUT_OF_RANGE` are `documented` (both are in its error
+# dictionary's Warnings), `PROTOCOL_CHANGEFREQ_INVALID` is `advisory` (no entry
+# there; seen only in Yandex's sitemap checker). Google's Sitemaps report lists
+# "Invalid date", so its `PROTOCOL_LASTMOD_INVALID` is `documented`. The page,
+# quote and reading date behind each entry are in spec §12.9.
 # Later slices extend this map.
 findings_provenance_overrides <- function() {
   list(
@@ -165,7 +169,8 @@ findings_provenance_overrides <- function() {
       INDEX_CHILD_OUT_OF_SCOPE = "documented",
       PROTOCOL_URL_COUNT_EXCEEDED = "documented",
       INDEX_CHILD_COUNT_EXCEEDED = "documented",
-      PROTOCOL_SIZE_EXCEEDED = "documented"
+      PROTOCOL_SIZE_EXCEEDED = "documented",
+      PROTOCOL_LASTMOD_INVALID = "documented"
     ),
     bing = c(
       PROTOCOL_URL_OUT_OF_SCOPE = "inherited_protocol",
@@ -188,7 +193,7 @@ findings_provenance_overrides <- function() {
       # and is an auditable record only -- it changes no behavior.
       PROTOCOL_URL_NOT_ESCAPED = "inherited_protocol",
       PROTOCOL_LASTMOD_INVALID = "documented",
-      PROTOCOL_CHANGEFREQ_INVALID = "documented",
+      PROTOCOL_CHANGEFREQ_INVALID = "advisory",
       PROTOCOL_PRIORITY_OUT_OF_RANGE = "documented"
     )
   )
