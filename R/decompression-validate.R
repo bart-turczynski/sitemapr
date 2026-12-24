@@ -51,8 +51,8 @@ decompression_source_finding <- function(
   )
 }
 
-# An archive that cannot be read as a whole, such as a truncated tar. It names no
-# member, so the ref stays at the archive.
+# An archive that cannot be read as a whole, such as a truncated tar. It names
+# no member, so the ref stays at the archive.
 decompression_archive_finding <- function(base, message) {
   build_findings(
     layer = "decompression",
@@ -207,7 +207,7 @@ archive_limit_part <- function(cnd, src) {
 # guard behavior.
 validate_archive_parts <- function(src, ruleset = NULL) {
   result <- tryCatch(
-    list(ok = parse_sitemap_archive(src$path, source_ref = src$base)),
+    list(ok = parse_sitemap_archive(src$opened, source_ref = src$base)),
     sitemapr_decompression_error = function(cnd) {
       archive_gzip_error_part(cnd, src)
     },

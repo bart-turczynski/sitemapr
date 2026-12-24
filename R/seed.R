@@ -11,7 +11,8 @@
 #   create_source_records()  R/input.R           input -> normalized record
 #   fetch_source()           R/fetch.R           bounded SSRF-safe fetch
 #   classify_candidate()     R/discovery.R       fetch record -> status/reason
-#   parse_dispatch()         R/read-sitemap.R    body bytes -> list(kind, ...)
+#   decode_document()        R/decode.R          body bytes -> decoded document
+#   parse_dispatch()         R/decode.R          its content, or an error
 #   expand_index()           R/index-expansion.R recursive bounded expansion
 #   count_pages()            R/sitemap-tree.R    parsed doc -> page/child count
 #   sniff_format()           R/sniff.R           raw bytes -> format string
@@ -132,7 +133,7 @@ seed_tree_from_url <- function(
 
   rec <- fetched$rec
   parsed <- tryCatch(
-    parse_dispatch(attr(rec, "body"), source_sitemap = rec$final_url),
+    parse_dispatch(decode_document(attr(rec, "body"), rec$final_url)),
     error = function(e) NULL
   )
   if (is.null(parsed)) {
@@ -181,7 +182,7 @@ seed_source_url_input <- function(source_url) {
 
 seed_parse_bytes <- function(bytes, source_url) {
   tryCatch(
-    parse_dispatch(bytes, source_sitemap = source_url),
+    parse_dispatch(decode_document(bytes, source_url)),
     error = function(e) NULL
   )
 }

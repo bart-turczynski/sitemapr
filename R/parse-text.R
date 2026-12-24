@@ -133,6 +133,7 @@ text_sitemap_locs <- function(lines) {
   locs[nzchar(locs)]
 }
 
+# What a text document lists, with its `lines`, NA for one that is not UTF-8.
 # `problem_ref` is the base of the line references. An archive member passes its
 # percent-encoded ref there, while its rows keep the member path as written.
 parse_text_document <- function(
@@ -155,7 +156,8 @@ parse_text_document <- function(
     kind = "text",
     rows = text_sitemap_rows(lines, source_sitemap),
     children = NULL,
-    problems = problems
+    problems = problems,
+    lines = lines
   )
 }
 

@@ -55,6 +55,14 @@ write_tar_gz <- function(entries, path) {
   invisible(path)
 }
 
+open_file <- function(path) {
+  open_document(readBin(path, "raw", file.size(path)))
+}
+
+read_archive <- function(path, source_ref = path, limits = archive_limits()) {
+  parse_sitemap_archive(open_file(path), source_ref, limits)
+}
+
 # One field of the members with one of `outcomes`.
 member_field <- function(res, outcomes, field) {
   hit <- archive_members_with(res$members, outcomes)
@@ -124,7 +132,7 @@ test_that("two sitemap members both contribute rows, distinguished by source", {
     path
   )
 
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_setequal(
     res$rows$loc,
     c("https://a/1", "https://a/2", "https://b/1")
@@ -144,7 +152,7 @@ test_that("a text sitemap member parses to rows", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path)
+  res <- read_archive(path)
   expect_identical(res$rows$loc, c("https://a/", "https://b/"))
 })
 
@@ -544,7 +552,7 @@ test_that("an inner .gz member is decompressed and parsed", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path)
+  res <- read_archive(path)
   expect_identical(res$rows$loc, "https://g/1")
 })
 
@@ -565,7 +573,7 @@ test_that("member names cannot add lines or terminal controls to messages", {
     path
   )
 
-  res <- parse_sitemap_archive(path)
+  res <- read_archive(path)
   messages <- res$problems$message
   expect_identical(member_field(res, "not-well-formed", "path"), xml)
   expect_identical(member_field(res, "undecodable-text", "path"), txt)
@@ -597,7 +605,7 @@ test_that("a non-sitemap file is skipped with an info problem", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(res$rows$loc, "https://a/1")
   expect_identical(nrow(res$problems), 1L)
   expect_identical(res$problems$severity, "info")
@@ -613,7 +621,7 @@ test_that("a path-traversal member is rejected with a warning problem", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path)
+  res <- read_archive(path)
   expect_identical(res$rows$loc, "https://a/1") # evil URL never parsed
   expect_identical(res$problems$severity, "warning")
   expect_match(res$problems$message, "traversal")
@@ -640,7 +648,7 @@ test_that("directory and special entries are skipped silently", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path)
+  res <- read_archive(path)
   expect_identical(res$rows$loc, "https://a/1")
   expect_identical(nrow(res$problems), 0L) # dirs/special: no problem rows
 })
@@ -658,7 +666,7 @@ test_that("exceeding the file-count limit raises sitemapr_archive_limit", {
     path
   )
   expect_error(
-    parse_sitemap_archive(path, limits = archive_limits(max_file_count = 2L)),
+    read_archive(path, limits = archive_limits(max_file_count = 2L)),
     class = "sitemapr_archive_limit"
   )
 })
@@ -672,7 +680,7 @@ test_that("exceeding the on-disk size limit raises sitemapr_archive_limit", {
     path
   )
   expect_error(
-    parse_sitemap_archive(path, limits = archive_limits(max_archive_bytes = 1)),
+    read_archive(path, limits = archive_limits(max_archive_bytes = 1)),
     class = "sitemapr_archive_limit"
   )
 })
@@ -686,7 +694,7 @@ test_that("exceeding the decompressed limit raises sitemapr_archive_limit", {
     path
   )
   expect_error(
-    parse_sitemap_archive(
+    read_archive(
       path,
       limits = archive_limits(max_decompressed_bytes = 1)
     ),
@@ -694,24 +702,118 @@ test_that("exceeding the decompressed limit raises sitemapr_archive_limit", {
   )
 })
 
-test_that("the decompressed limit stops the bomb before it is materialized", {
-  # A 64 MB tar of zeros compresses to a few hundred KB. With a 1 MB ceiling
-  # the extractor must reject it, and the generic `sitemapr_body_ceiling` the
-  # decompressor raises must surface as this slice's own condition.
+test_that("the general ceiling stops a bomb before it is materialized", {
+  # A 64 MB tar of zeros compresses to a few hundred KB.
   path <- withr::local_tempfile(fileext = ".tar.gz")
   con <- gzfile(path, "wb")
   writeBin(raw(64L * 1024L^2), con)
   close(con)
 
-  cnd <- rlang::catch_cnd(
-    parse_sitemap_archive(
-      path,
-      limits = archive_limits(max_decompressed_bytes = 1024^2)
-    )
+  withr::with_options(list(sitemapr.max_decompressed = 1024^2), {
+    cnd <- rlang::catch_cnd(read_sitemap(path))
+  })
+  expect_s3_class(cnd, "sitemapr_body_ceiling")
+  # About one chunk past the ceiling, not all of it.
+  expect_lt(cnd$bytes_read, 2 * 1024^2)
+})
+
+# A tar of exactly 2,048 bytes: one member, its padding and the end marker.
+tar_2048 <- function() {
+  xml <- charToRaw(urlset_xml("https://a/1"))
+  c(tar_header("a.xml", length(xml)), pad_block(xml), raw(1024L))
+}
+
+write_gz <- function(bytes, break_trailer = FALSE, env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".tar.gz", .local_envir = env)
+  gz <- gz_bytes(bytes)
+  if (break_trailer) {
+    crc <- length(gz) - 7L
+    gz[crc] <- xor(gz[crc], as.raw(1L))
+  }
+  writeBin(gz, path)
+  path
+}
+
+local_ceilings <- function(general, archive, env = parent.frame()) {
+  withr::local_options(
+    list(
+      sitemapr.max_decompressed = general,
+      sitemapr.archive.max_decompressed = archive
+    ),
+    .local_envir = env
   )
-  expect_s3_class(cnd, "sitemapr_archive_limit")
-  expect_false(inherits(cnd, "sitemapr_body_ceiling"))
-  expect_identical(cnd$limit, "decompressed_bytes")
+}
+
+test_that("a tar is held to the general ceiling, then to its own (#66)", {
+  tar <- tar_2048()
+  expect_length(tar, 2048L)
+  path <- write_gz(tar)
+  error_class <- function() {
+    seen <- lapply(list(read_sitemap, validate_sitemap), function(run) {
+      class(rlang::catch_cnd(run(path)))[[1L]]
+    })
+    expect_identical(seen[[1L]], seen[[2L]])
+    seen[[1L]]
+  }
+
+  local_ceilings(2048, 2048)
+  expect_identical(read_sitemap(path)$loc, "https://a/1")
+  local_ceilings(2047, 2048)
+  expect_identical(error_class(), "sitemapr_body_ceiling")
+  local_ceilings(2048, 2047)
+  expect_identical(error_class(), "sitemapr_archive_limit")
+  # Over both, the general ceiling is the one reported, whichever is lower.
+  local_ceilings(2047, 1024)
+  expect_identical(error_class(), "sitemapr_body_ceiling")
+  local_ceilings(1024, 2047)
+  expect_identical(error_class(), "sitemapr_body_ceiling")
+})
+
+test_that("a broken trailer is reported before the archive limit (#66)", {
+  path <- write_gz(tar_2048(), break_trailer = TRUE)
+  for (archive in c(2048, 2047)) {
+    local_ceilings(2048, archive)
+    # gzcon() prints the checksum it dislikes.
+    expect_error(read_sitemap(path), class = "sitemapr_decompression_error")
+    out <- validate_sitemap(path)
+    expect_identical(out$code, "UNSUPPORTED_MALFORMED_GZIP")
+    expect_identical(nrow(audit_urls(audit_sitemap(path))), 0L)
+  }
+})
+
+test_that("only a tar is held to the archive's own ceiling (#66)", {
+  xml <- charToRaw(urlset_xml("https://a/1"))
+  plain <- write_gz(c(xml, rep(charToRaw(" "), 2048L - length(xml))))
+  local_ceilings(2048, 1)
+  expect_identical(read_sitemap(plain)$loc, "https://a/1")
+  local_ceilings(2047, 1e6)
+  expect_error(read_sitemap(plain), class = "sitemapr_body_ceiling")
+
+  # A tar without entries is one too, by its zero blocks.
+  empty <- write_gz(raw(2048L))
+  local_ceilings(2048, 2048)
+  expect_error(read_sitemap(empty), class = "sitemapr_empty_archive")
+  local_ceilings(2048, 2047)
+  expect_error(read_sitemap(empty), class = "sitemapr_archive_limit")
+})
+
+test_that("a local archive is inflated once per call (#66)", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  write_tar_gz(
+    list(list(name = "a.xml", content = urlset_xml("https://a/1"))),
+    path
+  )
+  inflate <- gzip_decompress
+  seen <- new.env()
+  local_mocked_bindings(gzip_decompress = function(...) {
+    seen$calls <- seen$calls + 1L
+    inflate(...)
+  })
+  for (run in list(read_sitemap, validate_sitemap, audit_sitemap)) {
+    seen$calls <- 0L
+    run(path)
+    expect_identical(seen$calls, 1L)
+  }
 })
 
 test_that("an inner .gz member is bounded by the decompressed limit", {
@@ -737,7 +839,7 @@ test_that("an archive with no regular files raises sitemapr_empty_archive", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   write_tar_gz(list(list(name = "d/", content = NULL, typeflag = "5")), path)
   expect_error(
-    parse_sitemap_archive(path),
+    read_archive(path),
     class = "sitemapr_empty_archive"
   )
 })
@@ -745,10 +847,7 @@ test_that("an archive with no regular files raises sitemapr_empty_archive", {
 test_that("a corrupt outer gzip raises sitemapr_decompression_error", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   writeBin(as.raw(c(0x1F, 0x8B, 0x08, 0x00, 0x11, 0x22)), path)
-  expect_error(
-    parse_sitemap_archive(path),
-    class = "sitemapr_decompression_error"
-  )
+  expect_error(read_sitemap(path), class = "sitemapr_decompression_error")
 })
 
 test_that("a truncated tar body raises sitemapr_malformed_archive", {
@@ -759,15 +858,8 @@ test_that("a truncated tar body raises sitemapr_malformed_archive", {
   writeBin(bad_tar, con)
   close(con)
   expect_error(
-    parse_sitemap_archive(path),
+    read_archive(path),
     class = "sitemapr_malformed_archive"
-  )
-})
-
-test_that("a missing archive file raises sitemapr_archive_not_found", {
-  expect_error(
-    parse_sitemap_archive(tempfile(fileext = ".tar.gz")),
-    class = "sitemapr_archive_not_found"
   )
 })
 
@@ -863,7 +955,7 @@ test_that("the access time of a GNU incremental archive is no prefix (#59)", {
   writeBin(c(as_old_gnu(h), body, raw(1024L)), con)
   close(con)
   expect_identical(
-    parse_sitemap_archive(path, source_ref = "a")$rows$source_sitemap,
+    read_archive(path, source_ref = "a")$rows$source_sitemap,
     "a#archive-member:s.xml"
   )
 
@@ -956,7 +1048,7 @@ test_that("path checks apply to the full path (#57)", {
       )
     )
     write_tar_gz(entries, path)
-    res <- parse_sitemap_archive(path)
+    res <- read_archive(path)
     expect_identical(res$rows$loc, "https://good/")
     expect_identical(
       member_field(res, "unsafe-name", "ref"),
@@ -1124,11 +1216,11 @@ test_that("extended headers stay within the archive bounds (#57)", {
   write_tar_gz(list(gnu_name("a.xml"), member), path)
   limits <- archive_limits(max_file_count = 1L)
   expect_identical(
-    parse_sitemap_archive(path, limits = limits)$rows$loc,
+    read_archive(path, limits = limits)$rows$loc,
     "https://a/"
   )
   write_tar_gz(list(gnu_name("a.xml")), path)
-  expect_error(parse_sitemap_archive(path), class = "sitemapr_empty_archive")
+  expect_error(read_archive(path), class = "sitemapr_empty_archive")
 })
 
 # ---- sparse members (#58) ----------------------------------------------------
@@ -1217,7 +1309,7 @@ sparse_member <- function(format, ...) {
 
 # The content of the only member, put back together.
 sparse_content <- function(path, limits = archive_limits()) {
-  tar_bytes <- read_archive_bytes(path, limits)
+  tar_bytes <- open_file(path)$bytes
   entry <- tar_read_entries(tar_bytes)[[1L]]
   budget <- archive_sparse_budget(tar_bytes, limits)
   tar_sparse_expand(entry$sparse, entry$content, budget)
@@ -1235,7 +1327,7 @@ test_that("a sparse sitemap is read under its real name (#58)", {
       offset <- c(0, 50, n)
       size <- c(50, n - 50, 0)
       member <- sparse_member(format, name, offset, size, content, n)
-      res <- parse_sitemap_archive(sparse_archive(member, after), "a")
+      res <- read_archive(sparse_archive(member, after), "a")
       expect_identical(
         res$rows$loc,
         c("https://a/1", "https://a/2", "https://z/"),
@@ -1292,7 +1384,7 @@ test_that("a sparse map cannot get past the decompressed limit (#58)", {
   good <- list(name = "z.xml", content = urlset_xml("https://z/"))
   read <- function(..., bytes = 20000) {
     limits <- archive_limits(max_decompressed_bytes = bytes)
-    parse_sitemap_archive(sparse_archive(..., good), "a", limits = limits)
+    read_archive(sparse_archive(..., good), "a", limits = limits)
   }
   too_big <- "its real size exceeds the decompressed limit"
   for (format in sparse_formats) {
@@ -1359,7 +1451,7 @@ test_that("a sparse map that is wrong fails only its member (#58)", {
   n <- length(xml)
   good <- list(name = "z.xml", content = urlset_xml("https://z/"))
   expect_unread <- function(member, detail) {
-    res <- parse_sitemap_archive(sparse_archive(member, good), "a")
+    res <- read_archive(sparse_archive(member, good), "a")
     expect_identical(res$rows$loc, "https://z/")
     expect_match(res$problems$message, detail, fixed = TRUE)
     expect_identical(res$problems$subject_ref, "a#archive-member:s.xml")
@@ -1568,7 +1660,7 @@ expect_nwf_member_problem <- function(problems, ref) {
 test_that("a not-well-formed XML member is skipped; the others still parse", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   nwf_member_archive(path)
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(res$rows$loc, "https://g/1")
   expect_identical(res$rows$source_sitemap, "arc#archive-member:good.xml")
   expect_identical(nrow(res$problems), 1L)
@@ -1596,7 +1688,7 @@ test_that("only a parse failure is recorded as not well-formed", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(nrow(res$problems), 2L)
   expect_identical(member_outcomes(res), c("skipped", "unsafe-name", "read"))
 })
@@ -1621,7 +1713,7 @@ test_that("a broken inner .gz member is skipped under its own name", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(res$rows$loc, "https://g/1")
   expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml.gz")
 })
@@ -1629,7 +1721,7 @@ test_that("a broken inner .gz member is skipped under its own name", {
 test_that("an archive whose only sitemap member is broken yields zero rows", {
   path <- withr::local_tempfile(fileext = ".tar.gz")
   write_tar_gz(list(list(name = "bad.xml", content = "<urlset><oops")), path)
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(nrow(res$rows), 0L)
   expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml")
 })
@@ -1643,7 +1735,7 @@ test_that("two broken members give two problems", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(nrow(res$problems), 2L)
   expect_nwf_member_problem(res$problems, "arc#archive-member:a.xml")
   expect_nwf_member_problem(res$problems, "arc#archive-member:b.xml")
@@ -1671,7 +1763,7 @@ test_that("a member with invalid UTF-8 or a NUL takes the same path", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(res$rows$loc, "https://g/1")
   expect_nwf_member_problem(res$problems, "arc#archive-member:utf8.xml")
   expect_nwf_member_problem(res$problems, "arc#archive-member:nul.xml")
@@ -1690,7 +1782,7 @@ test_that("a member whose name is not valid UTF-8 is rejected on its own", {
     ),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(res$rows$loc, "https://g/1")
   expect_identical(nrow(res$problems), 1L)
   # The name is written with its bytes percent-encoded, never raw.
@@ -1718,7 +1810,7 @@ test_that("an archive whose only members are skipped yields zero rows", {
     list(list(name = "notes.md", content = "just some notes")),
     path
   )
-  res <- parse_sitemap_archive(path, source_ref = "arc")
+  res <- read_archive(path, source_ref = "arc")
   expect_identical(nrow(res$rows), 0L)
   expect_identical(nrow(res$problems), 1L)
 })
@@ -1747,7 +1839,7 @@ test_that("each member has one record, in archive order", {
     ),
     path
   )
-  members <- parse_sitemap_archive(path, source_ref = "arc")$members
+  members <- read_archive(path, source_ref = "arc")$members
   field <- function(name) lapply(members, `[[`, name)
   expect_identical(
     unlist(field("outcome")),

@@ -1142,10 +1142,12 @@ test_that("a gzipped nested index with a blank loc is reported", {
 test_that("a nested index that fails to parse again gets no loc finding", {
   acc <- new.env()
   acc$missing_loc_docs <- list()
-  crec <- tibble::tibble(final_url = "https://ex.com/nested.xml")
-  attr(crec, "body") <- charToRaw("<sitemapindex><sitemap>")
-  cparsed <- list(children = tibble::tibble(loc = NA_character_))
-  expect_no_error(index_note_missing_locs(acc, crec, cparsed))
+  decoded <- list(
+    bytes = charToRaw("<sitemapindex><sitemap>"),
+    children = tibble::tibble(loc = NA_character_)
+  )
+  url <- "https://ex.com/nested.xml"
+  expect_no_error(index_note_missing_locs(acc, url, decoded))
   expect_identical(acc$missing_loc_docs, list())
 })
 

@@ -15,8 +15,7 @@
 # format (for classification), (b) the xml2 document (for the schema layer), and
 # (c) the FAITHFUL un-projected rows (for the protocol layer, which reads the
 # raw <lastmod>/<priority> per ADR-004). It reuses only the LOW-LEVEL machinery
-# (`fetch_source()` for the SSRF-guarded fetch, `sniff_format()`,
-# `gzip_decompress()`, `read_sitemap_xml()`, `parse_sitemap_xml()`,
+# (`fetch_source()` for the SSRF-guarded fetch, the decoder in R/decode.R and
 # `expand_index()`), never duplicating the network/SSRF code.
 #
 # Errors-vs-findings (architecture.md §3). Conditions the parse API would RAISE
@@ -91,36 +90,6 @@ validation_source_bytes <- function(
   )
 }
 
-validation_archive_source <- function(target, bytes, final_url, base) {
-  list(
-    kind = "archive",
-    path = target,
-    byte_size = as.numeric(length(bytes)),
-    final_url = final_url,
-    base = base
-  )
-}
-
-validation_document_source <- function(
-  bytes,
-  fmt,
-  final_url,
-  base,
-  charset = NA_character_,
-  gzip = FALSE
-) {
-  list(
-    kind = "document",
-    bytes = bytes,
-    gzip = gzip,
-    format = fmt,
-    byte_size = as.numeric(length(bytes)),
-    final_url = final_url,
-    base = base,
-    charset = charset
-  )
-}
-
 resolve_validation_source <- function(x, user_agent, limits, policy) {
   target <- validation_target(x)
   source <- validation_source_bytes(
@@ -131,55 +100,59 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
     limits,
     policy
   )
-  bytes <- source$bytes
   final_url <- source$final_url
-
+  opened <- open_document(source$bytes)
+  if (!is.null(opened$failure)) {
+    return(list(
+      kind = "malformed-gzip",
+      base = sitemap_subject_ref(target$target),
+      cnd = opened$cause
+    ))
+  }
   base <- sitemap_subject_ref(
     if (is.na(final_url)) target$target else final_url
   )
-  fmt <- sniff_format(bytes)
 
   # A local `.tar.gz` (gzip whose inner stream is tar; tar.gz is local-only,
-  # PRD §1) is handed to the bounded archive extractor by path — its
-  # decompression conditions (malformed tar, the ADR-003 file-count cap,
-  # per-member non-sitemap skips) become findings in validate_archive_parts().
-  # A corrupt outer gzip makes this guard's decompress raise
-  # `sitemapr_decompression_error`, caught by validate_sitemap() as
-  # UNSUPPORTED_MALFORMED_GZIP.
-  if (
-    target$is_local &&
-      identical(fmt, "gzip") &&
-      local_archive_payload(gzip_decompress(bytes))
-  ) {
-    return(validation_archive_source(target$target, bytes, final_url, base))
+  # PRD §1) is handed to the bounded archive extractor — its decompression
+  # conditions (malformed tar, the ADR-003 file-count cap, per-member
+  # non-sitemap skips) become findings in validate_archive_parts().
+  if (target$is_local && is_local_archive(opened)) {
+    return(list(
+      kind = "archive",
+      opened = opened,
+      byte_size = opened$stored,
+      final_url = final_url,
+      base = base
+    ))
   }
 
-  was_gzip <- identical(fmt, "gzip")
-  if (was_gzip) {
-    bytes <- gzip_decompress(bytes)
-    fmt <- sniff_format(bytes)
-  }
-
-  # Decided here, where both the compression fact and the declared Content-Type
-  # are in hand, so the downstream encoding producer sees one already-resolved
-  # charset rather than re-deriving the rule.
-  src <- validation_document_source(
-    bytes,
-    fmt,
-    final_url,
-    base,
-    charset_for_document(source$charset, source$content_type, was_gzip),
-    was_gzip
+  list(
+    kind = "document",
+    decoded = decode_opened(opened, final_url),
+    bytes = opened$bytes,
+    gzip = opened$gzip,
+    format = opened$format,
+    byte_size = opened$size,
+    final_url = final_url,
+    base = base,
+    # Decided here, where both the compression fact and the declared
+    # Content-Type are in hand, so the downstream encoding producer sees one
+    # already-resolved charset rather than re-deriving the rule.
+    charset = charset_for_document(
+      source$charset,
+      source$content_type,
+      opened$gzip
+    ),
+    cut = source$cut
   )
-  src$cut <- source$cut
-  src
 }
 
 # Build the producer `parts` list for a top-level RSS/Atom feed source. A
 # supported dialect (rss2.0 / atom0.3 / atom1.0) is parsed into the faithful row
 # schema and protocol-validated exactly like a `urlset`; an unsupported dialect
-# (`parse_feed()` raising `sitemapr_unsupported_feed`) falls through to the XML
-# branch, which yields UNSUPPORTED_ROOT for its `<feed>`/`<rss>` root.
+# falls through to the XML branch, which yields UNSUPPORTED_ROOT for its
+# `<feed>`/`<rss>` root.
 validate_feed_parts <- function(
   src,
   user_agent,
@@ -188,11 +161,9 @@ validate_feed_parts <- function(
   policy,
   ruleset = NULL
 ) {
-  parsed <- tryCatch(
-    parse_feed(src$bytes, source_sitemap = src$final_url),
-    sitemapr_unsupported_feed = function(cnd) NULL
-  )
-  if (is.null(parsed)) {
+  parsed <- decoded_or_abort(src$decoded)
+  if (identical(parsed$failure, "unsupported-feed")) {
+    replay_xml_warnings(parsed)
     return(validate_xml_parts(
       src,
       user_agent,
@@ -230,8 +201,8 @@ validate_feed_parts <- function(
 # inspection policy and index expansion. Record schema at execution time,
 # since the outer source format may just say "gzip".
 validate_xml_document <- function(xml, src, ruleset = NULL) {
-  if (is.na(schema_root_kind(xml$kind))) {
-    meta <- source_meta(unsupported_root = xml$kind)
+  if (is.na(schema_root_kind(xml$root))) {
+    meta <- source_meta(unsupported_root = xml$root)
     record_end(src$layer_sink, "UNSUPPORTED_ROOT")
     return(list(validate_classification(meta, src$base)))
   }
@@ -288,7 +259,7 @@ validate_xml_parts <- function(
   policy,
   ruleset = NULL
 ) {
-  xml <- sitemap_xml_document(src$bytes, src$final_url)
+  xml <- decoded_or_abort(src$decoded)
   parts <- validate_xml_document(xml, src, ruleset)
   if (identical(xml$kind, "urlset")) {
     return(append_robots_part(
@@ -742,19 +713,10 @@ validate_sitemap_source <- function(
     if (validation_target(source)$is_local) NA_character_ else policy$origin_url
   )
   # A corrupt/truncated gzip stream (the `.xml.gz`/`.txt.gz` case, or a
-  # `.tar.gz` with a bad outer gzip) makes source resolution raise; catch it and
-  # surface UNSUPPORTED_MALFORMED_GZIP rather than propagating the condition. A
-  # genuine transport / SSRF / HTTP failure still propagates.
-  src <- tryCatch(
-    resolve_validation_source(source, user_agent, limits, policy),
-    sitemapr_decompression_error = function(cnd) {
-      list(
-        kind = "malformed-gzip",
-        base = sitemap_subject_ref(source$normalized_url[[1L]]),
-        cnd = cnd
-      )
-    }
-  )
+  # `.tar.gz` with a bad outer gzip) comes back as `kind = "malformed-gzip"`,
+  # for UNSUPPORTED_MALFORMED_GZIP. A genuine transport / SSRF / HTTP failure
+  # still propagates.
+  src <- resolve_validation_source(source, user_agent, limits, policy)
   # The robots allow/disallow check rides on the resolved source so each
   # rows-bearing branch can feed the advertised `<loc>`s to validate_robots()
   # without a threaded argument (NULL = check inactive). The page-inspection
@@ -781,7 +743,7 @@ validate_sitemap_source <- function(
     record_end(layer_sink, "UNSUPPORTED_HTML_MASQUERADE")
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {
-    lines <- text_sitemap_lines(src$bytes)
+    lines <- decoded_or_abort(src$decoded)$lines
     append_robots_part(
       list(validate_text_lines(lines, src$base, layer_sink = layer_sink)),
       text_sitemap_locs(lines),

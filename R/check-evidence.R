@@ -556,7 +556,7 @@ archive_member_facts <- function(members) {
   feed <- !read & has("format", "feed")
   sitemap <- !read & has("maybe_xml_sitemap", TRUE)
   unlooked <- has("encoding", NULL)
-  lossy <- vapply(members, function(m) NROW(m$problems) > 0L, logical(1L))
+  lossy <- vapply(members, function(m) NROW(m$problems), integer(1L)) > 0L
   list(
     # How many entries the members of each kind that was read have.
     entries = tapply(

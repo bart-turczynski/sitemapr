@@ -880,7 +880,9 @@ mh_nested_map <- function(foreign_loc) {
 
 test_that("a foreign-only entry is stripped with the no-loc entries", {
   # Matched as parse_sitemapindex() matches it: an entry with no core loc.
-  docs <- index_missing_loc_docs(charToRaw(mh_nested_body()))
+  docs <- index_missing_loc_docs(
+    decode_document(charToRaw(mh_nested_body()), NA)
+  )
   expect_length(xml2::xml_children(xml2::xml_root(docs$full)), 2L)
   expect_length(xml2::xml_children(xml2::xml_root(docs$stripped)), 1L)
 })
@@ -923,7 +925,7 @@ test_that("a foreign sitemap wrapper is not stripped as a no-loc entry", {
     mh_foreign_loc(mh_f),
     "</sitemap>"
   )
-  docs <- index_missing_loc_docs(charToRaw(body))
+  docs <- index_missing_loc_docs(decode_document(charToRaw(body), NA))
   kept <- xml2::xml_children(xml2::xml_root(docs$stripped))
   expect_identical(xml2::xml_name(kept), c("sitemap", "sitemap"))
   expect_identical(

@@ -779,7 +779,7 @@ test_that("validation_target handles a raw character target", {
 
 test_that("archive gzip errors are mapped inside archive validation", {
   src <- list(
-    path = fixture("valid-minimal.xml"),
+    opened = list(),
     base = "https://archive.tar.gz",
     final_url = NA_character_,
     byte_size = 10

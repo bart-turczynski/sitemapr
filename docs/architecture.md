@@ -67,7 +67,7 @@ Each slice corresponds to a tracer-bullet issue in the issue tracker.
 | Input normalization | User call → source records | Entrypoint policy, `rurl`, provenance |
 | Discovery | Site root → accepted/rejected candidates | Guess catalog, `ssrfr`, `sitemap_tree()` |
 | Fetch & classification | Source record → classified byte stream | `ssrfr` (SSRF guard and transport), byte-level sniffer |
-| Parse formats | Byte stream → tidy tibble | XML/text/gzip/tar.gz parsers, `xml2` |
+| Decode | Byte stream → decoded document, or why it could not be read | `R/decode.R`, the one decoder for every route; XML/text/feed parsers, `xml2` |
 | Index expansion | `sitemapindex` → expanded children | Recursion, cycle detection, depth/count caps |
 | Schema validation (Layer C) | Parsed doc → schema findings | Bundled XSD profiles, runtime-generated mixed profiles |
 | Protocol validation (Layer D) | Parsed doc → protocol findings | Counts, field rules, URL scoping, hreflang policy, encoding |

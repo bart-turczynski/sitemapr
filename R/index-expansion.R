@@ -15,7 +15,7 @@
 #
 # Reused internals (do NOT reimplement here):
 #   fetch_source()          R/fetch.R          child fetch + metadata record
-#   parse_dispatch()        R/read-sitemap.R   body bytes -> list(kind, rows...)
+#   decode_document()       R/decode.R         body bytes -> decoded document
 #   build_fetch_key()       R/url.R            full-URL fetch identity
 #   parse_url_adapter()     R/url.R            canonical URL component parse
 #   parse_problems()        R/problems.R       problems companion constructor
@@ -269,24 +269,24 @@ index_missing_loc_child <- function(parent_url, child_depth, acc) {
 }
 
 # A nested index's entries with a blank or missing loc, for their schema
-# finding (SITE-dmpiqaum): the index document parsed twice from the bytes
-# already fetched (never refetched), as `full` and as `stripped`, the latter
-# without those `<sitemap>` entries, matched as parse_sitemapindex() matches
-# them. index_missing_loc_schema_findings() (R/index-findings.R) keeps what the
-# XSD check gives `full` and not `stripped`. Kept on `acc` by index URL
-# until its entries are reported; nothing is kept for an index with none, or
-# whose bytes fail to parse again (no finding, never an abort).
-index_note_missing_locs <- function(acc, crec, cparsed) {
-  loc <- cparsed$children$loc
+# finding (SITE-dmpiqaum): the index document as read, `full`, and once more as
+# `stripped`, without those `<sitemap>` entries, matched as
+# parse_sitemapindex() matches them. index_missing_loc_schema_findings()
+# (R/index-findings.R) keeps what the XSD check gives `full` and not
+# `stripped`. Kept on `acc` by index URL until its entries are reported;
+# nothing is kept for an index with none, or whose bytes fail to parse again
+# (no finding, never an abort).
+index_note_missing_locs <- function(acc, final_url, decoded) {
+  loc <- decoded$children$loc
   if (!any(is.na(loc) | !nzchar(loc))) {
     return(invisible(NULL))
   }
   docs <- tryCatch(
-    index_missing_loc_docs(attr(crec, "body")),
+    index_missing_loc_docs(decoded),
     error = function(cnd) NULL
   )
   if (!is.null(docs)) {
-    acc$missing_loc_docs[[crec$final_url]] <- docs
+    acc$missing_loc_docs[[final_url]] <- docs
   }
   invisible(NULL)
 }
@@ -303,20 +303,18 @@ note_missing_locs <- function(acc, url, entries) {
   invisible(NULL)
 }
 
-# The `full` and `stripped` documents of index_note_missing_locs() from an
-# index body, gzip or not.
-index_missing_loc_docs <- function(bytes) {
-  if (identical(sniff_format(bytes), "gzip")) {
-    bytes <- gzip_decompress(bytes)
-  }
-  stripped <- read_sitemap_xml(bytes)
+# The `full` and `stripped` documents of index_note_missing_locs(). A tree
+# cannot be copied, so the bytes are parsed again for the one that is changed.
+index_missing_loc_docs <- function(decoded) {
+  stripped <- read_sitemap_xml(decoded$bytes)
   entries <- xml2::xml_find_all(
     xml2::xml_root(stripped),
     xpath_child_core("sitemap")
   )
   entry_loc <- core_child_text(entries, "loc")
   xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
-  list(full = read_sitemap_xml(bytes), stripped = stripped)
+  replay_xml_warnings(decoded)
+  list(full = decoded$doc, stripped = stripped)
 }
 
 # ---- bounded-concurrency scheduler (ADR-008) ---------------------------------
@@ -545,75 +543,68 @@ fetch_index_child <- function(child, acc) {
 
 # Why a fetched child is not a sitemap: the outcome's `kind`, and its `cause`,
 # which the finding needs: the root name, the message of the gzip or XML parser,
-# or the condition that ended the read.
-child_parse_failure <- function(kind, cause = NULL) {
-  structure(list(kind = kind, cause = cause), class = "child_parse_failure")
+# or the condition that ended the read. A child is never skipped without a
+# finding (#64). NULL for a child that was read.
+child_failure <- function(decoded) {
+  kind <- decoded$failure
+  if (is.null(kind)) {
+    return(NULL)
+  }
+  if (identical(kind, "other-format")) {
+    return(child_refused_format(decoded))
+  }
+  cause <- switch(
+    kind,
+    "malformed-gzip" = conditionMessage(decoded$cause),
+    "not-well-formed" = xml_parse_detail(decoded$cause),
+    "undecodable-text" = decoded$cause,
+    "unsupported-root" = decoded$root
+  )
+  list(kind = kind, cause = cause)
 }
 
-# A body parse_dispatch() refuses by its sniffed format: HTML, or any other
-# format (an empty or binary body, a tar over the network), with
-# refuse_format()'s reason. A child is never skipped without a finding (#64).
-child_format_failure <- function(cnd, bytes) {
-  if (identical(cnd$format, "html")) {
-    return(child_parse_failure("html-page"))
-  }
-  if (identical(sniff_format(bytes), "gzip")) {
-    bytes <- gzip_decompress(bytes)
-  }
+# A body of a format no sitemap has (empty, binary, a tar over the network),
+# with refuse_format()'s reason.
+child_refused_format <- function(decoded) {
   tryCatch(
-    refuse_format(bytes, cnd$format),
+    refuse_format(decoded$bytes, decoded$format),
     sitemapr_xml_parse_error = function(e) {
-      child_parse_failure("other-format", xml_parse_detail(e))
+      list(kind = "other-format", cause = xml_parse_detail(e))
     }
   )
 }
 
-# Parse a fetched child: parse_dispatch()'s result, or a child_parse_failure().
-parse_index_child <- function(crec, acc) {
+# Decode a fetched child: list(decoded, failure), `failure` as child_failure()
+# has it. A child that passes the decompression ceiling, or fails for a reason
+# no decoder failure covers, is an outcome like any other.
+decode_index_child <- function(crec, acc) {
   tryCatch(
-    parse_dispatch(
-      attr(crec, "body"),
-      source_sitemap = crec$final_url,
-      evidence = acc$evidence
-    ),
-    sitemapr_unsupported_feed = function(e) {
-      child_parse_failure("unsupported-feed")
-    },
-    sitemapr_xml_parse_error = function(e) {
-      child_parse_failure("not-well-formed", xml_parse_detail(e))
-    },
-    sitemapr_unsupported_root = function(e) {
-      child_parse_failure("unsupported-root", e$root)
-    },
-    sitemapr_unsupported_format = function(e) {
-      child_format_failure(e, attr(crec, "body"))
-    },
-    sitemapr_decompression_error = function(e) {
-      child_parse_failure("malformed-gzip", conditionMessage(e))
+    {
+      decoded <- decode_document(attr(crec, "body"), crec$final_url)
+      if (decoded$format %in% xml_sitemap_formats) {
+        audit_record_locations(acc$evidence, decoded, crec$final_url)
+      }
+      list(decoded = decoded, failure = child_failure(decoded))
     },
     sitemapr_body_ceiling = function(e) {
-      child_parse_failure("inflated-too-big", e)
+      list(failure = list(kind = "inflated-too-big", cause = e))
     },
-    sitemapr_text_parse_error = function(e) {
-      child_parse_failure("undecodable-text", e)
-    },
-    error = function(e) child_parse_failure("unparseable")
+    error = function(e) list(failure = list(kind = "unparseable"))
   )
 }
 
-add_nested_index_child <- function(child, crec, cparsed, gzip, acc) {
+add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
   record_outcome(
     acc,
     "nested",
     child,
     crec$final_url,
-    page_count = nrow(cparsed$children),
+    page_count = nrow(decoded$children),
     gzip = gzip,
     cut = isTRUE(crec$status == 206L)
   )
-  index_note_missing_locs(acc, crec, cparsed)
-  note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
-  expand_index_node(crec$final_url, cparsed$children, child$depth, acc)
+  note_missing_locs(acc, crec$final_url, decoded$missing_locs)
+  expand_index_node(crec$final_url, decoded$children, child$depth, acc)
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
@@ -665,12 +656,12 @@ stream_emit_leaf <- function(on_urls, rows, source) {
   invisible(NULL)
 }
 
-add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
-  n <- nrow(cparsed$rows)
+add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
+  n <- nrow(decoded$rows)
   # Format is a property of the parsed source, even for an empty feed or
   # one whose rows exceed the budget. The fetch record may say only "gzip".
-  feed <- if (identical(cparsed$kind, "feed")) {
-    list(list(url = crec$final_url, variant = cparsed$variant))
+  feed <- if (identical(decoded$kind, "feed")) {
+    list(list(url = crec$final_url, variant = decoded$variant))
   }
   acc$feeds <- c(acc$feeds, feed)
   # Stop before emitting rows that would breach the aggregate URL budget: the
@@ -692,11 +683,11 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
     acc$stop_code <- "INDEX_TOTAL_URLS_EXCEEDED"
     return(invisible(NULL))
   }
-  note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
+  note_missing_locs(acc, crec$final_url, decoded$missing_locs)
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(cparsed$rows, crec, feed)
+  acc$sink(decoded$rows, crec, feed)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -706,36 +697,38 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
     page_count = n,
     gzip = gzip,
     cut = isTRUE(crec$status == 206L),
-    document = cparsed$kind,
-    lines_lost = identical(cparsed$kind, "text") && NROW(cparsed$problems) > 0L
+    document = decoded$kind,
+    lines_lost = identical(decoded$kind, "text") && NROW(decoded$problems) > 0L
   )
 }
 
-# Fetch, parse and expand one child that passed the gates.
+# Fetch, decode and expand one child that passed the gates.
 expand_index_child <- function(child, acc) {
   crec <- fetch_index_child(child, acc)
   if (is.null(crec)) {
     return(invisible(NULL))
   }
-  cparsed <- parse_index_child(crec, acc)
-  if (inherits(cparsed, "child_parse_failure")) {
+  read <- decode_index_child(crec, acc)
+  gzip <- identical(as.character(crec$format), "gzip")
+  if (!is.null(read$failure)) {
     record_outcome(
       acc,
-      cparsed$kind,
+      read$failure$kind,
       child,
       crec$final_url,
-      cause = cparsed$cause,
-      compressed = identical(as.character(crec$format), "gzip")
+      cause = read$failure$cause,
+      compressed = gzip
     )
     return(invisible(NULL))
   }
-  add <- if (identical(cparsed$kind, "sitemapindex")) {
-    add_nested_index_child
-  } else {
-    add_leaf_index_child
+  add <- add_leaf_index_child
+  if (identical(read$decoded$kind, "sitemapindex")) {
+    add <- add_nested_index_child
+    index_note_missing_locs(acc, crec$final_url, read$decoded)
   }
-  gzip <- identical(as.character(crec$format), "gzip")
-  add(child, crec, cparsed, gzip, acc)
+  # Released before the rows are handed on and before its own children are read.
+  read <- decode_release(read$decoded)
+  add(child, crec, read, gzip, acc)
   invisible(NULL)
 }
 

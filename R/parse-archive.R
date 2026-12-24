@@ -1,11 +1,12 @@
 # Bounded, safe local `.tar.gz` archive extraction (architecture.md §9).
 #
 # Internal only. v1 supports `.tar.gz` from LOCAL files only (never fetched over
-# the network; PRD §1). The outer gzip layer is inflated with the shared
-# `gzip_decompress()` (R/decompress.R); the resulting tar stream is then parsed
-# ENTIRELY IN MEMORY here. We never call `untar()` and never write any member to
-# disk, so the "nothing is written outside the extraction boundary" guarantee
-# (architecture.md §9) holds by construction — there is no boundary to escape.
+# the network; PRD §1). The shared decoder has inflated the outer gzip layer
+# (`open_document()`, R/decode.R) and reads each member's document; the tar
+# stream is parsed ENTIRELY IN MEMORY here. We never call `untar()` and never
+# write any member to disk, so the "nothing is written outside the extraction
+# boundary" guarantee (architecture.md §9) holds by construction — there is no
+# boundary to escape.
 # Pure and offline; failures surface as classed conditions, never findings
 # (architecture.md §3).
 #
@@ -27,7 +28,7 @@
 # count, and total decompressed bytes. Exceeding any raises
 # `sitemapr_archive_limit`. An archive with no regular-file members raises
 # `sitemapr_empty_archive`; a truncated/garbage tar raises
-# `sitemapr_malformed_archive`; a corrupt outer gzip raises
+# `sitemapr_malformed_archive`; a corrupt inner gzip raises
 # `sitemapr_decompression_error` (from `gzip_decompress()`).
 
 #' Default bounds for local `.tar.gz` extraction
@@ -62,8 +63,9 @@ archive_limits <- function(
 
 tar_block_size <- 512L
 
-# Only local gzip payloads can be archives. A tar with no entries has no
-# ustar header, just two zero blocks and optional zero record padding.
+# Only local gzip payloads can be archives (is_local_archive(), R/decode.R). A
+# tar with no entries has no ustar header, just two zero blocks and optional
+# zero record padding.
 local_archive_payload <- function(bytes, format = sniff_format(bytes)) {
   if (identical(format, "tar")) {
     return(TRUE)
@@ -438,26 +440,21 @@ archive_name_ext <- function(name) {
   ascii_lower(tools::file_ext(sub("\\.gz$", "", name, ignore.case = TRUE)))
 }
 
-# Classify one regular-file member. An inner `.gz` member is decompressed once
-# first, so `content` is always the document itself. Returns
-# list(content, ext, format), with the extension peeled of `.gz`.
+# Open one regular-file member with the shared decoder: what open_document()
+# returns, and `ext`, its extension, peeled of `.gz` if its content is gzip. An
+# archive in the archive is a skipped member, never extracted.
 archive_open_member <- function(content, name, limits = archive_limits()) {
-  display_name <- name
-  if (identical(sniff_format(content), "gzip")) {
-    # A member may itself be a bomb, so it carries the same inflated-size
-    # ceiling as the outer archive stream.
-    content <- gzip_decompress(
-      content,
-      max_bytes = limits$max_decompressed_bytes
-    )
-    display_name <- sub("\\.gz$", "", name, ignore.case = TRUE)
+  # A member may itself be a bomb, so it carries the same inflated-size
+  # ceiling as the outer archive stream.
+  doc <- open_document(content, limits$max_decompressed_bytes)
+  if (!is.null(doc$failure)) {
+    stop(doc$cause) # a corrupt inner stream fails the whole archive
   }
-
-  list(
-    content = content,
-    ext = ascii_lower(tools::file_ext(display_name)),
-    format = sniff_format(content)
-  )
+  if (doc$gzip) {
+    name <- sub("\\.gz$", "", name, ignore.case = TRUE)
+  }
+  doc$ext <- ascii_lower(tools::file_ext(name))
+  doc
 }
 
 # The encoding facts of a sitemap member, or NULL for a member that is not a
@@ -472,8 +469,8 @@ archive_member_encoding <- function(doc) {
   sitemap <- c("xml-urlset", "xml-sitemapindex", "feed", "text")
   marked <- doc$format %in%
     c("binary", "empty") &&
-    !is.null(text_detect_bom(doc$content))
-  if (marked || doc$format %in% sitemap) encoding_meta(doc$content)
+    !is.null(text_detect_bom(doc$bytes))
+  if (marked || doc$format %in% sitemap) encoding_meta(doc$bytes)
 }
 
 # Whether a member holds an XML sitemap, or may: UTF-16 sniffs as binary, and
@@ -482,7 +479,7 @@ archive_member_encoding <- function(doc) {
 archive_member_is_xml_sitemap <- function(doc) {
   doc$format %in%
     c("xml-urlset", "xml-sitemapindex") ||
-    (identical(doc$format, "binary") && !is.null(text_detect_bom(doc$content)))
+    (identical(doc$format, "binary") && !is.null(text_detect_bom(doc$bytes)))
 }
 
 # Why an opened member is not read, or NULL for one to parse.
@@ -534,44 +531,26 @@ archive_member_ref <- function(source_ref, member) {
 
 # ---- entry point -------------------------------------------------------------
 
-# Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
-# the on-disk archive-byte and total-decompressed-byte bounds. A missing file
-# raises `sitemapr_archive_not_found`; either bound raises
-# `sitemapr_archive_limit`; a corrupt outer gzip raises (via gzip_decompress)
-# `sitemapr_decompression_error`.
-read_archive_bytes <- function(path, limits) {
-  size_on_disk <- file.info(path)$size
-  if (is.na(size_on_disk)) {
-    rlang::abort(
-      sprintf("The archive file does not exist: %s.", path),
-      class = "sitemapr_archive_not_found",
-      path = path
-    )
-  }
-  if (size_on_disk > limits$max_archive_bytes) {
+# Hold an opened local archive to its own limits: the bytes on disk, then the
+# bytes of the tar, headers and padding included. open_document() has inflated
+# it under the general ceiling and checked its trailer, and those errors come
+# first, as only a sound stream is known to be too large an archive.
+archive_check_size <- function(opened, limits) {
+  if (opened$stored > limits$max_archive_bytes) {
     rlang::abort(
       sprintf(
         "Archive size %.0f bytes exceeds the limit of %.0f bytes.",
-        size_on_disk,
+        opened$stored,
         limits$max_archive_bytes
       ),
       class = "sitemapr_archive_limit",
       limit = "archive_bytes"
     )
   }
-
-  gz <- readBin(path, what = "raw", n = size_on_disk)
-
-  # The bound is enforced DURING inflation (R/decompress.R) rather than on the
-  # inflated result, so an archive bomb is rejected before its tar stream is
-  # materialized. The generic ceiling condition is re-raised as the archive's
-  # own so this slice's contract is unchanged.
-  tryCatch(
-    gzip_decompress(gz, max_bytes = limits$max_decompressed_bytes),
-    sitemapr_body_ceiling = function(cnd) {
-      archive_abort_decompressed(limits$max_decompressed_bytes)
-    }
-  )
+  if (opened$size > limits$max_decompressed_bytes) {
+    archive_abort_decompressed(limits$max_decompressed_bytes)
+  }
+  invisible(NULL)
 }
 
 archive_abort_decompressed <- function(limit) {
@@ -694,7 +673,7 @@ archive_read_entry <- function(entry, source_ref, limits, budget) {
   doc <- archive_open_member(entry$content, entry$name, limits)
   read <- archive_read_document(doc, entry$name, path, source_ref)
   # Read off the bytes, so it holds whether or not the member parsed.
-  read$member$size <- as.numeric(length(doc$content))
+  read$member$size <- doc$size
   read$member$format <- doc$format
   read$member$encoding <- archive_member_encoding(doc)
   read$member$maybe_xml_sitemap <- archive_member_is_xml_sitemap(doc)
@@ -712,46 +691,17 @@ archive_read_document <- function(doc, name, path, source_ref) {
       member = archive_member("skipped", path, ref, message = message)
     ))
   }
-  failed <- function(outcome, template, detail) {
-    message <- sprintf(template, archive_display_name(path), detail)
-    list(
-      member = archive_member(
-        outcome,
-        path,
-        ref,
-        message = message,
-        detail = detail
-      )
-    )
-  }
-  tryCatch(
-    archive_parse_document(doc, name, path, ref, source_ref),
-    sitemapr_xml_parse_error = function(cnd) {
-      failed(
-        "not-well-formed",
-        "Member %s could not be parsed as XML: %s; skipped.",
-        xml_parse_detail(cnd)
-      )
-    },
-    sitemapr_text_parse_error = function(cnd) {
-      # The parent rawToChar() error can quote the member's entire body.
-      failed(
-        "undecodable-text",
-        "Member %s could not be decoded as text: %s; skipped.",
-        rlang::cnd_message(cnd, inherit = FALSE)
-      )
-    }
-  )
-}
-
-archive_parse_document <- function(doc, name, path, ref, source_ref) {
-  row_ref <- archive_member_ref(source_ref, name)
   problem_ref <- archive_member_ref(source_ref, ref)
-  parsed <- if (identical(doc$ext, "xml")) {
-    parse_sitemap_xml(doc$content, source_sitemap = row_ref)
-  } else {
-    parse_text_document(doc$content, row_ref, problem_ref)
+  decoded <- decode_opened(
+    doc,
+    archive_member_ref(source_ref, name),
+    problem_ref
+  )
+  failed <- archive_failed_member(decoded, path, ref)
+  if (!is.null(failed)) {
+    return(list(member = failed))
   }
+  parsed <- parse_dispatch(decoded)
   list(
     member = archive_member(
       "read",
@@ -763,6 +713,27 @@ archive_parse_document <- function(doc, name, path, ref, source_ref) {
       problems = document_problems(parsed, problem_ref)
     ),
     rows = parsed$rows
+  )
+}
+
+# The record of a member that did not parse, or NULL.
+archive_failed_member <- function(decoded, path, ref) {
+  if (identical(decoded$failure, "not-well-formed")) {
+    detail <- xml_parse_detail(decoded$cause)
+    template <- "Member %s could not be parsed as XML: %s; skipped."
+  } else if (identical(decoded$failure, "undecodable-text")) {
+    # The parent rawToChar() error can quote the member's entire body.
+    detail <- rlang::cnd_message(decoded$cause, inherit = FALSE)
+    template <- "Member %s could not be decoded as text: %s; skipped."
+  } else {
+    return(NULL)
+  }
+  archive_member(
+    decoded$failure,
+    path,
+    ref,
+    message = sprintf(template, archive_display_name(path), detail),
+    detail = detail
   )
 }
 
@@ -808,12 +779,13 @@ archive_rows <- function(rows_parts) {
 
 #' Extract and parse a local `.tar.gz` sitemap archive into rows
 #'
-#' Inflates the outer gzip layer, parses the tar in memory under the configured
-#' bounds, and parses each safe sitemap member into the tidy row schema.
+#' Parses the inflated tar in memory under the configured bounds, and parses
+#' each safe sitemap member into the tidy row schema.
 #'
-#' @param path Path to a local `.tar.gz` file.
-#' @param source_ref Stable provenance prefix for member refs; defaults to
-#'   `path`. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
+#' @param opened The archive, as `open_document()` returns it for a file that
+#'   `is_local_archive()`.
+#' @param source_ref Stable provenance prefix for member refs, such as the
+#'   path. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
 #' @param limits Extraction bounds, as from `archive_limits()`.
 #' @return A list with `rows` (combined tidy row tibble; empty when no member
 #'   contributed rows), `members` (one `archive_member()` record per regular
@@ -822,17 +794,19 @@ archive_rows <- function(rows_parts) {
 #' @keywords internal
 #' @noRd
 parse_sitemap_archive <- function(
-  path,
-  source_ref = path,
+  opened,
+  source_ref,
   limits = archive_limits()
 ) {
-  tar_bytes <- read_archive_bytes(path, limits)
-  entries <- tar_read_entries(tar_bytes)
+  archive_check_size(opened, limits)
+  entries <- tar_read_entries(opened$bytes)
 
   members <- list()
   rows_parts <- list()
-  budget <- archive_sparse_budget(tar_bytes, limits)
-  for (e in entries) {
+  budget <- archive_sparse_budget(opened$bytes, limits)
+  for (i in seq_along(entries)) {
+    e <- entries[[i]]
+    entries[i] <- list(NULL) # its bytes are not held past its turn
     if (!tar_is_regular_file(e$typeflag)) {
       next # directories and special entries are skipped silently
     }

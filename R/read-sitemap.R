@@ -21,52 +21,6 @@
 # nested indexes) are recorded as `problems`, never findings — the stable
 # INDEX_* finding codes are `validate_sitemap()`'s job (Layer F).
 
-# The sniffed formats handed to the XML sitemap parser.
-xml_sitemap_formats <- c("xml-urlset", "xml-sitemapindex", "xml")
-
-# Dispatch one already-fetched document's bytes to the right format parser,
-# returning the normalized list(kind, rows, children) shape that the XML parser
-# uses. A gzip stream is transparently inflated and re-sniffed first; a tar
-# stream delivered as bytes is rejected (tar.gz is local-only, PRD §1).
-parse_dispatch <- function(bytes, source_sitemap, evidence = NULL) {
-  fmt <- sniff_format(bytes)
-  if (identical(fmt, "gzip")) {
-    bytes <- gzip_decompress(bytes)
-    fmt <- sniff_format(bytes)
-    if (identical(fmt, "tar")) {
-      rlang::abort(
-        paste(
-          "tar.gz archives are supported only as local files,",
-          "not over the network."
-        ),
-        class = "sitemapr_unsupported_format",
-        format = "tar"
-      )
-    }
-  }
-
-  if (fmt %in% xml_sitemap_formats) {
-    return(parse_sitemap_xml(bytes, source_sitemap, evidence))
-  }
-  if (identical(fmt, "text")) {
-    return(parse_text_document(bytes, source_sitemap))
-  }
-  # An RSS 2.0 / Atom 0.3 / Atom 1.0 feed is a first-class sitemap substitute:
-  # parse it into the faithful row schema. An unrecognized feed dialect (e.g. a
-  # <feed> in a non-Atom namespace) raises `sitemapr_unsupported_feed`, which
-  # the index expander maps to UNSUPPORTED_FEED and a scalar read surfaces as a
-  # classified error.
-  if (identical(fmt, "feed")) {
-    return(parse_feed(bytes, source_sitemap = source_sitemap))
-  }
-
-  rlang::abort(
-    sprintf("Unsupported sitemap content (sniffed format: %s).", fmt),
-    class = "sitemapr_unsupported_format",
-    format = fmt
-  )
-}
-
 # Non-fatal problems within a document: undecodable text lines, or XML entries
 # with no usable loc, on `ref`.
 document_problems <- function(parsed, ref) {
@@ -92,35 +46,32 @@ combine_source_metadata <- function(parts) {
 }
 
 # Read and dispatch a local file. A local `.tar.gz` (gzip whose inner stream is
-# tar) goes to the bounded archive extractor by path; everything else is
-# dispatched from its bytes. Returns list(rows, sources, problems).
+# tar) goes to the bounded archive extractor; everything else is parsed as one
+# document. Returns list(rows, sources, problems).
 read_sitemap_local <- function(path) {
   assert_local_readable(path)
   size <- file.info(path)$size
-  bytes <- readBin(path, what = "raw", n = size)
-  fmt <- sniff_format(bytes)
-
-  if (
-    identical(fmt, "gzip") &&
-      local_archive_payload(gzip_decompress(bytes))
-  ) {
-    meta <- source_metadata(
+  opened <- open_document(readBin(path, what = "raw", n = size))
+  meta <- function(format) {
+    source_metadata(
       requested_url = path,
       final_url = path,
       bytes = as.integer(size),
-      format = "tar"
+      format = format
     )
-    res <- parse_sitemap_archive(path, source_ref = path)
-    return(list(rows = res$rows, sources = meta, problems = res$problems))
   }
 
-  parsed <- parse_dispatch(bytes, source_sitemap = path)
-  meta <- source_metadata(
-    requested_url = path,
-    final_url = path,
-    bytes = as.integer(size),
-    format = fmt
-  )
+  if (is_local_archive(opened)) {
+    res <- parse_sitemap_archive(opened, source_ref = path)
+    return(list(
+      rows = res$rows,
+      sources = meta("tar"),
+      problems = res$problems
+    ))
+  }
+
+  parsed <- parse_dispatch(decode_opened(opened, path))
+  meta <- meta(opened$outer)
   problems <- document_problems(parsed, path)
   if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
     unread <- parse_problems(
@@ -162,7 +113,7 @@ read_sitemap_url <- function(source, user_agent, limits, idx_limits, policy) {
     )
   }
 
-  parsed <- parse_dispatch(attr(rec, "body"), source_sitemap = rec$final_url)
+  parsed <- parse_dispatch(decode_document(attr(rec, "body"), rec$final_url))
   if (identical(parsed$kind, "sitemapindex")) {
     ex <- expand_index(
       rec$final_url,

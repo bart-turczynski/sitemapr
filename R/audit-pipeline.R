@@ -9,15 +9,14 @@
 #
 # It does NOT modify or call read_sitemap()/validate_sitemap(); it builds a
 # PARALLEL single-pass path that reuses their low-level machinery
-# (fetch_source(), sniff_format(), gzip_decompress(), read_sitemap_xml(),
-# parse_sitemap_xml(), parse_dispatch(), expand_index(), and validate's
+# (fetch_source(), the decoder in R/decode.R, expand_index(), and validate's
 # projection layers). The output is the existing `sitemap_audit` container,
 # assembled with `sitemap_audit()`.
 #
 # Equivalence is the acceptance bar: on any source where read_sitemap()
 # succeeds, audit_urls() matches its rows; on any source where
 # validate_sitemap() succeeds, audit_findings() matches its findings. This holds
-# because the artifact shares the fetch, XML document and index expansion.
+# because the artifact shares the fetch, decoded document and index expansion.
 
 # The single fetch/read of one source, decompressed and sniffed once. For a URL
 # `sitemapindex` the bounded `expand_index()` is run ONCE here and its result is
@@ -27,8 +26,8 @@
 #                    problem for the read side, UNSUPPORTED_MALFORMED_GZIP for
 #                    the findings side)
 #   "archive"        a local `.tar.gz` (extracted per projection, local-only)
-#   "document"       decompressed bytes + sniffed `format`; `xml` holds the
-#                    parsed document and `ex` any URL-index expansion.
+#   "document"       `decoded` holds the decoded document and `ex` any
+#                    URL-index expansion.
 audit_resolve_source <- function(
   source,
   user_agent,
@@ -55,24 +54,19 @@ audit_resolve_source <- function(
   final_url <- read_bytes$final_url
   root_meta <- read_bytes$root_meta
 
-  raw_fmt <- sniff_format(bytes_raw)
   base <- sitemap_subject_ref(if (is.na(final_url)) target else final_url)
 
-  # Inflate a gzip stream ONCE (catching a corrupt outer stream), so both the
-  # local-`.tar.gz` check and the document parse reuse the same decompression.
-  doc <- audit_decompress_document(bytes_raw, raw_fmt)
-  if (identical(doc$kind, "malformed-gzip")) {
-    return(audit_artifact_malformed_gzip(source, base, doc$cnd))
+  # Opened ONCE, so the local-`.tar.gz` check, the archive extractor and the
+  # document parse all reuse the same decompression.
+  opened <- open_document(bytes_raw)
+  if (!is.null(opened$failure)) {
+    return(audit_artifact_malformed_gzip(source, base, opened$cause))
   }
 
   # A local `.tar.gz` (gzip whose inner stream is tar) is handed to the bounded
-  # archive extractor by path (tar.gz is local-only, PRD SS1).
-  if (
-    is_local &&
-      identical(raw_fmt, "gzip") &&
-      local_archive_payload(doc$bytes, doc$format)
-  ) {
-    return(audit_artifact_archive(source, target, bytes_raw, base))
+  # archive extractor (tar.gz is local-only, PRD SS1).
+  if (is_local && is_local_archive(opened)) {
+    return(audit_artifact_archive(source, target, opened, base))
   }
 
   audit_artifact_document(
@@ -82,9 +76,7 @@ audit_resolve_source <- function(
     final_url = final_url,
     base = base,
     root_meta = root_meta,
-    raw_fmt = raw_fmt,
-    doc_bytes = doc$bytes,
-    doc_fmt = doc$format,
+    opened = opened,
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
@@ -150,43 +142,25 @@ audit_fetch_bytes <- function(
   list(bytes = attr(rec, "body"), final_url = rec$final_url, root_meta = rec)
 }
 
-# Transparently inflate a gzip stream and re-sniff, mirroring parse_dispatch()
-# and resolve_validation_source(). A corrupt outer gzip raises
-# `sitemapr_decompression_error`; it is caught and reported as a malformed-gzip
-# artifact so both projections can attribute it.
-audit_decompress_document <- function(bytes, raw_fmt) {
-  if (!identical(raw_fmt, "gzip")) {
-    return(list(kind = "document", bytes = bytes, format = raw_fmt))
-  }
-  tryCatch(
-    {
-      inflated <- gzip_decompress(bytes)
-      list(kind = "document", bytes = inflated, format = sniff_format(inflated))
-    },
-    sitemapr_decompression_error = function(cnd) {
-      list(kind = "malformed-gzip", cnd = cnd)
-    }
-  )
-}
-
 audit_artifact_malformed_gzip <- function(source, base, cnd) {
   list(kind = "malformed-gzip", source = source, base = base, cnd = cnd)
 }
 
-audit_artifact_archive <- function(source, target, bytes_raw, base) {
+audit_artifact_archive <- function(source, target, opened, base) {
   list(
     kind = "archive",
     source = source,
     path = target,
+    opened = opened,
     base = base,
     final_url = NA_character_,
-    byte_size = as.numeric(length(bytes_raw))
+    byte_size = opened$stored
   )
 }
 
-# Assemble a "document" artifact. For an XML root the element name is recorded;
-# for a URL `sitemapindex` the bounded expansion is run ONCE here so both
-# projections share it (children fetched once).
+# Assemble a "document" artifact: the source is decoded here, for both
+# projections. For a URL `sitemapindex` the bounded expansion is run ONCE here
+# so both projections share it (children fetched once).
 audit_artifact_document <- function(
   source,
   is_local,
@@ -194,9 +168,7 @@ audit_artifact_document <- function(
   final_url,
   base,
   root_meta,
-  raw_fmt,
-  doc_bytes,
-  doc_fmt,
+  opened,
   user_agent,
   limits,
   index_limits,
@@ -212,31 +184,32 @@ audit_artifact_document <- function(
     final_url = final_url,
     base = base,
     root_meta = root_meta,
-    raw_fmt = raw_fmt,
-    bytes = doc_bytes,
-    format = doc_fmt,
-    byte_size = as.numeric(length(doc_bytes)),
-    xml = NULL,
+    gzip = opened$gzip,
+    bytes = opened$bytes,
+    format = opened$format,
+    byte_size = opened$size,
+    # Local validation has no origin URL. Only the read projection puts the
+    # file path in row provenance (audit_read_document()).
+    decoded = decode_opened(
+      opened,
+      final_url,
+      problem_ref = if (is_local) target else final_url
+    ),
     ex = NULL,
     stream = NULL
   )
 
-  if (!(doc_fmt %in% xml_sitemap_formats)) {
+  # A document with no usable tree is left to each projection to classify (a
+  # read problem and an UNSUPPORTED_FORMAT finding).
+  if (!(art$format %in% xml_sitemap_formats)) {
     return(art)
   }
-
-  # With no usable tree, leave each projection to classify the parse failure
-  # as before (a read problem and an UNSUPPORTED_FORMAT finding).
-  art$xml <- tryCatch(
-    sitemap_xml_document(doc_bytes, final_url),
-    sitemapr_xml_parse_error = function(cnd) NULL
-  )
-  audit_record_locations(evidence, art$xml, base)
+  audit_record_locations(evidence, art$decoded, base)
 
   # A URL sitemapindex is expanded ONCE; both projections read `ex`. A local
   # index has no origin to fetch children from (read does not expand it and
   # validate returns schema only), so expansion is skipped.
-  if (identical(art$xml$kind, "sitemapindex") && !is.na(final_url)) {
+  if (identical(art$decoded$kind, "sitemapindex") && !is.na(final_url)) {
     # Streaming: install a per-source sink so leaf rows are consumed as they
     # land (never accumulated into one combined tibble) while still deriving
     # each leaf's protocol findings incrementally.
@@ -247,7 +220,7 @@ audit_artifact_document <- function(
     }
     art$ex <- expand_index(
       final_url,
-      art$xml$children,
+      art$decoded$children,
       depth = 0L,
       user_agent = user_agent,
       limits = index_limits,
@@ -360,7 +333,7 @@ audit_read_archive <- function(artifact) {
     bytes = as.integer(file.info(artifact$path)$size),
     format = "tar"
   )
-  res <- parse_sitemap_archive(artifact$path, source_ref = artifact$path)
+  res <- parse_sitemap_archive(artifact$opened, source_ref = artifact$path)
   list(
     rows = res$rows,
     sources = meta,
@@ -389,7 +362,7 @@ audit_read_document <- function(artifact) {
       problems = rbind(
         ex$problems,
         expanded_missing_loc_problems(
-          artifact$xml$missing_locs,
+          artifact$decoded$missing_locs,
           source_sitemap,
           ex$no_loc_indexes
         )
@@ -398,16 +371,9 @@ audit_read_document <- function(artifact) {
     ))
   }
 
-  if (is.null(artifact$xml)) {
-    parsed <- parse_dispatch(artifact$bytes, source_sitemap = source_sitemap)
-  } else {
-    replay_xml_warnings(artifact$xml)
-    parsed <- xml_read_result(artifact$xml)
-    # Local validation has no origin URL. Only the read projection puts the
-    # file path in row provenance.
-    if (artifact$is_local && nrow(parsed$rows) > 0L) {
-      parsed$rows$source_sitemap <- source_sitemap
-    }
+  parsed <- parse_dispatch(audit_read_decoded(artifact, source_sitemap))
+  if (artifact$is_local && nrow(parsed$rows) > 0L) {
+    parsed$rows$source_sitemap <- source_sitemap
   }
   list(
     rows = parsed$rows,
@@ -415,6 +381,19 @@ audit_read_document <- function(artifact) {
     problems = document_problems(parsed, source_sitemap),
     tree = empty_sitemap_tree()
   )
+}
+
+# The decoded document as this projection reads it. A gzip stream inside another
+# is inflated once more here, though read_sitemap() and the findings refuse such
+# a file: an audit has always listed its URLs.
+audit_read_decoded <- function(artifact, source_sitemap) {
+  if (identical(artifact$format, "gzip")) {
+    return(decode_document(artifact$bytes, source_sitemap))
+  }
+  if (artifact$format %in% xml_sitemap_formats) {
+    replay_xml_warnings(artifact$decoded)
+  }
+  artifact$decoded
 }
 
 # ---- findings-side projection (validate_sitemap() semantics) -----------------
@@ -452,12 +431,11 @@ audit_findings_projection <- function(artifact, mode) {
       charset_for_document(
         artifact$root_meta$charset[[1L]],
         artifact$root_meta$content_type[[1L]],
-        identical(artifact$raw_fmt, "gzip")
+        artifact$gzip
       ),
       artifact$base
     )
   }
-  artifact$gzip <- identical(artifact$raw_fmt, "gzip")
   artifact$cut <- isTRUE(artifact$root_meta$status == 206L)
   record_opening(artifact, isTRUE(artifact$source$is_local_file[[1L]]))
   stamp_source_manifest(assemble_findings(parts, mode), artifact, mode)
@@ -473,8 +451,8 @@ audit_findings_document <- function(artifact) {
     )))
   }
   if (identical(fmt, "text")) {
-    return(list(validate_text_protocol(
-      artifact$bytes,
+    return(list(validate_text_lines(
+      decoded_or_abort(artifact$decoded)$lines,
       artifact$base,
       layer_sink = artifact$layer_sink
     )))
@@ -497,15 +475,13 @@ audit_findings_document <- function(artifact) {
   )
 }
 
-# Mirror validate_feed_parts() off the shared artifact bytes: a supported feed
-# is parsed and protocol-validated; an unsupported dialect falls through to the
-# XML path (UNSUPPORTED_ROOT).
+# Mirror validate_feed_parts() off the shared decoded document: a supported feed
+# is protocol-validated; an unsupported dialect falls through to the XML path
+# (UNSUPPORTED_ROOT).
 audit_validate_feed_parts <- function(artifact) {
-  parsed <- tryCatch(
-    parse_feed(artifact$bytes, source_sitemap = artifact$final_url),
-    sitemapr_unsupported_feed = function(cnd) NULL
-  )
-  if (is.null(parsed)) {
+  replay_xml_warnings(artifact$decoded)
+  parsed <- decoded_or_abort(artifact$decoded)
+  if (identical(parsed$failure, "unsupported-feed")) {
     return(audit_validate_xml_parts(artifact))
   }
   record_evidence(artifact$layer_sink, artifact$base, document_evidence("feed"))
@@ -520,15 +496,10 @@ audit_validate_feed_parts <- function(artifact) {
   ))
 }
 
-# Reuse the resolved XML and the single expand_index() result. Other formats
-# (including unsupported feed dialects) can still fall through to XML here.
+# Reuse the decoded document and the single expand_index() result.
 audit_validate_xml_parts <- function(artifact) {
-  xml <- artifact$xml
-  if (is.null(xml)) {
-    xml <- sitemap_xml_document(artifact$bytes, artifact$final_url)
-  } else {
-    replay_xml_warnings(xml)
-  }
+  replay_xml_warnings(artifact$decoded)
+  xml <- decoded_or_abort(artifact$decoded)
   parts <- validate_xml_document(xml, artifact)
   if (!identical(xml$kind, "sitemapindex")) {
     return(parts)
