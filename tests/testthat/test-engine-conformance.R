@@ -35,6 +35,7 @@ ev_google_large <- paste0(ev_google, "large-sitemaps")
 ev_bing <- "https://www.bing.com/webmasters/help/Sitemaps-3b5cf6ed"
 ev_yandex <- "https://yandex.com/support/webmaster/en/"
 ev_yandex_formats <- paste0(ev_yandex, "controlling-robot/sitemap")
+ev_yandex_errors <- paste0(ev_yandex, "error-dictionary/sitemap")
 
 conf_provenance_tags <- c(
   "documented",
@@ -392,15 +393,15 @@ scope_evidence <- by_ruleset(
   ev_protocol,
   ev_google_large,
   ev_protocol,
-  ev_protocol
+  ev_yandex_errors
 )
 
 # Keep the provenance from 12.2b for comparison with the emitted finding.
-# The error dictionary's location message concerns page scope (12.2a).
-# Record the limit of our evidence separately from that published tag.
+# Yandex's error dictionary documents same-site children (a warning, read
+# 2026-12-24) but links to the protocol for what "same site" means.
 yandex_scope_note <- paste(
-  "Protocol evidence only.",
-  "No Yandex source for same-site index children identified in references.md."
+  "Yandex documents same-site index children.",
+  "The scheme and host comparison follows the protocol page it links to."
 )
 
 # The recorded gap (and its pinned observation) for one (ruleset, case), or NA.
@@ -591,10 +592,10 @@ test_that("an active baseline can pass even with a NULL spec", {
   expect_identical(conformance_status(rows), rep("pass", 6L))
 })
 
-test_that("Yandex index children disclose the limit of protocol evidence", {
+test_that("Yandex index children cite Yandex and disclose the protocol part", {
   m <- scope_matrix()
   rows <- m[m$ruleset == "yandex" & m$case %in% evaluable_cases, ]
-  expect_identical(rows$evidence, rep(ev_protocol, 6L))
+  expect_identical(rows$evidence, rep(ev_yandex_errors, 6L))
   expect_identical(rows$evidence_note, rep(yandex_scope_note, 6L))
   expect_identical(sum(!is.na(m$evidence_note)), 6L)
 })

@@ -370,10 +370,48 @@ test_that("§12.7 yandex metadata severities relabel error->warning", {
     findings_severity_for(codes, "yandex", rep("error", 3)),
     rep("warning", 3)
   )
+  # Yandex's error dictionary lists lastmod and priority, not changefreq (#79).
   expect_identical(
     findings_provenance_for(codes, "yandex"),
-    rep("documented", 3)
+    c("documented", "advisory", "documented")
   )
+})
+
+test_that("§12.7 google documents the invalid date, not the ignored tags", {
+  codes <- c(
+    "PROTOCOL_LASTMOD_INVALID",
+    "PROTOCOL_CHANGEFREQ_INVALID",
+    "PROTOCOL_PRIORITY_OUT_OF_RANGE"
+  )
+  expect_identical(
+    findings_provenance_for(codes, "google"),
+    c("documented", "inherited_protocol", "inherited_protocol")
+  )
+  expect_identical(
+    findings_provenance_for(codes, "bing"),
+    rep("inherited_protocol", 3)
+  )
+})
+
+test_that("§12.7 metadata provenance reaches the validation result", {
+  path <- withr::local_tempfile(fileext = ".xml")
+  writeLines(
+    c(
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "<url><loc>https://example.com/a</loc><lastmod>nope</lastmod>",
+      "<changefreq>sometimes</changefreq></url>",
+      "</urlset>"
+    ),
+    path
+  )
+  tag <- function(engine, code) {
+    out <- validate_sitemap_ruleset(path, engine)
+    out$provenance[out$code == code]
+  }
+  expect_identical(tag("google", "PROTOCOL_LASTMOD_INVALID"), "documented")
+  expect_identical(tag("yandex", "PROTOCOL_LASTMOD_INVALID"), "documented")
+  expect_identical(tag("yandex", "PROTOCOL_CHANGEFREQ_INVALID"), "advisory")
 })
 
 test_that("§12.7 metadata severities stay error where no override applies", {

@@ -302,7 +302,8 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   (~100 B for `lastmod`/`changefreq`/`priority`; ~1 200–1 500 B for `<loc>`),
   surfaced as a `warning`. Distinct from `PROTOCOL_SIZE_EXCEEDED` (a whole-file
   50 MB document limit): this is a per-tag content guard. Runtime `provenance =
-  advisory` (tool-observed), so it never drives a hard failure. See §12.5/§12.7.
+  advisory`, so it never drives a hard failure: Yandex documents the 100-byte
+  limit, but the `<loc>` limit is tool-observed. See §12.5/§12.7.
 - `PROTOCOL_URL_OUT_OF_SCOPE` — `loc` does not share scheme+host+port+path
   prefix with its parent sitemap file
 - `PROTOCOL_URL_FRAGMENT` — `loc` contains a fragment (`info`)
