@@ -843,8 +843,10 @@ warning only in its sitemap checker (2026-07-16), so
 the URL as a valid link; the dictionary does not say so (`advisory`). Unknown
 tags are ignored ("The robot ignores unsupported elements", `documented`).
 A per-tag byte guard also fires on over-long tags ("Data limit exceeded" or "Too much data in tag"). The
-limit of **100 bytes** for `lastmod`/`changefreq`/`priority` is `documented`; the
-**~1,200–1,500 raw bytes** for `<loc>` (§12.5) are tool-observed. One code,
+limit of **100 bytes** for `lastmod`/`changefreq`/`priority` is `documented` as
+the largest allowed size, so it fires above 100; the
+**~1,200–1,500 raw bytes** for `<loc>` (§12.5) are tool-observed, and it fires
+from 1,500. One code,
 `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, reports both, so it keeps the weaker tag,
 `advisory`. Index `lastmod` refers to the child sitemap
 **file**, not its pages (baseline; §4/§8; `inherited_protocol`). Sources: sitemaps.org

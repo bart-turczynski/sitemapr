@@ -195,8 +195,10 @@ validate_lastmod_values <- function(rows, base, feed = NULL) {
   ))
 }
 
-# Per-tag raw-byte ceilings for the Yandex data-limit guard (sitemap-spec
-# §12.5/§12.7): ~1,500 raw bytes for <loc>, ~100 for the optional metadata tags.
+# Per-tag raw-byte limits of the Yandex data-limit guard (sitemap-spec
+# §12.5/§12.7). The 100 bytes of the optional tags are documented as the largest
+# allowed size, so exactly 100 is fine. The 1,500 of <loc> come from Yandex's
+# checker, which already warned at 1,500 (#88).
 protocol_tag_byte_limits <- function() {
   c(loc = 1500L, lastmod = 100L, changefreq = 100L, priority = 100L)
 }
@@ -215,7 +217,8 @@ validate_tag_data_limits <- function(rows, base, ruleset = NULL) {
   bind_findings(lapply(names(limits), function(tag) {
     vals <- as.character(rows[[tag]])
     bytes <- nchar(vals, type = "bytes")
-    over <- which(!is.na(vals) & bytes >= limits[[tag]])
+    allowed <- limits[[tag]] - (tag == "loc")
+    over <- which(!is.na(vals) & bytes > allowed)
     entry_findings(
       "PROTOCOL_TAG_DATA_LIMIT_EXCEEDED",
       "warning",

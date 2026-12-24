@@ -316,6 +316,31 @@ test_that("an over-long lastmod warns under yandex", {
   expect_identical(d$severity, "warning")
 })
 
+test_that("the yandex tag limits start where Yandex says (#88)", {
+  flagged <- function(loc = "https://example.com/a", ...) {
+    out <- validate_tag_data_limits(
+      sitemap_rows(loc = loc, ...),
+      base = sm_url,
+      ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    )
+    nrow(out) == 1L
+  }
+  for (tag in c("lastmod", "changefreq", "priority")) {
+    at <- function(n) {
+      do.call(flagged, stats::setNames(list(strrep("1", n)), tag))
+    }
+    expect_false(at(100L))
+    expect_true(at(101L))
+  }
+  # Bytes, not characters.
+  expect_true(flagged(lastmod = strrep("\u00e9", 51L)))
+  expect_false(flagged(lastmod = strrep("\u00e9", 50L)))
+
+  loc <- function(n) paste0("https://ex.com/", strrep("a", n - 15L))
+  expect_false(flagged(loc(1499L)))
+  expect_true(flagged(loc(1500L)))
+})
+
 test_that("an over-long loc warns without tripping PROTOCOL_URL_TOO_LONG", {
   long <- paste0("https://example.com/", strrep("%20", 600))
   out <- validate_protocol(
