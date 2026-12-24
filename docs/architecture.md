@@ -300,6 +300,11 @@ Additional rules:
   apply the checks below to that path. The path may take 4,096 bytes and all
   such headers together 4 MiB; longer or invalid ones make the archive
   malformed.
+- Put a sparse `.xml` or `.txt` member (`tar --sparse`, GNU or PAX) back
+  together under its real name. Its holes count toward the decompressed size
+  before they are allocated, and the sparse maps outside a PAX header may
+  together take 4 MiB. A member past either bound, or with an invalid or
+  unsupported map, is reported and skipped. Other sparse members are skipped for their name.
 - Reject path-traversal components (e.g., `../`).
 - Skip non-sitemap files with an `info`-severity finding.
 - Support inner `.gz` within the archive.

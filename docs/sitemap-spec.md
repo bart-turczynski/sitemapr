@@ -228,7 +228,7 @@ scanning *all* entries, not one — a category distinct from per-entry checks:
 | Heuristic | Severity | Code |
 |---|---|---|
 | All / a high proportion of `<lastmod>` values identical | `warning` | `PROTOCOL_LASTMOD_ALL_IDENTICAL` |
-| `<lastmod>` ≈ sitemap fetch/generation time across URLs | `info` (→ `warning` strict) | `PROTOCOL_LASTMOD_LOOKS_GENERATED` |
+| `<lastmod>` ≈ sitemap fetch/generation time across URLs | not checked: the result would depend on when the call ran | `PROTOCOL_LASTMOD_LOOKS_GENERATED` (`validator-only`) |
 
 Date-only `lastmod` (already `PROTOCOL_LASTMOD_DATE_ONLY`) is reinforced by
 Bing's "include date *and* time" recommendation.
@@ -472,11 +472,11 @@ amendment alongside the ADR-003 update):
 | `PROTOCOL_NEWS_COUNT_EXCEEDED` | protocol | error | 1,000 `<news:news>`/file cap |
 | `PROTOCOL_URL_TOO_LONG` | protocol | error | 2,048-char `<loc>` in XML (text variant already exists) |
 | `PROTOCOL_LASTMOD_ALL_IDENTICAL` | protocol | warning | Bing lastmod-honesty heuristic (corpus-level) |
-| `PROTOCOL_LASTMOD_LOOKS_GENERATED` | protocol | info | Bing lastmod-honesty heuristic (corpus-level) |
+| `PROTOCOL_LASTMOD_LOOKS_GENERATED` | protocol | info | Bing lastmod-honesty heuristic (corpus-level); not checked by sitemapr since 2026-12-24 (§4.1) |
 | `HREFLANG_XDEFAULT_INVALID`, `HREFLANG_LINK_ATTR_INVALID` | protocol | error | added to the canonical hreflang set (§5.4); `HREFLANG_SCHEMA_INVALID` dropped |
 | `HREFLANG_NONSTANDARD_CASE` | protocol | info | off-canonical casing (BCP 47 §2.1.1: tags are case-insensitive → advisory, not a conformance failure) |
 
-The two `LASTMOD` heuristics introduce a **corpus-level** finding category
+The `LASTMOD` heuristics introduce a **corpus-level** finding category
 (scanning all entries of one sitemap), distinct from per-entry checks — worth a
 note in the contract's subject-type discussion (`subject_type = "document"`).
 

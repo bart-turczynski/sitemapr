@@ -27,10 +27,6 @@ protocol_limits <- function(
     "sitemapr.lastmod_identical_ratio",
     1
   ),
-  lastmod_generated_tolerance = getOption(
-    "sitemapr.lastmod_generated_tolerance",
-    86400
-  ),
   max_images_per_url = getOption("sitemapr.max_images_per_url", 1000L),
   max_news_per_file = getOption("sitemapr.max_news_per_file", 1000L),
   max_video_tags = getOption("sitemapr.max_video_tags", 32L)
@@ -39,7 +35,6 @@ protocol_limits <- function(
     max_url_count = as.integer(max_url_count),
     max_uncompressed_bytes = as.numeric(max_uncompressed_bytes),
     lastmod_identical_ratio = as.numeric(lastmod_identical_ratio),
-    lastmod_generated_tolerance = as.numeric(lastmod_generated_tolerance),
     max_images_per_url = as.integer(max_images_per_url),
     max_news_per_file = as.integer(max_news_per_file),
     max_video_tags = as.integer(max_video_tags)
@@ -69,8 +64,6 @@ protocol_limits <- function(
 #'   `NA` yields fragment-only refs.
 #' @param byte_size The uncompressed byte count of the source document, for the
 #'   `PROTOCOL_SIZE_EXCEEDED` rule. `NA` skips the size check.
-#' @param fetched_at The sitemap's fetch/generation time (`POSIXct`), for the
-#'   `PROTOCOL_LASTMOD_LOOKS_GENERATED` corpus heuristic. `NA` skips it.
 #' @param source_meta A `source_meta()` object carrying the source's
 #'   classification + encoding signals, for the D.6 unsupported-input and
 #'   encoding-conflict diagnostics (`UNSUPPORTED_*` / `ENCODING_*`, all
@@ -93,7 +86,6 @@ validate_protocol <- function(
   sitemap_url = NA_character_,
   subject_ref = sitemap_subject_ref(sitemap_url),
   byte_size = NA_real_,
-  fetched_at = NA,
   source_meta = NULL,
   ruleset = NULL,
   limits = protocol_limits(),
@@ -118,7 +110,7 @@ validate_protocol <- function(
         ),
         validate_field_values(rows, subject_ref),
         validate_tag_data_limits(rows, subject_ref, ruleset),
-        validate_lastmod_corpus(rows, subject_ref, fetched_at, limits),
+        validate_lastmod_corpus(rows, subject_ref, limits),
         validate_hreflang(rows, subject_ref),
         validate_hreflang_graph(rows, subject_ref),
         validate_extensions(rows, subject_ref, limits)
@@ -128,13 +120,6 @@ validate_protocol <- function(
 
   parts <- parts[vapply(parts, nrow, integer(1)) > 0L]
   out <- if (length(parts)) do.call(rbind, parts) else empty_protocol_findings()
-  record_source_checks(
-    layer_sink,
-    subject_ref,
-    rows,
-    out$code,
-    scope,
-    fetched_at
-  )
+  record_source_checks(layer_sink, subject_ref, rows, out$code, scope)
   out
 }

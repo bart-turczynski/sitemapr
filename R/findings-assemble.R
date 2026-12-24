@@ -36,10 +36,7 @@ findings_severity_order <- c("fatal", "error", "warning", "info")
 # Codes elevated from `info` to `warning` in strict mode (findings-contract.md;
 # producers emit them at their non-strict `info` baseline with
 # is_strict_only = FALSE, and Layer F owns the elevation).
-findings_strict_elevations <- c(
-  "ENCODING_BOM_DECLARATION_CONFLICT",
-  "PROTOCOL_LASTMOD_LOOKS_GENERATED"
-)
+findings_strict_elevations <- "ENCODING_BOM_DECLARATION_CONFLICT"
 
 # A zero-row 10-column contract tibble with the exact column types. Used when
 # there is nothing to assemble, and as the type template the row-bound parts
@@ -524,7 +521,7 @@ findings_precap_totals <- function(findings) {
 #'   is_strict_only`); some may be zero-row, and the list itself may be empty.
 #' @param mode `"strict"` or `"non-strict"`. In `non-strict`, rows with
 #'   `is_strict_only == TRUE` are dropped and schema violations are downgraded
-#'   to `warning`; in `strict`, the two documented info->warning codes are
+#'   to `warning`; in `strict`, the one documented info->warning code is
 #'   elevated.
 #' @param ruleset A ruleset spec (a list of `ruleset`, `ruleset_revision`,
 #'   `context`) for the engine-aware surface, or `NULL` (the default, baseline

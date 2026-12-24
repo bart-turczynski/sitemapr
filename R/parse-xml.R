@@ -126,11 +126,12 @@ read_sitemap_xml <- function(x) {
 # nodes. Returns a list aligned to `url_nodes`: each element is NULL (no such
 # extension element on that URL) or a list of `xml2::as_list()` conversions.
 #
-# A per-node `xml_find_all()` would re-resolve the document's namespaces on
-# every call (`xml_ns.xml_document`), making a large urlset O(n^2). Instead this
-# runs ONE document-level query for every matching extension element (direct
-# children of a `url`) and groups the hits back to their owning `url` by node
-# path — linear in the number of `url` nodes plus matched elements.
+# One query on the whole document finds every matching element (a direct child
+# of a `url`). Counting the matches of each `url` then says which hits are its
+# own, since both come in document order. That takes time linear in the entries
+# and their children. `xml_path()` would not: it counts the preceding siblings
+# of every node (#61). The count uses no prefix, so `ns` is empty, as in
+# core_child_text().
 collect_extension <- function(root, url_nodes, uri, name) {
   n <- length(url_nodes)
   out <- vector("list", n)
@@ -140,28 +141,22 @@ collect_extension <- function(root, url_nodes, uri, name) {
   # The owning `url` is matched as parse_urlset() matches it
   # (xpath_child_core()), so an extension under a foreign wrapper attaches to
   # no row, and every hit has an owner in `url_nodes`.
-  doc_xpath <- sprintf(
-    "%s/*[namespace-uri()='%s' and local-name()='%s']",
-    xpath_child_core("url"),
-    uri,
-    name
+  child <- sprintf("*[namespace-uri()='%s' and local-name()='%s']", uri, name)
+  els <- xml2::xml_find_all(
+    root,
+    sprintf("%s/%s", xpath_child_core("url"), child)
   )
-  els <- xml2::xml_find_all(root, doc_xpath)
   if (length(els) == 0L) {
     return(out) # no such extension anywhere — every element stays NULL
   }
-  # Map each matched element to the index of its owning `url` node by node path.
-  # `xml_path()` returns one path per element (1:1, unlike `xml_parent()`, which
-  # collapses elements that share a parent into a single node); stripping the
-  # last `/...` step yields each element's parent path, which matches the `url`
-  # node's path exactly.
-  parent_paths <- sub("/[^/]*$", "", xml2::xml_path(els))
-  owner <- match(parent_paths, xml2::xml_path(url_nodes))
+  counts <- xml2::xml_find_num(
+    url_nodes,
+    sprintf("count(./%s)", child),
+    ns = character()
+  )
+  owned <- which(counts > 0)
   converted <- lapply(els, xml2::as_list)
-  for (i in seq_along(els)) {
-    k <- owner[[i]]
-    out[[k]] <- c(out[[k]], list(converted[[i]]))
-  }
+  out[owned] <- unname(split(converted, rep(seq_along(owned), counts[owned])))
   out
 }
 

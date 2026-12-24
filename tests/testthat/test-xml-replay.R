@@ -17,11 +17,11 @@
 #
 # Fixed environment. Origin: inputs are fixtures or generated temp files, and
 # the remote index answers from an httr2 mock, so nothing leaves the process.
-# Clock: no public path reads it today (fetched_at is NA on every path), so a
-# lastmod in 2999 draws no finding; the mock sends a fixed Date header. Parser:
-# an UNSUPPORTED_FORMAT excerpt is libxml2's own message, which differs between
-# libxml2 versions, so the replay records that one is there, not its wording
-# (the same for that finding's message and a problem's later lines).
+# Clock: no check reads it, so a lastmod in 2999 draws no finding; the mock
+# sends a fixed Date header. Parser: an UNSUPPORTED_FORMAT excerpt is libxml2's
+# own message, which differs between libxml2 versions, so the replay records
+# that one is there, not its wording (the same for that finding's message and a
+# problem's later lines).
 #
 # Sections:
 #   - required behavior: must keep passing through any consolidation;

@@ -754,8 +754,7 @@ test_that("archive gzip errors are mapped inside archive validation", {
     path = fixture("valid-minimal.xml"),
     base = "https://archive.tar.gz",
     final_url = NA_character_,
-    byte_size = 10,
-    fetched_at = NA
+    byte_size = 10
   )
   testthat::local_mocked_bindings(
     parse_sitemap_archive = function(...) {

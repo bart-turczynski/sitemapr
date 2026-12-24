@@ -120,20 +120,17 @@ audit_capture_coverage <- function(x) {
   audit_tree_coverage(x, proof$documents)
 }
 
-# Require a full set per final URL, even for an empty child. A missing
-# fetch time affects the date heuristic alone.
+# Require a full set per final URL, even for an empty child.
 audit_checks_observed <- function(checks, urls) {
   source <- match(checks$source, urls)
   rule <- match(checks$code, source_check_codes)
   pair <- (source - 1L) * length(source_check_codes) + rule
-  dated <- checks$code == "PROTOCOL_LASTMOD_LOOKS_GENERATED" &
-    checks$state == "missing-context"
   observed <- checks$state %in% c("passed", "fired", "not-applicable")
   is.logical(checks$complete) &&
     length(pair) == length(urls) * length(source_check_codes) &&
     !anyNA(pair) &&
     !anyDuplicated(pair) &&
-    isTRUE(all((observed & checks$complete) | (dated & !checks$complete)))
+    isTRUE(all(observed & checks$complete))
 }
 
 # Index children are keyed by final URL. Discovery roots name the candidate

@@ -163,7 +163,7 @@ test_that("date guidance joins on document and field and escapes the value", {
   }
 })
 
-test_that("two valid dates exercise only the supported corpus checks", {
+test_that("two valid dates exercise the corpus check, not the retired one", {
   path <- withr::local_tempfile(fileext = ".xml")
   writeLines(
     c(
@@ -176,11 +176,10 @@ test_that("two valid dates exercise only the supported corpus checks", {
   )
   f <- validate_sitemap(path)
   expect_identical(source_outcome(f, "LASTMOD_ALL_IDENTICAL")$state, "passed")
-  expect_identical(
-    source_outcome(f, "LASTMOD_LOOKS_GENERATED")$state,
-    "missing-context"
-  )
-  expect_match(render_string(path), "No fetch time")
+  # LOOKS_GENERATED needed a fetch time no caller had (#71).
+  html <- render_string(path)
+  expect_no_match(html, "PROTOCOL_LASTMOD_LOOKS_GENERATED", fixed = TRUE)
+  expect_no_match(html, "No fetch time", fixed = TRUE)
 })
 
 check_index <- function(urls, dates = "") {

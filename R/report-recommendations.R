@@ -117,9 +117,9 @@ report_rec_lastmod_absent <- function(urls) {
   )
 }
 
-# A majority-stale `lastmod` corpus. Distinct from the PROTOCOL_LASTMOD_*
-# heuristics, which look for dishonest dates (all identical, or equal to
-# generation time); this looks at whether the dates are being MAINTAINED.
+# A majority-stale `lastmod` corpus. Distinct from
+# PROTOCOL_LASTMOD_ALL_IDENTICAL, which looks for dishonest dates; this looks at
+# whether the dates are being MAINTAINED.
 report_rec_lastmod_stale <- function(urls, now = Sys.time()) {
   dated <- urls$lastmod[!is.na(urls$lastmod)]
   if (length(dated) == 0L) {

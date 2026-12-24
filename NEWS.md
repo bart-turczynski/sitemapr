@@ -10,7 +10,10 @@ First development release: a deterministic toolkit for reading and validating XM
 * Reads, audits and validation now report lines with invalid UTF-8 in text sitemaps inside a `.tar.gz` archive (#55).
 * Validation and audits now report encoding problems in XML sitemaps and byte-order marks inside a `.tar.gz` archive (#56).
 * Sitemaps with a path over 100 characters in a GNU or PAX `.tar.gz` archive are now read (#57).
+* Sitemaps in GNU incremental `.tar.gz` archives no longer get a timestamp in front of their path (#59).
+* Sparse sitemaps (`tar --sparse`) inside a `.tar.gz` archive are now read, or reported when their map is invalid (#58).
 * Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
+* Sitemaps with many image, video, news or hreflang entries no longer take quadratic time to read (#61).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
 * Problem and finding messages now escape control characters in archive member names (#23).
 * A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
@@ -109,6 +112,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Reporting
 
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.
+* Validation and reports no longer list `PROTOCOL_LASTMOD_LOOKS_GENERATED`, a check that never ran (#71).
 * `report_sitemap()` now renders each finding's remediation hint, context, ruleset and provenance, with diagnostic provenance visually distinct (ADR-009).
 * A new **Checks** section lists each check as passed, reported an issue, or not exercised, counting a layer as run only on positive evidence.
 * A new **Recommendations** section flags absent or stale `lastmod`, ignored `priority` and `changefreq`, and documents nearing protocol size bounds.

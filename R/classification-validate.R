@@ -18,7 +18,7 @@
 # strict-severity adjustment, no dedup/sort. In particular
 # `ENCODING_BOM_DECLARATION_CONFLICT` is emitted at its non-strict `info`
 # severity with `is_strict_only = FALSE`; Layer F elevates it to `warning` in
-# strict mode (mirroring `PROTOCOL_LASTMOD_LOOKS_GENERATED`).
+# strict mode.
 #
 # The producers do not re-sniff or re-parse: they read a `source_meta` object
 # (see `source_meta()`) that the caller — Layer B classification today, Layer F
