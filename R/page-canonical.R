@@ -5,7 +5,7 @@
 # page_inspection_run() artifacts, but on the usable_body / partial outcomes the
 # transport producer leaves alone. It NEVER fetches, never modifies
 # page_fetch()/page_inspection_run()/the assembler. It reuses page-findings.R's
-# producer shape (page_findings/empty_page_findings), subject_ref anchor
+# producer shape (page_finding()/empty_findings()), subject_ref anchor
 # (page_url_subject_ref), and loc->artifact map (page_loc_artifact_map).
 #
 # Governing contracts (conform, do not restate):
@@ -235,17 +235,14 @@ page_canonical_context <- function(loc, targets, extract) {
 # page declares exactly one canonical target and its key equals the loc's.
 page_canonical_consistency_finding <- function(extract, loc, base) {
   if (identical(extract$status, "absent")) {
-    return(page_findings(
-      code = "PAGE_CANONICAL_MISSING",
-      severity = page_canonical_severity("PAGE_CANONICAL_MISSING"),
-      subject_ref = page_url_subject_ref(base, loc),
-      message = sprintf(
-        "Advertised page %s declares no rel=canonical.",
-        loc
-      ),
-      evidence = list(finding_evidence(excerpt = "no rel=canonical")),
-      context = list(page_canonical_context(loc, character(0), extract)),
-      is_strict_only = FALSE
+    return(page_finding(
+      "PAGE_CANONICAL_MISSING",
+      page_canonical_severity("PAGE_CANONICAL_MISSING"),
+      base,
+      loc,
+      sprintf("Advertised page %s declares no rel=canonical.", loc),
+      excerpt = "no rel=canonical",
+      context = page_canonical_context(loc, character(0), extract)
     ))
   }
   if (!identical(extract$status, "observed")) {
@@ -260,20 +257,18 @@ page_canonical_consistency_finding <- function(extract, loc, base) {
     return(NULL)
   }
   preferred <- targets[[which(target_keys != loc_key[[1L]])[[1L]]]]
-  page_findings(
-    code = "PAGE_CANONICAL_MISMATCH",
-    severity = page_canonical_severity("PAGE_CANONICAL_MISMATCH"),
-    subject_ref = page_url_subject_ref(base, loc),
-    message = sprintf(
+  page_finding(
+    "PAGE_CANONICAL_MISMATCH",
+    page_canonical_severity("PAGE_CANONICAL_MISMATCH"),
+    base,
+    loc,
+    sprintf(
       "Advertised page %s prefers a different canonical: %s.",
       loc,
       preferred
     ),
-    evidence = list(finding_evidence(
-      excerpt = sprintf("canonical -> %s", preferred)
-    )),
-    context = list(page_canonical_context(loc, targets, extract)),
-    is_strict_only = FALSE
+    excerpt = sprintf("canonical -> %s", preferred),
+    context = page_canonical_context(loc, targets, extract)
   )
 }
 
@@ -319,42 +314,35 @@ page_canonical_relative_finding <- function(extract, loc, base) {
     return(NULL)
   }
   raw <- extract$facts[[which(rel)[[1L]]]]$raw
-  page_findings(
-    code = "PAGE_CANONICAL_RELATIVE",
-    severity = page_canonical_severity("PAGE_CANONICAL_RELATIVE"),
-    subject_ref = page_url_subject_ref(base, loc),
-    message = sprintf(
+  page_finding(
+    "PAGE_CANONICAL_RELATIVE",
+    page_canonical_severity("PAGE_CANONICAL_RELATIVE"),
+    base,
+    loc,
+    sprintf(
       "Advertised page %s declares its canonical as a relative reference: %s.",
       loc,
       raw
     ),
-    evidence = list(finding_evidence(
-      excerpt = sprintf("canonical (relative) -> %s", raw)
-    )),
-    context = list(page_canonical_context(
+    excerpt = sprintf("canonical (relative) -> %s", raw),
+    context = page_canonical_context(
       loc,
       page_canonical_targets(extract),
       extract
-    )),
-    is_strict_only = FALSE
+    )
   )
 }
 
 # The canonical findings for a (artifact, advertised loc, base) tuple: at most
 # one consistency finding (MISSING / MISMATCH) plus an optional relative-form
-# diagnostic, so up to two rows. NULL when the page is consistent and declared
+# diagnostic, so up to two rows. None when the page is consistent and declared
 # nothing relative, or when the canonical is unobservable.
 page_canonical_one_finding <- function(art, loc, base) {
   extract <- page_canonical_extract(art)
-  rows <- list(
+  bind_findings(list(
     page_canonical_consistency_finding(extract, loc, base),
     page_canonical_relative_finding(extract, loc, base)
-  )
-  rows <- rows[!vapply(rows, is.null, logical(1))]
-  if (length(rows) == 0L) {
-    return(NULL)
-  }
-  do.call(rbind, rows)
+  ))
 }
 
 # Produce the page-layer canonical findings for a page_inspection_run. Mirrors
@@ -366,7 +354,7 @@ page_canonical_one_finding <- function(art, loc, base) {
 page_canonical_findings <- function(run, subjects = NULL) {
   artifacts <- run$artifacts
   if (length(artifacts) == 0L) {
-    return(empty_page_findings())
+    return(empty_findings())
   }
   if (is.null(subjects)) {
     subjects <- page_default_subjects(run)
@@ -379,14 +367,11 @@ page_canonical_findings <- function(run, subjects = NULL) {
     if (is.null(art)) {
       next
     }
-    finding <- page_canonical_one_finding(art, loc, subjects$base[[i]])
-    if (is.null(finding)) {
-      next
-    }
-    out[[length(out) + 1L]] <- finding
+    out[[length(out) + 1L]] <- page_canonical_one_finding(
+      art,
+      loc,
+      subjects$base[[i]]
+    )
   }
-  if (length(out) == 0L) {
-    return(empty_page_findings())
-  }
-  do.call(rbind, out)
+  bind_findings(out)
 }

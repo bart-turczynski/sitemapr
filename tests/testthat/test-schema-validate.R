@@ -163,7 +163,7 @@ test_that("many declared namespaces give the used ones, in order (#61)", {
 })
 
 test_that("a non-element libxml2 error maps to a document-scoped finding", {
-  out <- schema_invalid_row(
+  out <- schema_error_findings(
     "A structural failure that names no element",
     subject_ref = ref
   )
@@ -224,8 +224,8 @@ test_that("findings carry the contract columns and types, minus Layer F bits", {
   expect_true(all(out$severity %in% c("error", "fatal")))
 })
 
-test_that("empty_schema_findings has the full schema, zero rows", {
-  out <- empty_schema_findings()
+test_that("empty_findings has the full schema, zero rows", {
+  out <- empty_findings()
   expect_identical(nrow(out), 0L)
   expect_true(all(
     c(

@@ -216,29 +216,27 @@ page_hreflang_one_finding <- function(art, loc, base, alt) {
   if (length(sitemap_set) == 0L || setequal(page_set, sitemap_set)) {
     return(NULL)
   }
-  page_findings(
-    code = "PAGE_HREFLANG_MISMATCH",
-    severity = page_hreflang_severity("PAGE_HREFLANG_MISMATCH"),
-    subject_ref = page_url_subject_ref(base, loc),
-    message = sprintf(
+  page_finding(
+    "PAGE_HREFLANG_MISMATCH",
+    page_hreflang_severity("PAGE_HREFLANG_MISMATCH"),
+    base,
+    loc,
+    sprintf(
       "Advertised page %s declares hreflang alternates that differ %s",
       loc,
       "from the sitemap."
     ),
-    evidence = list(finding_evidence(
-      excerpt = sprintf(
-        "page %d vs sitemap %d hreflang alternates",
-        length(page_set),
-        length(sitemap_set)
-      )
-    )),
-    context = list(page_hreflang_context(
+    excerpt = sprintf(
+      "page %d vs sitemap %d hreflang alternates",
+      length(page_set),
+      length(sitemap_set)
+    ),
+    context = page_hreflang_context(
       loc,
       page_set,
       sitemap_set,
       extract$self_ref
-    )),
-    is_strict_only = FALSE
+    )
   )
 }
 
@@ -251,7 +249,7 @@ page_hreflang_one_finding <- function(art, loc, base, alt) {
 page_hreflang_findings <- function(run, subjects = NULL) {
   artifacts <- run$artifacts
   if (length(artifacts) == 0L) {
-    return(empty_page_findings())
+    return(empty_findings())
   }
   if (is.null(subjects)) {
     subjects <- page_default_subjects(run)
@@ -272,8 +270,5 @@ page_hreflang_findings <- function(run, subjects = NULL) {
     }
     out[[length(out) + 1L]] <- finding
   }
-  if (length(out) == 0L) {
-    return(empty_page_findings())
-  }
-  do.call(rbind, out)
+  bind_findings(out)
 }

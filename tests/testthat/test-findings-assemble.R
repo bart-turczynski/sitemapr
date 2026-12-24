@@ -25,7 +25,7 @@ test_that("empty input yields a zero-row 10-column contract tibble", {
 
 test_that("a list of only zero-row parts also yields the empty contract", {
   out <- assemble_findings(
-    list(empty_protocol_findings(), empty_schema_findings()),
+    list(empty_findings(), empty_findings()),
     "strict"
   )
   expect_identical(nrow(out), 0L)
@@ -34,13 +34,14 @@ test_that("a list of only zero-row parts also yields the empty contract", {
 
 test_that("column set and types match the contract exactly", {
   parts <- list(
-    schema_findings(
+    build_findings(
+      layer = "schema",
       code = "SCHEMA_INVALID",
       severity = "error",
       subject_type = "document",
       subject_ref = "https://e.com/s.xml",
       message = "bad",
-      evidence = list(finding_evidence(excerpt = "x")),
+      excerpt = "x",
       is_strict_only = FALSE
     )
   )
@@ -63,13 +64,14 @@ test_that("column set and types match the contract exactly", {
 
 test_that("non-strict drops is_strict_only rows; strict keeps them", {
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_LASTMOD_DATE_ONLY",
       severity = "info",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:1",
       message = "date-only",
-      evidence = list(finding_evidence(excerpt = "2024-01-01")),
+      excerpt = "2024-01-01",
       is_strict_only = TRUE
     )
   )
@@ -84,13 +86,13 @@ test_that("non-strict drops is_strict_only rows; strict keeps them", {
 
 test_that("non-strict downgrades schema error to warning; strict leaves it", {
   parts <- list(
-    schema_findings(
+    build_findings(
+      layer = "schema",
       code = "SCHEMA_INVALID",
       severity = "error",
       subject_type = "document",
       subject_ref = "https://e.com/s.xml",
       message = "bad",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -101,13 +103,13 @@ test_that("non-strict downgrades schema error to warning; strict leaves it", {
 
 test_that("strict elevates info->warning codes; non-strict keeps info", {
   parts <- list(
-    classification_findings(
+    build_findings(
+      layer = "classification",
       code = "ENCODING_BOM_DECLARATION_CONFLICT",
       severity = "info",
       subject_type = "source",
       subject_ref = "https://e.com/s.xml",
       message = "bom",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -124,40 +126,40 @@ test_that("mixed-layer, mixed-severity fixture sorts in exact contract order", {
   # (classification < schema < protocol), then severity descending, then
   # subject_ref, then code.
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_URL_FRAGMENT",
       severity = "info",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:9",
       message = "frag",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     ),
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_DUPLICATE_LOC",
       severity = "warning",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:2",
       message = "dup",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     ),
-    schema_findings(
+    build_findings(
+      layer = "schema",
       code = "SCHEMA_INVALID",
       severity = "error",
       subject_type = "document",
       subject_ref = "https://e.com/s.xml",
       message = "schema",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     ),
-    classification_findings(
+    build_findings(
+      layer = "classification",
       code = "UNSUPPORTED_ROOT",
       severity = "error",
       subject_type = "source",
       subject_ref = "https://e.com/s.xml",
       message = "root",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -185,22 +187,22 @@ test_that("mixed-layer, mixed-severity fixture sorts in exact contract order", {
 
 test_that("severity ties break by subject_ref then code", {
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_URL_NO_HOST",
       severity = "error",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:2",
       message = "b",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     ),
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_URL_NOT_ABSOLUTE",
       severity = "error",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:1",
       message = "a",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -212,13 +214,14 @@ test_that("severity ties break by subject_ref then code", {
 })
 
 test_that("exact-duplicate rows are de-duplicated, first kept", {
-  one <- protocol_findings(
+  one <- build_findings(
+    layer = "protocol",
     code = "PROTOCOL_URL_FRAGMENT",
     severity = "info",
     subject_type = "entry",
     subject_ref = "https://e.com/s.xml#entry:1",
     message = "frag",
-    evidence = list(finding_evidence(excerpt = "a")),
+    excerpt = "a",
     is_strict_only = FALSE
   )
   out <- assemble_findings(list(one, one), "strict")
@@ -227,22 +230,22 @@ test_that("exact-duplicate rows are de-duplicated, first kept", {
 
 test_that("assembling the same parts twice is row-for-row identical", {
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_DUPLICATE_LOC",
       severity = "warning",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:2",
       message = "dup",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     ),
-    schema_findings(
+    build_findings(
+      layer = "schema",
       code = "SCHEMA_INVALID",
       severity = "error",
       subject_type = "document",
       subject_ref = "https://e.com/s.xml",
       message = "schema",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -300,22 +303,22 @@ test_that("findings_provenance_for defaults unknown codes to inherited", {
 
 test_that("assemble_findings stamps per-code provenance under an engine", {
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_URL_OUT_OF_SCOPE",
       severity = "warning",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:1",
       message = "out of scope",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     ),
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_DUPLICATE_LOC",
       severity = "warning",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:2",
       message = "dup",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -429,13 +432,13 @@ test_that("§12.7 metadata severities stay error where no override applies", {
 
 test_that("NULL ruleset leaves the baseline path byte-identical", {
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_LASTMOD_INVALID",
       severity = "error",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:1",
       message = "bad lastmod",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -447,13 +450,13 @@ test_that("NULL ruleset leaves the baseline path byte-identical", {
 })
 
 test_that("findings_stamp_ruleset returns input unchanged for NULL", {
-  small <- protocol_findings(
+  small <- build_findings(
+    layer = "protocol",
     code = "PROTOCOL_LASTMOD_INVALID",
     severity = "error",
     subject_type = "entry",
     subject_ref = "https://e.com/s.xml#entry:1",
     message = "bad lastmod",
-    evidence = list(finding_evidence()),
     is_strict_only = FALSE
   )
   expect_identical(findings_stamp_ruleset(small, NULL), small)
@@ -466,13 +469,13 @@ test_that("the ruleset run stamp survives every re-impose (SITE-lbhbltzf)", {
   # `[` and new_tibble() drop attributes, so each assembly path has to carry the
   # stamp across by hand -- the trap `precap_totals` and `layers_run` both hit.
   spec <- findings_ruleset_spec("yandex", ruleset_context())
-  part <- protocol_findings(
+  part <- build_findings(
+    layer = "protocol",
     code = "PROTOCOL_LASTMOD_INVALID",
     severity = "error",
     subject_type = "entry",
     subject_ref = "https://e.com/s.xml#entry:1",
     message = "bad lastmod",
-    evidence = list(finding_evidence()),
     is_strict_only = FALSE
   )
 
@@ -505,13 +508,13 @@ test_that("the ruleset run stamp survives every re-impose (SITE-lbhbltzf)", {
 
 test_that("yandex overlay relabels metadata error to warning end-to-end", {
   parts <- list(
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_LASTMOD_INVALID",
       severity = "error",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:1",
       message = "bad lastmod",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -530,13 +533,13 @@ test_that("yandex overlay relabels metadata error to warning end-to-end", {
 # A single-row protocol part carrying an optional producer column, used to
 # exercise the per-finding merge / override / pass-through seams.
 page_part <- function(code = "PROTOCOL_URL_OUT_OF_SCOPE", ...) {
-  p <- protocol_findings(
+  p <- build_findings(
+    layer = "protocol",
     code = code,
     severity = "warning",
     subject_type = "entry",
     subject_ref = "https://e.com/s.xml#entry:1",
     message = "page finding",
-    evidence = list(finding_evidence()),
     is_strict_only = FALSE
   )
   extra <- list(...)
@@ -572,13 +575,13 @@ test_that("a finding with no context contribution keeps the uniform stamp", {
   # the plain finding must still carry the uniform ruleset context unchanged.
   parts <- list(
     page_part(context = list(list(status_code = 404L))),
-    protocol_findings(
+    build_findings(
+      layer = "protocol",
       code = "PROTOCOL_DUPLICATE_LOC",
       severity = "warning",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:2",
       message = "dup",
-      evidence = list(finding_evidence()),
       is_strict_only = FALSE
     )
   )
@@ -653,13 +656,13 @@ test_that("producer optional columns do not leak into the baseline schema", {
 test_that("defaults are byte-identical whether or not a producer opts in", {
   # the same logical part with vs. without the (empty) optional columns must
   # assemble to an identical tibble -- padding + merge collapse to the stamp.
-  base <- protocol_findings(
+  base <- build_findings(
+    layer = "protocol",
     code = "PROTOCOL_URL_OUT_OF_SCOPE",
     severity = "warning",
     subject_type = "entry",
     subject_ref = "https://e.com/s.xml#entry:1",
     message = "page finding",
-    evidence = list(finding_evidence()),
     is_strict_only = FALSE
   )
   spec <- findings_ruleset_spec("google", ruleset_context())
@@ -682,12 +685,14 @@ test_that("defaults are byte-identical whether or not a producer opts in", {
 # the shape a blanket `Disallow: /` produces over a large sitemap.
 cap_part <- function(n, code = "ROBOTS_DISALLOWED", severity = "warning") {
   loc <- sprintf("https://e.com/p/%04d", seq_len(n))
-  robots_findings(
+  build_findings(
+    layer = "robots",
+    subject_type = "page-url",
     code = rep(code, n),
     severity = rep(severity, n),
     subject_ref = paste0("https://e.com/s.xml#page-url:", loc),
     message = paste("disallowed:", loc),
-    evidence = lapply(loc, function(u) finding_evidence(excerpt = u)),
+    excerpt = loc,
     is_strict_only = rep(FALSE, n)
   )
 }

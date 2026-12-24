@@ -414,7 +414,9 @@ test_that("findings derived from facts equal the pre-refactor findings", {
   # keeping the pre-refactor form in the test is what proves the vectorized
   # build is byte-identical, row order and all, rather than merely equivalent.
   old_disallowed <- function(row) {
-    robots_findings(
+    build_findings(
+      layer = "robots",
+      subject_type = "page-url",
       code = "ROBOTS_DISALLOWED",
       severity = "warning",
       subject_ref = page_url_subject_ref(base, row$url),
@@ -424,19 +426,19 @@ test_that("findings derived from facts equal the pre-refactor findings", {
         row$matched_rule_type,
         row$matched_rule_value
       ),
-      evidence = list(finding_evidence(
-        excerpt = sprintf(
-          "%s: %s",
-          row$matched_rule_type,
-          row$matched_rule_value
-        ),
-        line = row$matched_line
-      )),
+      excerpt = sprintf(
+        "%s: %s",
+        row$matched_rule_type,
+        row$matched_rule_value
+      ),
+      line = row$matched_line,
       is_strict_only = FALSE
     )
   }
   old_indeterminate <- function(row) {
-    robots_findings(
+    build_findings(
+      layer = "robots",
+      subject_type = "page-url",
       code = "ROBOTS_INDETERMINATE",
       severity = "info",
       subject_ref = page_url_subject_ref(base, row$url),
@@ -448,7 +450,7 @@ test_that("findings derived from facts equal the pre-refactor findings", {
         row$url,
         row$fetch_outcome
       ),
-      evidence = list(finding_evidence(excerpt = row$fetch_outcome)),
+      excerpt = row$fetch_outcome,
       is_strict_only = FALSE
     )
   }

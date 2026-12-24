@@ -50,9 +50,9 @@ classify_lastmod <- function(raw) {
 # turns into rows.
 validate_url_count <- function(n, base, limit) {
   if (is.na(limit) || n <= limit) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
-  protocol_document_finding(
+  document_findings(
     "PROTOCOL_URL_COUNT_EXCEEDED",
     "error",
     base,
@@ -69,9 +69,9 @@ validate_url_count <- function(n, base, limit) {
 # protocol violation; the body is still read (sitemap-spec.md §2 Axis 1).
 validate_doc_size <- function(byte_size, base, limit) {
   if (is.na(byte_size) || is.na(limit) || byte_size <= limit) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
-  protocol_document_finding(
+  document_findings(
     "PROTOCOL_SIZE_EXCEEDED",
     "error",
     base,
@@ -83,16 +83,17 @@ validate_doc_size <- function(byte_size, base, limit) {
   )
 }
 
-# The message for one bad `<priority>`: a present value that will not parse as
+# The message for each bad `<priority>`: a present value that will not parse as
 # a number reads differently from one that parses but lands outside the range.
 priority_message <- function(shown, parsed) {
-  if (is.na(parsed)) {
-    return(sprintf(
+  ifelse(
+    is.na(parsed),
+    sprintf(
       "<priority> '%s' is not a number in the permitted range [0.0, 1.0].",
       shown
-    ))
-  }
-  sprintf("<priority> %s is outside the permitted range [0.0, 1.0].", shown)
+    ),
+    sprintf("<priority> %s is outside the permitted range [0.0, 1.0].", shown)
+  )
 }
 
 # A PRESENT `<priority>` that will not parse as a number is as much a value
@@ -110,81 +111,67 @@ priority_message <- function(shown, parsed) {
 # `lastmod` each produced one alongside the generic SCHEMA_INVALID
 # (SITE-prnqukft).
 validate_priority_values <- function(rows, base) {
-  out <- list()
   raw <- as.character(rows$priority)
   pri <- suppressWarnings(as.numeric(raw))
-  bad_pri <- which(!is.na(raw) & (is.na(pri) | pri < 0 | pri > 1))
-  for (j in bad_pri) {
-    shown <- trimws(raw[j])
-    out[[length(out) + 1L]] <- protocol_url_finding(
-      "PROTOCOL_PRIORITY_OUT_OF_RANGE",
-      "error",
-      "entry",
-      base,
-      j,
-      shown,
-      priority_message(shown, pri[j])
-    )
-  }
-  out
+  bad <- which(!is.na(raw) & (is.na(pri) | pri < 0 | pri > 1))
+  shown <- trimws(raw[bad])
+  entry_findings(
+    "PROTOCOL_PRIORITY_OUT_OF_RANGE",
+    "error",
+    base,
+    bad,
+    shown,
+    priority_message(shown, pri[bad])
+  )
 }
 
 validate_changefreq_values <- function(rows, base) {
-  out <- list()
   cf <- rows$changefreq
-  bad_cf <- which(!is.na(cf) & !(cf %in% protocol_changefreq_values))
-  for (j in bad_cf) {
-    out[[length(out) + 1L]] <- protocol_url_finding(
-      "PROTOCOL_CHANGEFREQ_INVALID",
-      "error",
-      "entry",
-      base,
-      j,
-      cf[j],
-      sprintf(
-        "<changefreq> '%s' is not one of: %s.",
-        cf[j],
-        toString(protocol_changefreq_values)
-      )
+  bad <- which(!is.na(cf) & !(cf %in% protocol_changefreq_values))
+  entry_findings(
+    "PROTOCOL_CHANGEFREQ_INVALID",
+    "error",
+    base,
+    bad,
+    cf[bad],
+    sprintf(
+      "<changefreq> '%s' is not one of: %s.",
+      cf[bad],
+      toString(protocol_changefreq_values)
     )
-  }
-  out
+  )
 }
 
 validate_lastmod_values <- function(rows, base) {
-  out <- list()
-  lm <- rows$lastmod
+  lm <- as.character(rows$lastmod)
   cls <- classify_lastmod(lm)
-  for (j in which(cls == "invalid")) {
-    out[[length(out) + 1L]] <- protocol_url_finding(
+  invalid <- which(cls == "invalid")
+  date_only <- which(cls == "date-only")
+  bind_findings(list(
+    entry_findings(
       "PROTOCOL_LASTMOD_INVALID",
       "error",
-      "entry",
       base,
-      j,
-      as.character(lm[j]),
+      invalid,
+      lm[invalid],
       sprintf(
         "<lastmod> '%s' is not a valid W3C Date-Time value.",
-        trimws(as.character(lm[j]))
+        trimws(lm[invalid])
       )
-    )
-  }
-  for (j in which(cls == "date-only")) {
-    out[[length(out) + 1L]] <- protocol_url_finding(
+    ),
+    entry_findings(
       "PROTOCOL_LASTMOD_DATE_ONLY",
       "info",
-      "entry",
       base,
-      j,
-      as.character(lm[j]),
+      date_only,
+      lm[date_only],
       sprintf(
         "<lastmod> '%s' is date-only; including a time is recommended.",
-        trimws(as.character(lm[j]))
+        trimws(lm[date_only])
       ),
       is_strict_only = TRUE
     )
-  }
-  out
+  ))
 }
 
 # Per-tag raw-byte ceilings for the Yandex data-limit guard (sitemap-spec
@@ -201,35 +188,27 @@ protocol_tag_byte_limits <- function() {
 # absent (NA) tags from being counted.
 validate_tag_data_limits <- function(rows, base, ruleset = NULL) {
   if (!identical(loc_scope_engine(ruleset), "yandex")) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
   limits <- protocol_tag_byte_limits()
-  out <- list()
-  for (tag in names(limits)) {
+  bind_findings(lapply(names(limits), function(tag) {
     vals <- as.character(rows[[tag]])
     bytes <- nchar(vals, type = "bytes")
     over <- which(!is.na(vals) & bytes >= limits[[tag]])
-    for (j in over) {
-      out[[length(out) + 1L]] <- protocol_url_finding(
-        "PROTOCOL_TAG_DATA_LIMIT_EXCEEDED",
-        "warning",
-        "entry",
-        base,
-        j,
-        vals[j],
-        sprintf(
-          "Data limit exceeded in tag <%s>: %d raw bytes (limit %d).",
-          tag,
-          bytes[j],
-          limits[[tag]]
-        )
+    entry_findings(
+      "PROTOCOL_TAG_DATA_LIMIT_EXCEEDED",
+      "warning",
+      base,
+      over,
+      vals[over],
+      sprintf(
+        "Data limit exceeded in tag <%s>: %d raw bytes (limit %d).",
+        tag,
+        bytes[over],
+        limits[[tag]]
       )
-    }
-  }
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+    )
+  }))
 }
 
 # Per-entry field-value rules: priority range, changefreq enum, and lastmod
@@ -237,16 +216,11 @@ validate_tag_data_limits <- function(rows, base, ruleset = NULL) {
 # the raw `<lastmod>`/`<priority>` strings. Returns a (possibly empty)
 # protocol-findings tibble.
 validate_field_values <- function(rows, base) {
-  out <- c(
+  bind_findings(list(
     validate_priority_values(rows, base),
     validate_changefreq_values(rows, base),
     validate_lastmod_values(rows, base)
-  )
-
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+  ))
 }
 
 # Corpus-level lastmod-honesty heuristic (sitemap-spec.md §4.1). It scans ALL
@@ -257,13 +231,13 @@ validate_lastmod_corpus <- function(rows, base, limits) {
   lastmod <- parse_lastmod(rows$lastmod)
   dated <- lastmod[!is.na(lastmod)]
   if (length(dated) < 2L) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
   counts <- table(as.numeric(dated))
   if (max(counts) / length(dated) < limits$lastmod_identical_ratio) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
-  protocol_document_finding(
+  document_findings(
     "PROTOCOL_LASTMOD_ALL_IDENTICAL",
     "warning",
     base,

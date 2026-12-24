@@ -31,35 +31,6 @@
 # feature wiring is deferred to Layer F (SITE-ymzvnlpr) per the slice
 # convention.
 
-# Construct the classification-layer findings tibble. Same column contract as
-# `protocol_findings()` / `schema_findings()`, but `layer = "classification"`.
-classification_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_type = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  is_strict_only = logical(0)
-) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("classification", n),
-    subject_type = as.character(subject_type),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    is_strict_only = as.logical(is_strict_only)
-  )
-}
-
-# A zero-row classification-findings tibble (no diagnostic).
-empty_classification_findings <- function() {
-  classification_findings()
-}
-
 #' Bundle a source's classification + encoding signals for Layer D diagnostics
 #'
 #' The structured input the D.6 classification producers read instead of
@@ -125,8 +96,8 @@ norm_encoding <- function(x) {
   gsub("[^a-z0-9]", "", ascii_lower(x))
 }
 
-# One source-level classification finding (`subject_type = "source"`, the
-# unfragmented sitemap-URL base).
+# Source-level classification findings, one per element of `base`
+# (`subject_type = "source"`, the unfragmented sitemap-URL base).
 classification_source_finding <- function(
   code,
   base,
@@ -135,18 +106,19 @@ classification_source_finding <- function(
   severity = "error",
   is_strict_only = FALSE
 ) {
-  classification_findings(
+  build_findings(
+    layer = "classification",
     code = code,
     severity = severity,
     subject_type = "source",
-    subject_ref = if (is.null(base)) NA_character_ else base,
+    subject_ref = base,
     message = message,
-    evidence = list(finding_evidence(excerpt = excerpt)),
+    excerpt = excerpt,
     is_strict_only = is_strict_only
   )
 }
 
-# One index-child classification finding, scoped to a child `<loc>` via the
+# Index-child classification findings, each scoped to a child `<loc>` via the
 # `#index-child:<n>:<url>` subject_ref fragment (findings-contract.md).
 #
 # `ordinal` is NA here by default and renders as `-`: these findings are derived
@@ -160,14 +132,14 @@ classification_child_finding <- function(
   message,
   ordinal = NA_integer_
 ) {
-  classification_findings(
+  build_findings(
+    layer = "classification",
     code = code,
     severity = "error",
     subject_type = "index-child",
     subject_ref = index_child_subject_ref(base, ordinal, child_url),
     message = message,
-    evidence = list(finding_evidence(excerpt = child_url)),
-    is_strict_only = FALSE
+    excerpt = child_url
   )
 }
 
@@ -177,7 +149,7 @@ classification_root_present <- function(root) {
 
 classification_html_finding <- function(meta, base) {
   if (!isTRUE(meta$html_masquerade)) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
   classification_source_finding(
     "UNSUPPORTED_HTML_MASQUERADE",
@@ -192,7 +164,7 @@ classification_html_finding <- function(meta, base) {
 classification_root_finding <- function(meta, base) {
   root <- meta$unsupported_root
   if (!classification_root_present(root)) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
   classification_source_finding(
     "UNSUPPORTED_ROOT",
@@ -208,7 +180,7 @@ classification_root_finding <- function(meta, base) {
 classification_format_finding <- function(meta, base) {
   detail <- meta$not_well_formed
   if (!classification_root_present(detail)) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
   classification_source_finding(
     "UNSUPPORTED_FORMAT",
@@ -257,31 +229,24 @@ xml_parse_detail <- function(cnd) {
   if (nzchar(msg)) msg else conditionMessage(cnd)
 }
 
-classification_feed_finding <- function(child, base) {
-  if (is.na(child) || !nzchar(child)) {
-    return(empty_classification_findings())
+classification_feed_findings <- function(meta, base) {
+  children <- meta$feed_children
+  children <- children[!is.na(children) & nzchar(children)]
+  if (length(children) == 0L) {
+    return(empty_findings())
   }
   classification_child_finding(
     "UNSUPPORTED_FEED",
     base,
-    child,
+    children,
     sprintf(
       paste0(
         "Sitemap-index child '%s' is an RSS/Atom feed; feeds are out of ",
         "scope for v1 and are not parsed."
       ),
-      child
+      children
     )
   )
-}
-
-classification_feed_findings <- function(meta, base) {
-  rows <- lapply(meta$feed_children, classification_feed_finding, base = base)
-  rows <- rows[vapply(rows, nrow, integer(1L)) > 0L]
-  if (length(rows) == 0L) {
-    return(empty_classification_findings())
-  }
-  do.call(rbind, rows)
 }
 
 # Whether the selected engine ruleset accepts a parsed feed dialect as a
@@ -328,7 +293,7 @@ engine_format_support <- function(variant, ruleset) {
 validate_engine_format <- function(variant, base, ruleset) {
   support <- engine_format_support(variant, ruleset)
   if (!identical(support, "unsupported")) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
   classification_source_finding(
     "ENGINE_UNSUPPORTED_SITEMAP_FORMAT",
@@ -352,20 +317,15 @@ validate_engine_format <- function(variant, base, ruleset) {
 # empty) classification-findings tibble.
 validate_classification <- function(meta, base) {
   if (is.null(meta)) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
 
-  out <- list(
+  bind_findings(list(
     classification_html_finding(meta, base),
     classification_root_finding(meta, base),
     classification_format_finding(meta, base),
     classification_feed_findings(meta, base)
-  )
-  out <- out[vapply(out, nrow, integer(1L)) > 0L]
-  if (length(out) == 0L) {
-    return(empty_classification_findings())
-  }
-  do.call(rbind, out)
+  ))
 }
 
 # Split a normalized encoding label into its family and its byte-order suffix.
@@ -502,7 +462,7 @@ encoding_conflict_message <- function(meta, resolution) {
 # (possibly empty) classification-findings tibble.
 validate_encoding <- function(meta, base) {
   if (is.null(meta)) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
   bom <- norm_encoding(meta$bom_encoding)
   decl <- norm_encoding(meta$declared_encoding)
@@ -552,10 +512,7 @@ validate_encoding <- function(meta, base) {
     )
   }
 
-  if (length(out) == 0L) {
-    return(empty_classification_findings())
-  }
-  do.call(rbind, out)
+  bind_findings(out)
 }
 
 # Render one encoding signal for a message: the value, or "absent" when missing.

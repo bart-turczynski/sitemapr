@@ -27,38 +27,6 @@
 # SCHEMA_INVALID finding (never the raw internal parser message). No Java, no
 # subprocess, no network: validation is pure libxml2 via xml2.
 
-# Construct the schema-layer findings tibble. The single source of truth for the
-# columns this producer emits (a contract-shaped subset; `mode` and
-# `remediation_hint` are added by Layer F). Each `evidence` entry is the named
-# list `list(excerpt, line, column)` from the findings contract.
-schema_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_type = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  is_strict_only = logical(0)
-) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("schema", n),
-    subject_type = as.character(subject_type),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    is_strict_only = as.logical(is_strict_only)
-  )
-}
-
-# A zero-row schema-findings tibble (a fully valid document, or a non-sitemap
-# root that is not Layer C's concern).
-empty_schema_findings <- function() {
-  schema_findings()
-}
-
 # Append a fragment to a subject_ref base, tolerating an absent base.
 schema_ref_fragment <- function(base, fragment) {
   if (is.na(base) || !nzchar(base)) {
@@ -112,67 +80,61 @@ schema_document_namespaces <- function(doc) {
 # Matches sitemap-validator's PROTO_UNSUPPORTED_NAMESPACE
 # (findings-contract.md).
 schema_unknown_ns_findings <- function(namespaces, subject_ref) {
-  rows <- lapply(namespaces, function(ns) {
-    schema_findings(
-      code = "SCHEMA_UNKNOWN_NAMESPACE",
-      severity = "warning",
-      subject_type = "document",
-      subject_ref = subject_ref,
-      message = sprintf(
-        paste0(
-          "Namespace '%s' is not recognized by the schema catalog; the ",
-          "document was not validated against it."
-        ),
-        ns
+  build_findings(
+    layer = "schema",
+    code = "SCHEMA_UNKNOWN_NAMESPACE",
+    severity = "warning",
+    subject_type = "document",
+    subject_ref = subject_ref,
+    message = sprintf(
+      paste0(
+        "Namespace '%s' is not recognized by the schema catalog; the ",
+        "document was not validated against it."
       ),
-      evidence = list(finding_evidence(excerpt = ns)),
-      is_strict_only = FALSE
-    )
-  })
-  do.call(rbind, rows)
+      namespaces
+    ),
+    excerpt = namespaces
+  )
 }
 
-# Map one libxml2 validation error string to a SCHEMA_INVALID finding, scoped to
-# the offending element and its namespace when the message names one (libxml2
+# Map libxml2 validation error strings to SCHEMA_INVALID findings, each scoped
+# to the offending element and its namespace when the message names one (libxml2
 # prefixes structural and datatype errors with `Element '{ns}local'`).
-schema_invalid_row <- function(err, subject_ref) {
-  match <- regmatches(
-    err,
-    regexec("^Element '\\{([^}]*)\\}([^']*)'", err)
-  )[[1]]
-
-  if (length(match) == 3L) {
-    el_ns <- match[[2L]]
-    el_local <- match[[3L]]
-    schema_findings(
-      code = "SCHEMA_INVALID",
-      severity = "error",
-      subject_type = "field",
-      subject_ref = schema_ref_fragment(
+schema_error_findings <- function(errors, subject_ref) {
+  pattern <- "^Element '\\{([^}]*)\\}([^']*)'"
+  match <- regmatches(errors, regexec(pattern, errors))
+  named <- lengths(match) == 3L
+  field <- function(i) {
+    vapply(match, function(m) if (length(m) == 3L) m[[i]] else "", "")
+  }
+  el_ns <- field(2L)
+  el_local <- field(3L)
+  namespaces <- unique(el_ns)
+  labels <- vapply(namespaces, schema_namespace_label, character(1L))
+  build_findings(
+    layer = "schema",
+    code = "SCHEMA_INVALID",
+    severity = "error",
+    subject_type = ifelse(named, "field", "document"),
+    subject_ref = ifelse(
+      named,
+      schema_ref_fragment(
         subject_ref,
         paste0("#field:", ref_encode_payload(el_local))
       ),
-      message = sprintf(
+      subject_ref
+    ),
+    message = ifelse(
+      named,
+      sprintf(
         "Element <%s> in the %s namespace scope failed XSD schema validation.",
         el_local,
-        schema_namespace_label(el_ns)
+        labels[match(el_ns, namespaces)]
       ),
-      evidence = list(
-        finding_evidence(excerpt = sprintf("{%s}%s", el_ns, el_local))
-      ),
-      is_strict_only = FALSE
-    )
-  } else {
-    schema_findings(
-      code = "SCHEMA_INVALID",
-      severity = "error",
-      subject_type = "document",
-      subject_ref = subject_ref,
-      message = "The document failed XSD schema validation.",
-      evidence = list(finding_evidence()),
-      is_strict_only = FALSE
-    )
-  }
+      "The document failed XSD schema validation."
+    ),
+    excerpt = ifelse(named, sprintf("{%s}%s", el_ns, el_local), NA_character_)
+  )
 }
 
 # Map a non-empty libxml2 error set to SCHEMA_INVALID findings. A tree that
@@ -182,7 +144,8 @@ schema_invalid_row <- function(err, subject_ref) {
 schema_invalid_findings <- function(errors, subject_ref) {
   errors <- errors[!is.na(errors) & nzchar(errors)]
   if (any(grepl("entity reference", errors, fixed = TRUE))) {
-    return(schema_findings(
+    return(build_findings(
+      layer = "schema",
       code = "SCHEMA_INVALID",
       severity = "error",
       subject_type = "document",
@@ -190,9 +153,7 @@ schema_invalid_findings <- function(errors, subject_ref) {
       message = paste0(
         "The document contains XML entity references, which are not expanded ",
         "for safety (XXE protection), so it cannot be schema-validated as-is."
-      ),
-      evidence = list(finding_evidence()),
-      is_strict_only = FALSE
+      )
     ))
   }
   if (length(errors) == 0L) {
@@ -200,8 +161,7 @@ schema_invalid_findings <- function(errors, subject_ref) {
     # failure is never silently dropped.
     errors <- ""
   }
-  rows <- lapply(errors, schema_invalid_row, subject_ref = subject_ref)
-  do.call(rbind, rows)
+  schema_error_findings(errors, subject_ref)
 }
 
 #' Validate a parsed sitemap document against its XSD profile
@@ -232,7 +192,7 @@ validate_schema <- function(
   if (is.na(root_kind)) {
     # An unsupported root is rejected by the parse layer as a classed condition;
     # it is not a schema finding.
-    return(empty_schema_findings())
+    return(empty_findings())
   }
 
   namespaces <- schema_document_namespaces(doc)
@@ -254,7 +214,7 @@ validate_schema <- function(
   schema <- xml2::read_xml(profile$schema_path)
   result <- xml2::xml_validate(doc, schema)
   if (isTRUE(as.logical(result))) {
-    return(empty_schema_findings())
+    return(empty_findings())
   }
 
   schema_invalid_findings(attr(result, "errors"), subject_ref)

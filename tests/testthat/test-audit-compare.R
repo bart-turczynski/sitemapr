@@ -18,7 +18,7 @@ make_finding <- function(code, subject_ref, severity = "warning") {
     subject_type = "url",
     subject_ref = subject_ref,
     message = "example finding",
-    evidence = list(finding_evidence(excerpt = "x")),
+    evidence = finding_evidence("x"),
     mode = "non-strict",
     is_strict_only = FALSE,
     remediation_hint = NA_character_

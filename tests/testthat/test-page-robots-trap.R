@@ -192,7 +192,7 @@ test_that("the decorator adds and removes no rows", {
 
 test_that("a zero-row noindex tibble passes through untouched", {
   skip_if_not_installed("robotstxtr")
-  empty <- empty_page_findings()
+  empty <- empty_findings()
   expect_identical(
     page_noindex_attach_trap(empty, prt_facts(), "google"),
     empty

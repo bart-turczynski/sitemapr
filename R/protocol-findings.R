@@ -1,34 +1,3 @@
-# Construct the protocol-layer findings tibble. The single source of truth for
-# the columns this producer emits (a contract-shaped subset; `mode` and
-# `remediation_hint` are added by Layer F). Each `evidence` entry is the named
-# list `list(excerpt, line, column)` from the findings contract.
-protocol_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_type = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  is_strict_only = logical(0)
-) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("protocol", n),
-    subject_type = as.character(subject_type),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    is_strict_only = as.logical(is_strict_only)
-  )
-}
-
-# A zero-row protocol-findings tibble (a fully conformant document).
-empty_protocol_findings <- function() {
-  protocol_findings()
-}
-
 # Append a fragment to a subject_ref base, tolerating an absent base.
 protocol_ref_fragment <- function(base, fragment) {
   if (is.null(base) || is.na(base) || !nzchar(base)) {
@@ -130,31 +99,35 @@ sitemap_subject_ref <- function(sitemap_url) {
   sitemap_url
 }
 
-# Build one URL-rule finding row for entry `i`.
-protocol_url_finding <- function(
+# Findings on sitemap entries `i` (positions in the document), each with its
+# own `excerpt` and `message`. No position, no findings.
+entry_findings <- function(
   code,
   severity,
-  subject_type,
   base,
   i,
-  loc,
+  excerpt,
   message,
   is_strict_only = FALSE
 ) {
-  protocol_findings(
+  if (length(i) == 0L) {
+    return(empty_findings())
+  }
+  build_findings(
+    layer = "protocol",
     code = code,
     severity = severity,
-    subject_type = subject_type,
+    subject_type = "entry",
     subject_ref = protocol_ref_fragment(base, paste0("#entry:", i)),
     message = message,
-    evidence = list(finding_evidence(excerpt = loc)),
+    excerpt = excerpt,
     is_strict_only = is_strict_only
   )
 }
 
-# One document-level finding row (`subject_type = "document"`, the unfragmented
-# unfragmented sitemap-URL base). Used by the count/size and lastmod rules.
-protocol_document_finding <- function(
+# Document-level findings (`subject_type = "document"`, the unfragmented
+# sitemap-URL base). Used by the count/size, lastmod and hreflang graph rules.
+document_findings <- function(
   code,
   severity,
   base,
@@ -162,13 +135,14 @@ protocol_document_finding <- function(
   excerpt = NA_character_,
   is_strict_only = FALSE
 ) {
-  protocol_findings(
+  build_findings(
+    layer = "protocol",
     code = code,
     severity = severity,
     subject_type = "document",
-    subject_ref = if (is.null(base)) NA_character_ else base,
+    subject_ref = base,
     message = message,
-    evidence = list(finding_evidence(excerpt = excerpt)),
+    excerpt = excerpt,
     is_strict_only = is_strict_only
   )
 }

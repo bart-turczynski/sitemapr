@@ -412,7 +412,7 @@ test_that("a run with no artifacts produces no hreflang findings", {
 
   out <- page_hreflang_findings(empty)
   expect_identical(nrow(out), 0L)
-  expect_identical(out, empty_page_findings())
+  expect_identical(out, empty_findings())
 })
 
 test_that("NULL subjects self-anchor each advertised loc", {

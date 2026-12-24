@@ -153,10 +153,10 @@ classify_hreflang_token <- function(raw) {
   "valid"
 }
 
-# One per-`<xhtml:link>` hreflang finding (`subject_type = "entry"`, ref
+# Hreflang findings on single links, one per element of `i` (ref
 # `…#entry:i:link:m`). `i` is the 1-based row/entry index, `m` the 1-based link
 # index within that entry.
-protocol_hreflang_finding <- function(
+hreflang_link_findings <- function(
   code,
   severity,
   base,
@@ -166,7 +166,11 @@ protocol_hreflang_finding <- function(
   message,
   is_strict_only = FALSE
 ) {
-  protocol_findings(
+  if (length(i) == 0L) {
+    return(empty_findings())
+  }
+  build_findings(
+    layer = "protocol",
     code = code,
     severity = severity,
     subject_type = "entry",
@@ -175,22 +179,8 @@ protocol_hreflang_finding <- function(
       sprintf("#entry:%d:link:%d", i, m)
     ),
     message = message,
-    evidence = list(finding_evidence(excerpt = excerpt)),
+    excerpt = excerpt,
     is_strict_only = is_strict_only
-  )
-}
-
-# One entry-level hreflang finding (ref `…#entry:i`), for set-level rules
-# such as the missing `x-default`.
-protocol_hreflang_set_finding <- function(code, severity, base, i, message) {
-  protocol_findings(
-    code = code,
-    severity = severity,
-    subject_type = "entry",
-    subject_ref = protocol_ref_fragment(base, sprintf("#entry:%d", i)),
-    message = message,
-    evidence = list(finding_evidence()),
-    is_strict_only = FALSE
   )
 }
 
@@ -200,26 +190,174 @@ protocol_hreflang_set_finding <- function(code, severity, base, i, message) {
 # valid, engine-honored tag — a deviation from the RECOMMENDED canonical form,
 # not a conformance problem. Aligns with sitemap-validator (SITE reconcile #3).
 hreflang_token_severity <- function(code) {
-  if (identical(code, "HREFLANG_NONSTANDARD_CASE")) "info" else "error"
+  ifelse(code == "HREFLANG_NONSTANDARD_CASE", "info", "error")
 }
 
-# Build the LINK_ATTR_INVALID message from the specific attribute problems.
-hreflang_attr_message <- function(rel, hreflang_missing, href_missing) {
-  reasons <- character(0)
-  if (is.null(rel)) {
-    reasons <- c(reasons, "rel is absent")
-  } else if (!identical(as.character(rel), "alternate")) {
-    reasons <- c(reasons, sprintf("rel='%s' is not 'alternate'", rel))
-  }
-  if (hreflang_missing) {
-    reasons <- c(reasons, "hreflang is absent")
-  }
-  if (href_missing) {
-    reasons <- c(reasons, "href is absent or empty")
-  }
-  sprintf(
-    "<xhtml:link> has invalid required attributes: %s.",
-    paste(reasons, collapse = "; ")
+# The required-attribute check: `rel="alternate"`, a present `hreflang`, and a
+# non-empty `href`. The message names each attribute problem of its link.
+hreflang_attr_findings <- function(links, base) {
+  rel_absent <- is.na(links$rel)
+  rel_wrong <- !rel_absent & links$rel != "alternate"
+  no_hreflang <- is.na(links$hreflang)
+  no_href <- !hreflang_has_href(links$href)
+  k <- which(rel_absent | rel_wrong | no_hreflang | no_href)
+  reasons <- paste0(
+    ifelse(rel_absent[k], "; rel is absent", ""),
+    ifelse(
+      rel_wrong[k],
+      sprintf("; rel='%s' is not 'alternate'", links$rel[k]),
+      ""
+    ),
+    ifelse(no_hreflang[k], "; hreflang is absent", ""),
+    ifelse(no_href[k], "; href is absent or empty", "")
+  )
+  findings_at(
+    k,
+    hreflang_link_findings(
+      "HREFLANG_LINK_ATTR_INVALID",
+      "error",
+      base,
+      links$entry[k],
+      links$link[k],
+      links$hreflang[k],
+      sprintf(
+        "<xhtml:link> has invalid required attributes: %s.",
+        substring(reasons, 3L)
+      )
+    )
+  )
+}
+
+hreflang_has_href <- function(href) {
+  !is.na(href) & nzchar(trimws(href))
+}
+
+# The relative-href check.
+hreflang_href_findings <- function(links, base) {
+  k <- which(hreflang_has_href(links$href))
+  k <- k[loc_absoluteness(links$href[k]) == "relative"]
+  findings_at(
+    k,
+    hreflang_link_findings(
+      "HREFLANG_HREF_RELATIVE",
+      "warning",
+      base,
+      links$entry[k],
+      links$link[k],
+      links$href[k],
+      sprintf(
+        "hreflang href '%s' is relative; an absolute URL is required.",
+        links$href[k]
+      ),
+      is_strict_only = TRUE
+    )
+  )
+}
+
+# Classify the links' `hreflang` values, each distinct value once: a sitemap
+# repeats a few tokens on every entry. Per link: the classifier `code` (NA
+# without the attribute), whether the value is `x-default`-like, and `norm`,
+# the token that duplicate detection compares. `norm` is NA for an `x-default`
+# and for a blank token, which HREFLANG_FORMAT_INVALID already reports.
+hreflang_classify_tokens <- function(raw) {
+  tokens <- unique(raw[!is.na(raw)])
+  code <- vapply(tokens, classify_hreflang_token, character(1L))
+  at <- match(raw, tokens)
+  norm <- ascii_lower(trimws(tokens))
+  is_xdefault <- gsub("_", "-", norm, fixed = TRUE) == "x-default"
+  norm[is_xdefault | !nzchar(norm)] <- NA_character_
+  list(
+    code = unname(code)[at],
+    norm = norm[at],
+    is_xdefault = !is.na(at) & is_xdefault[at]
+  )
+}
+
+hreflang_token_findings <- function(links, tokens, base) {
+  k <- which(!tokens$code %in% c(NA, "valid", "valid-xdefault"))
+  code <- tokens$code[k]
+  findings_at(
+    k,
+    hreflang_link_findings(
+      code,
+      hreflang_token_severity(code),
+      base,
+      links$entry[k],
+      links$link[k],
+      links$hreflang[k],
+      hreflang_token_message(code, links$hreflang[k])
+    )
+  )
+}
+
+# Duplicate non-`x-default` tokens within one `<url>`: each repeat past the
+# first occurrence is flagged against its own link, naming the first.
+hreflang_duplicate_findings <- function(links, tokens, base) {
+  key <- hreflang_entry_token(links$entry, tokens$norm)
+  first <- first_occurrence(key, eligible = TRUE)
+  k <- which(first < seq_along(key))
+  findings_at(
+    links$entry[k],
+    hreflang_link_findings(
+      "HREFLANG_DUPLICATE",
+      "warning",
+      base,
+      links$entry[k],
+      links$link[k],
+      tokens$norm[k],
+      sprintf(
+        "hreflang '%s' duplicates link %d in this <url>.",
+        tokens$norm[k],
+        links$link[first[k]]
+      )
+    )
+  )
+}
+
+# A number per distinct pair of entry and token, NA for no token.
+hreflang_entry_token <- function(entry, token) {
+  known <- unique(token)
+  entry * (length(known) + 1) + match(token, known, incomparables = NA)
+}
+
+# More than one clean `x-default` in one `<url>` is a duplicate (malformed ones
+# are already reported as XDEFAULT_INVALID by the per-token classifier).
+hreflang_xdefault_dup_findings <- function(links, tokens, base) {
+  clean <- which(tokens$code == "valid-xdefault")
+  k <- clean[duplicated(links$entry[clean])]
+  findings_at(
+    links$entry[k],
+    hreflang_link_findings(
+      "HREFLANG_XDEFAULT_INVALID",
+      "error",
+      base,
+      links$entry[k],
+      links$link[k],
+      "x-default",
+      "x-default appears more than once in this <url>; only one is permitted."
+    )
+  )
+}
+
+# `x-default` is recommended whenever any alternate is annotated; "absent" means
+# no `x-default`-like value at all (a malformed attempt is reported, not treated
+# as missing). An entry-level finding (ref `…#entry:i`).
+hreflang_no_xdefault_findings <- function(links, tokens, base) {
+  annotated <- unique(links$entry[!is.na(links$hreflang)])
+  i <- setdiff(annotated, links$entry[tokens$is_xdefault])
+  findings_at(
+    i,
+    entry_findings(
+      "HREFLANG_XDEFAULT_MISSING",
+      "info",
+      base,
+      i,
+      NA_character_,
+      paste0(
+        "No x-default hreflang annotation; one is recommended when ",
+        "alternate-language links are present."
+      )
+    )
   )
 }
 
@@ -229,245 +367,45 @@ hreflang_attr_message <- function(rel, hreflang_missing, href_missing) {
 # href) and per-`<url>` set checks (duplicate token, duplicate / missing
 # `x-default`) are emitted as protocol findings. Returns a (possibly empty)
 # protocol-findings tibble.
-# Classify one link's `hreflang` value: its normalized token (`NA` when the
-# value is an `x-default`), the two `x-default` flags, and any per-token finding
-# (`NULL` when the token is clean). Pure; the caller folds the result into its
-# per-`<url>` state.
-hreflang_token_outcome <- function(hl, base, i, m) {
-  raw <- as.character(hl)
-  code <- classify_hreflang_token(raw)
-  is_xd <- identical(
-    ascii_lower(gsub("_", "-", trimws(raw), fixed = TRUE)),
-    "x-default"
-  )
-  finding <- NULL
-  if (!code %in% c("valid", "valid-xdefault")) {
-    finding <- protocol_hreflang_finding(
-      code,
-      hreflang_token_severity(code),
-      base,
-      i,
-      m,
-      raw,
-      hreflang_token_message(code, raw)
-    )
-  }
-  # A blank/whitespace-only token normalizes to "" and is already reported as
-  # HREFLANG_FORMAT_INVALID above; exclude it from duplicate detection.
-  token_norm <- ascii_lower(trimws(raw))
-  list(
-    norm = if (is_xd || !nzchar(token_norm)) NA_character_ else token_norm,
-    is_xdefault = is_xd,
-    xdefault_clean = is_xd && identical(code, "valid-xdefault"),
-    finding = finding
-  )
-}
-
-# The required-attribute check for one `<xhtml:link>`: `rel="alternate"`, a
-# present `hreflang`, and a non-empty `href`. Returns a 0-/1-element list.
-hreflang_attr_finding <- function(rel, hl, hf, base, i, m) {
-  hreflang_missing <- is.null(hl)
-  href_missing <- is.null(hf) || !nzchar(trimws(as.character(hf)))
-  rel_bad <- is.null(rel) || !identical(as.character(rel), "alternate")
-  if (!(rel_bad || hreflang_missing || href_missing)) {
-    return(list())
-  }
-  list(protocol_hreflang_finding(
-    "HREFLANG_LINK_ATTR_INVALID",
-    "error",
-    base,
-    i,
-    m,
-    if (hreflang_missing) NA_character_ else as.character(hl),
-    hreflang_attr_message(rel, hreflang_missing, href_missing)
-  ))
-}
-
-# The relative-href check for one `<xhtml:link>`. Returns a 0-/1-element list.
-hreflang_href_finding <- function(hf, base, i, m) {
-  href_missing <- is.null(hf) || !nzchar(trimws(as.character(hf)))
-  if (href_missing || loc_absoluteness(as.character(hf)) != "relative") {
-    return(list())
-  }
-  list(protocol_hreflang_finding(
-    "HREFLANG_HREF_RELATIVE",
-    "warning",
-    base,
-    i,
-    m,
-    as.character(hf),
-    sprintf(
-      "hreflang href '%s' is relative; an absolute URL is required.",
-      hf
-    ),
-    is_strict_only = TRUE
-  ))
-}
-
-# Per-`<xhtml:link>` checks for one `<url>`'s alternates (attributes, token
-# format/separator/case, relative href). Returns the per-link findings plus the
-# set-level state the caller's set checks consume.
-hreflang_link_findings <- function(alts, base, i) {
-  nlink <- length(alts)
-  token_norm <- rep(NA_character_, nlink)
-  is_xdefault <- rep(FALSE, nlink)
-  xdefault_clean <- rep(FALSE, nlink)
-  any_hreflang <- FALSE
-  out <- list()
-
-  for (m in seq_len(nlink)) {
-    a <- hreflang_link_attrs(alts[[m]])
-    out <- c(out, hreflang_attr_finding(a$rel, a$hreflang, a$href, base, i, m))
-
-    if (!is.null(a$hreflang)) {
-      any_hreflang <- TRUE
-      o <- hreflang_token_outcome(a$hreflang, base, i, m)
-      token_norm[m] <- o$norm
-      is_xdefault[m] <- o$is_xdefault
-      xdefault_clean[m] <- o$xdefault_clean
-      if (!is.null(o$finding)) {
-        out[[length(out) + 1L]] <- o$finding
-      }
-    }
-
-    out <- c(out, hreflang_href_finding(a$href, base, i, m))
-  }
-
-  list(
-    findings = out,
-    token_norm = token_norm,
-    is_xdefault = is_xdefault,
-    xdefault_clean = xdefault_clean,
-    any_hreflang = any_hreflang
-  )
-}
-
-# Duplicate non-`x-default` tokens within one `<url>`: each repeat past the
-# first occurrence is flagged against its own link, naming the first.
-hreflang_dup_token_findings <- function(token_norm, base, i) {
-  out <- list()
-  # Even an invalid token can repeat and exceed R's 10,000-byte name limit.
-  first <- first_occurrence(token_norm, eligible = TRUE)
-  for (m in which(first < seq_along(token_norm))) {
-    key <- token_norm[m]
-    out[[length(out) + 1L]] <- protocol_hreflang_finding(
-      "HREFLANG_DUPLICATE",
-      "warning",
-      base,
-      i,
-      m,
-      key,
-      sprintf(
-        "hreflang '%s' duplicates link %d in this <url>.",
-        key,
-        first[m]
-      )
-    )
-  }
-  out
-}
-
-# More than one clean `x-default` in one `<url>` is a duplicate (malformed ones
-# are already reported as XDEFAULT_INVALID by the per-token classifier).
-hreflang_xdefault_dup_findings <- function(xdefault_clean, base, i) {
-  out <- list()
-  for (m in which(xdefault_clean)[-1]) {
-    out[[length(out) + 1L]] <- protocol_hreflang_finding(
-      "HREFLANG_XDEFAULT_INVALID",
-      "error",
-      base,
-      i,
-      m,
-      "x-default",
-      "x-default appears more than once in this <url>; only one is permitted."
-    )
-  }
-  out
-}
-
-# `x-default` is recommended whenever any alternate is annotated; "absent" means
-# no `x-default`-like value at all (a malformed attempt is reported, not treated
-# as missing).
-hreflang_no_xdefault_findings <- function(
-  any_hreflang,
-  is_xdefault,
-  base,
-  i
-) {
-  if (!(any_hreflang && !any(is_xdefault))) {
-    return(list())
-  }
-  list(protocol_hreflang_set_finding(
-    "HREFLANG_XDEFAULT_MISSING",
-    "info",
-    base,
-    i,
-    paste0(
-      "No x-default hreflang annotation; one is recommended when ",
-      "alternate-language links are present."
-    )
-  ))
-}
-
 validate_hreflang <- function(rows, base) {
-  alternates <- rows$alternates
-  out <- list()
-
-  for (i in seq_len(nrow(rows))) {
-    alts <- alternates[[i]]
-    if (is.null(alts) || length(alts) == 0L) {
-      next
-    }
-
-    links <- hreflang_link_findings(alts, base, i)
-    out <- c(
-      out,
-      links$findings,
-      hreflang_dup_token_findings(links$token_norm, base, i),
-      hreflang_xdefault_dup_findings(links$xdefault_clean, base, i),
-      hreflang_no_xdefault_findings(
-        links$any_hreflang,
-        links$is_xdefault,
-        base,
-        i
-      )
-    )
+  links <- hreflang_link_table(rows$alternates)
+  if (length(links$entry) == 0L) {
+    return(empty_findings())
   }
-
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+  tokens <- hreflang_classify_tokens(links$hreflang)
+  per_link <- list(
+    hreflang_attr_findings(links, base),
+    hreflang_token_findings(links, tokens, base),
+    hreflang_href_findings(links, base)
+  )
+  at <- sort(unlist(lapply(per_link, `[[`, "at")))
+  bind_findings_at(list(
+    findings_at(links$entry[at], bind_findings_at(per_link)),
+    hreflang_duplicate_findings(links, tokens, base),
+    hreflang_xdefault_dup_findings(links, tokens, base),
+    hreflang_no_xdefault_findings(links, tokens, base)
+  ))
 }
 
-# The human-readable message for one per-token classifier code.
+# The human-readable message for each per-token classifier code.
 hreflang_token_message <- function(code, raw) {
-  switch(
-    code,
-    HREFLANG_FORMAT_INVALID = sprintf(
-      paste0(
-        "hreflang '%s' is not an accepted language token (lang, lang-REGION, ",
-        "lang-Script, lang-Script-REGION, or x-default)."
-      ),
-      raw
+  template <- c(
+    HREFLANG_FORMAT_INVALID = paste0(
+      "hreflang '%s' is not an accepted language token (lang, lang-REGION, ",
+      "lang-Script, lang-Script-REGION, or x-default)."
     ),
-    HREFLANG_SEPARATOR_INVALID = sprintf(
-      paste0(
-        "hreflang '%s' has an invalid separator or structure; subtags must be ",
-        "hyphen-separated (e.g. en-US, not en_US)."
-      ),
-      raw
+    HREFLANG_SEPARATOR_INVALID = paste0(
+      "hreflang '%s' has an invalid separator or structure; subtags must be ",
+      "hyphen-separated (e.g. en-US, not en_US)."
     ),
-    HREFLANG_NONSTANDARD_CASE = sprintf(
-      paste0(
-        "hreflang '%s' deviates from the conventional casing (lang lowercase, ",
-        "Script Title-case, REGION UPPERCASE)."
-      ),
-      raw
+    HREFLANG_NONSTANDARD_CASE = paste0(
+      "hreflang '%s' deviates from the conventional casing (lang lowercase, ",
+      "Script Title-case, REGION UPPERCASE)."
     ),
-    HREFLANG_XDEFAULT_INVALID = sprintf(
-      "hreflang '%s' is a malformed x-default; it must be exactly 'x-default'.",
-      raw
+    HREFLANG_XDEFAULT_INVALID = paste0(
+      "hreflang '%s' is a malformed x-default; it must be exactly ",
+      "'x-default'."
     )
   )
+  sprintf(template[code], raw)
 }

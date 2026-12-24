@@ -53,7 +53,7 @@ hreflang_missing_self_findings <- function(graph, base) {
   missing <- sort(setdiff(sources, self))
   lapply(missing, function(key) {
     raw <- hreflang_node_raw(graph$nodes, key)
-    protocol_document_finding(
+    document_findings(
       "HREFLANG_MISSING_SELF_REFERENCE",
       "warning",
       base,
@@ -100,7 +100,7 @@ hreflang_reciprocity_findings <- function(graph, base) {
     }
     a <- hreflang_node_raw(nodes, pairs$s[r])
     b <- hreflang_node_raw(nodes, pairs$t[r])
-    out[[length(out) + 1L]] <- protocol_document_finding(
+    out[[length(out) + 1L]] <- document_findings(
       "HREFLANG_NON_RECIPROCAL",
       "warning",
       base,
@@ -124,7 +124,7 @@ hreflang_reciprocity_findings <- function(graph, base) {
 hreflang_inconsistent_finding <- function(graph, base, key, tokens) {
   raw <- hreflang_node_raw(graph$nodes, key)
   labeled <- paste0("'", sort(unique(tokens)), "'", collapse = ", ")
-  protocol_document_finding(
+  document_findings(
     "HREFLANG_INCONSISTENT_LANGUAGE",
     "warning",
     base,
@@ -182,15 +182,12 @@ hreflang_inconsistent_findings <- function(graph, base) {
 validate_hreflang_graph <- function(rows, base = NA_character_) {
   graph <- build_hreflang_graph(rows)
   if (nrow(graph$edges) == 0L) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
   out <- c(
     hreflang_missing_self_findings(graph, base),
     hreflang_reciprocity_findings(graph, base),
     hreflang_inconsistent_findings(graph, base)
   )
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+  bind_findings(out)
 }

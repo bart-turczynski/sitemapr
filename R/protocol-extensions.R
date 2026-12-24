@@ -53,18 +53,14 @@ ext_child_attr <- function(el, name, attrname) {
   attr(el[[idx[1]]], attrname, exact = TRUE)
 }
 
-# One extension field/count finding scoped to a member of an entry (ref
+# Findings on members of entries, one per element of `i` (ref
 # `…#entry:i:kind:m`, e.g. `…#entry:3:video:1`).
-protocol_ext_finding <- function(
-  code,
-  base,
-  i,
-  kind,
-  m,
-  message,
-  excerpt = NA_character_
-) {
-  protocol_findings(
+extension_member_findings <- function(code, base, i, kind, m, message) {
+  if (length(i) == 0L) {
+    return(empty_findings())
+  }
+  build_findings(
+    layer = "protocol",
     code = code,
     severity = "error",
     subject_type = "entry",
@@ -72,9 +68,7 @@ protocol_ext_finding <- function(
       base,
       sprintf("#entry:%d:%s:%d", i, kind, m)
     ),
-    message = message,
-    evidence = list(finding_evidence(excerpt = excerpt)),
-    is_strict_only = FALSE
+    message = message
   )
 }
 
@@ -249,85 +243,68 @@ validate_video_element <- function(v, max_tags) {
   )
 }
 
-# Extension field/count rules over the `images`/`video`/`news` list-columns.
-# Per-`<url>` image count and per-video/per-news value rules are entry-scoped;
-# the news count is per-FILE and document-scoped. Returns a (possibly empty)
-# protocol-findings tibble.
-# Per-`<url>` image-count cap. Returns a 0-/1-element list.
-extension_image_findings <- function(imgs, base, i, limits) {
-  if (is.null(imgs) || length(imgs) <= limits$max_images_per_url) {
-    return(list())
-  }
-  list(protocol_url_finding(
+# The entries `i`, each over the per-`<url>` image-count cap.
+extension_image_findings <- function(images, base, i, limits) {
+  entry_findings(
     "PROTOCOL_IMAGE_COUNT_EXCEEDED",
     "error",
-    "entry",
     base,
     i,
     NA_character_,
     sprintf(
       "<url> has %d <image:image> entries; the limit is %d per URL.",
-      length(imgs),
+      lengths(images[i]),
       limits$max_images_per_url
     )
-  ))
+  )
 }
 
-# Per-video field findings for one `<url>` (NULL `vids` -> no findings).
-extension_video_findings <- function(vids, base, i, limits) {
-  out <- list()
-  for (m in seq_along(vids)) {
-    for (msg in validate_video_element(vids[[m]], limits$max_video_tags)) {
-      out[[length(out) + 1L]] <- protocol_ext_finding(
-        "PROTOCOL_VIDEO_FIELD_INVALID",
-        base,
-        i,
-        "video",
-        m,
-        msg
-      )
-    }
-  }
-  out
+# One finding per message `check` returns for a member of the entries' `kind`
+# lists. `at` is the entry of each finding, for `bind_findings_at()`.
+extension_field_findings <- function(members, code, base, kind, check) {
+  sizes <- lengths(members)
+  msgs <- lapply(do.call(c, unname(as.list(members[sizes > 0L]))), check)
+  hits <- lengths(msgs)
+  at <- rep(rep(seq_along(sizes), sizes), hits)
+  m <- rep(sequence(sizes), hits)
+  findings_at(
+    at,
+    extension_member_findings(code, base, at, kind, m, unlist(msgs))
+  )
 }
 
-# Per-news field findings for one `<url>` (NULL `nws` -> no findings).
-extension_news_findings <- function(nws, base, i) {
-  out <- list()
-  for (m in seq_along(nws)) {
-    for (msg in validate_news_element(nws[[m]])) {
-      out[[length(out) + 1L]] <- protocol_ext_finding(
-        "PROTOCOL_NEWS_FIELD_INVALID",
-        base,
-        i,
-        "news",
-        m,
-        msg
-      )
-    }
-  }
-  out
-}
-
+# Extension field/count rules over the `images`/`video`/`news` list-columns.
+# Per-`<url>` image count and per-video/per-news value rules are entry-scoped;
+# the news count is per-FILE and document-scoped. Returns a (possibly empty)
+# protocol-findings tibble.
 validate_extensions <- function(rows, base, limits) {
-  images <- rows$images
-  video <- rows$video
-  news <- rows$news
-  out <- list()
-  total_news <- 0L
-
-  for (i in seq_len(nrow(rows))) {
-    total_news <- total_news + length(news[[i]])
-    out <- c(
-      out,
-      extension_image_findings(images[[i]], base, i, limits),
-      extension_video_findings(video[[i]], base, i, limits),
-      extension_news_findings(news[[i]], base, i)
-    )
+  crowded <- which(lengths(rows$images) > limits$max_images_per_url)
+  video <- extension_field_findings(
+    rows$video,
+    "PROTOCOL_VIDEO_FIELD_INVALID",
+    base,
+    "video",
+    function(v) validate_video_element(v, limits$max_video_tags)
+  )
+  news <- extension_field_findings(
+    rows$news,
+    "PROTOCOL_NEWS_FIELD_INVALID",
+    base,
+    "news",
+    validate_news_element
+  )
+  images <- findings_at(
+    crowded,
+    extension_image_findings(rows$images, base, crowded, limits)
+  )
+  entries <- bind_findings_at(list(images, video, news))
+  total_news <- sum(lengths(rows$news))
+  if (total_news <= limits$max_news_per_file) {
+    return(entries)
   }
-
-  if (total_news > limits$max_news_per_file) {
-    out[[length(out) + 1L]] <- protocol_document_finding(
+  bind_findings(list(
+    entries,
+    document_findings(
       "PROTOCOL_NEWS_COUNT_EXCEEDED",
       "error",
       base,
@@ -337,10 +314,5 @@ validate_extensions <- function(rows, base, limits) {
         limits$max_news_per_file
       )
     )
-  }
-
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+  ))
 }

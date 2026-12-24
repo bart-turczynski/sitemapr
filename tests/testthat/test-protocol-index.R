@@ -68,7 +68,7 @@ test_that("absent and valid index-entry lastmods produce nothing", {
     base
   )
   expect_identical(nrow(out), 0L)
-  expect_named(out, names(empty_protocol_findings()))
+  expect_named(out, names(empty_findings()))
 })
 
 test_that("an index with no children produces nothing", {
@@ -156,7 +156,7 @@ test_that("a clean index child produces nothing", {
     base
   )
   expect_identical(nrow(out), 0L)
-  expect_named(out, names(empty_protocol_findings()))
+  expect_named(out, names(empty_findings()))
 })
 
 test_that("an index with no children produces no <loc> findings", {
@@ -181,7 +181,7 @@ test_that("index-child <loc> scope is never judged on the page-scope axis", {
 })
 
 test_that("index-child refs are remapped by position, not by parsing", {
-  # index_child_refs() rebuilds the mapping the same way protocol_url_finding()
+  # index_child_refs() rebuilds the mapping the same way entry_findings()
   # composes a ref, so the two cannot drift. A ref with no matching child
   # position yields NA rather than a silently wrong child.
   locs <- c("https://example.com/a.xml", "https://example.com/b.xml")

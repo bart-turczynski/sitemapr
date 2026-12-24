@@ -35,37 +35,6 @@
 # install command, never as a findings row (the findings table describes the
 # sitemap, not the user's setup).
 
-# Construct the robots-layer findings tibble (the contract-shaped 8-column
-# subset every producer emits, with `layer = "robots"`). The single place the
-# robots producer's column shape is defined.
-robots_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  is_strict_only = logical(0),
-  subject_type = "page-url"
-) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("robots", n),
-    subject_type = rep(subject_type, n),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    is_strict_only = as.logical(is_strict_only)
-  )
-}
-
-# A zero-row robots-findings tibble (every advertised URL is allowed, or there
-# is nothing testable to check).
-empty_robots_findings <- function() {
-  robots_findings()
-}
-
 # Is `robotstxtr` installed? Wrapped in a named function so tests can stub the
 # optional-dependency guard without touching the real package state.
 robotstxtr_available <- function() {
@@ -273,22 +242,20 @@ robots_view_required <- function() {
 # signal — the listed-URL check already reports the same unfetchable robots.txt
 # whenever the sitemap advertises anything on that origin.
 
-# The source-scoped subject_ref for a document-level robots finding: the
-# sitemap's own document base, with no fragment (findings-contract.md "Subject
-# ref format" — a `source` subject is the document itself).
-robots_sitemap_subject_ref <- function(base) {
-  if (is.null(base)) NA_character_ else base
-}
+# The source-scoped subject_ref is the sitemap's own document base, with no
+# fragment (findings-contract.md "Subject ref format": a `source` subject is
+# the document itself).
 
 # One ROBOTS_SITEMAP_DISALLOWED finding. Evidence mirrors ROBOTS_DISALLOWED:
 # the matched `type: value` snippet in `excerpt` and its one-based robots.txt
 # line in `line`.
 robots_sitemap_disallowed_finding <- function(base, url, res_row) {
-  robots_findings(
+  build_findings(
+    layer = "robots",
     code = "ROBOTS_SITEMAP_DISALLOWED",
     severity = "warning",
     subject_type = "source",
-    subject_ref = robots_sitemap_subject_ref(base),
+    subject_ref = base,
     message = sprintf(
       paste0(
         "Sitemap document %s is disallowed by its own robots.txt (matched ",
@@ -299,15 +266,12 @@ robots_sitemap_disallowed_finding <- function(base, url, res_row) {
       res_row$matched_rule_type,
       res_row$matched_rule_value
     ),
-    evidence = list(finding_evidence(
-      excerpt = sprintf(
-        "%s: %s",
-        res_row$matched_rule_type,
-        res_row$matched_rule_value
-      ),
-      line = res_row$matched_line
-    )),
-    is_strict_only = FALSE
+    excerpt = sprintf(
+      "%s: %s",
+      res_row$matched_rule_type,
+      res_row$matched_rule_value
+    ),
+    line = res_row$matched_line
   )
 }
 
@@ -336,7 +300,7 @@ validate_robots_sitemap <- function(
 ) {
   url <- robots_testable_locs(sitemap_url)
   if (length(url) == 0L) {
-    return(empty_robots_findings())
+    return(empty_findings())
   }
   robots_sitemap_findings_from_facts(
     robots_evaluate_facts(url, context = context),
@@ -350,7 +314,7 @@ validate_robots_sitemap <- function(
 # row view, which exists for every robots context.
 robots_sitemap_findings_from_facts <- function(facts, base = NA_character_) {
   if (!robots_facts_consultable(facts)) {
-    return(empty_robots_findings())
+    return(empty_findings())
   }
   if (is.null(facts$view)) {
     robots_view_required()
@@ -367,10 +331,7 @@ robots_sitemap_findings_from_facts <- function(facts, base = NA_character_) {
       )
     }
   }
-  if (length(out) == 0L) {
-    return(empty_robots_findings())
-  }
-  do.call(rbind, out)
+  bind_findings(out)
 }
 
 #' Robots allow/disallow finding-producer (Layer E check #7)
@@ -425,7 +386,7 @@ robots_part <- function(locs, context, base = NA_character_) {
 # selecting another engine yields findings rather than an error (SITE-fsawklnl).
 robots_findings_from_facts <- function(facts, base = NA_character_) {
   if (!robots_facts_consultable(facts)) {
-    return(empty_robots_findings())
+    return(empty_findings())
   }
   if (is.null(facts$view)) {
     robots_view_required()
@@ -441,38 +402,36 @@ robots_findings_from_facts <- function(facts, base = NA_character_) {
   allowed <- results$allowed
   emit <- which(is.na(allowed) | !allowed)
   if (length(emit) == 0L) {
-    return(empty_robots_findings())
+    return(empty_findings())
   }
   rows <- results[emit, , drop = FALSE]
   loc <- rows$url
   is_dis <- !is.na(rows$allowed)
 
-  robots_findings(
+  build_findings(
+    layer = "robots",
     code = ifelse(is_dis, "ROBOTS_DISALLOWED", "ROBOTS_INDETERMINATE"),
     severity = ifelse(is_dis, "warning", "info"),
+    subject_type = "page-url",
     subject_ref = page_url_subject_ref(base, loc),
     message = ifelse(
       is_dis,
       robots_disallowed_messages(loc, rows),
       robots_indeterminate_messages(loc, rows)
     ),
-    evidence = unname(Map(
-      function(excerpt, line) finding_evidence(excerpt = excerpt, line = line),
-      ifelse(
-        is_dis,
-        sprintf(
-          "%s: %s",
-          robots_result_col(rows, "matched_rule_type"),
-          robots_result_col(rows, "matched_rule_value")
-        ),
-        robots_result_col(rows, "fetch_outcome")
+    excerpt = ifelse(
+      is_dis,
+      sprintf(
+        "%s: %s",
+        robots_result_col(rows, "matched_rule_type"),
+        robots_result_col(rows, "matched_rule_value")
       ),
-      ifelse(
-        is_dis,
-        robots_result_col(rows, "matched_line", NA_integer_),
-        NA_integer_
-      )
-    )),
-    is_strict_only = rep(FALSE, length(emit))
+      robots_result_col(rows, "fetch_outcome")
+    ),
+    line = ifelse(
+      is_dis,
+      robots_result_col(rows, "matched_line", NA_integer_),
+      NA_integer_
+    )
   )
 }
