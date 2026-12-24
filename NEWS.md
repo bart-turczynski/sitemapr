@@ -114,6 +114,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap_ruleset(context =)` rejects anything that is not a `ruleset_context()`.
 * An engine ruleset adds four columns, `ruleset`, `ruleset_revision`, `context`, and `provenance`; a baseline call keeps the ten-column schema unchanged.
 * `provenance` is `documented` for an invalid `lastmod` under Google rules and `advisory` for an invalid `changefreq` under Yandex rules (#79).
+* A URL with escapes that are not UTF-8, such as `caf%E9`, no longer stops a Yandex check (RFC 3986 §2.1, #94).
 * Yandex rules now allow a `lastmod`, `changefreq` or `priority` of exactly 100 bytes (#88).
 * `provenance` tags whether a finding is an executable verdict or diagnostic only.
 * `ruleset_context()` and `ruleset_context_for_child()` build the per-source context axes a finding is evaluated under.
