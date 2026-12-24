@@ -113,7 +113,7 @@ index_loc_key <- function(url, hostless = NA_character_) {
 # logical vector aligned with `child_locs`.
 index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   self <- parse_url_adapter(index_url)
-  self_auth <- loc_authority(self)
+  self_auth <- url_origin(self)
   self_dir <- loc_directory_prefix(self$path)
   parsed <- parse_url_adapter(child_locs)
   host <- as.character(parsed$host)
@@ -121,7 +121,7 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   # The parser can infer a host from a relative path such as "child.xml".
   absolute <- loc_absoluteness(child_locs) != "relative"
   applies <- absolute & !is.na(host) & nzchar(host)
-  same_site <- loc_authority(parsed) == self_auth
+  same_site <- url_origin(parsed) == self_auth
   in_scope <- if (identical(ruleset$ruleset, "google")) {
     same_site & startsWith(path, self_dir)
   } else {
@@ -139,31 +139,31 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
 # byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
 index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
   if (is.null(ruleset) || length(child_locs) == 0L) {
-    return(empty_index_findings())
+    return(empty_findings())
   }
   if (length(index_url) == 0L || is.na(index_url) || !nzchar(index_url)) {
-    return(empty_index_findings())
+    return(empty_findings())
   }
   oos <- index_child_out_of_scope(index_url, child_locs, ruleset)
   hits <- which(oos)
   if (length(hits) == 0L) {
-    return(empty_index_findings())
+    return(empty_findings())
   }
   urls <- child_locs[hits]
   same_dir <- identical(ruleset$ruleset, "google")
   scope <- if (same_dir) "same site + same-or-lower directory" else "same site"
-  index_findings(
-    code = rep("INDEX_CHILD_OUT_OF_SCOPE", length(hits)),
-    severity = rep("warning", length(hits)),
-    subject_type = rep("index-child", length(hits)),
+  build_findings(
+    layer = "index-expansion",
+    code = "INDEX_CHILD_OUT_OF_SCOPE",
+    severity = "warning",
+    subject_type = "index-child",
     subject_ref = index_child_subject_ref(base, hits, urls),
     message = sprintf(
       "Child sitemap %s is outside the index's child scope (%s; spec 12.2b).",
       urls,
       scope
     ),
-    evidence = lapply(urls, function(u) finding_evidence(excerpt = u)),
-    is_strict_only = rep(FALSE, length(hits))
+    excerpt = urls
   )
 }
 

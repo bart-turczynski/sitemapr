@@ -1,4 +1,4 @@
-# Tests for the pure hreflang cluster graph primitive (R/hreflang-graph.R).
+# Tests for the pure hreflang graph primitive (R/hreflang-graph.R).
 # Fixtures are built in-line so each graph is deterministic and self-contained.
 # No findings/severity are asserted here — this is the data structure only.
 
@@ -21,18 +21,11 @@ test_that("a corpus with no alternates yields the empty graph shape", {
   g <- build_hreflang_graph(rows)
   expect_identical(nrow(g$nodes), 0L)
   expect_identical(nrow(g$edges), 0L)
-  expect_identical(nrow(g$clusters), 0L)
-  expect_named(
-    g$nodes,
-    c("url_key", "url_raw", "node_kind", "cluster")
-  )
-  expect_named(
-    g$edges,
-    c("source_key", "target_key", "hreflang", "n_occurrences", "occurrences")
-  )
+  expect_named(g$nodes, c("url_key", "url_raw", "node_kind"))
+  expect_named(g$edges, c("source_key", "target_key", "hreflang"))
 })
 
-test_that("a reciprocal pair is one cluster with both directed edges", {
+test_that("a reciprocal pair has both directed edges", {
   rows <- mk_rows(
     loc = c("https://a.com/en", "https://a.com/de"),
     alternates = list(
@@ -49,12 +42,8 @@ test_that("a reciprocal pair is one cluster with both directed edges", {
   g <- build_hreflang_graph(rows)
   expect_identical(nrow(g$nodes), 2L)
   expect_true(all(g$nodes$node_kind == "internal"))
-  expect_length(unique(g$nodes$cluster), 1L)
   # en->en, en->de, de->en, de->de : four directed edges.
   expect_identical(nrow(g$edges), 4L)
-  expect_identical(g$clusters$size, 2L)
-  expect_identical(g$clusters$n_internal, 2L)
-  expect_identical(g$clusters$n_external, 0L)
 })
 
 test_that("external targets are represented explicitly, not dropped", {
@@ -72,40 +61,29 @@ test_that("external targets are represented explicitly, not dropped", {
     ext$url_key,
     c("https://other.com/de", "https://other.com/fr")
   )
-  # Source and its external targets share one cluster.
-  expect_length(unique(g$nodes$cluster), 1L)
-  expect_identical(g$clusters$n_external, 2L)
-  expect_identical(g$clusters$n_internal, 1L)
 })
 
-test_that("duplicate edges collapse and retain every occurrence", {
+test_that("duplicate edges collapse, and a node keeps one spelling", {
   # Two rows whose loc canonicalizes to the same key (default-port collapse),
-  # each declaring the same target/token -> one edge, two occurrences.
+  # each declaring the same target/token -> one edge.
   rows <- mk_rows(
-    loc = c("https://a.com/en", "https://a.com:443/en"),
+    loc = c("https://a.com:443/en", "https://a.com/en"),
     alternates = list(
       list(mk_link("de", "https://a.com/de")),
       list(mk_link("de", "https://a.com/de"))
     )
   )
   g <- build_hreflang_graph(rows)
-  edge <- g$edges[
-    g$edges$source_key == "https://a.com/en" &
-      g$edges$target_key == "https://a.com/de",
-  ]
-  expect_identical(nrow(edge), 1L)
-  expect_identical(edge$n_occurrences, 2L)
-  ev <- edge$occurrences[[1L]]
-  expect_identical(nrow(ev), 2L)
-  # Raw evidence is retained, including the distinct raw source bytes.
-  expect_setequal(
-    ev$source_raw,
-    c("https://a.com/en", "https://a.com:443/en")
+  expect_identical(nrow(g$edges), 1L)
+  expect_identical(g$edges$source_key, "https://a.com/en")
+  # The smallest raw string, whatever the row order.
+  expect_identical(
+    g$nodes$url_raw[g$nodes$url_key == "https://a.com/en"],
+    min(rows$loc)
   )
-  expect_setequal(ev$row, c(1L, 2L))
 })
 
-test_that("an asymmetric link still clusters both URLs (undirected)", {
+test_that("an asymmetric link is one edge between two nodes", {
   # a declares b as an alternate; b declares nothing back.
   rows <- mk_rows(
     loc = c("https://a.com/a", "https://a.com/b"),
@@ -115,30 +93,10 @@ test_that("an asymmetric link still clusters both URLs (undirected)", {
     )
   )
   g <- build_hreflang_graph(rows)
-  # Only one directed edge exists.
   expect_identical(nrow(g$edges), 1L)
   expect_identical(g$edges$source_key, "https://a.com/a")
   expect_identical(g$edges$target_key, "https://a.com/b")
-  # But both nodes are present and in the same cluster.
   expect_setequal(g$nodes$url_key, c("https://a.com/a", "https://a.com/b"))
-  expect_length(unique(g$nodes$cluster), 1L)
-})
-
-test_that("disjoint alternate sets form separate, stably-ordered clusters", {
-  rows <- mk_rows(
-    loc = c("https://z.com/1", "https://a.com/1"),
-    alternates = list(
-      list(mk_link("de", "https://z.com/2")),
-      list(mk_link("de", "https://a.com/2"))
-    )
-  )
-  g <- build_hreflang_graph(rows)
-  expect_identical(nrow(g$clusters), 2L)
-  # Cluster ids are ordered by the smallest member key: a.com before z.com.
-  members1 <- g$clusters$members[[1L]]
-  members2 <- g$clusters$members[[2L]]
-  expect_true(all(startsWith(members1, "https://a.com/")))
-  expect_true(all(startsWith(members2, "https://z.com/")))
 })
 
 test_that("a missing hreflang token still forms an edge with NA token", {
@@ -179,12 +137,7 @@ test_that("the graph is invariant to input row order", {
   )
   g1 <- build_hreflang_graph(rows)
   g2 <- build_hreflang_graph(rows[c(3L, 1L, 2L), ])
-  expect_identical(g1$nodes, g2$nodes)
-  # Edge core (identity + count) is order-independent; the occurrences' `row`
-  # column tracks the input tibble and so is intentionally not compared.
-  core <- c("source_key", "target_key", "hreflang", "n_occurrences")
-  expect_identical(g1$edges[core], g2$edges[core])
-  expect_identical(g1$clusters, g2$clusters)
+  expect_identical(g1, g2)
 })
 
 test_that("it consumes real parser output (alternates list-column shape)", {
@@ -298,58 +251,14 @@ gapped_rows <- function() {
   )
 }
 
-# One evidence tibble, as an edge's `occurrences` entry carries it.
-mk_ev <- function(row, src, tgt, hl, rel = "alternate") {
-  tibble::tibble(
-    row = row,
-    source_raw = src,
-    target_raw = tgt,
-    hreflang = hl,
-    rel = rel
-  )
-}
-
 test_that("empty inputs keep the exact empty shapes", {
   zero <- mk_rows(loc = character(0), alternates = list())
-  expect_identical(
-    hreflang_graph_occurrences(zero),
-    hreflang_occurrence_frame()
-  )
   expect_identical(build_hreflang_graph(zero), hreflang_graph_empty())
   none <- mk_rows(
     loc = c("https://a.com/x", "https://a.com/y", "https://a.com/z"),
     alternates = list(NULL, list(), list(mk_link("en", "  ")))
   )
-  expect_identical(
-    hreflang_graph_occurrences(none),
-    hreflang_occurrence_frame()
-  )
   expect_identical(build_hreflang_graph(none), hreflang_graph_empty())
-})
-
-test_that("gapped occurrences keep their input row", {
-  occ <- hreflang_graph_occurrences(gapped_rows())
-  expected <- data.frame(
-    row = c(3L, 3L, 5L, 5L, 6L, 7L),
-    source_raw = c(
-      rep("https://a.com/en", 2L),
-      rep("https://a.com/de", 2L),
-      NA,
-      "https://a.com/fr"
-    ),
-    target_raw = c(
-      "https://a.com/en",
-      "https://a.com/de",
-      "https://a.com/en",
-      "https://a.com/de",
-      "https://a.com/x",
-      "https://a.com/fr"
-    ),
-    hreflang = c("en", "de", "en", "de", "x", "fr"),
-    rel = c(rep("alternate", 5L), NA),
-    stringsAsFactors = FALSE
-  )
-  expect_identical(occ, expected)
 })
 
 test_that("a gapped corpus builds the exact expected graph", {
@@ -361,57 +270,41 @@ test_that("a gapped corpus builds the exact expected graph", {
     nodes = tibble::tibble(
       url_key = c(de, en, fr),
       url_raw = c(de, en, fr),
-      node_kind = rep("internal", 3L),
-      cluster = c(1L, 1L, 2L)
+      node_kind = rep("internal", 3L)
     ),
     edges = tibble::tibble(
       source_key = c(de, de, en, en, fr),
       target_key = c(de, en, de, en, fr),
-      hreflang = c("de", "en", "de", "en", "fr"),
-      n_occurrences = rep(1L, 5L),
-      occurrences = list(
-        mk_ev(5L, de, de, "de"),
-        mk_ev(5L, de, en, "en"),
-        mk_ev(3L, en, de, "de"),
-        mk_ev(3L, en, en, "en"),
-        mk_ev(7L, fr, fr, "fr", rel = NA_character_)
-      )
-    ),
-    clusters = tibble::tibble(
-      cluster = c(1L, 2L),
-      size = c(2L, 1L),
-      n_internal = c(2L, 1L),
-      n_external = c(0L, 0L),
-      members = list(c(de, en), fr)
+      hreflang = c("de", "en", "de", "en", "fr")
     )
   )
   expect_identical(g, expected)
 })
 
-test_that("rows without alternates cost no per-row work", {
-  calls <- new.env()
-  calls$n <- 0L
-  real <- hreflang_row_occurrences
-  local_mocked_bindings(
-    hreflang_row_occurrences = function(...) {
-      calls$n <- calls$n + 1L
-      real(...)
-    }
-  )
-  n <- 2000L
-  loc <- sprintf("https://a.com/p%d", seq_len(n))
-  empty <- mk_rows(loc = loc, alternates = vector("list", n))
-  expect_identical(build_hreflang_graph(empty), hreflang_graph_empty())
-  expect_identical(calls$n, 0L)
+test_that("links are read with their entry and position", {
+  links <- hreflang_link_table(gapped_rows()$alternates)
+  expect_identical(links$entry, c(3L, 3L, 5L, 5L, 5L, 5L, 6L, 7L, 7L))
+  expect_identical(links$link, c(1L, 2L, 1L, 2L, 3L, 4L, 1L, 1L, 2L))
+  expect_identical(links$href[4:5], c(" ", NA))
+  expect_identical(links$rel[8:9], c("alternate", NA))
+  none <- hreflang_link_table(list(NULL, list()))
+  expect_identical(lengths(none, use.names = FALSE), rep(0L, 5L))
+})
 
-  alts <- vector("list", n)
-  alts[c(10L, 500L)] <- list(list())
-  alts[[7L]] <- list(mk_link("en", loc[[7L]]))
-  alts[[1000L]] <- list(mk_link("de", loc[[1000L]]))
-  alts[[1999L]] <- list(mk_link("fr", loc[[1999L]]))
-  calls$n <- 0L
-  g <- build_hreflang_graph(mk_rows(loc = loc, alternates = alts))
-  expect_identical(calls$n, 3L)
-  rows <- vapply(g$edges$occurrences, function(o) o$row, integer(1))
-  expect_identical(sort(rows), c(7L, 1000L, 1999L))
+test_that("a combination of values has one number, NA apart from \"NA\"", {
+  expect_identical(
+    combination_id(c("a", "a", "b", "a"), c("x", NA, "x", "NA")),
+    c(1L, 2L, 3L, 4L)
+  )
+  expect_identical(
+    combination_id(c("a", "b", "a"), c(NA, "x", NA)),
+    c(1L, 2L, 1L)
+  )
+})
+
+test_that("combinations stay apart past the largest integer", {
+  # 50,000 values squared is over 2^31 - 1; 24,000 entries can reach it.
+  x <- seq_len(50000L)
+  expect_no_warning(id <- combination_id(x, rev(x), x))
+  expect_identical(id, x)
 })

@@ -347,17 +347,15 @@ page_noindex_channel_finding <- function(
   if (!isTRUE(present)) {
     return(NULL)
   }
-  page_findings(
-    code = code,
-    severity = page_noindex_severity(code),
-    subject_ref = page_url_subject_ref(base, loc),
-    message = page_noindex_message(channel, loc, fold, engine),
-    evidence = list(finding_evidence(
-      excerpt = page_noindex_excerpt(extract$facts, channel)
-    )),
-    context = list(page_noindex_context(loc, fold, extract, engine)),
-    provenance = page_noindex_provenance(fold, engine),
-    is_strict_only = FALSE
+  page_finding(
+    code,
+    page_noindex_severity(code),
+    base,
+    loc,
+    page_noindex_message(channel, loc, fold, engine),
+    excerpt = page_noindex_excerpt(extract$facts, channel),
+    context = page_noindex_context(loc, fold, extract, engine),
+    provenance = page_noindex_provenance(fold, engine)
   )
 }
 
@@ -383,48 +381,45 @@ page_noindex_excerpt <- function(facts, channel) {
 page_noindex_findings <- function(run, subjects = NULL, ruleset = NULL) {
   artifacts <- run$artifacts
   if (length(artifacts) == 0L) {
-    return(empty_page_findings())
+    return(empty_findings())
   }
   if (is.null(subjects)) {
     subjects <- page_default_subjects(run)
   }
   engine <- page_noindex_engine(ruleset)
   loc_art <- page_loc_artifact_map(artifacts)
-  out <- list()
-  for (i in seq_along(subjects$loc)) {
+  bind_findings(lapply(seq_along(subjects$loc), function(i) {
     loc <- subjects$loc[[i]]
-    art <- loc_art[[loc]]
-    if (is.null(art)) {
-      next
-    }
-    extract <- page_noindex_extract(art)
-    if (!identical(extract$status, "observed")) {
-      next
-    }
-    applicable <- page_noindex_applicable(extract$facts, engine)
-    fold <- page_noindex_fold(applicable, engine)
-    base <- subjects$base[[i]]
-    for (spec in list(
-      list("meta", "PAGE_META_ROBOTS_NOINDEX"),
-      list("header", "PAGE_XROBOTSTAG_NOINDEX")
-    )) {
-      finding <- page_noindex_channel_finding(
-        spec[[1L]],
-        spec[[2L]],
-        art,
-        loc,
-        base,
-        fold,
-        extract,
-        engine
-      )
-      if (!is.null(finding)) {
-        out[[length(out) + 1L]] <- finding
-      }
-    }
+    page_noindex_one_page(loc_art[[loc]], loc, subjects$base[[i]], engine)
+  }))
+}
+
+# The findings of one advertised loc: at most one per channel, none without an
+# artifact or an observed directive.
+page_noindex_one_page <- function(art, loc, base, engine) {
+  if (is.null(art)) {
+    return(NULL)
   }
-  if (length(out) == 0L) {
-    return(empty_page_findings())
+  extract <- page_noindex_extract(art)
+  if (!identical(extract$status, "observed")) {
+    return(NULL)
   }
-  do.call(rbind, out)
+  applicable <- page_noindex_applicable(extract$facts, engine)
+  fold <- page_noindex_fold(applicable, engine)
+  channel_finding <- function(channel, code) {
+    page_noindex_channel_finding(
+      channel,
+      code,
+      art,
+      loc,
+      base,
+      fold,
+      extract,
+      engine
+    )
+  }
+  bind_findings(list(
+    channel_finding("meta", "PAGE_META_ROBOTS_NOINDEX"),
+    channel_finding("header", "PAGE_XROBOTSTAG_NOINDEX")
+  ))
 }

@@ -99,31 +99,30 @@ missing_loc_refs <- function(x, base) {
 missing_loc_findings <- function(x, base, member_ref = NULL) {
   n <- NROW(x)
   if (n == 0L) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
   type <- ifelse(is.na(x$entry), "field", "entry")
   element <- ifelse(is.na(x$entry), sprintf("{%s}%s", x$ns, x$tag), NA)
-  protocol_findings(
-    code = rep("PROTOCOL_LOC_MISSING", n),
-    severity = rep("error", n),
-    subject_type = if (is.null(member_ref)) type else rep("archive-member", n),
+  build_findings(
+    layer = "protocol",
+    code = "PROTOCOL_LOC_MISSING",
+    severity = "error",
+    subject_type = if (is.null(member_ref)) type else "archive-member",
     subject_ref = if (is.null(member_ref)) {
       missing_loc_refs(x, base)
     } else {
-      rep(member_ref, n)
+      member_ref
     },
     message = missing_loc_message(x),
-    evidence = lapply(element, function(e) finding_evidence(excerpt = e)),
-    is_strict_only = rep(FALSE, n)
+    excerpt = element
   )
 }
 
 # The findings of every document an index expansion read (`ex$missing_locs`).
 index_missing_loc_findings <- function(documents) {
-  parts <- lapply(documents, function(d) {
+  bind_findings(lapply(documents, function(d) {
     missing_loc_findings(d$entries, sitemap_subject_ref(d$url))
-  })
-  do.call(rbind, c(list(empty_protocol_findings()), parts))
+  }))
 }
 
 # One part per XML archive member (the extractor's `missing_locs`).

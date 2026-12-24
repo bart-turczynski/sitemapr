@@ -1,7 +1,7 @@
 # Whole-sitemap hreflang reciprocity / self-reference findings (Layer D
 # semantic). Internal only.
 #
-# Layers finding POLICY on top of the pure hreflang cluster graph
+# Layers finding POLICY on top of the pure hreflang graph
 # (`build_hreflang_graph()`, R/hreflang-graph.R), which this consumes
 # READ-ONLY. It emits three whole-sitemap (cross-URL) findings over the
 # alternate relationships the sitemap *declares* — derived offline from the
@@ -37,36 +37,33 @@
 # keyed on canonical URL keys (never the positional input row), sorted before
 # emission, so the finding set is identical across input permutations.
 
-# The lexicographically-smallest raw string the graph retained for a node key
+# The lexicographically-smallest raw string the graph retained for each node key
 # (its deterministic representative), falling back to the key itself.
 hreflang_node_raw <- function(nodes, key) {
   i <- match(key, nodes$url_key)
-  if (is.na(i)) key else nodes$url_raw[[i]]
+  ifelse(is.na(i), key, nodes$url_raw[i])
 }
 
 # HREFLANG_MISSING_SELF_REFERENCE: a source URL that declares href-bearing
 # alternates but has no self-edge (an alternate resolving to its own key).
 hreflang_missing_self_findings <- function(graph, base) {
   edges <- graph$edges
-  sources <- unique(edges$source_key)
-  self <- unique(edges$source_key[edges$source_key == edges$target_key])
-  missing <- sort(setdiff(sources, self))
-  lapply(missing, function(key) {
-    raw <- hreflang_node_raw(graph$nodes, key)
-    protocol_document_finding(
-      "HREFLANG_MISSING_SELF_REFERENCE",
-      "warning",
-      base,
-      sprintf(
-        paste0(
-          "URL %s declares hreflang alternates but none is a ",
-          "self-referencing link back to its own URL."
-        ),
-        raw
+  self <- edges$source_key[edges$source_key == edges$target_key]
+  missing <- sort(setdiff(edges$source_key, self))
+  raw <- hreflang_node_raw(graph$nodes, missing)
+  document_findings(
+    "HREFLANG_MISSING_SELF_REFERENCE",
+    "warning",
+    base,
+    sprintf(
+      paste0(
+        "URL %s declares hreflang alternates but none is a ",
+        "self-referencing link back to its own URL."
       ),
-      excerpt = raw
-    )
-  })
+      raw
+    ),
+    excerpt = raw
+  )
 }
 
 # Distinct (source, target) pairs eligible for the reciprocity check: not a
@@ -92,39 +89,48 @@ hreflang_reciprocity_findings <- function(graph, base) {
   edges <- graph$edges
   internal <- nodes$url_key[nodes$node_kind == "internal"]
   pairs <- hreflang_reciprocity_pairs(edges, internal)
-  present <- paste(edges$source_key, edges$target_key, sep = "\x1f")
-  out <- list()
-  for (r in seq_len(nrow(pairs))) {
-    if (paste(pairs$t[r], pairs$s[r], sep = "\x1f") %in% present) {
-      next
-    }
-    a <- hreflang_node_raw(nodes, pairs$s[r])
-    b <- hreflang_node_raw(nodes, pairs$t[r])
-    out[[length(out) + 1L]] <- protocol_document_finding(
-      "HREFLANG_NON_RECIPROCAL",
-      "warning",
-      base,
-      sprintf(
-        paste0(
-          "URL %s links to %s as a hreflang alternate, but %s does not ",
-          "declare a reciprocal alternate back to %s."
-        ),
-        a,
-        b,
-        b,
-        a
+  returned <- paste(pairs$t, pairs$s, sep = "\x1f") %in%
+    paste(edges$source_key, edges$target_key, sep = "\x1f")
+  a <- hreflang_node_raw(nodes, pairs$s[!returned])
+  b <- hreflang_node_raw(nodes, pairs$t[!returned])
+  document_findings(
+    "HREFLANG_NON_RECIPROCAL",
+    "warning",
+    base,
+    sprintf(
+      paste0(
+        "URL %s links to %s as a hreflang alternate, but %s does not ",
+        "declare a reciprocal alternate back to %s."
       ),
-      excerpt = sprintf("%s -> %s", a, b)
-    )
-  }
-  out
+      a,
+      b,
+      b,
+      a
+    ),
+    excerpt = sprintf("%s -> %s", a, b)
+  )
 }
 
-# One inconsistent-language finding for a target carrying conflicting tokens.
-hreflang_inconsistent_finding <- function(graph, base, key, tokens) {
-  raw <- hreflang_node_raw(graph$nodes, key)
-  labeled <- paste0("'", sort(unique(tokens)), "'", collapse = ", ")
-  protocol_document_finding(
+# HREFLANG_INCONSISTENT_LANGUAGE: a target key referenced with two or more
+# distinct language tokens. Blank/absent tokens are ignored (those are per-link
+# concerns); comparison is case-insensitive so pure casing variance does not
+# count as a language conflict.
+hreflang_inconsistent_findings <- function(graph, base) {
+  edges <- graph$edges
+  have <- !is.na(edges$hreflang) & nzchar(edges$hreflang)
+  target <- edges$target_key[have]
+  token <- edges$hreflang[have]
+  # Each target once per language: one left more than once has several.
+  language <- target[!duplicated(combination_id(target, ascii_lower(token)))]
+  hit <- target %in% language[duplicated(language)]
+  tokens <- split(token[hit], target[hit])
+  raw <- hreflang_node_raw(graph$nodes, names(tokens))
+  labeled <- vapply(
+    tokens,
+    function(x) paste0("'", sort(unique(x)), "'", collapse = ", "),
+    character(1L)
+  )
+  document_findings(
     "HREFLANG_INCONSISTENT_LANGUAGE",
     "warning",
     base,
@@ -138,31 +144,6 @@ hreflang_inconsistent_finding <- function(graph, base, key, tokens) {
     ),
     excerpt = raw
   )
-}
-
-# HREFLANG_INCONSISTENT_LANGUAGE: a target key referenced with two or more
-# distinct language tokens. Blank/absent tokens are ignored (those are per-link
-# concerns); comparison is case-insensitive so pure casing variance does not
-# count as a language conflict.
-hreflang_inconsistent_findings <- function(graph, base) {
-  edges <- graph$edges
-  tok <- trimws(edges$hreflang)
-  have <- !is.na(tok) & nzchar(tok)
-  if (!any(have)) {
-    return(list())
-  }
-  by_target <- split(tok[have], edges$target_key[have])
-  targets <- sort(names(by_target))
-  out <- list()
-  for (key in targets) {
-    tokens <- by_target[[key]]
-    if (length(unique(ascii_lower(tokens))) < 2L) {
-      next
-    }
-    out[[length(out) + 1L]] <-
-      hreflang_inconsistent_finding(graph, base, key, tokens)
-  }
-  out
 }
 
 # Emit the whole-sitemap hreflang findings for a faithful row tibble.
@@ -182,15 +163,11 @@ hreflang_inconsistent_findings <- function(graph, base) {
 validate_hreflang_graph <- function(rows, base = NA_character_) {
   graph <- build_hreflang_graph(rows)
   if (nrow(graph$edges) == 0L) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
-  out <- c(
+  bind_findings(list(
     hreflang_missing_self_findings(graph, base),
     hreflang_reciprocity_findings(graph, base),
     hreflang_inconsistent_findings(graph, base)
-  )
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+  ))
 }

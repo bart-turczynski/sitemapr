@@ -10,7 +10,7 @@ test_that("engine overlays require an index URL to judge child scope", {
     spec <- findings_ruleset_spec(engine, ruleset_context())
     for (unknown in list("", NA_character_, NULL, character())) {
       out <- index_child_scope_findings(unknown, children, index, spec)
-      expect_identical(out, empty_index_findings(), label = engine)
+      expect_identical(out, empty_findings(), label = engine)
     }
 
     out <- index_child_scope_findings(index, children, index, spec)

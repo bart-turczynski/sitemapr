@@ -81,7 +81,8 @@ the combined order before Layer F sorts findings.
 
 | Name | Responsibility |
 |---|---|
-| `protocol-findings` | Shared finding constructors and subject references |
+| `findings-build` | The one builder of producer findings, for every layer |
+| `protocol-findings` | Entry and document findings, and subject references |
 | `protocol-fields` | Counts, size, field values, tag limits and lastmod patterns |
 | `protocol-url-facts` | URL components, port recovery and first occurrences shared across formats |
 | `protocol-scope` | Directory and authority policy for page URLs |

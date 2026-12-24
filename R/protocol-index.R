@@ -10,50 +10,45 @@
 # Refs use the documented `#index-child:<n>:<url>` fragment
 # (findings-contract.md), which names the offending child AND its position.
 validate_index_lastmod <- function(children, base) {
-  lm <- children$lastmod
+  lm <- as.character(children$lastmod)
   cls <- classify_lastmod(lm)
-  out <- list()
+  invalid <- which(cls == "invalid")
+  date_only <- which(cls == "date-only")
 
-  for (j in which(cls == "invalid")) {
-    out[[length(out) + 1L]] <- index_lastmod_finding(
+  bind_findings(list(
+    index_lastmod_findings(
       "PROTOCOL_LASTMOD_INVALID",
       "error",
       base,
-      j,
-      children$loc[[j]],
-      lm[[j]],
+      invalid,
+      children$loc[invalid],
+      lm[invalid],
       sprintf(
         "Child sitemap <lastmod> '%s' is not a valid W3C Date-Time value.",
-        trimws(as.character(lm[[j]]))
+        trimws(lm[invalid])
       )
-    )
-  }
-  for (j in which(cls == "date-only")) {
-    out[[length(out) + 1L]] <- index_lastmod_finding(
+    ),
+    index_lastmod_findings(
       "PROTOCOL_LASTMOD_DATE_ONLY",
       "info",
       base,
-      j,
-      children$loc[[j]],
-      lm[[j]],
+      date_only,
+      children$loc[date_only],
+      lm[date_only],
       sprintf(
         "Child sitemap <lastmod> '%s' is date-only; including a time is %s",
-        trimws(as.character(lm[[j]])),
+        trimws(lm[date_only]),
         "recommended."
       ),
       is_strict_only = TRUE
     )
-  }
-
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+  ))
 }
 
-# One index-child lastmod finding row. `subject_type` stays "entry" (the
-# registry's declared subject for these codes); the ref carries which child.
-index_lastmod_finding <- function(
+# Index-child lastmod findings, one per element of `ordinal`. `subject_type`
+# stays "entry" (the registry's declared subject for these codes); the ref
+# carries which child.
+index_lastmod_findings <- function(
   code,
   severity,
   base,
@@ -63,13 +58,17 @@ index_lastmod_finding <- function(
   message,
   is_strict_only = FALSE
 ) {
-  protocol_findings(
+  if (length(ordinal) == 0L) {
+    return(empty_findings())
+  }
+  build_findings(
+    layer = "protocol",
     code = code,
     severity = severity,
     subject_type = "entry",
     subject_ref = index_child_subject_ref(base, ordinal, loc),
     message = message,
-    evidence = list(finding_evidence(excerpt = as.character(raw))),
+    excerpt = raw,
     is_strict_only = is_strict_only
   )
 }
@@ -94,7 +93,7 @@ index_lastmod_finding <- function(
 # (PROTOCOL_DUPLICATE_LOC) before `dedup_and_cap_children()` repairs it.
 validate_index_locs <- function(children, base, ruleset = NULL) {
   if (is.null(children) || nrow(children) == 0L) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
   out <- validate_loc_urls(
     children,
@@ -111,7 +110,7 @@ validate_index_locs <- function(children, base, ruleset = NULL) {
 
 # Re-anchor `#entry:<i>` refs onto their child `<loc>`. Built as a total lookup
 # over every child position rather than parsed back out of the ref string, so
-# the mapping cannot drift from how `protocol_url_finding()` composes a ref.
+# the mapping cannot drift from how `entry_findings()` composes a ref.
 # The entry ordinal IS the child's position, so it carries straight over into
 # the index-child fragment rather than being discarded.
 index_child_refs <- function(refs, locs, base) {

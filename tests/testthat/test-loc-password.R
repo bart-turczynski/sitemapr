@@ -46,7 +46,7 @@ test_that("XML repeats name the first matching entry in document order", {
     )
     expect_identical(vapply(out$evidence, `[[`, "", "excerpt"), loc[pos])
     expect_false(any(grepl("alpha|beta", out$message)))
-    expect_named(out, names(empty_protocol_findings()))
+    expect_named(out, names(empty_findings()))
   }
 })
 

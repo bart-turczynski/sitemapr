@@ -10,19 +10,11 @@
 
 # --- Text-sitemap rules (D.5) ------------------------------------------------
 
-# Text-sitemap evidence: like finding_evidence() but the excerpt is clamped to
-# the contract's tighter 200-char cap for text lines (findings-contract.md;
-# sitemap-spec.md §7.2) and the 1-based line number is always recorded.
-protocol_text_evidence <- function(excerpt, line) {
-  if (!is.na(excerpt)) {
-    excerpt <- substr(excerpt, 1L, 200L)
-  }
-  list(excerpt = excerpt, line = as.integer(line), column = NA_integer_)
-}
-
-# One text-sitemap finding row, scoped to a 1-based line via the `#line:<n>`
-# subject_ref fragment (findings-contract.md). A text line is an `entry`.
-protocol_text_finding <- function(
+# Findings on the 1-based lines `line`, scoped via the `#line:<n>` subject_ref
+# fragment (findings-contract.md). A text line is an `entry`. The excerpt is
+# cut to the contract's tighter 200 characters for text lines
+# (sitemap-spec.md §7.2), and the evidence records the line number.
+text_line_findings <- function(
   code,
   severity,
   base,
@@ -31,14 +23,20 @@ protocol_text_finding <- function(
   message,
   is_strict_only = FALSE
 ) {
-  protocol_findings(
+  if (length(line) == 0L) {
+    return(empty_findings())
+  }
+  build_findings(
+    layer = "protocol",
     code = code,
     severity = severity,
     subject_type = "entry",
     subject_ref = protocol_ref_fragment(base, paste0("#line:", line)),
     message = message,
-    evidence = list(protocol_text_evidence(excerpt, line)),
-    is_strict_only = is_strict_only
+    excerpt = excerpt,
+    line = line,
+    is_strict_only = is_strict_only,
+    excerpt_max = 200L
   )
 }
 
@@ -74,40 +72,37 @@ protocol_text_finding <- function(
 #' @noRd
 # Strict-only blank-line findings for a text sitemap.
 text_blank_findings <- function(blank, subject_ref) {
-  out <- list()
-  for (i in which(blank)) {
-    out[[length(out) + 1L]] <- protocol_text_finding(
-      "PROTOCOL_TEXT_BLANK_LINE",
-      "info",
-      subject_ref,
-      i,
-      NA_character_,
-      sprintf(
-        "Line %d is blank; blank lines are skipped (reported only in strict).",
-        i
-      ),
-      is_strict_only = TRUE
-    )
-  }
-  out
+  i <- which(blank)
+  text_line_findings(
+    "PROTOCOL_TEXT_BLANK_LINE",
+    "info",
+    subject_ref,
+    i,
+    NA_character_,
+    sprintf(
+      "Line %d is blank; blank lines are skipped (reported only in strict).",
+      i
+    ),
+    is_strict_only = TRUE
+  )
 }
 
 # Non-absolute text lines get a single clear finding; the host/length checks
 # assume an absolute http(s) URL.
 text_not_absolute_findings <- function(url_idx, vals, kind, subject_ref) {
-  out <- list()
-  for (k in which(kind != "http(s)")) {
-    i <- url_idx[k]
-    out[[length(out) + 1L]] <- protocol_text_finding(
-      "PROTOCOL_URL_NOT_ABSOLUTE",
-      "error",
-      subject_ref,
-      i,
-      vals[k],
-      sprintf("Line %d: '%s' is not an absolute http/https URL.", i, vals[k])
+  k <- which(kind != "http(s)")
+  text_line_findings(
+    "PROTOCOL_URL_NOT_ABSOLUTE",
+    "error",
+    subject_ref,
+    url_idx[k],
+    vals[k],
+    sprintf(
+      "Line %d: '%s' is not an absolute http/https URL.",
+      url_idx[k],
+      vals[k]
     )
-  }
-  out
+  )
 }
 
 # The host component of each absolute http(s) text line, `""` when absent.
@@ -123,51 +118,43 @@ text_absolute_hosts <- function(vals) {
 }
 
 # Host/length checks over the absolute http(s) text lines (`abs_k` indexes into
-# `vals`/`url_idx`; `hosts` is `text_absolute_hosts(vals[abs_k])`).
+# `vals`/`url_idx`; `hosts` is `text_absolute_hosts(vals[abs_k])`). A line gets
+# the first rule that applies.
 text_absolute_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
-  out <- list()
-  bad_port <- loc_bad_port(vals[abs_k], !nzchar(hosts))
-  for (m in seq_along(abs_k)) {
-    i <- url_idx[abs_k[m]]
-    l <- vals[abs_k[m]]
-    if (bad_port[m]) {
-      out[[length(out) + 1L]] <- protocol_text_finding(
-        "PROTOCOL_URL_BAD_PORT",
-        "error",
+  i <- url_idx[abs_k]
+  l <- vals[abs_k]
+  bad_port <- loc_bad_port(l, !nzchar(hosts))
+  no_host <- !bad_port & !nzchar(hosts)
+  too_long <- !bad_port & !no_host & nchar(l) >= 2048L
+  rule <- function(hit, code, severity, message) {
+    k <- which(hit)
+    findings_at(
+      k,
+      text_line_findings(
+        code,
+        severity,
         subject_ref,
-        i,
-        l,
-        sprintf("Line %d: '%s' has an invalid port.", i, l)
+        i[k],
+        l[k],
+        message(i[k], l[k])
       )
-      next
-    }
-    if (!nzchar(hosts[m])) {
-      out[[length(out) + 1L]] <- protocol_text_finding(
-        "PROTOCOL_URL_NO_HOST",
-        "error",
-        subject_ref,
-        i,
-        l,
-        sprintf("Line %d: '%s' has no host component.", i, l)
-      )
-      next
-    }
-    if (nchar(l) >= 2048L) {
-      out[[length(out) + 1L]] <- protocol_text_finding(
-        "PROTOCOL_TEXT_URL_TOO_LONG",
-        "warning",
-        subject_ref,
-        i,
-        l,
-        sprintf(
-          "Line %d: URL is %d characters; sitemap URLs must be under 2048.",
-          i,
-          nchar(l)
-        )
-      )
-    }
+    )
   }
-  out
+  bind_findings_at(list(
+    rule(bad_port, "PROTOCOL_URL_BAD_PORT", "error", function(i, l) {
+      sprintf("Line %d: '%s' has an invalid port.", i, l)
+    }),
+    rule(no_host, "PROTOCOL_URL_NO_HOST", "error", function(i, l) {
+      sprintf("Line %d: '%s' has no host component.", i, l)
+    }),
+    rule(too_long, "PROTOCOL_TEXT_URL_TOO_LONG", "warning", function(i, l) {
+      sprintf(
+        "Line %d: URL is %d characters; sitemap URLs must be under 2048.",
+        i,
+        nchar(l)
+      )
+    })
+  ))
 }
 
 # Byte-identical repeat detection over the absolute, host-bearing text lines,
@@ -177,23 +164,22 @@ text_absolute_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
 # (`PROTOCOL_URL_EQUIVALENT`) has no text counterpart in the sibling port, so
 # adding one here would put the two ports' text goldens out of joint.
 text_duplicate_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
-  out <- list()
   lines <- vals[abs_k]
   first <- first_occurrence(lines, nzchar(hosts))
-  for (m in which(first < seq_along(lines))) {
-    i <- url_idx[abs_k[m]]
-    l <- lines[m]
-    prior <- url_idx[abs_k[first[m]]]
-    out[[length(out) + 1L]] <- protocol_text_finding(
-      "PROTOCOL_DUPLICATE_LOC",
-      "warning",
-      subject_ref,
+  m <- which(first < seq_along(lines))
+  i <- url_idx[abs_k[m]]
+  text_line_findings(
+    "PROTOCOL_DUPLICATE_LOC",
+    "warning",
+    subject_ref,
+    i,
+    lines[m],
+    sprintf(
+      "Line %d: URL is byte-identical to line %d.",
       i,
-      l,
-      sprintf("Line %d: URL is byte-identical to line %d.", i, prior)
+      url_idx[abs_k[first[m]]]
     )
-  }
-  out
+  )
 }
 
 validate_text_protocol <- function(
@@ -217,10 +203,7 @@ validate_text_lines <- function(
 
   url_idx <- which(!blank)
   if (length(url_idx) == 0L) {
-    if (length(out) == 0L) {
-      return(empty_protocol_findings())
-    }
-    return(do.call(rbind, out))
+    return(out)
   }
 
   vals <- trimmed[url_idx]
@@ -231,21 +214,11 @@ validate_text_lines <- function(
   # The count rule is document-level, so it takes every URL line — including
   # the malformed and repeated ones, matching the XML path where `nrow(rows)`
   # counts entries rather than conformant entries.
-  parts <- c(
+  bind_findings(list(
     out,
     text_not_absolute_findings(url_idx, vals, kind, subject_ref),
     text_absolute_findings(url_idx, abs_k, vals, hosts, subject_ref),
     text_duplicate_findings(url_idx, abs_k, vals, hosts, subject_ref),
-    list(validate_url_count(
-      length(url_idx),
-      subject_ref,
-      limits$max_url_count
-    ))
-  )
-
-  parts <- parts[vapply(parts, nrow, integer(1)) > 0L]
-  if (length(parts) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, parts)
+    validate_url_count(length(url_idx), subject_ref, limits$max_url_count)
+  ))
 }

@@ -31,35 +31,6 @@
 # assemble: no `mode`, no strict-severity adjustment, no dedup/sort. All carry
 # `layer = "decompression"` (findings-contract.md layer vocabulary).
 
-# Construct the decompression-layer findings tibble. Same column contract as the
-# other producers, but `layer = "decompression"`.
-decompression_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_type = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  is_strict_only = logical(0)
-) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("decompression", n),
-    subject_type = as.character(subject_type),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    is_strict_only = as.logical(is_strict_only)
-  )
-}
-
-# A zero-row decompression-findings tibble (no diagnostic).
-empty_decompression_findings <- function() {
-  decompression_findings()
-}
-
 # One source-level decompression finding (`subject_type = "source"`, the
 # unfragmented sitemap-URL base) — used for the whole-source failures
 # (a malformed gzip stream, the archive file-count cap).
@@ -69,14 +40,14 @@ decompression_source_finding <- function(
   message,
   excerpt = NA_character_
 ) {
-  decompression_findings(
+  build_findings(
+    layer = "decompression",
     code = code,
     severity = "error",
     subject_type = "source",
-    subject_ref = if (is.null(base)) NA_character_ else base,
+    subject_ref = base,
     message = message,
-    evidence = list(finding_evidence(excerpt = excerpt)),
-    is_strict_only = FALSE
+    excerpt = excerpt
   )
 }
 
@@ -92,21 +63,21 @@ decompression_member_finding <- function(
   severity = "info"
 ) {
   ref <- if (is.na(member_path)) {
-    if (is.null(base)) NA_character_ else base
+    base
   } else {
     protocol_ref_fragment(
       base,
       paste0("#archive-member:", ref_encode_payload(member_path))
     )
   }
-  decompression_findings(
+  build_findings(
+    layer = "decompression",
     code = code,
     severity = severity,
     subject_type = "archive-member",
     subject_ref = ref,
     message = message,
-    evidence = list(finding_evidence(excerpt = member_path)),
-    is_strict_only = FALSE
+    excerpt = member_path
   )
 }
 
@@ -124,23 +95,23 @@ decompression_member_finding <- function(
 # nolint start: object_length_linter.
 decompression_findings_from_problems <- function(problems) {
   if (is.null(problems) || nrow(problems) == 0L) {
-    return(empty_decompression_findings())
+    return(empty_findings())
   }
   info <- problems[problems$severity == "info", , drop = FALSE]
   if (nrow(info) == 0L) {
-    return(empty_decompression_findings())
+    return(empty_findings())
   }
   payload <- sub("^.*#archive-member:", "", info$subject_ref)
   member_path <- utils::URLdecode(payload)
   Encoding(member_path) <- "UTF-8"
-  decompression_findings(
-    code = rep("DECOMPRESS_NOT_SITEMAP", nrow(info)),
-    severity = rep("info", nrow(info)),
-    subject_type = rep("archive-member", nrow(info)),
+  build_findings(
+    layer = "decompression",
+    code = "DECOMPRESS_NOT_SITEMAP",
+    severity = "info",
+    subject_type = "archive-member",
     subject_ref = info$subject_ref,
     message = info$message,
-    evidence = lapply(member_path, function(p) finding_evidence(excerpt = p)),
-    is_strict_only = rep(FALSE, nrow(info))
+    excerpt = member_path
   )
 }
 # nolint end

@@ -476,7 +476,7 @@ test_that("a run with no artifacts produces no canonical findings", {
 
   out <- page_canonical_findings(empty)
   expect_identical(nrow(out), 0L)
-  expect_identical(out, empty_page_findings())
+  expect_identical(out, empty_findings())
 })
 
 test_that("a subject loc with no fetched artifact is skipped", {

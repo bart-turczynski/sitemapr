@@ -74,7 +74,7 @@ audit_cross_host_finding <- function(url, site_host, declared_in) {
   if (is.na(host) || is.na(site_host) || identical(host, site_host)) {
     return(NULL)
   }
-  tibble::tibble(
+  build_findings(
     code = "DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST",
     severity = "info",
     layer = "discovery",
@@ -91,16 +91,13 @@ audit_cross_host_finding <- function(url, site_host, declared_in) {
       declared_in,
       site_host
     ),
-    evidence = list(finding_evidence(
-      excerpt = sprintf(
-        "%s declares %s (sitemap host %s, robots.txt host %s)",
-        declared_in,
-        url,
-        host,
-        site_host
-      )
-    )),
-    is_strict_only = FALSE
+    excerpt = sprintf(
+      "%s declares %s (sitemap host %s, robots.txt host %s)",
+      declared_in,
+      url,
+      host,
+      site_host
+    )
   )
 }
 
@@ -126,7 +123,7 @@ audit_declared_fetch_finding <- function(
   } else {
     reason
   }
-  tibble::tibble(
+  build_findings(
     code = fetch_failure_code(cnd),
     severity = "fatal",
     layer = "fetch",
@@ -138,10 +135,7 @@ audit_declared_fetch_finding <- function(
       declared,
       why
     ),
-    evidence = list(finding_evidence(
-      excerpt = sprintf("%s declares %s (%s)", declared, url, why)
-    )),
-    is_strict_only = FALSE
+    excerpt = sprintf("%s declares %s (%s)", declared, url, why)
   )
 }
 

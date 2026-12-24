@@ -56,21 +56,6 @@ empty_findings_contract <- function() {
   )
 }
 
-# One `evidence` cell for a finding, with the excerpt clamped to the contract's
-# 500-char cap (findings-contract.md). Shared by every producer (schema,
-# protocol, classification, index-expansion) so the evidence shape is defined
-# in exactly one place.
-finding_evidence <- function(
-  excerpt = NA_character_,
-  line = NA_integer_,
-  column = NA_integer_
-) {
-  if (!is.na(excerpt)) {
-    excerpt <- substr(excerpt, 1L, 500L)
-  }
-  list(excerpt = excerpt, line = as.integer(line), column = as.integer(column))
-}
-
 # Apply the strict/non-strict severity model to the row-bound, mode-stamped
 # findings (findings-contract.md "Strict-vs-non-strict"; sitemap-spec.md §6).
 findings_apply_mode <- function(findings, mode) {
@@ -239,47 +224,6 @@ findings_provenance_for <- function(code, ruleset) {
     prov[matched] <- unname(ov[hit[matched]])
   }
   prov
-}
-
-# Optional per-finding columns a producer MAY attach on top of the 8-column
-# producer shape. `context` and `provenance` ride the schema-v2 additive
-# surface; `remediation_hint` is already a pinned column. Absent by default:
-# every current (baseline / protocol / schema / classification / index) producer
-# attaches none, so the byte-identical path is preserved until a page producer
-# opts in. When at least one part carries one of these, `findings_bind_parts()`
-# pads the rest so heterogeneous parts row-bind cleanly.
-findings_producer_optional_cols <- function() {
-  c("context", "provenance", "remediation_hint")
-}
-
-# Row-bind the producer parts. When no part carries a producer-optional column
-# this is the original `do.call(rbind, parts)` verbatim, so existing callers hit
-# the exact baseline path. When a producer opts in, every part is padded with
-# the absent optional columns (empty per-finding context, NA provenance, NA
-# hint) so the parts share a column set and `rbind` matches them by name.
-findings_bind_parts <- function(parts) {
-  has_optional <- any(vapply(
-    parts,
-    function(p) any(findings_producer_optional_cols() %in% names(p)),
-    logical(1)
-  ))
-  if (!has_optional) {
-    return(do.call(rbind, parts))
-  }
-  parts <- lapply(parts, function(p) {
-    n <- nrow(p)
-    if (is.null(p[["context"]])) {
-      p$context <- vector("list", n)
-    }
-    if (is.null(p[["provenance"]])) {
-      p$provenance <- rep(NA_character_, n)
-    }
-    if (is.null(p[["remediation_hint"]])) {
-      p$remediation_hint <- rep(NA_character_, n)
-    }
-    p
-  })
-  do.call(rbind, parts)
 }
 
 # Build the per-finding `context` list-column: each row's context is the uniform
@@ -453,9 +397,7 @@ findings_truncation_row <- function(template, omitted, cap, ruleset) {
     sum(as.integer(omitted)),
     paste(detail, collapse = "; ")
   )
-  row$evidence <- list(finding_evidence(
-    excerpt = paste(detail, collapse = "; ")
-  ))
+  row$evidence <- finding_evidence(paste(detail, collapse = "; "))
   row$is_strict_only <- FALSE
   row$remediation_hint <- NA_character_
   if (!is.null(ruleset)) {
@@ -555,7 +497,7 @@ assemble_findings <- function(parts, mode, ruleset = NULL) {
     return(findings_stamp_ruleset(empty_findings_contract(), ruleset))
   }
 
-  findings <- findings_bind_parts(parts)
+  findings <- bind_findings(parts)
   findings$mode <- rep(mode, nrow(findings))
   findings <- findings_apply_mode(findings, mode)
   # remediation_hint pass-through: a producer-supplied hint column (any non-NA

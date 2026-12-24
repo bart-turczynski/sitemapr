@@ -162,56 +162,43 @@ page_context <- function(art) {
   )
 }
 
-# Construct the page-layer findings tibble: the contract-shaped producer subset
-# every producer emits (`code, severity, layer, subject_type, subject_ref,
-# message, evidence, is_strict_only`) plus the optional engine-aware `context`
-# list-column (findings_producer_optional_cols()). The single place the page
-# producer's column shape is defined.
-page_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  context = list(),
-  is_strict_only = logical(0),
+# One page-layer finding on an advertised loc, with the structured `context` it
+# contributes. `provenance` (§0.10) is NA for a producer that leaves the
+# assembler's `(code, ruleset)` default in force. E.3 supplies it, because the
+# SAME code carries different provenance by fold path.
+page_finding <- function(
+  code,
+  severity,
+  base,
+  loc,
+  message,
+  excerpt,
+  context,
   provenance = NA_character_
 ) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("page", n),
-    subject_type = rep("page-url", n),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    context = if (length(context) > 0L) context else vector("list", n),
-    is_strict_only = as.logical(is_strict_only),
-    # Producer-supplied provenance (§0.10): NA leaves the assembler's
-    # `(code, ruleset)` default in force, so every existing producer is
-    # unaffected. E.3 supplies it because the SAME code carries different
-    # provenance by fold path.
-    provenance = rep(as.character(provenance), length.out = n)
+  build_findings(
+    layer = "page",
+    code = code,
+    severity = severity,
+    subject_type = "page-url",
+    subject_ref = page_url_subject_ref(base, loc),
+    message = message,
+    excerpt = excerpt,
+    context = list(context),
+    provenance = provenance
   )
-}
-
-# A zero-row page-findings tibble (nothing advertised needed a transport
-# finding, or nothing was inspected).
-empty_page_findings <- function() {
-  page_findings()
 }
 
 # One transport finding for a (code, artifact, advertised loc, base) tuple.
 page_one_finding <- function(code, art, loc, base) {
-  page_findings(
-    code = code,
-    severity = page_code_severity(code),
-    subject_ref = page_url_subject_ref(base, loc),
-    message = page_message(code, art, loc),
-    evidence = list(finding_evidence(excerpt = page_excerpt(code, art))),
-    context = list(page_context(art)),
-    is_strict_only = FALSE
+  page_finding(
+    code,
+    page_code_severity(code),
+    base,
+    loc,
+    page_message(code, art, loc),
+    excerpt = page_excerpt(code, art),
+    context = page_context(art)
   )
 }
 
@@ -252,7 +239,7 @@ page_default_subjects <- function(run) {
 page_transport_findings <- function(run, subjects = NULL) {
   artifacts <- run$artifacts
   if (length(artifacts) == 0L) {
-    return(empty_page_findings())
+    return(empty_findings())
   }
   if (is.null(subjects)) {
     subjects <- page_default_subjects(run)
@@ -276,10 +263,7 @@ page_transport_findings <- function(run, subjects = NULL) {
       subjects$base[[i]]
     )
   }
-  if (length(out) == 0L) {
-    return(empty_page_findings())
-  }
-  do.call(rbind, out)
+  bind_findings(out)
 }
 
 # The schema version stamped on the coverage attribute so a reader can pin the

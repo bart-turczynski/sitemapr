@@ -46,18 +46,6 @@ has_non_ascii <- function(loc) {
   grepl("[\\x80-\\xff]", loc, perl = TRUE, useBytes = TRUE)
 }
 
-# The scheme+host+port authority of a parsed row, with the scheme's default port
-# collapsed (matching build_loc_key()), used for same-origin scope comparison.
-loc_authority <- function(parsed) {
-  scheme <- as.character(parsed$scheme)
-  host <- as.character(parsed$host)
-  port <- parsed$port
-  is_default <- (scheme == "http" & port == 80L) |
-    (scheme == "https" & port == 443L)
-  drop_port <- is.na(port) | (!is.na(is_default) & is_default)
-  paste0(scheme, "://", host, ifelse(drop_port, "", paste0(":", port)))
-}
-
 # The sitemap's own directory prefix: its path up to and including the last `/`.
 # `/a/sitemap.xml` -> `/a/`; `/sitemap.xml` -> `/`; empty -> `/`.
 loc_directory_prefix <- function(path) {
@@ -73,7 +61,7 @@ loc_scope_self <- function(sitemap_url) {
 
   parsed_self <- parse_url_adapter(sitemap_url)
   list(
-    authority = loc_authority(parsed_self),
+    authority = url_origin(parsed_self),
     directory = loc_directory_prefix(parsed_self$path)
   )
 }
@@ -158,4 +146,19 @@ first_occurrence <- function(x, eligible) {
   pos <- which(eligible & !is.na(x))
   out[pos] <- pos[match(x[pos], x[pos])]
   out
+}
+
+# One number per distinct combination of the vectors' values, in linear time.
+# NA is a value of its own, unlike in a pasted key, where it reads as "NA".
+combination_id <- function(...) {
+  Reduce(
+    function(id, x) {
+      values <- unique(x)
+      # A double: the product passes the largest integer at 46,341 values.
+      pair <- as.numeric(id) * length(values) + match(x, values)
+      match(pair, unique(pair))
+    },
+    list(...),
+    0
+  )
 }

@@ -165,10 +165,7 @@ test_that("robots- and page-layer findings render in the report", {
       "URL is disallowed by robots.txt.",
       "Page carries a noindex directive."
     ),
-    evidence = list(
-      sitemapr_test_ns$finding_evidence(),
-      sitemapr_test_ns$finding_evidence()
-    ),
+    evidence = rep(sitemapr_test_ns$finding_evidence(), 2L),
     mode = c("strict", "strict"),
     is_strict_only = c(FALSE, FALSE),
     remediation_hint = c(NA_character_, NA_character_)
@@ -432,13 +429,14 @@ test_that("a feed source gets its own format label", {
 # One assembled finding, optionally carrying the producer columns the renderer
 # had been dropping. `ruleset = NULL` yields the schema-v1 baseline shape.
 viv_row <- function(spec = NULL, ...) {
-  f <- protocol_findings(
+  f <- build_findings(
+    layer = "protocol",
     code = "PROTOCOL_URL_OUT_OF_SCOPE",
     severity = "warning",
     subject_type = "entry",
     subject_ref = "https://e.com/s.xml#entry:1",
     message = "a finding",
-    evidence = list(finding_evidence(excerpt = "<loc>x</loc>")),
+    excerpt = "<loc>x</loc>",
     is_strict_only = FALSE
   )
   extra <- list(...)
@@ -578,12 +576,14 @@ test_that("a missing provenance emits no badge", {
 cnt_findings <- function(..., cap = NULL) {
   parts <- lapply(list(...), function(p) {
     loc <- sprintf("https://e.com/p/%04d", seq_len(p$n))
-    robots_findings(
+    build_findings(
+      layer = "robots",
+      subject_type = "page-url",
       code = rep(p$code, p$n),
       severity = rep(p$severity, p$n),
       subject_ref = paste0("https://e.com/s.xml#page-url:", loc),
       message = paste("disallowed:", loc),
-      evidence = lapply(loc, function(u) finding_evidence(excerpt = u)),
+      excerpt = loc,
       is_strict_only = rep(FALSE, p$n)
     )
   })

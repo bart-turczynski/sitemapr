@@ -760,12 +760,8 @@ throttle_host_key <- function(url) {
   parsed <- parse_url_adapter(url)
   host <- ascii_lower(as.character(parsed$host)[[1L]])
   scheme <- as.character(parsed$scheme)[[1L]]
-  port <- parsed$port[[1L]]
-  defaults <- c(http = 80L, https = 443L)
-  if (is.na(port) || isTRUE(port == defaults[scheme])) {
-    return(host)
-  }
-  paste0(host, ":", port)
+  port <- url_port_suffix(scheme, parsed$port[[1L]])
+  if (nzchar(port)) paste0(host, port) else host
 }
 
 # Pace one request to `url`'s host bucket. If that host's next-allowed time is
@@ -824,20 +820,16 @@ drop_named <- function(x, drop) {
   if (length(x) == 0L) NULL else x
 }
 
-# TRUE when two URLs share an origin: scheme, host and port, with a scheme's
-# default port the same as no port and the host compared case-insensitively.
+# TRUE when two URLs share an origin (`url_origin()`), which decides whether
+# credentials travel. A URL without a scheme or host shares none but its own.
 fetch_same_origin <- function(url, origin_url) {
   if (identical(url, origin_url)) {
     return(TRUE)
   }
   parsed <- parse_url_adapter(c(url, origin_url))
-  scheme <- ascii_lower(as.character(parsed$scheme))
-  host <- ascii_lower(as.character(parsed$host))
-  port <- as.integer(parsed$port)
-  defaults <- c(http = 80L, https = 443L)
-  port[is.na(port)] <- defaults[scheme[is.na(port)]]
-  key <- paste(scheme, host, port, sep = "\r")
-  !anyNA(c(scheme, host)) && identical(key[[1L]], key[[2L]])
+  origin <- ascii_lower(url_origin(parsed))
+  !anyNA(c(parsed$scheme, parsed$host)) &&
+    identical(origin[[1L]], origin[[2L]])
 }
 
 # The User-Agent a fetch sends: a `User-Agent` in the policy's headers wins

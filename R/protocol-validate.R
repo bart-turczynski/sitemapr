@@ -118,8 +118,7 @@ validate_protocol <- function(
     )
   }
 
-  parts <- parts[vapply(parts, nrow, integer(1)) > 0L]
-  out <- if (length(parts)) do.call(rbind, parts) else empty_protocol_findings()
+  out <- bind_findings(parts)
   record_source_checks(layer_sink, subject_ref, rows, out$code, scope)
   out
 }

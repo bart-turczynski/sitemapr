@@ -67,7 +67,7 @@ report_findings_fixture <- function(code, severity, layer) {
     subject_type = rep("document", n),
     subject_ref = rep("https://fixture", n),
     message = paste0(code, " fired."),
-    evidence = rep(list(sitemapr_test_ns$finding_evidence()), n),
+    evidence = rep(sitemapr_test_ns$finding_evidence(), n),
     mode = rep("strict", n),
     is_strict_only = rep(FALSE, n),
     remediation_hint = rep(NA_character_, n)

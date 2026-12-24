@@ -21,84 +21,47 @@
 # Non-absolute (relative or non-http(s) scheme) locs -> a single clear finding
 # per entry; the remaining URL-structure checks assume an absolute http(s) URL.
 loc_not_absolute_findings <- function(loc, bad, base) {
-  out <- list()
-  for (j in bad) {
-    out[[length(out) + 1L]] <- protocol_url_finding(
-      "PROTOCOL_URL_NOT_ABSOLUTE",
-      "error",
-      "entry",
-      base,
-      j,
-      loc[j],
-      sprintf(
-        "<loc> '%s' is not an absolute http/https URL.",
-        loc[j]
-      )
-    )
-  }
-  out
+  entry_findings(
+    "PROTOCOL_URL_NOT_ABSOLUTE",
+    "error",
+    base,
+    bad,
+    loc[bad],
+    sprintf("<loc> '%s' is not an absolute http/https URL.", loc[bad])
+  )
 }
 
-# URL-structure findings for one absolute http(s) `<loc>` at entry `j`, built
-# from the per-entry flags precomputed vectorized by `validate_loc_urls()`:
-# bad port and no-host (both terminal), over-length, invalid escape,
-# not-escaped (IRI/illegal char), fragment, userinfo, out-of-scope. `f` is a
-# named list for this one entry; `canonical` is its RFC-3986 URI form (for the
-# not-escaped `info` message that names the resolved URL crawlers fetch).
-loc_single_url_findings <- function(l, j, f, sitemap_url, base, canonical) {
-  if (f$bad_port) {
-    return(list(protocol_url_finding(
+# The code, severity and message of each URL-structure rule, in report order,
+# under the name of its flag in `loc_rule_flags()`. A bad port and a missing
+# host leave no other flag set. `message` is called once per rule, with the
+# vectors of the entries it hit: the raw loc, its RFC-3986 URI form (the
+# resolved URL crawlers fetch), and the sitemap's own URL.
+loc_url_rules <- function() {
+  list(
+    bad_port = loc_url_rule(
       "PROTOCOL_URL_BAD_PORT",
       "error",
-      "entry",
-      base,
-      j,
-      l,
-      sprintf("<loc> '%s' has an invalid port.", l)
-    )))
-  }
-  if (f$no_host) {
-    return(list(protocol_url_finding(
+      function(l, ...) sprintf("<loc> '%s' has an invalid port.", l)
+    ),
+    no_host = loc_url_rule(
       "PROTOCOL_URL_NO_HOST",
       "error",
-      "entry",
-      base,
-      j,
-      l,
-      sprintf("<loc> '%s' has no host component.", l)
-    )))
-  }
-
-  out <- list()
-
-  if (f$too_long) {
-    out <- c(
-      out,
-      list(protocol_url_finding(
-        "PROTOCOL_URL_TOO_LONG",
-        "warning",
-        "entry",
-        base,
-        j,
-        l,
+      function(l, ...) sprintf("<loc> '%s' has no host component.", l)
+    ),
+    too_long = loc_url_rule(
+      "PROTOCOL_URL_TOO_LONG",
+      "warning",
+      function(l, ...) {
         sprintf(
           "<loc> is %d characters; sitemap URLs must be under 2048.",
           nchar(l)
         )
-      ))
-    )
-  }
-
-  if (f$decoded_too_long) {
-    out <- c(
-      out,
-      list(protocol_url_finding(
-        "PROTOCOL_URL_DECODED_TOO_LONG",
-        "error",
-        "entry",
-        base,
-        j,
-        l,
+      }
+    ),
+    decoded_too_long = loc_url_rule(
+      "PROTOCOL_URL_DECODED_TOO_LONG",
+      "error",
+      function(l, ...) {
         sprintf(
           paste0(
             "<loc> decodes to %d characters; Yandex rejects a decoded URL ",
@@ -106,56 +69,19 @@ loc_single_url_findings <- function(l, j, f, sitemap_url, base, canonical) {
           ),
           loc_decoded_length(l)
         )
-      ))
-    )
-  }
-
-  c(
-    out,
-    loc_escape_findings(l, j, f, base, canonical),
-    loc_url_component_findings(l, j, f, sitemap_url, base)
-  )
-}
-
-loc_invalid_escape_finding <- function(l, j, base) {
-  protocol_url_finding(
-    "PROTOCOL_URL_INVALID_ESCAPE",
-    "error",
-    "entry",
-    base,
-    j,
-    l,
-    sprintf("<loc> '%s' contains an invalid percent-escape.", l)
-  )
-}
-
-loc_not_escaped_finding <- function(l, j, base, severity, message) {
-  protocol_url_finding(
-    "PROTOCOL_URL_NOT_ESCAPED",
-    severity,
-    "entry",
-    base,
-    j,
-    l,
-    message
-  )
-}
-
-loc_escape_findings <- function(l, j, f, base, canonical) {
-  out <- list()
-
-  if (f$invalid_escape) {
-    out <- c(out, list(loc_invalid_escape_finding(l, j, base)))
-  }
-
-  if (f$not_escaped_warn) {
-    out <- c(
-      out,
-      list(loc_not_escaped_finding(
-        l,
-        j,
-        base,
-        "warning",
+      }
+    ),
+    invalid_escape = loc_url_rule(
+      "PROTOCOL_URL_INVALID_ESCAPE",
+      "error",
+      function(l, ...) {
+        sprintf("<loc> '%s' contains an invalid percent-escape.", l)
+      }
+    ),
+    not_escaped_warn = loc_url_rule(
+      "PROTOCOL_URL_NOT_ESCAPED",
+      "warning",
+      function(l, ...) {
         sprintf(
           paste0(
             "<loc> '%s' contains a character illegal unescaped in both a URI ",
@@ -163,16 +89,12 @@ loc_escape_findings <- function(l, j, f, base, canonical) {
           ),
           l
         )
-      ))
-    )
-  } else if (f$not_escaped_info) {
-    out <- c(
-      out,
-      list(loc_not_escaped_finding(
-        l,
-        j,
-        base,
-        "info",
+      }
+    ),
+    not_escaped_info = loc_url_rule(
+      "PROTOCOL_URL_NOT_ESCAPED",
+      "info",
+      function(l, canonical, ...) {
         sprintf(
           paste0(
             "<loc> '%s' is a valid IRI written unescaped; crawlers fetch its ",
@@ -181,58 +103,26 @@ loc_escape_findings <- function(l, j, f, base, canonical) {
           l,
           canonical
         )
-      ))
-    )
-  }
-
-  out
-}
-
-loc_fragment_finding <- function(l, j, base) {
-  protocol_url_finding(
-    "PROTOCOL_URL_FRAGMENT",
-    "info",
-    "entry",
-    base,
-    j,
-    l,
-    sprintf("<loc> '%s' contains a fragment, which crawlers ignore.", l)
-  )
-}
-
-loc_userinfo_finding <- function(l, j, base) {
-  protocol_url_finding(
-    "PROTOCOL_URL_USERINFO",
-    "info",
-    "entry",
-    base,
-    j,
-    l,
-    sprintf("<loc> '%s' contains userinfo, which crawlers ignore.", l)
-  )
-}
-
-loc_url_component_findings <- function(l, j, f, sitemap_url, base) {
-  out <- list()
-
-  if (f$fragment) {
-    out <- c(out, list(loc_fragment_finding(l, j, base)))
-  }
-
-  if (f$userinfo) {
-    out <- c(out, list(loc_userinfo_finding(l, j, base)))
-  }
-
-  if (f$out_of_scope) {
-    out <- c(
-      out,
-      list(protocol_url_finding(
-        "PROTOCOL_URL_OUT_OF_SCOPE",
-        "warning",
-        "entry",
-        base,
-        j,
-        l,
+      }
+    ),
+    fragment = loc_url_rule(
+      "PROTOCOL_URL_FRAGMENT",
+      "info",
+      function(l, ...) {
+        sprintf("<loc> '%s' contains a fragment, which crawlers ignore.", l)
+      }
+    ),
+    userinfo = loc_url_rule(
+      "PROTOCOL_URL_USERINFO",
+      "info",
+      function(l, ...) {
+        sprintf("<loc> '%s' contains userinfo, which crawlers ignore.", l)
+      }
+    ),
+    out_of_scope = loc_url_rule(
+      "PROTOCOL_URL_OUT_OF_SCOPE",
+      "warning",
+      function(l, sitemap_url, ...) {
         sprintf(
           paste0(
             "<loc> '%s' is outside the sitemap's scope (same host and ",
@@ -241,11 +131,13 @@ loc_url_component_findings <- function(l, j, f, sitemap_url, base) {
           l,
           sitemap_url
         )
-      ))
+      }
     )
-  }
+  )
+}
 
-  out
+loc_url_rule <- function(code, severity, message) {
+  list(code = code, severity = severity, message = message)
 }
 
 # Compare the shared key within each private password group. Keep positions
@@ -279,7 +171,7 @@ loc_first_equivalent <- function(keys, group, eligible) {
 loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
   has_host <- !is.na(parsed$host) & nzchar(as.character(parsed$host))
   if (!any(has_host)) {
-    return(list())
+    return(empty_findings())
   }
   raw <- loc[absolute]
   pos <- seq_along(raw)
@@ -291,39 +183,24 @@ loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
     has_host & !raw_repeat
   )
   canon_repeat <- !raw_repeat & first_canon < pos
-  out <- list()
-  for (k in which(raw_repeat | canon_repeat)) {
-    j <- absolute[k]
-    if (raw_repeat[k]) {
-      out[[length(out) + 1L]] <- protocol_url_finding(
-        "PROTOCOL_DUPLICATE_LOC",
-        "warning",
-        "entry",
-        base,
-        j,
-        raw[k],
-        sprintf(
-          "<loc> is byte-identical to entry %d.",
-          absolute[first_raw[k]]
-        )
+  k <- which(raw_repeat | canon_repeat)
+  same <- raw_repeat[k]
+  entry_findings(
+    ifelse(same, "PROTOCOL_DUPLICATE_LOC", "PROTOCOL_URL_EQUIVALENT"),
+    "warning",
+    base,
+    absolute[k],
+    raw[k],
+    ifelse(
+      same,
+      sprintf("<loc> is byte-identical to entry %d.", absolute[first_raw[k]]),
+      sprintf(
+        "<loc> likely resolves to the same URL as entry %d: '%s'.",
+        absolute[first_canon[k]],
+        keys[k]
       )
-    } else {
-      out[[length(out) + 1L]] <- protocol_url_finding(
-        "PROTOCOL_URL_EQUIVALENT",
-        "warning",
-        "entry",
-        base,
-        j,
-        raw[k],
-        sprintf(
-          "<loc> likely resolves to the same URL as entry %d: '%s'.",
-          absolute[first_canon[k]],
-          keys[k]
-        )
-      )
-    }
-  }
-  out
+    )
+  )
 }
 
 # Yandex hard-rejects a <loc> whose percent-DECODED whole-URL length exceeds
@@ -364,7 +241,7 @@ loc_rule_flags <- function(
 
   list(
     bad_port = bad_port,
-    no_host = no_host,
+    no_host = no_host & !bad_port,
     too_long = applies & nchar(l) >= 2048L,
     decoded_too_long = applies & loc_decoded_over_limit(l, ruleset),
     invalid_escape = applies & has_invalid_escape(l),
@@ -376,31 +253,28 @@ loc_rule_flags <- function(
   )
 }
 
-loc_flag_at <- function(flags, k) {
-  lapply(flags, function(x) x[k])
-}
-
-loc_flag_hits <- function(flags) {
-  Reduce(`|`, flags)
-}
-
+# One table per rule that hit an entry, joined in entry order.
 loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   l <- loc[absolute]
-  out <- list()
-  for (k in which(loc_flag_hits(flags))) {
-    out <- c(
-      out,
-      loc_single_url_findings(
-        l[k],
-        absolute[k],
-        loc_flag_at(flags, k),
-        sitemap_url,
+  rules <- loc_url_rules()
+  hits <- lapply(flags[names(rules)], which)
+  hits <- hits[lengths(hits) > 0L]
+  parts <- lapply(names(hits), function(name) {
+    k <- hits[[name]]
+    rule <- rules[[name]]
+    findings_at(
+      k,
+      entry_findings(
+        rule$code,
+        rule$severity,
         base,
-        keys[k]
+        absolute[k],
+        l[k],
+        rule$message(l[k], canonical = keys[k], sitemap_url = sitemap_url)
       )
     )
-  }
-  out
+  })
+  bind_findings_at(parts)
 }
 
 validate_loc_urls <- function(
@@ -414,7 +288,7 @@ validate_loc_urls <- function(
   keep <- !is.na(loc) & nzchar(loc)
   idx <- which(keep)
   if (length(idx) == 0L) {
-    return(empty_protocol_findings())
+    return(empty_findings())
   }
 
   kind <- loc_absoluteness(loc[idx])
@@ -423,26 +297,16 @@ validate_loc_urls <- function(
 
   absolute <- idx[kind == "http(s)"]
   if (length(absolute) == 0L) {
-    # Unreachable empty-guard: with no absolute URL left, every kept loc was
-    # non-absolute and already emitted a finding above, so `out` is non-empty.
-    if (length(out) == 0L) {
-      return(empty_protocol_findings()) # nocov
-    }
-    return(do.call(rbind, out))
+    return(out)
   }
 
   parsed <- parse_url_adapter(loc[absolute], compare_passwords = TRUE)
   keys <- build_loc_key(parsed)
 
   flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, ruleset, scope)
-  out <- c(
+  bind_findings(list(
     out,
-    loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys)
-  )
-  out <- c(out, loc_duplicate_findings(parsed, absolute, loc, base, keys))
-
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
+    loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys),
+    loc_duplicate_findings(parsed, absolute, loc, base, keys)
+  ))
 }

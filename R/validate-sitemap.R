@@ -291,21 +291,18 @@ validate_archive_parts <- function(src, ruleset = NULL) {
 # findings tibble.
 archive_member_format_findings <- function(nwf, base) {
   if (is.null(nwf) || nrow(nwf) == 0L) {
-    return(empty_classification_findings())
+    return(empty_findings())
   }
   refs <- protocol_ref_fragment(
     base,
     paste0("#archive-member:", ref_encode_payload(nwf$member))
   )
-  rows <- lapply(seq_len(nrow(nwf)), function(i) {
-    classification_source_finding(
-      "UNSUPPORTED_FORMAT",
-      refs[i],
-      nwf$message[i],
-      excerpt = nwf$detail[i]
-    )
-  })
-  do.call(rbind, rows)
+  classification_source_finding(
+    "UNSUPPORTED_FORMAT",
+    refs,
+    nwf$message,
+    excerpt = nwf$detail
+  )
 }
 
 # The ENCODING_* findings for each sitemap member, with the message and excerpt
@@ -315,11 +312,10 @@ archive_member_format_findings <- function(nwf, base) {
 # with no rows at all still gets the blocked fallback of
 # `stamp_source_checks()`. Returns a (possibly empty) findings tibble.
 archive_member_encoding_findings <- function(encodings, base) {
-  rows <- lapply(encodings, function(x) {
+  bind_findings(lapply(encodings, function(x) {
     ref <- paste0("#archive-member:", ref_encode_payload(x$member))
     validate_encoding(x$meta, protocol_ref_fragment(base, ref))
-  })
-  do.call(rbind, c(list(empty_classification_findings()), rows))
+  }))
 }
 
 # UNSUPPORTED_MALFORMED_ARCHIVE (error, archive-member) for each archive member
@@ -330,13 +326,13 @@ archive_member_encoding_findings <- function(encodings, base) {
 # decompression-findings tibble.
 archive_member_name_findings <- function(names, base) {
   if (length(names) == 0L) {
-    return(empty_decompression_findings())
+    return(empty_findings())
   }
-  n <- length(names)
-  decompression_findings(
-    code = rep("UNSUPPORTED_MALFORMED_ARCHIVE", n),
-    severity = rep("error", n),
-    subject_type = rep("archive-member", n),
+  build_findings(
+    layer = "decompression",
+    code = "UNSUPPORTED_MALFORMED_ARCHIVE",
+    severity = "error",
+    subject_type = "archive-member",
     subject_ref = protocol_ref_fragment(
       base,
       paste0("#archive-member:", names)
@@ -345,8 +341,7 @@ archive_member_name_findings <- function(names, base) {
       "Rejected archive member %s: its name is not valid UTF-8.",
       names
     ),
-    evidence = lapply(names, function(p) finding_evidence(excerpt = p)),
-    is_strict_only = rep(FALSE, n)
+    excerpt = names
   )
 }
 
@@ -390,7 +385,7 @@ index_budget_subject_ref <- function(base) {
 # (R/problems.R). Returns a zero-row tibble when there is nothing to map.
 index_findings_from_problems <- function(problems, base, child_codes = NULL) {
   if (is.null(problems) || nrow(problems) == 0L) {
-    return(empty_index_findings())
+    return(empty_findings())
   }
   coded <- match(seq_len(nrow(problems)), child_codes$problem)
   out <- lapply(seq_len(nrow(problems)), function(i) {
@@ -400,7 +395,7 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
       base
     )
   })
-  do.call(rbind, c(list(empty_index_findings()), out))
+  bind_findings(out)
 }
 
 # The findings of one problem row, or NULL for none. `coded` is its side-table
@@ -450,7 +445,8 @@ index_fetch_finding <- function(problem, code) {
 # `index_budget_codes`).
 index_event_finding <- function(problem, code, base) {
   is_budget <- code %in% index_budget_codes
-  index_findings(
+  build_findings(
+    layer = "index-expansion",
     code = code,
     severity = index_code_severity(code),
     subject_type = if (is_budget) "report" else "index-child",
@@ -460,8 +456,7 @@ index_event_finding <- function(problem, code, base) {
       index_child_subject_ref(base, NA_integer_, problem$subject_ref)
     },
     message = problem$message,
-    evidence = list(finding_evidence(excerpt = problem$subject_ref)),
-    is_strict_only = FALSE
+    excerpt = problem$subject_ref
   )
 }
 
@@ -535,15 +530,14 @@ index_child_fetch_finding <- function(
   severity = "fatal",
   layer = "fetch"
 ) {
-  tibble::tibble(
+  build_findings(
     code = code,
     severity = severity,
     layer = layer,
     subject_type = "source",
     subject_ref = sitemap_subject_ref(child_url),
     message = message,
-    evidence = list(finding_evidence(excerpt = child_url)),
-    is_strict_only = FALSE
+    excerpt = child_url
   )
 }
 
@@ -567,35 +561,6 @@ index_nested_missing_loc_findings <- function(docs, index_url) {
 schema_row_keys <- function(rows) {
   evidence <- vapply(rows$evidence, deparse1, character(1))
   paste(rows$code, rows$subject_ref, rows$message, evidence, sep = "\r")
-}
-
-# Construct an index-expansion findings tibble (the same 8-column contract
-# subset the other producers emit, with `layer = "index-expansion"`).
-index_findings <- function(
-  code = character(0),
-  severity = character(0),
-  subject_type = character(0),
-  subject_ref = character(0),
-  message = character(0),
-  evidence = list(),
-  is_strict_only = logical(0)
-) {
-  n <- length(code)
-  tibble::tibble(
-    code = as.character(code),
-    severity = as.character(severity),
-    layer = rep("index-expansion", n),
-    subject_type = as.character(subject_type),
-    subject_ref = as.character(subject_ref),
-    message = as.character(message),
-    evidence = if (length(evidence) > 0L) evidence else vector("list", n),
-    is_strict_only = as.logical(is_strict_only)
-  )
-}
-
-# A zero-row index-expansion findings tibble.
-empty_index_findings <- function() {
-  index_findings()
 }
 
 # Build the producer `parts` list for a top-level RSS/Atom feed source. A
@@ -937,7 +902,7 @@ validate_failure_finding <- function(source, cnd) {
     # No individual member to name, as for a truncated tar.
     return(archive_malformed_part(cnd, list(base = ref))$finding)
   }
-  tibble::tibble(
+  build_findings(
     code = code,
     severity = "fatal",
     layer = "fetch",
@@ -948,8 +913,7 @@ validate_failure_finding <- function(source, cnd) {
       subject,
       conditionMessage(cnd)
     ),
-    evidence = list(finding_evidence(excerpt = subject)),
-    is_strict_only = FALSE
+    excerpt = subject
   )
 }
 

@@ -307,6 +307,26 @@ url_drop_default_port <- function(scheme, port) {
   port
 }
 
+# `:port`, or "" for no port and for the scheme's default one.
+url_port_suffix <- function(scheme, port) {
+  port <- url_drop_default_port(scheme, port)
+  ifelse(is.na(port), "", paste0(":", port))
+}
+
+# The site of each parsed row, `scheme://host[:port]` without userinfo. This is
+# the one rule for "same site": two rows are on the same site when their origins
+# are equal (RFC 6454 §4). It decides sitemap scope and where credentials may
+# go, so no caller writes its own comparison. A row the parser refused has the
+# origin "NA://NA", so a caller that could meet two of them checks the host.
+url_origin <- function(parsed) {
+  paste0(
+    parsed$scheme,
+    "://",
+    parsed$host,
+    url_port_suffix(parsed$scheme, parsed$port)
+  )
+}
+
 # Cheap, vectorized first cut: a URL MIGHT need rurl if it is not pure ASCII, or
 # carries a `%` (possible escape normalization), or contains a character rurl
 # would percent-encode or that complicates parsing. Returning TRUE only routes a
@@ -541,7 +561,7 @@ url_parse_usable <- function(status) {
 build_fetch_key <- function(parsed, site = FALSE) {
   has_user <- !is.na(parsed$user) & nzchar(parsed$user)
   if (site) {
-    key <- build_origin(parsed$scheme, parsed$host, parsed$port)
+    key <- url_origin(parsed)
     mark <- has_user | parsed$has_password
   } else {
     key <- build_loc_key(parsed)
@@ -615,18 +635,11 @@ build_loc_key <- function(parsed) {
 
   scheme <- as.character(parsed$scheme)
   host <- as.character(parsed$host)
-  port <- parsed$port
   path <- as.character(parsed$path)
   query <- as.character(parsed$query)
   user <- url_user_key(as.character(parsed$user), parsed$original_url)
 
-  # Drop the scheme's default port so it is identity-equivalent to no port.
-  is_default_port <- (scheme == "http" & port == 80L) |
-    (scheme == "https" & port == 443L)
-  drop_port <- is.na(port) | (!is.na(is_default_port) & is_default_port)
-
   userinfo <- ifelse(blank(user), "", paste0(user, "@"))
-  port_part <- ifelse(drop_port, "", paste0(":", port))
   path_part <- ifelse(blank(path), "", path)
   query_part <- ifelse(blank(query), "", paste0("?", query))
 
@@ -635,7 +648,7 @@ build_loc_key <- function(parsed) {
     "://",
     userinfo,
     host,
-    port_part,
+    url_port_suffix(scheme, parsed$port),
     path_part,
     query_part
   )

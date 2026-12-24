@@ -322,7 +322,7 @@ test_that("each declared row names the robots.txt that declared it", {
     subject_type = "source",
     subject_ref = c(sitemap_subject_ref(a), sitemap_subject_ref(b)),
     message = c("A.", "B."),
-    evidence = list(finding_evidence(), finding_evidence()),
+    evidence = rep(finding_evidence(), 2L),
     is_strict_only = FALSE
   )
   declared <- audit_declared_refs(character(0), a, "first robots.txt")
