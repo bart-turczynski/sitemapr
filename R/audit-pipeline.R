@@ -798,6 +798,8 @@ audit_sitemap <- function(
   coverage = FALSE
 ) {
   audit_check_coverage_flag(coverage)
+  # Refuse a bad cap before any fetch.
+  findings_per_code_cap()
   evidence <- if (coverage) {
     list2env(list(documents = list()), parent = emptyenv())
   }

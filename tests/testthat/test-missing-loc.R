@@ -330,8 +330,6 @@ test_that("very many entries with no loc give a bounded report", {
 
   withr::local_options(sitemapr.max_findings_per_code = Inf)
   expect_identical(nrow(problems(read_sitemap(path))), 5000L)
-  withr::local_options(sitemapr.max_findings_per_code = 0L)
-  expect_identical(nrow(problems(read_sitemap(path))), 1L)
 })
 
 test_that("the check passes only when every sitemap was read for it", {

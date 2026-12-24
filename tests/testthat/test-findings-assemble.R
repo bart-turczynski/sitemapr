@@ -726,6 +726,49 @@ test_that("Inf opts out of the cap entirely", {
   expect_false("REPORT_TRUNCATED" %in% out$code)
 })
 
+test_that("a cap below 1 is refused before anything is fetched (#89)", {
+  # A code without rows would read as a check that passed.
+  httr2::local_mocked_responses(function(req) stop("fetched"))
+  url <- "https://example.com/sitemap.xml"
+  calls <- list(
+    function() read_sitemap(url),
+    function() validate_sitemap(url),
+    function() validate_sitemaps(c(url, url)),
+    function() audit_sitemap(url),
+    function() audit_sitemap("https://example.com", from = "root"),
+    function() sitemap_tree("https://example.com"),
+    function() sitemap_tree_from_bytes("<urlset/>", source_url = url),
+    function() probe_url(url)
+  )
+  for (cap in list(0L, 0.5, -1, NA_real_, "100", c(1L, 2L))) {
+    withr::local_options(list(sitemapr.max_findings_per_code = cap))
+    for (call in calls) {
+      expect_error(
+        call(),
+        "`sitemapr.max_findings_per_code` must be a single number of at",
+        fixed = TRUE,
+        class = "sitemapr_invalid_limits"
+      )
+    }
+  }
+})
+
+test_that("capped codes come in one order in every locale (#89)", {
+  # "_" sorts after "A" in the C locale and before it in the others.
+  parts <- list(cap_part(5L, "AB_C"), cap_part(4L, "ABA_C"))
+  withr::local_options(list(sitemapr.max_findings_per_code = 2L))
+  for (locale in c("C", "en_US.UTF-8", "tr_TR.UTF-8")) {
+    suppressWarnings(withr::local_locale(c(LC_COLLATE = locale)))
+    out <- assemble_capped(parts, "strict")
+    expect_identical(findings_precap_totals(out), c(ABA_C = 4L, AB_C = 5L))
+    expect_match(
+      out$message[out$code == "REPORT_TRUNCATED"],
+      "(ABA_C: 2; AB_C: 3)",
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("the cap is configurable via option", {
   withr::local_options(list(sitemapr.max_findings_per_code = 10L))
   out <- assemble_capped(list(cap_part(50L)), "strict")
@@ -887,4 +930,18 @@ test_that("the cap keeps what the run recorded about itself", {
     run_manifest_combine(list(findings_manifest(capped))),
     findings_manifest(whole)
   )
+})
+
+test_that("a cap of 1 keeps one row, and the report still says it fired", {
+  withr::local_options(list(sitemapr.max_findings_per_code = 1L))
+  path <- priority_file(3L, "a.example")
+  audit <- audit_sitemap(path)
+  code <- "PROTOCOL_PRIORITY_OUT_OF_RANGE"
+  expect_identical(sum(audit_findings(audit)$code == code), 1L)
+  states <- report_check_states(
+    audit_urls(audit),
+    audit_sources(audit),
+    audit_findings(audit)
+  )
+  expect_identical(states$state[states$code == code], "fired")
 })

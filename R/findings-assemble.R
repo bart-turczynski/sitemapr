@@ -325,8 +325,32 @@ findings_sort <- function(findings) {
 # URL: a report nobody can read, however fast it was produced. Each code
 # contributes at most this many rows plus one rollup accounting for the rest.
 # Resolves from `getOption("sitemapr.max_findings_per_code")`; `Inf` opts out.
+#
+# A cap below 1 is refused (#89): it would keep no row of a code that fired, and
+# the report reads a code without rows as a check that passed. The exported
+# functions that reach the cap call this first, before any fetch.
 findings_per_code_cap <- function() {
-  getOption("sitemapr.max_findings_per_code", 100L)
+  cap <- getOption("sitemapr.max_findings_per_code", 100L)
+  if (!is.numeric(cap) || length(cap) != 1L || is.na(cap) || cap < 1) {
+    rlang::abort(
+      paste(
+        "Option `sitemapr.max_findings_per_code` must be a single number of at",
+        "least 1, or Inf for no cap."
+      ),
+      class = "sitemapr_invalid_limits"
+    )
+  }
+  cap
+}
+
+# How often each of `codes` occurs in `code`, as a named integer vector. By
+# default the codes present, in the C locale's order: table() would sort them by
+# the session's locale, so a report could differ between machines (#89).
+findings_count_codes <- function(
+  code,
+  codes = sort(unique(code), method = "radix")
+) {
+  stats::setNames(tabulate(match(code, codes), length(codes)), codes)
 }
 
 # Within-group occurrence number for each row, in the row order given (so a
@@ -346,7 +370,7 @@ findings_code_rank <- function(code) {
 # defect, so this is `info` and report-scoped — the same treatment the aggregate
 # traversal budgets get (`index_budget_codes`, R/validate-sitemap.R).
 findings_truncation_row <- function(template, omitted, cap, ruleset) {
-  detail <- paste0(names(omitted), ": ", as.integer(omitted))
+  detail <- paste0(names(omitted), ": ", omitted)
   row <- template[1L, , drop = FALSE]
   row$code <- "REPORT_TRUNCATED"
   row$severity <- "info"
@@ -361,7 +385,7 @@ findings_truncation_row <- function(template, omitted, cap, ruleset) {
     ),
     length(omitted),
     format(cap),
-    sum(as.integer(omitted)),
+    sum(omitted),
     paste(detail, collapse = "; ")
   )
   row$evidence <- finding_evidence(paste(detail, collapse = "; "))
@@ -397,12 +421,11 @@ findings_cap_per_code <- function(
   if (all(keep)) {
     return(findings)
   }
-  omitted <- table(findings$code[!keep])
+  omitted <- findings_count_codes(findings$code[!keep])
   rollup <- findings_truncation_row(findings, omitted, cap, ruleset)
   capped <- findings_sort(rbind(findings[keep, , drop = FALSE], rollup))
   out <- tibble::new_tibble(capped, nrow = nrow(capped))
-  totals <- table(findings$code)[names(omitted)]
-  totals <- stats::setNames(as.integer(totals), names(omitted))
+  totals <- findings_count_codes(findings$code, names(omitted))
   # A run has one ruleset today, so its rows are all the rows.
   by_ruleset <- stats::setNames(
     list(totals),

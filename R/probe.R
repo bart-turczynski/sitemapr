@@ -457,6 +457,7 @@ probe_url <- function(
   user_agent = default_user_agent(),
   policy = request_policy()
 ) {
+  findings_per_code_cap()
   check_user_agent_arg(user_agent, "user_agent")
   probe_check_url(url)
   source <- create_source_records(url, as = "sitemap")[1L, , drop = FALSE]

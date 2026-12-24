@@ -141,7 +141,7 @@ missing_loc_problems <- function(x, base) {
   if (n == 0L) {
     return(empty_problems())
   }
-  shown <- x[seq_len(min(n, max(0, findings_per_code_cap()))), , drop = FALSE]
+  shown <- x[seq_len(min(n, findings_per_code_cap())), , drop = FALSE]
   listed <- parse_problems(
     severity = rep("warning", nrow(shown)),
     category = rep("protocol", nrow(shown)),

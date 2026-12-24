@@ -1385,6 +1385,8 @@ validate_sitemap_core <- function(
   page_budget,
   page_user_agent
 ) {
+  # Refuse a bad cap before any fetch.
+  findings_per_code_cap()
   sources <- sitemap_public_source_records(x)
   if (is.null(index_limits)) {
     index_limits <- index_limits()
