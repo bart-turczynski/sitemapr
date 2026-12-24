@@ -117,7 +117,7 @@ record_index_checks <- function(sink, ex, issues, base) {
   observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
   # Side-table subjects retain the entire child URL, even past the excerpt cap.
   codes <- ex$child_codes
-  nested <- codes$subject[codes$code %in% "SITEMAP_INDEX_NESTED"]
+  nested <- codes$subject[which(codes$code == "SITEMAP_INDEX_NESTED")]
   accepted <- tree$status == "accepted"
   leaves <- tree$sitemap_url[accepted & !tree$sitemap_url %in% nested]
   if (anyDuplicated(leaves)) {

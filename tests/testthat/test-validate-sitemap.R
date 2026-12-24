@@ -392,7 +392,7 @@ index_event_codes <- function(findings) {
 test_that("a nested index with \"cycle\" in its URL is not a cycle", {
   root <- "https://example.com/index.xml"
   leaf <- "https://example.com/leaf.xml"
-  for (path in c("shop/index.xml", "bicycles/index.xml", "depth%20limit.xml")) {
+  for (path in c("shop/index.xml", "bicycles/index.xml")) {
     nested <- paste0("https://example.com/", path)
     map <- list()
     map[[root]] <- index_body(nested)
@@ -425,6 +425,18 @@ test_that("a capped index with \"cycle\" in its URL is not a cycle", {
     for (out in both_index_findings(root)) {
       expect_identical(index_event_codes(out), "INDEX_CHILD_COUNT_EXCEEDED")
     }
+  }
+})
+
+test_that("a failed child is not refused because its URL says so", {
+  root <- "https://example.com/index.xml"
+  child <- "https://example.com/refused by the fetch policy.xml"
+  map <- list()
+  map[[root]] <- index_body(child)
+  httr2::local_mocked_responses(mock_by_url(map))
+
+  for (out in suppressWarnings(both_index_findings(root))) {
+    expect_identical(out$code[out$layer == "fetch"], "FETCH_FAILED")
   }
 })
 

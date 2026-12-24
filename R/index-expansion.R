@@ -392,16 +392,15 @@ index_missing_loc_docs <- function(bytes) {
   list(full = read_sitemap_xml(bytes), stripped = stripped)
 }
 
-# A child that could not be fetched. index_child_fetch_failed()
-# (R/validate-sitemap.R) reads this message and index_http_error_child()'s to
-# emit a fetch finding, whose code `code` records (fetch_failure_code(): a
-# timeout, the body ceiling, else FETCH_FAILED). A child with an empty or
-# missing loc (NA) is worded apart, naming the index that lists it, and gets
-# no fetch finding (SITE-brphivwe). The root's own entries are left to the
-# root's XSD check (code NA: no finding). In a nested index the entry is
-# reported as that index's own XSD check reports it: the first such entry
-# carries the index's two documents (index_note_missing_locs()), which the
-# mapper validates once for all of them (SITE-dmpiqaum).
+# A child that could not be fetched. `code` is its fetch finding's
+# (fetch_failure_code(): a timeout, the body ceiling, else FETCH_FAILED). A
+# child with an empty or missing loc (NA) is worded apart, naming the index
+# that lists it, and gets no fetch finding (SITE-brphivwe). The root's own
+# entries are left to the root's XSD check (code NA: no finding). In a nested
+# index the entry is reported as that index's own XSD check reports it: the
+# first such entry carries the index's two documents
+# (index_note_missing_locs()), which the mapper validates once for all of them
+# (SITE-dmpiqaum).
 index_unfetchable_child <- function(
   acc,
   child_url,
@@ -464,6 +463,7 @@ index_blocked_child <- function(acc, cnd, child_url, child_depth, parent_url) {
       cnd$reason
     )
   )
+  add_child_code(acc, "FETCH_SSRF_BLOCKED", target)
   add_tree_row(
     acc,
     child_depth,
@@ -485,6 +485,7 @@ index_http_error_child <- function(acc, crec, child_depth, parent_url) {
       crec$status
     )
   )
+  add_child_code(acc, "FETCH_FAILED", crec$final_url)
   add_tree_row(
     acc,
     child_depth,

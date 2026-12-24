@@ -412,8 +412,7 @@ index_findings_from_problems <- function(problems, base, child_codes = NULL) {
 # fetched but failed to parse gets the finding its body gets when submitted
 # alone (index_child_parse_finding()).
 index_problem_findings <- function(problem, coded, base) {
-  # An entry with no loc is mapped from the side table alone: its message
-  # names the index, whose URL the wording predicates below need not read.
+  # NA: the problem gets no finding.
   if (!is.null(coded) && is.na(coded$code)) {
     return(NULL)
   }
@@ -426,26 +425,21 @@ index_problem_findings <- function(problem, coded, base) {
   switch(
     problem$category,
     "classification" = if (!is.null(coded)) index_child_parse_finding(coded),
-    "fetch" = index_fetch_problem_finding(problem, coded),
+    "fetch" = if (!is.null(coded)) index_fetch_finding(problem, coded$code),
     "index-expansion" = if (!is.null(coded)) {
       index_event_finding(problem, coded$code, base)
     }
   )
 }
 
-index_fetch_problem_finding <- function(problem, coded) {
-  code <- if (index_child_refused(problem$category, problem$message)) {
-    "FETCH_SSRF_BLOCKED"
-  } else if (
-    index_child_fetch_failed(problem$category, problem$message) &&
-      index_child_absolute(problem$subject_ref)
-  ) {
-    if (is.null(coded)) "FETCH_FAILED" else coded$code
-  }
-  if (is.null(code)) {
+# A refused child is reported whatever its loc; a failed fetch only for an
+# absolute one (index_child_absolute()).
+index_fetch_finding <- function(problem, code) {
+  child_url <- problem$subject_ref
+  if (code != "FETCH_SSRF_BLOCKED" && !index_child_absolute(child_url)) {
     return(NULL)
   }
-  index_child_fetch_finding(code, problem$subject_ref, problem$message)
+  index_child_fetch_finding(code, child_url, problem$message)
 }
 
 # A traversal event's finding. The per-child events take `subject_type =
@@ -471,13 +465,6 @@ index_event_finding <- function(problem, code, base) {
   )
 }
 
-# TRUE for the problem `index_blocked_child()` records: an index child the
-# fetch policy refused (ADR-013 §3).
-index_child_refused <- function(category, message) {
-  identical(category, "fetch") &&
-    grepl("refused by the fetch policy", message, fixed = TRUE)
-}
-
 # Row `row` of `child_codes` (see add_child_code(), R/index-expansion.R) as a
 # list of `code`, `subject` and `detail`, or NULL when `row` is NA: that
 # problem has no code.
@@ -490,18 +477,6 @@ index_child_code_at <- function(child_codes, row) {
     subject = child_codes$subject[[row]],
     detail = child_codes$detail[[row]]
   )
-}
-
-# TRUE for the problems `index_unfetchable_child()` and
-# `index_http_error_child()` record for an index child whose fetch aborted (a
-# transport failure, a timeout, the body ceiling, a loc ssrfr could not parse)
-# or returned a non-2xx status. The code comes from the child-code side table,
-# not from this wording. A child entry with an empty or missing loc is worded
-# apart and not matched (SITE-brphivwe).
-index_child_fetch_failed <- function(category, message) {
-  identical(category, "fetch") &&
-    (grepl("could not be fetched; skipped.", message, fixed = TRUE) ||
-      grepl("returned HTTP", message, fixed = TRUE))
 }
 
 # The row for an index child that fetched but failed to parse
