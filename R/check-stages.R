@@ -10,6 +10,10 @@
 # The table stays out of docs/findings-registry.csv: the stages are how THIS
 # package is built, and the registry is shared with another validator.
 #
+# Some checks belong to one ruleset. Their stage is recorded in every run, as it
+# is the same step, and check_verdicts() looks at the ruleset first: a check that
+# the run's ruleset does not have is not run, whatever its stage did.
+#
 #   stage     the step
 #   code      a finding code the step can report
 #   per       "source": every source goes through the stage, in table order, so
@@ -192,6 +196,17 @@ check_stage_groups <- list(
   )
 )
 
-# Stages whose only code is reported in strict mode alone. The same is true of
-# `lastmod-time`, which `source_checks` answers for.
-check_strict_stages <- c("hreflang-href", "text-blank")
+# What needs the address of an entry, and what needs its date.
+check_entry_address <- c(
+  check_stage_groups$url,
+  "url-scope",
+  check_stage_groups$robots,
+  check_stage_groups$page
+)
+check_stage_lastmod <- check_stages$stage[startsWith(
+  check_stages$stage,
+  "lastmod-"
+)]
+
+# Stages whose only code is reported in strict mode alone.
+check_strict_stages <- c("hreflang-href", "text-blank", "lastmod-time")

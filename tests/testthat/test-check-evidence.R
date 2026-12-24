@@ -153,8 +153,19 @@ test_that("a sitemap without entries has nothing to check them for", {
   f <- validate_sitemap(evidence_corpus("xml", "empty-urlset.xml"))
   expect_stages(
     f,
-    checked = c(opened, "namespace", "schema", "missing-loc"),
+    checked = c(opened, "namespace", "schema"),
     missed = "size"
+  )
+  # The entries of a text sitemap do not speak for an empty XML one beside it.
+  tar <- withr::local_tempfile(fileext = ".tar.gz")
+  withr::with_tempdir({
+    writeLines(urlset_xml(), "a.xml")
+    writeLines("https://ex.com/x", "b.txt")
+    utils::tar(tar, c("a.xml", "b.txt"), "gzip", tar = "internal")
+  })
+  expect_identical(
+    stage_states(validate_sitemap(tar))[["missing-loc"]],
+    "excluded"
   )
 })
 
@@ -188,7 +199,7 @@ test_that("a text sitemap has line checks, and no XML ones", {
       "text-blank",
       "text-length"
     ),
-    missed = c("url-rules", "size")
+    missed = c("url-rules", "url-scope", "size")
   )
 
   path <- withr::local_tempfile(fileext = ".txt")
@@ -324,6 +335,7 @@ test_that("each sitemap an index lists has evidence of its own", {
   expect_identical(of("bad.xml")[["missing-loc"]], "missed")
   expect_identical(of("none.xml")[["url-rules"]], "excluded")
   expect_identical(of("none.xml")[["size"]], "missed")
+  expect_identical(of("none.xml")[["missing-loc"]], "excluded")
   expect_identical(of("nested.xml")[["url-rules"]], "missed")
   # Its own entries were looked at, and one of them names no sitemap.
   expect_identical(of("nested.xml")[["missing-loc"]], "checked+missed")
@@ -614,7 +626,8 @@ test_that("discovery is evidence only when robots.txt was read", {
   expect_identical(stage_states(f)[["discovery"]], "excluded")
   expect_identical(stage_reason(f, "url-rules"), "No sitemap was found")
 
-  expect_identical(stage_states(audit())[["discovery"]], "missed")
+  # A site without a robots.txt has nothing to declare.
+  expect_identical(stage_states(audit())[["discovery"]], "excluded")
 })
 
 test_that("recording needs neither a sink nor anything to record", {

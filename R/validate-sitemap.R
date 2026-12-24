@@ -86,7 +86,8 @@ validation_source_bytes <- function(
     bytes = attr(rec, "body"),
     final_url = rec$final_url,
     charset = rec$charset[[1L]],
-    content_type = rec$content_type[[1L]]
+    content_type = rec$content_type[[1L]],
+    cut = isTRUE(rec$status == 206L)
   )
 }
 
@@ -162,7 +163,7 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
   # Decided here, where both the compression fact and the declared Content-Type
   # are in hand, so the downstream encoding producer sees one already-resolved
   # charset rather than re-deriving the rule.
-  validation_document_source(
+  src <- validation_document_source(
     bytes,
     fmt,
     final_url,
@@ -170,6 +171,8 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
     charset_for_document(source$charset, source$content_type, was_gzip),
     was_gzip
   )
+  src$cut <- source$cut
+  src
 }
 
 archive_gzip_error_part <- function(cnd, src) {
@@ -419,15 +422,18 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
   layer_sink_record(src$layer_sink, "schema")
   schema <- validate_schema(xml$doc, src$base)
   unknown <- "SCHEMA_UNKNOWN_NAMESPACE"
+  entries <- NROW(xml$rows) + NROW(xml$children) + NROW(xml$missing_locs)
   record_evidence(
     src$layer_sink,
     src$base,
-    stage_evidence(c("namespace", "missing-loc"), "checked"),
+    stage_evidence("namespace", "checked"),
+    checked_or_excluded("missing-loc", entries > 0L, evidence_no_entries),
     if (unknown %in% schema$code) {
       stage_evidence("schema", "missed", unknown)
     } else {
       stage_evidence("schema", "checked")
-    }
+    },
+    lost_entry_evidence(xml$missing_locs)
   )
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
   if (identical(xml$kind, "sitemapindex")) {
@@ -1212,7 +1218,11 @@ validate_sitemap_core <- function(
   }
   robots_ctx <- resolve_robots_context(check_robots, robots)
   optional <- join_evidence(
-    option_evidence(robots = check_robots, pages = inspect_pages, root = FALSE),
+    option_evidence(
+      robots = isTRUE(check_robots),
+      pages = isTRUE(inspect_pages),
+      root = FALSE
+    ),
     if (isTRUE(check_robots) && is.null(robots_ctx)) {
       stage_evidence(
         c("robots-sitemap", check_stage_groups$robots),

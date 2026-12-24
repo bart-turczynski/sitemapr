@@ -58,7 +58,12 @@ report gave the first one's total, and the result depended on source order.
    check on at least one source and no gap on any other. "Not applicable" needs
    proof from every source that it has nothing to check. A finding always fires,
    with any gap named beside it. A source that says nothing about a stage counts
-   as a gap.
+   as a gap. The ruleset comes first: a check of an engine the run did not select
+   is not run, whatever its stage recorded. In non-strict mode the strict-only
+   checks are not applicable to any source, unread ones included.
+9. **The evidence is about one table.** The manifest keeps the number of rows of
+   each code. A table filtered or joined after the run no longer matches, and
+   shows only its own findings.
 
 ## Consequences
 

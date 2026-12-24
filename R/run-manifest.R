@@ -33,7 +33,8 @@ layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
   sink$checks <- list()
-  sink$evidence <- list()
+  # An environment, as an index can add 50,000 records.
+  sink$evidence <- new.env(parent = emptyenv())
   sink$profiles <- list()
   sink
 }
@@ -53,7 +54,9 @@ layer_sink_record <- function(sink, layer) {
 # Add what `from`, the sink of a streamed expansion, recorded to `sink`.
 layer_sink_join <- function(sink, from) {
   sink$checks <- c(sink$checks, from$checks)
-  sink$evidence <- c(sink$evidence, from$evidence)
+  for (record in sink_records(from)) {
+    sink_add_record(sink, record)
+  }
   new <- setdiff(names(from$profiles), names(sink$profiles))
   sink$profiles <- c(sink$profiles, from$profiles[new])
   invisible(NULL)
@@ -77,6 +80,9 @@ layer_sink_join <- function(sink, from) {
 #   levels            the same count per severity of each capped code: a data
 #                     frame of the findings_level_key(), its `total` and the
 #                     rows the cap `kept`. NULL when nothing was capped.
+#   rows              the number of rows per code of the table the manifest was
+#                     put on (run_manifest_stamp()). A table with others is no
+#                     longer what this run found.
 #   layers            layers that ran and may have left no trace.
 #   page_coverage     page_coverage_attr() of the call, NULL without page
 #                     inspection.
@@ -181,6 +187,7 @@ run_manifest_set_totals <- function(
 # table starts out with the first source's manifest.
 run_manifest_stamp <- function(findings, manifest) {
   overlays <- setdiff(names(manifest$rulesets), run_manifest_baseline)
+  manifest$rows <- findings_row_counts(findings)
   attr(findings, "run_manifest") <- manifest
   attr(findings, "layers_run") <- if (length(manifest$layers) > 0L) {
     manifest$layers
@@ -189,6 +196,13 @@ run_manifest_stamp <- function(findings, manifest) {
   attr(findings, "ruleset_run") <- if (length(overlays) > 0L) overlays
   attr(findings, "source_checks") <- run_manifest_checks(manifest)
   findings
+}
+
+# The number of rows per code, which a filtered or joined table does not keep.
+findings_row_counts <- function(findings) {
+  codes <- sort(unique(as.character(findings$code)), method = "radix")
+  table <- tabulate(match(findings$code, codes), length(codes))
+  stats::setNames(table, codes)
 }
 
 # Every ruleset's checks as one table. A `ruleset` column tells them apart, but
@@ -215,6 +229,13 @@ run_manifest_label_checks <- function(checks, ruleset) {
 
 findings_manifest <- function(findings) {
   attr(findings, "run_manifest", exact = TRUE)
+}
+
+# Whether the table still has the rows it was stamped with. `[` and rbind() keep
+# the attribute, so a table a user filtered or joined carries the manifest of a
+# run whose findings it no longer shows.
+findings_unchanged <- function(findings) {
+  identical(findings_manifest(findings)$rows, findings_row_counts(findings))
 }
 
 # One ruleset's part. `ruleset` may be left out where the run has just one.
@@ -247,7 +268,8 @@ findings_evidence <- function(findings, ruleset = NULL) {
     return(NULL)
   }
   rows <- evidence_rows(part$evidence)
-  rbind(rows, source_check_evidence(part$checks, rows))
+  rows <- rbind(rows, source_check_evidence(part$checks, rows))
+  exclude_strict_stages(rows, part$evidence$strict)
 }
 
 # The real count of every capped code, in the whole table or under one ruleset.

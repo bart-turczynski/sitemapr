@@ -458,6 +458,7 @@ audit_findings_projection <- function(artifact, mode) {
     )
   }
   artifact$gzip <- identical(artifact$raw_fmt, "gzip")
+  artifact$cut <- isTRUE(artifact$root_meta$status == 206L)
   record_opening(artifact, isTRUE(artifact$source$is_local_file[[1L]]))
   stamp_source_manifest(assemble_findings(parts, mode), artifact, mode)
 }

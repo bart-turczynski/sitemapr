@@ -208,7 +208,13 @@ validate_text_lines <- function(
     record_evidence(
       layer_sink,
       subject_ref,
-      text_evidence(length(lines) > 0L, length(url_idx) > 0L, absolute, hosted),
+      text_evidence(
+        length(lines) > 0L,
+        length(url_idx) > 0L,
+        absolute,
+        hosted,
+        limits
+      ),
       if (anyNA(blank)) lost_lines_evidence(submitted = TRUE)
     )
   }

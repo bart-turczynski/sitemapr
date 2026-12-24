@@ -123,7 +123,7 @@ validate_protocol <- function(
         validate_extensions(rows, subject_ref, limits)
       )
     )
-    note_evidence(scope, entry_evidence(rows, byte_size, size_unproven))
+    note_evidence(scope, entry_evidence(rows, byte_size, size_unproven, limits))
   } else {
     note_evidence(scope, no_entries_evidence())
   }

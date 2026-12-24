@@ -126,7 +126,9 @@ check_robots_txt_call <- function(robots_txt, from, use_robots) {
 # missing or unreachable robots.txt simply contributes nothing. Returns an
 # ordered, deduplicated character vector of sitemap URLs (possibly empty).
 # `robots_txt`, already checked by check_robots_txt(), replaces the fetch. A
-# fetched file's URLs carry the file's final URL as `attr(, "robots_url")`.
+# fetched file's URLs carry the file's final URL as `attr(, "robots_url")`. What
+# became of the file goes on the environment `evidence`, as `robots`
+# (discovery_evidence()).
 discover_robots_sitemaps <- function(
   origin,
   user_agent = default_user_agent(),
@@ -138,7 +140,13 @@ discover_robots_sitemaps <- function(
 ) {
   # Supplied text stands in for the fetched file: no request is made, and the
   # declared URLs then go through the same candidate fetch as discovery's.
+  note <- function(outcome) {
+    if (!is.null(evidence)) {
+      evidence$robots <- outcome
+    }
+  }
   if (!is.null(robots_txt)) {
+    note("read")
     return(parse_robots_sitemaps(robots_txt))
   }
   url <- robots_txt_url(origin)
@@ -157,10 +165,13 @@ discover_robots_sitemaps <- function(
     error = function(e) NULL
   )
   if (is.null(rec) || !is.na(rec$error_class)) {
+    note(if (isTRUE(rec$status %in% c(404L, 410L))) "absent" else "failed")
     return(character(0))
   }
   robots_url <- as.character(rec$final_url)
-  if (!is.null(evidence) && isTRUE(rec$status == 206L)) {
+  cut <- isTRUE(rec$status == 206L)
+  note(if (cut) "cut" else "read")
+  if (!is.null(evidence) && cut) {
     evidence$discovery <- "partial"
   }
   body <- attr(rec, "body")
@@ -172,6 +183,7 @@ discover_robots_sitemaps <- function(
   # failure in this function rather than aborting the caller's tree walk.
   text <- decode_text_or_null(body)
   if (is.null(text)) {
+    note("failed")
     return(character(0))
   }
   urls <- parse_robots_sitemaps(text)

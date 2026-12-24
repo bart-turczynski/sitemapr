@@ -58,6 +58,7 @@ report_check_reasons <- function(verdicts) {
     report_ruleset_label(verdicts$ruleset[why %in% "ruleset"])
   )
   out[why %in% "evidence"] <- "No evidence"
+  out[why %in% "changed"] <- "The findings were changed after the run"
   out
 }
 
@@ -69,7 +70,7 @@ report_checks_table <- function(verdicts, label, reason = NULL) {
   if (nrow(verdicts) == 0L) {
     return(NULL)
   }
-  heads <- c("Check", "Layer", "Severity if it fires", reason)
+  heads <- c("Check", "Layer", "Default severity", reason)
   reasons <- report_check_reasons(verdicts)
   rows <- lapply(seq_len(nrow(verdicts)), function(i) {
     htmltools::tags$tr(
@@ -152,7 +153,7 @@ report_checks_ruleset_note <- function(verdicts, run) {
 
 report_source_checks <- function(findings) {
   checks <- findings_source_checks(findings)
-  if (is.null(checks)) {
+  if (is.null(checks) || !findings_unchanged(findings)) {
     return(htmltools::tags$p(
       class = "smr-note",
       "Page scope and lastmod checks have no per-source evidence."

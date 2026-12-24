@@ -31,14 +31,18 @@ no_evidence <- "No evidence"
 #   request   why a check that was not asked for did not run, mostly the call
 #             that asks for it
 #   excluded  why there was nothing to check
-# `why` is NA but for `not-run`: "evidence" where the run left none, "ruleset"
+# `why` is NA but for `not-run`: "evidence" where the run left none, "changed"
+# where the table is not the one the run put its evidence on, "ruleset"
 # where it did not select the check's ruleset, "request" where it did not ask
 # for the check, else "missed".
 # `ruleset` names one ruleset of a run that has several.
 check_verdicts <- function(findings, ruleset = NULL) {
   codes <- findings_active_codes()
   fired <- codes$code %in% check_fired_codes(findings, ruleset)
-  found <- check_stage_reasons(findings_manifest_ruleset(findings, ruleset))
+  part <- findings_manifest_ruleset(findings, ruleset)
+  changed <- !is.null(part$evidence) && !findings_unchanged(findings)
+  known <- !is.null(part$evidence) && !changed
+  found <- check_stage_reasons(if (known) part)
   at <- match(
     check_stages$stage[match(codes$code, check_stages$code)],
     found$stage
@@ -60,23 +64,19 @@ check_verdicts <- function(findings, ruleset = NULL) {
   why <- rep("missed", nrow(codes))
   why[has("not-requested")] <- "request"
   why[!check_reachable(codes$ruleset, selected)] <- "ruleset"
-  why[is.na(at) | !has_evidence(findings, ruleset)] <- "evidence"
+  why[is.na(at) | !known] <- if (changed) "changed" else "evidence"
   verdict[why != "missed"] <- "not-run"
   verdict[fired] <- "fired"
   why[verdict != "not-run"] <- NA_character_
 
   codes$verdict <- verdict
   codes$why <- why
-  codes$missed <- reasons("missed")
+  codes$missed <- if (known) reasons("missed") else list(character(0))
   codes$request <- reasons("not-requested")
   codes$excluded <- reasons("excluded")
   # Radix sorts the codes the same way in every locale.
   layer <- factor(codes$layer, levels = report_layer_order)
   codes[order(layer, codes$code, method = "radix"), ]
-}
-
-has_evidence <- function(findings, ruleset) {
-  !is.null(findings_manifest_ruleset(findings, ruleset)$evidence)
 }
 
 # The checks a run did not ask for, by the call that asks for them: a data frame
@@ -94,12 +94,18 @@ check_requests <- function(verdicts) {
   )
 }
 
-# The codes a run reported, under one ruleset where it had several.
+# The codes a run reported, under one ruleset where it had several. A baseline
+# run has no `ruleset` column.
 check_fired_codes <- function(findings, ruleset) {
-  if (is.null(ruleset) || is.null(findings$ruleset)) {
+  if (is.null(ruleset)) {
     return(findings$code)
   }
-  findings$code[findings$ruleset %in% ruleset]
+  of <- rep(run_manifest_baseline, nrow(findings))
+  if ("ruleset" %in% names(findings)) {
+    stamped <- !is.na(findings[["ruleset"]])
+    of[stamped] <- findings[["ruleset"]][stamped]
+  }
+  findings$code[of == ruleset]
 }
 
 # Whether a run that selected the engine rulesets `selected` could reach checks
@@ -124,6 +130,14 @@ check_stage_reasons <- function(part) {
   c(list(stage = check_stage_names), stats::setNames(out, states))
 }
 
+# A sitemap that an index lists and that was also submitted has the gaps of a
+# child, and the evidence of the submitted one that fills them.
+drop_child_gaps <- function(set) {
+  gap <- set$state == "missed" & set$reason %in% evidence_children
+  filled <- gap & set$stage %in% set$stage[!gap]
+  lapply(set, `[`, !filled)
+}
+
 # The distinct pieces of evidence of a run, without the sources. A stage that a
 # source has no evidence for counts as missed there. An index can have 50,000
 # children, so this goes by the few sets of evidence they have between them.
@@ -145,7 +159,7 @@ check_evidence_summary <- function(part) {
   own <- check_stages$stage[check_stages$code %in% source_check_codes]
   each <- lapply(unique(unname(by_source)), function(x) {
     n <- length(x)
-    set <- do.call(join_evidence, sets[x[-n]])
+    set <- drop_child_gaps(do.call(join_evidence, sets[x[-n]]))
     known <- c(set$stage, call$stage, if (identical(x[[n]], "TRUE")) own)
     silent <- setdiff(check_source_stages, known)
     join_evidence(set, stage_evidence(silent, "missed", no_evidence))
@@ -155,5 +169,6 @@ check_evidence_summary <- function(part) {
   all <- join_evidence(all, stage_evidence(silent, "missed", no_evidence))
   rows <- source_check_evidence(checks, evidence_rows(evidence, own))
   all <- join_evidence(all, rows)
+  all <- exclude_strict_stages(all, evidence$strict)
   lapply(all, function(x) ifelse(is.na(x), "", x))
 }

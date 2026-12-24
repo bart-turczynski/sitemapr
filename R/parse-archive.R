@@ -535,8 +535,10 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   may be, an XML sitemap the extractor does not read), `sparse` (whether a
 #'   sitemap candidate is a sparse file that could not be put back together),
 #'   `members_read` (how many `urlset` and `text` members were parsed),
-#'   `members_skipped` (whether any member was not) and `lines_lost` (whether a
-#'   text member has lines that could not be decoded).
+#'   `entries_read` (how many entries they have),
+#'   `members_skipped` (whether any member was not), `unread_feed` (whether a
+#'   feed is among those) and `lines_lost` (whether a text member has lines that
+#'   could not be decoded).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -751,6 +753,7 @@ archive_member_result <- function(entry, source_ref, limits, budget) {
   }
   result$unread_sitemap <- is.null(result$rows) &&
     archive_member_is_xml_sitemap(doc)
+  result$unread_feed <- is.null(result$rows) && identical(doc$format, "feed")
   result
 }
 
@@ -823,15 +826,18 @@ archive_rows <- function(rows_parts) {
   }
 }
 
-# Add one member's result to the count of members parsed, skipped, and read with
-# lines that could not be decoded.
+# Add one member's result to the count of members parsed, skipped (a feed among
+# them), and read with lines that could not be decoded.
 archive_count_member <- function(seen, result) {
   if (is.null(result$rows)) {
     seen$skipped <- TRUE
+    seen$feed <- seen$feed || isTRUE(result$unread_feed)
     return(seen)
   }
   kind <- if (is.null(result$missing_locs)) "text" else "urlset"
   seen$read[[kind]] <- seen$read[[kind]] + 1L
+  entries <- NROW(result$rows) + NROW(result$missing_locs$entries)
+  seen$entries[[kind]] <- seen$entries[[kind]] + entries
   if (kind == "text" && NROW(result$problem) > 0L) {
     seen$lines_lost <- TRUE
   }
@@ -857,7 +863,9 @@ parse_sitemap_archive <- function(
   sparse <- FALSE
   seen <- list(
     read = c(urlset = 0L, text = 0L),
+    entries = c(urlset = 0L, text = 0L),
     skipped = FALSE,
+    feed = FALSE,
     lines_lost = FALSE
   )
   file_count <- 0L
@@ -903,7 +911,9 @@ parse_sitemap_archive <- function(
     unread_sitemap = unread,
     sparse = sparse,
     members_read = seen$read,
+    entries_read = seen$entries,
     members_skipped = seen$skipped,
+    unread_feed = seen$feed,
     lines_lost = seen$lines_lost
   )
 }

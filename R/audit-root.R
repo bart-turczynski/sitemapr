@@ -229,6 +229,7 @@ audit_sitemap_root <- function(
   site_host <- audit_url_host(origin)
 
   discovery_bound <- discovery_limits()
+  noted <- if (is.null(evidence)) new.env(parent = emptyenv()) else evidence
   disc <- discover_candidates(
     x,
     limits = discovery_bound,
@@ -238,7 +239,7 @@ audit_sitemap_root <- function(
     use_known_paths = use_known_paths,
     use_robots = use_robots,
     robots_txt = robots_txt,
-    evidence = evidence
+    evidence = noted
   )
   if (!is.null(evidence) && !identical(evidence$discovery, "partial")) {
     # At the candidate ceiling we cannot rule out a dropped declaration
@@ -361,7 +362,7 @@ audit_sitemap_root <- function(
         disc,
         refs,
         origin,
-        use_robots = isTRUE(use_robots),
+        robots = if (isTRUE(use_robots)) noted$robots else "off",
         supplied = !is.null(robots_txt),
         full = n >= discovery_bound$max_candidates,
         read = length(outs)
@@ -372,22 +373,21 @@ audit_sitemap_root <- function(
   combined
 }
 
-# What discovery itself checked. The discovery checks ran only if robots.txt was
-# read: `supplied`, or fetched and declaring at least one sitemap.
-# A robots.txt that failed to fetch, or `use_robots = FALSE`, leaves them not
-# run. A declared sitemap discovery rejected was never read, so its page checks
+# What discovery itself checked. `robots` is what became of robots.txt
+# (discovery_evidence()). The `discovery` layer keeps its documented meaning
+# (ADR-012 §7): robots.txt was `supplied`, or fetched and declares a sitemap.
+# A declared sitemap discovery rejected was never read, so its page checks
 # are blocked.
 audit_discovery_manifest <- function(
   disc,
   refs,
   origin,
-  use_robots,
+  robots,
   supplied,
   full,
   read
 ) {
   declared <- any(disc$provenance == "robots")
-  robots_read <- supplied || declared
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
   conditions <- attr(disc, "conditions")
   checks <- lapply(rejected, function(i) {
@@ -397,14 +397,13 @@ audit_discovery_manifest <- function(
     checks = do.call(rbind, checks),
     evidence = discovery_evidence(
       origin,
-      robots = use_robots,
-      read = robots_read,
+      robots = robots,
       declared = declared,
       full = full,
       empty = read == 0L && !declared,
       rejected = refs[rejected],
       codes = vapply(conditions[rejected], fetch_failure_code, "")
     ),
-    layers = if (use_robots && robots_read) "discovery" else character(0)
+    layers = if (supplied || declared) "discovery" else character(0)
   )
 }

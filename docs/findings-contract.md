@@ -797,6 +797,9 @@ displays:
 
 A findings tibble without a manifest, built by hand or by an older version,
 proves nothing beyond its own rows: every other check is "not run: no evidence".
+The same holds for a tibble whose rows changed after the run, by a filter or a
+join: the manifest keeps the number of rows of each code to tell. The order of
+the rows does not matter.
 
 #### The run stamp: `attr(x, "ruleset_run")`
 
