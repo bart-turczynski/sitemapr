@@ -112,12 +112,10 @@ combine_redirect_checks <- function(sink, observed, leaves) {
 # The tree also names children that never supplied protocol rows, including
 # transport failures with no fetch metadata. Retain rejected visits even if
 # another visit to the same URL succeeded.
-record_index_checks <- function(sink, ex, issues, base) {
+record_index_checks <- function(sink, ex, base) {
   tree <- ex$tree
   observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
-  # Side-table subjects retain the entire child URL, even past the excerpt cap.
-  codes <- ex$child_codes
-  nested <- codes$subject[which(codes$code == "SITEMAP_INDEX_NESTED")]
+  nested <- outcome_field(outcomes_of_kind(ex$outcomes, "nested"), "final")
   accepted <- tree$status == "accepted"
   leaves <- tree$sitemap_url[accepted & !tree$sitemap_url %in% nested]
   if (anyDuplicated(leaves)) {
@@ -144,10 +142,7 @@ record_index_checks <- function(sink, ex, issues, base) {
     }
     sink$checks[[length(sink$checks) + 1L]] <- checks
   }
-  limits <- intersect(
-    c(index_budget_codes, "INDEX_CHILD_COUNT_EXCEEDED"),
-    issues$code
-  )
+  limits <- index_truncation_codes(ex$outcomes)
   if (length(limits) > 0L) {
     record_blocked_checks(
       sink,

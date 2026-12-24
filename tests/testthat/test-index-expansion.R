@@ -629,7 +629,7 @@ test_that("a child that fetches but does not parse is rejected, not fatal", {
   expect_identical(nrow(res$rows), 0L)
 })
 
-test_that("a child that fails to parse records its code on its problem", {
+test_that("a child that fails to parse is one outcome, with its cause", {
   root <- "https://example.com/sitemap.xml"
   map <- list(
     "https://example.com/page.xml" = "<html><body>gone</body></html>",
@@ -641,22 +641,22 @@ test_that("a child that fails to parse records its code on its problem", {
   res <- expand_root(root, do.call(index_xml, as.list(names(map))))
 
   expect_identical(res$problems$category, rep("classification", 3L))
-  # One side-table row per problem, keyed to it by row, on the child, with
-  # what the mapper needs: nothing, the root name, the XML parser's message.
-  codes <- res$child_codes
-  expect_identical(codes$problem, 1:3)
+  # One outcome per child, with what its finding needs: nothing, the root name,
+  # the XML parser's message.
+  outcomes <- res$outcomes
   expect_identical(
-    codes$code,
-    c("UNSUPPORTED_HTML_MASQUERADE", "UNSUPPORTED_ROOT", "UNSUPPORTED_FORMAT")
+    outcome_field(outcomes, "kind"),
+    c("html-page", "unsupported-root", "other-format")
   )
-  expect_identical(codes$subject, names(map))
-  expect_null(codes$detail[[1L]])
-  expect_identical(codes$detail[[2L]], "foo")
+  expect_identical(outcome_field(outcomes, "listed"), names(map))
+  expect_identical(outcome_field(outcomes, "final"), names(map))
+  expect_null(outcomes[[1L]]$detail$cause)
+  expect_identical(outcomes[[2L]]$detail$cause, "foo")
   empty_detail <- tryCatch(
     read_sitemap_xml(raw(0L)),
     sitemapr_xml_parse_error = xml_parse_detail
   )
-  expect_identical(codes$detail[[3L]], empty_detail)
+  expect_identical(outcomes[[3L]]$detail$cause, empty_detail)
   # The problem keeps the generic wording; only a not-well-formed body is
   # worded with the parser's message.
   expect_match(
@@ -779,8 +779,8 @@ test_that("invalid ports cannot hide another child or a missing loc", {
   kept <- dedup_and_cap_children(
     c(a, b, NA_character_, a),
     "https://a.com/",
-    list(max_children = 10L),
-    NULL
+    1L,
+    list(limits = list(max_children = 10L))
   )
   expect_identical(kept$locs, c(a, b, NA_character_))
 })

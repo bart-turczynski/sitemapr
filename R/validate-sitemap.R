@@ -345,224 +345,6 @@ archive_member_name_findings <- function(names, base) {
   )
 }
 
-# The aggregate traversal budgets (sitemap-spec.md §2, Axis 3). Unlike every
-# other INDEX_* event these describe the WHOLE run rather than any one child:
-# they fire when a caller-configured budget (`max_total_sitemaps` /
-# `max_total_urls`, both defaulting to Inf) stops the traversal, yielding a
-# partial result. That is operational truncation, not a document defect, so they
-# are report-scoped and `info` — matching sitemapr's other truncation codes
-# (REPORT_TRUNCATED, INSPECTION_*_CAP_HIT) rather than the conformance codes.
-index_budget_codes <- c(
-  "INDEX_TOTAL_SITEMAPS_EXCEEDED",
-  "INDEX_TOTAL_URLS_EXCEEDED"
-)
-
-# Contract severity for an INDEX_* code: nesting is a warning (still expanded),
-# the aggregate-budget events are info (see above), and the cycle / depth-cap /
-# count-cap events are errors (sitemap-spec.md §8).
-index_code_severity <- function(code) {
-  if (identical(code, "SITEMAP_INDEX_NESTED")) {
-    return("warning")
-  }
-  if (code %in% index_budget_codes) {
-    return("info")
-  }
-  "error"
-}
-
-# The run-level subject_ref for a traversal-budget event: the traversal root
-# with a `#report:<scope>` fragment (findings-contract.md). Deliberately NOT
-# anchored to a child — the budget belongs to the call, and anchoring it to
-# whichever child happened to be in hand when it ran out reads as an accusation
-# against an innocent document. The child is kept as evidence instead.
-index_budget_subject_ref <- function(base) {
-  protocol_ref_fragment(base, "#report:traversal-budget")
-}
-
-# Build a contract-shaped (8-column) index-expansion findings tibble from the
-# `problems` table `expand_index()` records and `child_codes`, its side table:
-# the code of a problem row, which the problem itself does not carry
-# (R/problems.R). Returns a zero-row tibble when there is nothing to map.
-index_findings_from_problems <- function(problems, base, child_codes = NULL) {
-  if (is.null(problems) || nrow(problems) == 0L) {
-    return(empty_findings())
-  }
-  coded <- match(seq_len(nrow(problems)), child_codes$problem)
-  out <- lapply(seq_len(nrow(problems)), function(i) {
-    index_problem_findings(
-      problems[i, , drop = FALSE],
-      index_child_code_at(child_codes, coded[[i]]),
-      base
-    )
-  })
-  bind_findings(out)
-}
-
-# The findings of one problem row, or NULL for none. `coded` is its side-table
-# row (index_child_code_at()), or NULL. A traversal event gets its INDEX_* code
-# (index_event_finding()). A child the fetch policy refused is
-# FETCH_SSRF_BLOCKED in the fetch layer, and one that failed to fetch is
-# FETCH_TIMEOUT, FETCH_BODY_CEILING_EXCEEDED or FETCH_FAILED there. A nested
-# index entry with no loc is SCHEMA_INVALID on that index, and a child that
-# fetched but failed to parse gets the finding its body gets when submitted
-# alone (index_child_parse_finding()).
-index_problem_findings <- function(problem, coded, base) {
-  # NA: the problem gets no finding.
-  if (!is.null(coded) && is.na(coded$code)) {
-    return(NULL)
-  }
-  if (identical(coded$code, "SCHEMA_INVALID")) {
-    if (is.null(coded$detail)) {
-      return(NULL)
-    }
-    return(index_nested_missing_loc_findings(coded$detail, coded$subject))
-  }
-  switch(
-    problem$category,
-    "classification" = if (!is.null(coded)) index_child_parse_finding(coded),
-    "fetch" = if (!is.null(coded)) index_fetch_finding(problem, coded$code),
-    "index-expansion" = if (!is.null(coded)) {
-      index_event_finding(problem, coded$code, base)
-    }
-  )
-}
-
-# A refused child is reported whatever its loc; a failed fetch only for an
-# absolute one (index_child_absolute()).
-index_fetch_finding <- function(problem, code) {
-  child_url <- problem$subject_ref
-  if (code != "FETCH_SSRF_BLOCKED" && !index_child_absolute(child_url)) {
-    return(NULL)
-  }
-  index_child_fetch_finding(code, child_url, problem$message)
-}
-
-# A traversal event's finding. The per-child events take `subject_type =
-# "index-child"` and turn the problem's subject_ref (a child/index URL) into a
-# `#index-child:-:<url>` ref (the ordinal is `-` because the child may sit
-# arbitrarily deep below `base`, so its position in the base document does not
-# exist), while the aggregate-budget events are report-scoped (see
-# `index_budget_codes`).
-index_event_finding <- function(problem, code, base) {
-  is_budget <- code %in% index_budget_codes
-  build_findings(
-    layer = "index-expansion",
-    code = code,
-    severity = index_code_severity(code),
-    subject_type = if (is_budget) "report" else "index-child",
-    subject_ref = if (is_budget) {
-      index_budget_subject_ref(base)
-    } else {
-      index_child_subject_ref(base, NA_integer_, problem$subject_ref)
-    },
-    message = problem$message,
-    excerpt = problem$subject_ref
-  )
-}
-
-# Row `row` of `child_codes` (see add_child_code(), R/index-expansion.R) as a
-# list of `code`, `subject` and `detail`, or NULL when `row` is NA: that
-# problem has no code.
-index_child_code_at <- function(child_codes, row) {
-  if (is.na(row)) {
-    return(NULL)
-  }
-  list(
-    code = child_codes$code[[row]],
-    subject = child_codes$subject[[row]],
-    detail = child_codes$detail[[row]]
-  )
-}
-
-# The row for an index child that fetched but failed to parse
-# (index_unparseable_child(), R/index-expansion.R): the one the same body gets
-# when submitted alone (validate_sitemap_source()), built by the same producers
-# on the child's URL from its side-table row `coded`, so findings_dedup() keeps
-# one when both are reported (SITE-eycxhdkj). Batched validation reports
-# decompression ceiling and text decode errors on the URL as listed, using
-# the condition kept as `detail`.
-index_child_parse_finding <- function(coded) {
-  if (inherits(coded$detail, "condition")) {
-    return(validate_failure_finding(
-      list(normalized_url = coded$subject),
-      coded$detail
-    ))
-  }
-  ref <- sitemap_subject_ref(coded$subject)
-  switch(
-    coded$code,
-    UNSUPPORTED_HTML_MASQUERADE = validate_classification(
-      source_meta(html_masquerade = TRUE),
-      ref
-    ),
-    UNSUPPORTED_ROOT = validate_classification(
-      source_meta(unsupported_root = coded$detail),
-      ref
-    ),
-    UNSUPPORTED_FORMAT = validate_classification(
-      source_meta(not_well_formed = coded$detail),
-      ref
-    ),
-    UNSUPPORTED_MALFORMED_GZIP = decompression_source_finding(
-      coded$code,
-      ref,
-      coded$detail
-    )
-  )
-}
-
-# TRUE when a child's loc is an absolute http(s) URL. A missing or relative
-# loc is never fetched as itself, and the schema and protocol checks already
-# report it on the index (SCHEMA_INVALID, PROTOCOL_URL_NOT_ABSOLUTE), so its
-# failed fetch adds no FETCH_FAILED of its own.
-index_child_absolute <- function(loc) {
-  !is.na(loc) && nzchar(loc) && identical(loc_absoluteness(loc), "http(s)")
-}
-
-# The finding for an index child that was refused (FETCH_SSRF_BLOCKED), failed
-# to fetch (FETCH_FAILED and the specific fetch codes): on the child, as a
-# submitted sitemap gets it, so a run that lost a child never reports that
-# check as passed.
-index_child_fetch_finding <- function(
-  code,
-  child_url,
-  message,
-  severity = "fatal",
-  layer = "fetch"
-) {
-  build_findings(
-    code = code,
-    severity = severity,
-    layer = layer,
-    subject_type = "source",
-    subject_ref = sitemap_subject_ref(child_url),
-    message = message,
-    excerpt = child_url
-  )
-}
-
-# A nested index's entries with no loc, or a blank one: no schema check runs
-# on a nested index, so the XSD check a submitted index gets is run on its
-# `full` document and on the `stripped` one, without those entries
-# (index_note_missing_locs(), R/index-expansion.R). The rows of `full` that
-# `stripped` lacks, by code, ref, message and evidence, are what the entries
-# cause in that check: never the index's other faults, and none when it stops
-# at an unknown namespace either way. They are rows the check gives the index
-# itself, so findings_dedup() collapses the two when both are submitted
-# (SITE-dmpiqaum).
-index_nested_missing_loc_findings <- function(docs, index_url) {
-  ref <- sitemap_subject_ref(index_url)
-  full <- validate_schema(docs$full, ref)
-  stripped <- validate_schema(docs$stripped, ref)
-  full[!schema_row_keys(full) %in% schema_row_keys(stripped), , drop = FALSE]
-}
-
-# One string per schema finding row, from its code, ref, message and evidence.
-schema_row_keys <- function(rows) {
-  evidence <- vapply(rows$evidence, deparse1, character(1))
-  paste(rows$code, rows$subject_ref, rows$message, evidence, sep = "\r")
-}
-
 # Build the producer `parts` list for a top-level RSS/Atom feed source. A
 # supported dialect (rss2.0 / atom0.3 / atom1.0) is parsed into the faithful row
 # schema and protocol-validated exactly like a `urlset`; an unsupported dialect
@@ -670,10 +452,9 @@ validate_xml_parts <- function(
     return(parts)
   }
 
-  # sitemapindex: schema + bounded expansion. The expansion problems become
-  # INDEX_* findings; unsupported-dialect feed children become UNSUPPORTED_FEED
-  # (supported feeds parse into rows); the rows gathered from leaf children
-  # (urlset/text/feed) feed the protocol layer.
+  # sitemapindex: schema + bounded expansion. What happened to each child
+  # becomes its finding (index_outcome_findings()); the rows gathered from leaf
+  # children (urlset/text/feed) feed the protocol layer.
   validate_index_parts(
     src,
     parts,
@@ -725,10 +506,9 @@ validate_index_parts <- function(
     policy = policy
   )
 
-  issues <- index_findings_from_problems(ex$problems, src$base, ex$child_codes)
-  parts[[length(parts) + 1L]] <- issues
+  parts[[length(parts) + 1L]] <- index_outcome_findings(ex$outcomes, src$base)
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(src$layer_sink, ex, issues)
+  record_index_loc_check(src$layer_sink, ex)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
     src$final_url,
@@ -751,16 +531,6 @@ validate_index_parts <- function(
     }
   }
 
-  # A child sniffed as a feed but rejected by parse_feed() (unsupported dialect)
-  # -> one UNSUPPORTED_FEED per child via the source_meta/classification path.
-  feeds <- index_feed_children(ex$problems)
-  if (length(feeds) > 0L) {
-    parts[[length(parts) + 1L]] <- validate_classification(
-      source_meta(feed_children = feeds),
-      src$base
-    )
-  }
-
   if (nrow(ex$rows) > 0L) {
     parts <- c(
       parts,
@@ -775,20 +545,8 @@ validate_index_parts <- function(
       )
     )
   }
-  record_index_checks(src$layer_sink, ex, issues, src$base)
+  record_index_checks(src$layer_sink, ex, src$base)
   parts
-}
-
-# Child URLs the expander sniffed as a feed but `parse_feed()` rejected as an
-# unsupported dialect (recorded as a `"feed"`-category expansion problem). These
-# drive one UNSUPPORTED_FEED finding each. A SUPPORTED feed child is parsed into
-# rows like any leaf and never appears here.
-index_feed_children <- function(problems) {
-  if (is.null(problems) || nrow(problems) == 0L) {
-    return(character(0))
-  }
-  is_feed <- as.character(problems$category) == "feed"
-  as.character(problems$subject_ref[is_feed])
 }
 
 index_source_row <- function(sources, sitemap_url) {
@@ -876,7 +634,7 @@ index_protocol_parts <- function(
   parts
 }
 
-# Keep the index child's code and the submitted source's finding in sync.
+# The code for a condition that ended a source before its checks.
 source_failure_code <- function(cnd) {
   if (inherits(cnd, "sitemapr_text_parse_error")) {
     "UNSUPPORTED_FORMAT"

@@ -125,8 +125,8 @@ draws two findings, and without the ordinal both would carry one ref. The URL is
 kept alongside it because an ordinal alone is unreadable.
 
 Its ordinal renders as `-` when the child's position in the base document is not
-established. That is a real state, not a placeholder for laziness: the traversal
-problems table records a child that may sit arbitrarily deep *below* the
+established. That is a real state, not a placeholder for laziness: index
+expansion records a child that may sit arbitrarily deep *below* the
 traversal root, so its position *in the root document* does not exist. A
 fixed-arity `-` says so, rather than emitting a shorter ref a parser would have
 to guess at.

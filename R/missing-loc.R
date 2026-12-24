@@ -165,7 +165,7 @@ missing_loc_problems <- function(x, base) {
 }
 
 # For an expanded index. Its core entries with no loc already have a problem,
-# which names the index (index_unfetchable_child()), unless the expansion
+# which names the index (index_missing_loc_child()), unless the expansion
 # stopped at a limit before it reached one. `reported` lists those indexes.
 expanded_missing_loc_problems <- function(x, base, reported) {
   reported <- !is.na(x$entry) & x$tag == "sitemap" & base %in% reported
@@ -188,12 +188,9 @@ record_loc_check <- function(sink, covered) {
 
 # An expansion that rejected a child, or stopped at a cap, left one unread. A
 # cycle did not: that sitemap has a tree row of its own, or is the root.
-record_index_loc_check <- function(sink, ex, issues) {
-  capped <- c(index_budget_codes, "INDEX_CHILD_COUNT_EXCEEDED")
-  tree <- ex$tree
-  cycle <- !is.na(tree$reason) & tree$reason == "cycle"
-  unread <- tree$status != "accepted" & !cycle
-  if (any(unread) || any(capped %in% issues$code)) {
+record_index_loc_check <- function(sink, ex) {
+  read <- c("accepted", "nested", "cycle")
+  if (!all(outcome_field(ex$outcomes, "kind") %in% read)) {
     record_loc_check(sink, FALSE)
   }
 }

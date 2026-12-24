@@ -174,7 +174,7 @@ test_that("feed children each yield an index-child UNSUPPORTED_FEED", {
   uf <- out[out$code == "UNSUPPORTED_FEED", ]
   expect_identical(nrow(uf), 2L)
   expect_true(all(uf$subject_type == "index-child"))
-  # Ordinal `-`: these come from the traversal problems table, which records a
+  # Ordinal `-`: these come from an index expansion, which records a
   # child that may sit arbitrarily deep BELOW `base`, so its position in the
   # base document does not exist to be recorded.
   expect_identical(

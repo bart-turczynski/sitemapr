@@ -236,8 +236,9 @@ test_that("a body the parser accepts but the sniffer refuses is a finding", {
       class = "sitemapr_xml_parse_error"
     )
     failure <- child_format_failure(list(format = "binary"), body)
-    expect_identical(failure$code, "UNSUPPORTED_FORMAT")
-    expect_match(failure$detail, "sniffed format: binary", fixed = TRUE)
+    # index_outcome_rules gives this kind UNSUPPORTED_FORMAT.
+    expect_identical(failure$kind, "other-format")
+    expect_match(failure$cause, "sniffed format: binary", fixed = TRUE)
   }
 })
 

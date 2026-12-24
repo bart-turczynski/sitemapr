@@ -65,7 +65,7 @@ page_url_subject_ref <- function(base, loc) {
 # ordinal both carried the same ref (defect 3 of SITE-koqdjmte).
 #
 # `NA` renders as `-`, meaning "position within this document not established".
-# That is not laziness: the traversal problems table records a child that may
+# That is not laziness: index expansion records a child that may
 # sit arbitrarily deep BELOW `base` (the traversal root), so its position *in
 # the base document* does not exist to be recorded. A fixed-arity `-` says so
 # explicitly rather than silently emitting a shorter ref that a parser would

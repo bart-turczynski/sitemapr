@@ -535,21 +535,12 @@ audit_validate_xml_parts <- function(artifact) {
   }
 
   ex <- artifact$ex
-  issues <- index_findings_from_problems(
-    ex$problems,
-    artifact$base,
-    ex$child_codes
+  parts[[length(parts) + 1L]] <- index_outcome_findings(
+    ex$outcomes,
+    artifact$base
   )
-  parts[[length(parts) + 1L]] <- issues
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(artifact$layer_sink, ex, issues)
-  feeds <- index_feed_children(ex$problems)
-  if (length(feeds) > 0L) {
-    parts[[length(parts) + 1L]] <- validate_classification(
-      source_meta(feed_children = feeds),
-      artifact$base
-    )
-  }
+  record_index_loc_check(artifact$layer_sink, ex)
   # Streaming derived each leaf's protocol parts incrementally (rows were not
   # retained); the default path derives them from the full `ex$rows`. Both yield
   # the same assembled findings.
@@ -570,7 +561,7 @@ audit_validate_xml_parts <- function(artifact) {
       )
     )
   }
-  record_index_checks(artifact$layer_sink, ex, issues, artifact$base)
+  record_index_checks(artifact$layer_sink, ex, artifact$base)
   parts
 }
 

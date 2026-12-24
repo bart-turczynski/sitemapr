@@ -368,7 +368,7 @@ findings_code_rank <- function(code) {
 # from an existing row so the column set (including the additive columns)
 # matches by construction. Truncation is operational, not a document
 # defect, so this is `info` and report-scoped — the same treatment the aggregate
-# traversal budgets get (`index_budget_codes`, R/validate-sitemap.R).
+# traversal budgets get (`index_budget_codes`, R/index-findings.R).
 findings_truncation_row <- function(template, omitted, cap, ruleset) {
   detail <- paste0(names(omitted), ": ", omitted)
   row <- template[1L, , drop = FALSE]
