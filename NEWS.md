@@ -9,6 +9,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * Reads, audits and validation now report lines with invalid UTF-8 in text sitemaps inside a `.tar.gz` archive (#55).
 * Validation and audits now report encoding problems in XML sitemaps and byte-order marks inside a `.tar.gz` archive (#56).
+* Sitemaps with a path over 100 characters in a GNU or PAX `.tar.gz` archive are now read (#57).
+* Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
 * Problem and finding messages now escape control characters in archive member names (#23).
 * A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
@@ -49,6 +51,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A `.tar.gz` member that is not well-formed XML, or whose name is not valid UTF-8, is skipped and reported alone; the other members are still read and validated.
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
 * `DECOMPRESS_NOT_SITEMAP` now percent-encodes archive member paths in `subject_ref` (RFC 3986 §2.1, #20).
+* An entry with no usable `<loc>` now reports `PROTOCOL_LOC_MISSING`, and a problem when read, audited or probed (sitemaps.org protocol, #49).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.

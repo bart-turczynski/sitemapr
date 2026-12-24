@@ -58,6 +58,16 @@ xpath_child_core <- function(name) {
   )
 }
 
+# Trimmed text of each node's first core child `name`; NA where it has none.
+# The path uses no prefix, so `ns` is empty. The default `ns` lists every
+# namespace declaration in the document and registers them all again for each
+# node, which is quadratic when each entry declares its own (`<url xmlns="">`).
+core_child_text <- function(nodes, name) {
+  trimws(xml2::xml_text(
+    xml2::xml_find_first(nodes, xpath_child_core(name), ns = character())
+  ))
+}
+
 # Parse W3C Datetime / ISO 8601 sitemap `lastmod` values to POSIXct (UTC).
 # Accepts a date (`YYYY-MM-DD`, taken as midnight UTC) or a datetime with a
 # `Z` or `+hh:mm` offset, with optional fractional seconds. Unparseable or
@@ -162,20 +172,12 @@ parse_urlset <- function(root, source_sitemap) {
     return(empty_sitemap_rows())
   }
 
-  loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_core("loc"))
-  ))
-  lastmod <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_core("lastmod"))
-  ))
+  loc <- core_child_text(url_nodes, "loc")
+  lastmod <- core_child_text(url_nodes, "lastmod")
   lastmod[!nzchar(lastmod)] <- NA_character_
-  changefreq <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_core("changefreq"))
-  ))
+  changefreq <- core_child_text(url_nodes, "changefreq")
   changefreq[!nzchar(changefreq)] <- NA_character_
-  priority <- trimws(xml2::xml_text(
-    xml2::xml_find_first(url_nodes, xpath_child_core("priority"))
-  ))
+  priority <- core_child_text(url_nodes, "priority")
   priority[!nzchar(priority)] <- NA_character_
 
   sitemap_rows(
@@ -216,12 +218,8 @@ parse_urlset <- function(root, source_sitemap) {
 # way `project_typed_rows()` does for URL rows.
 parse_sitemapindex <- function(root) {
   sm_nodes <- xml2::xml_find_all(root, xpath_child_core("sitemap"))
-  loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(sm_nodes, xpath_child_core("loc"))
-  ))
-  lastmod <- trimws(xml2::xml_text(
-    xml2::xml_find_first(sm_nodes, xpath_child_core("lastmod"))
-  ))
+  loc <- core_child_text(sm_nodes, "loc")
+  lastmod <- core_child_text(sm_nodes, "lastmod")
   lastmod[!is.na(lastmod) & !nzchar(lastmod)] <- NA_character_
   tibble::tibble(loc = loc, lastmod = lastmod)
 }
@@ -240,16 +238,23 @@ sitemap_xml_document <- function(x, source_sitemap) {
   )
   root <- xml2::xml_root(doc)
   kind <- xml2::xml_name(root)
+  rows <- if (identical(kind, "urlset")) {
+    parse_urlset(root, source_sitemap)
+  } else {
+    empty_sitemap_rows()
+  }
+  children <- if (identical(kind, "sitemapindex")) parse_sitemapindex(root)
   list(
     doc = doc,
     kind = kind,
     warnings = signals$warnings,
-    rows = if (identical(kind, "urlset")) {
-      parse_urlset(root, source_sitemap)
-    } else {
-      empty_sitemap_rows()
-    },
-    children = if (identical(kind, "sitemapindex")) parse_sitemapindex(root)
+    rows = rows,
+    children = children,
+    missing_locs = switch(
+      kind,
+      urlset = missing_locs(root, "url", rows$loc),
+      sitemapindex = missing_locs(root, "sitemap", children$loc)
+    )
   )
 }
 
@@ -276,7 +281,7 @@ xml_read_result <- function(xml) {
       root = xml$kind
     )
   }
-  xml[c("kind", "rows", "children")]
+  xml[c("kind", "rows", "children", "missing_locs")]
 }
 
 #' Parse an XML sitemap document into rows
@@ -289,8 +294,9 @@ xml_read_result <- function(xml) {
 #' @param source_sitemap Provenance value written to the `source_sitemap`
 #'   column of `urlset` rows. Defaults to `NA`.
 #' @return A list with `kind` (`"urlset"` or `"sitemapindex"`), `rows` (the
-#'   tidy row tibble; empty for an index), and `children` (the child-sitemap
-#'   tibble for an index, otherwise `NULL`).
+#'   tidy row tibble; empty for an index), `children` (the child-sitemap
+#'   tibble for an index, otherwise `NULL`), and `missing_locs` (the entries
+#'   with no usable `<loc>`, R/missing-loc.R).
 #' @keywords internal
 #' @noRd
 parse_sitemap_xml <- function(

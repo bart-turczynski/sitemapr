@@ -374,6 +374,10 @@ audit_sitemap_root <- function(
         )
       })
     )
+    # A declared sitemap that was not read may hold entries with no loc.
+    if (length(rejected) > 0L) {
+      attr(discovery, "loc_check") <- FALSE
+    }
     combined$findings <- combine_findings_contracts(list(
       combined$findings,
       discovery

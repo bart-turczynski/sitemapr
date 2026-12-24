@@ -70,10 +70,13 @@ parse_feed_rss <- function(root, source_sitemap) {
   if (length(items) == 0L) {
     return(empty_sitemap_rows())
   }
+  # No prefix to resolve, so skip the default `ns` (see core_child_text()).
   loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(items, "./link[not(@href)]")
+    xml2::xml_find_first(items, "./link[not(@href)]", ns = character())
   ))
-  lastmod <- trimws(xml2::xml_text(xml2::xml_find_first(items, "./pubDate")))
+  lastmod <- trimws(xml2::xml_text(
+    xml2::xml_find_first(items, "./pubDate", ns = character())
+  ))
   lastmod[!nzchar(lastmod)] <- NA_character_
   sitemap_rows(loc = loc, lastmod = lastmod, source_sitemap = source_sitemap)
 }

@@ -356,6 +356,18 @@ index_note_missing_locs <- function(acc, crec, cparsed) {
   invisible(NULL)
 }
 
+# Keep the entries of one read document that have no usable loc
+# (R/missing-loc.R): expand_index() returns them, and their problems.
+note_missing_locs <- function(acc, url, entries) {
+  if (NROW(entries) > 0L) {
+    acc$missing_locs[[length(acc$missing_locs) + 1L]] <- list(
+      url = url,
+      entries = entries
+    )
+  }
+  invisible(NULL)
+}
+
 # The `full` and `stripped` documents of index_note_missing_locs() from an
 # index body, gzip or not.
 index_missing_loc_docs <- function(bytes) {
@@ -367,9 +379,7 @@ index_missing_loc_docs <- function(bytes) {
     xml2::xml_root(stripped),
     xpath_child_core("sitemap")
   )
-  entry_loc <- trimws(xml2::xml_text(
-    xml2::xml_find_first(entries, xpath_child_core("loc"))
-  ))
+  entry_loc <- core_child_text(entries, "loc")
   xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
   list(full = read_sitemap_xml(bytes), stripped = stripped)
 }
@@ -402,6 +412,7 @@ index_unfetchable_child <- function(
         "skipped."
       )
     )
+    acc$no_loc_indexes <- c(acc$no_loc_indexes, parent_url)
     if (isTRUE(child_depth > acc$root_depth + 1L)) {
       docs <- acc$missing_loc_docs[[parent_url]]
       # Released once taken: the index's later no-loc entries carry nothing,
@@ -890,6 +901,7 @@ add_nested_index_child <- function(
     status = "accepted"
   )
   index_note_missing_locs(acc, crec, cparsed)
+  note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
   expand_index_node(
     crec$final_url,
     cparsed$children,
@@ -1001,6 +1013,7 @@ add_leaf_index_child <- function(
     )
     return(invisible(NULL))
   }
+  note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget/tree updates below, so
   # the accumulator is never left half-updated for this leaf.
@@ -1165,7 +1178,8 @@ expand_index_node <- function(
 # identity key seeds the visited set, so a child pointing back at the root is a
 # cycle.
 #
-# Returns `list(rows, sources, problems, tree, child_codes, feeds)`:
+# Returns `list(rows, sources, problems, tree, child_codes, feeds,
+# missing_locs, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -1177,6 +1191,9 @@ expand_index_node <- function(
 #               and what the mapper needs to build it (`detail`); see
 #               add_child_code().
 #   feeds       final URL and parsed dialect of each recognized feed child.
+#   missing_locs `list(url, entries)` for each document below the root with
+#               entries that have no usable loc (R/missing-loc.R).
+#   no_loc_indexes the indexes with a problem for a child with no loc.
 expand_index <- function(
   root_url,
   root_children,
@@ -1201,6 +1218,8 @@ expand_index <- function(
   acc$child_codes <- list()
   acc$feeds <- list()
   acc$missing_loc_docs <- list()
+  acc$missing_locs <- list()
+  acc$no_loc_indexes <- character(0)
   acc$tree <- list()
   acc$root_depth <- depth
   acc$visited <- if (is.null(visited)) {
@@ -1256,16 +1275,23 @@ expand_index <- function(
     empty_sitemap_tree()
   }
 
+  # Last, so that `child_codes` still names the row it was recorded for.
+  no_loc <- lapply(acc$missing_locs, function(d) {
+    expanded_missing_loc_problems(d$entries, d$url, acc$no_loc_indexes)
+  })
+
   list(
     rows = rows,
     sources = sources,
-    problems = combine_problems(acc$problems),
+    problems = combine_problems(c(acc$problems, no_loc)),
     tree = tree,
     child_codes = if (length(acc$child_codes) > 0L) {
       do.call(rbind, acc$child_codes)
     } else {
       empty_child_codes()
     },
-    feeds = acc$feeds
+    feeds = acc$feeds,
+    missing_locs = acc$missing_locs,
+    no_loc_indexes = acc$no_loc_indexes
   )
 }

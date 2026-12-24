@@ -11,6 +11,8 @@
 #
 # Per-member handling (architecture.md §9):
 #   - directories and special entries (symlink/hardlink/device/...) are skipped;
+#   - a name in a GNU or PAX extended header replaces the cut one in the plain
+#     header, before any check below;
 #   - an entry whose name contains a path-traversal (`..`) component, is
 #     absolute, or carries a drive letter is REJECTED (recorded as a warning
 #     problem, never parsed);
@@ -119,13 +121,171 @@ archive_abort_malformed <- function(detail) {
   )
 }
 
+# The bytes of one body starting at 0-based `pos`, or NULL when it is empty.
+tar_body <- function(tar_bytes, pos, size) {
+  if (size == 0) {
+    return(NULL)
+  }
+  if (pos + size > length(tar_bytes)) {
+    archive_abort_malformed("a member body is truncated")
+  }
+  tar_bytes[(pos + 1L):(pos + size)]
+}
+
+# ---- extended headers --------------------------------------------------------
+
+# A plain header holds at most 100 bytes of name, or 255 with the ustar prefix.
+# A longer name comes in an extended header, an entry of its own ahead of the
+# member it describes: GNU 'L' (0x4c) holds the bare name, PAX 'x' (0x78, 'X' on
+# old Solaris) holds `<length> <key>=<value>\n` records. A PAX 'g' (0x67) holds
+# the same records for every later member. Only `path` and `size` matter here.
+
+tar_is_pax <- function(typeflag) typeflag %in% c(0x78L, 0x58L)
+tar_is_pax_global <- function(typeflag) typeflag == 0x67L
+tar_is_gnu_name <- function(typeflag) typeflag == 0x4cL
+
+# GNU 'K' (0x4b), a long link target, is not read, but like the others it
+# stands between a long name and its member.
+tar_is_extended <- function(typeflag) {
+  typeflag == 0x4bL ||
+    tar_is_gnu_name(typeflag) ||
+    tar_is_pax(typeflag) ||
+    tar_is_pax_global(typeflag)
+}
+
+# Ceiling on the extended headers of one archive together. They are not
+# members, so the file count does not bound the work of parsing them. Real ones
+# take well under a kilobyte each.
+tar_max_extended_bytes <- 4 * 1024^2
+
+# Longest path taken from an extended header: Linux's PATH_MAX. A path is copied
+# into every row, ref and message of its member, and a global one into those of
+# every member, so an unbounded one could stall a read.
+tar_max_path_bytes <- 4096L
+
+# An unsigned decimal as a double, so no value overflows. NA if not all digits.
+tar_decimal <- function(bytes) {
+  if (length(bytes) == 0L || !all(bytes %in% charToRaw("0123456789"))) {
+    return(NA_real_)
+  }
+  as.numeric(rawToChar(bytes))
+}
+
+# A PAX `size` value as a double, or numeric(0) when it is empty.
+tar_pax_size <- function(value) {
+  if (length(value) == 0L) {
+    return(numeric(0))
+  }
+  size <- tar_decimal(value)
+  if (is.na(size)) {
+    archive_abort_malformed("a PAX size is not a decimal number")
+  }
+  size
+}
+
+# The last `path` (raw) and `size` (a double) of a PAX header, and `sparse`
+# when it describes a sparse file. The size is parsed here, once per header: a
+# global one is used by every later entry, however many digits it has. A record
+# that does not fit its own length makes the archive malformed: guessing would
+# read the member under a wrong name.
+tar_pax_records <- function(body) {
+  records <- list()
+  n <- length(body)
+  pos <- 0
+  while (pos < n) {
+    # NUL padding inside the declared size ends the records.
+    if (body[pos + 1] == as.raw(0L) && all(body[(pos + 1):n] == as.raw(0L))) {
+      break
+    }
+    window <- body[(pos + 1):min(n, pos + 20)]
+    space <- which(window == as.raw(0x20L))[1L]
+    len <- if (is.na(space)) NA else tar_decimal(window[seq_len(space - 1L)])
+    # The shortest record after the space is a key byte, "=" and the newline.
+    if (
+      is.na(len) ||
+        len < space + 3 ||
+        pos + len > n ||
+        body[pos + len] != as.raw(0x0aL)
+    ) {
+      archive_abort_malformed("a PAX header record is invalid")
+    }
+    record <- body[(pos + space + 1):(pos + len - 1)]
+    equals <- which(record == as.raw(0x3dL))[1L]
+    if (is.na(equals) || equals == 1L) {
+      archive_abort_malformed("a PAX header record is invalid")
+    }
+    key <- record[seq_len(equals - 1L)]
+    if (identical(key, charToRaw("path"))) {
+      records$path <- record[-seq_len(equals)]
+    } else if (identical(key, charToRaw("size"))) {
+      records$size <- tar_pax_size(record[-seq_len(equals)])
+    } else if (sniff_starts_with(key, charToRaw("GNU.sparse."))) {
+      records$sparse <- TRUE
+    }
+    pos <- pos + len
+  }
+  records
+}
+
+# What the extended headers read so far say about the members to come: `long`
+# and `pax` about the next one only, `global` about all of them.
+tar_extend <- function(pending, typeflag, body) {
+  if (tar_is_gnu_name(typeflag)) {
+    end <- c(which(body == as.raw(0L)), length(body) + 1L)[[1L]]
+    pending$long <- body[seq_len(end - 1L)]
+  } else if (tar_is_pax(typeflag)) {
+    pending$pax <- utils::modifyList(pending$pax, tar_pax_records(body))
+  } else if (tar_is_pax_global(typeflag)) {
+    pending$global <- utils::modifyList(pending$global, tar_pax_records(body))
+  }
+  pending
+}
+
+# The name of a regular file: from its own PAX header first, then its GNU long
+# name, a global PAX header and the plain header. An empty PAX path cancels a
+# global one.
+tar_member_name <- function(header, pending) {
+  path <- pending$pax$path
+  if (length(path) == 0L && length(pending$long) > 0L) {
+    path <- pending$long
+  } else if (is.null(path)) {
+    path <- pending$global$path
+  }
+  if (length(path) == 0L) {
+    name <- tar_field_string(header, 0L, 100L)
+    prefix <- tar_field_string(header, 345L, 155L)
+    return(if (nzchar(prefix)) file.path(prefix, name) else name)
+  }
+  if (length(path) > tar_max_path_bytes) {
+    archive_abort_malformed("a member path is too long")
+  }
+  if (any(path == as.raw(0L))) {
+    archive_abort_malformed("a PAX path contains a NUL byte")
+  }
+  rawToChar(path)
+}
+
+# The size of an entry's body, from the same headers.
+tar_member_size <- function(header, pending) {
+  size <- pending$pax$size
+  if (is.null(size)) {
+    size <- pending$global$size
+  }
+  if (length(size) == 0L) tar_field_octal(header, 124L, 12L) else size
+}
+
 # Read all entries of an (already decompressed) tar stream into a list of
-# records: list(name, typeflag, content). Stops at the end-of-archive marker
-# (a zero block). Structural inconsistencies raise sitemapr_malformed_archive.
+# records: list(name, typeflag, content, sparse). Only a regular file has a
+# name, as nothing else is read; others have NA. Extended headers are applied to
+# the entries they describe and are not entries themselves; one with no member
+# after it is ignored. Stops at the end-of-archive marker (a zero block).
+# Structural inconsistencies raise sitemapr_malformed_archive.
 tar_read_entries <- function(tar_bytes) {
   n <- length(tar_bytes)
   block <- tar_block_size
   entries <- list()
+  pending <- list(long = NULL, pax = list(), global = list())
+  extended_bytes <- 0
   pos <- 0 # Adding a declared member size can overflow a 32-bit offset.
 
   repeat {
@@ -143,52 +303,43 @@ tar_read_entries <- function(tar_bytes) {
       break
     }
 
-    name <- tar_field_string(header, 0L, 100L)
-    prefix <- tar_field_string(header, 345L, 155L)
-    if (nzchar(prefix)) {
-      name <- file.path(prefix, name)
-    }
     typeflag <- as.integer(header[157L]) # offset 156 (0-based)
-    size <- tar_field_octal(header, 124L, 12L)
-
-    content <- NULL
-    if (size > 0) {
-      if (pos + size > n) {
-        archive_abort_malformed("a member body is truncated")
+    if (tar_is_extended(typeflag)) {
+      # Its own size is always the plain one, whatever a PAX header says.
+      size <- tar_field_octal(header, 124L, 12L)
+      extended_bytes <- extended_bytes + size
+      if (extended_bytes > tar_max_extended_bytes) {
+        archive_abort_malformed("its extended headers are too large")
       }
-      content <- tar_bytes[(pos + 1L):(pos + size)]
-      # Advance past the body, padded up to the next 512-byte boundary.
-      pos <- pos + as.integer(ceiling(size / block)) * block
+      body <- tar_body(tar_bytes, pos, size)
+      pending <- tar_extend(pending, typeflag, body)
+    } else {
+      size <- tar_member_size(header, pending)
+      regular <- tar_is_regular_file(typeflag)
+      entries[[length(entries) + 1L]] <- list(
+        name = if (regular) tar_member_name(header, pending) else NA,
+        typeflag = typeflag,
+        content = tar_body(tar_bytes, pos, size),
+        sparse = regular && isTRUE(pending$pax$sparse)
+      )
+      pending$long <- NULL
+      pending$pax <- list()
     }
-
-    entries[[length(entries) + 1L]] <- list(
-      name = name,
-      typeflag = typeflag,
-      content = content
-    )
+    # Advance past the body, padded up to the next 512-byte boundary.
+    pos <- pos + ceiling(size / block) * block
   }
 
   entries
 }
 
 # typeflag classification. '0' (0x30) and the historic NUL (0x00) are regular
-# files; '5' (0x35) is a directory; everything else (links/devices/GNU-PAX
-# extensions) is a special entry we skip.
+# files; '5' (0x35) is a directory; everything else (links/devices) is
+# a special entry we skip.
 tar_is_regular_file <- function(typeflag) {
   typeflag == 0x30L || typeflag == 0x00L
 }
 tar_is_directory <- function(typeflag) {
   typeflag == 0x35L
-}
-
-# Whether a special entry carries the real path of the member after it: a GNU
-# long name, or a PAX header with a `path` record. The reader skips it, so that
-# member keeps a cut or mangled name and may be passed over as no sitemap.
-tar_is_long_name <- function(entry) {
-  entry$typeflag == 0x4cL ||
-    (entry$typeflag == 0x78L &&
-      !is.null(entry$content) &&
-      length(grepRaw("[0-9]+ path=", entry$content)) > 0L)
 }
 
 # An archive member name is unsafe if it is empty, absolute, carries a Windows
@@ -271,9 +422,19 @@ archive_member_encoding <- function(doc) {
   if (marked || doc$format %in% sitemap) encoding_meta(doc$content)
 }
 
+# Whether a member holds an XML sitemap, or may: UTF-16 sniffs as binary, and
+# only its byte-order mark tells it from other files. Unlike the rule above, the
+# name does not matter, because a skipped sitemap is still one not read.
+archive_member_is_xml_sitemap <- function(doc) {
+  doc$format %in%
+    c("xml-urlset", "xml-sitemapindex") ||
+    (identical(doc$format, "binary") && !is.null(text_detect_bom(doc$content)))
+}
+
 # Parse one opened member into rows. Returns
 # list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
-# skipped>, problem = <text lines skipped inside a parsed member, or NULL>).
+# skipped>, problem = <text lines and entries with no loc inside a parsed
+# member>, missing_locs = <those entries of an XML member, or NULL>).
 archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
   if (length(doc$content) == 0L) {
     return(list(rows = NULL, reason = "empty member"))
@@ -288,7 +449,12 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
   } else {
     parse_text_document(doc$content, source_ref, problem_ref)
   }
-  list(rows = parsed$rows, reason = NULL, problem = parsed$problems)
+  list(
+    rows = parsed$rows,
+    reason = NULL,
+    problem = document_problems(parsed, problem_ref),
+    missing_locs = parsed$missing_locs
+  )
 }
 
 # ---- entry point -------------------------------------------------------------
@@ -308,9 +474,12 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   skipped/rejected members), `not_well_formed` (the
 #'   `archive_not_well_formed()` table of XML and text parse failures),
 #'   `encodings` (one `list(member, meta)` of encoding facts per sitemap
-#'   member, readable or not), `undecodable_names` and `unsafe_names` (escaped
-#'   names rejected for invalid UTF-8 or unsafe paths, respectively), and
-#'   `long_names` (whether a member's real path was in a header not read here).
+#'   member, readable or not), `undecodable_names` and `unsafe_names`
+#'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
+#'   `missing_locs` (one `list(member, entries)` of entries with no usable
+#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is an
+#'   XML sitemap the extractor does not read) and `sparse` (whether a member
+#'   is a sparse file, whose content is not decoded).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -462,6 +631,8 @@ archive_member_result <- function(entry, source_ref, limits) {
   if (!is.null(meta)) {
     result$encoding <- list(member = name, meta = meta)
   }
+  result$unread_sitemap <- is.null(result$rows) &&
+    archive_member_is_xml_sitemap(doc)
   result
 }
 
@@ -511,8 +682,14 @@ archive_read_member <- function(doc, entry, name, member_ref, source_ref) {
     ))
   }
 
-  # Only a text member reports problems beside its rows: its undecodable lines.
-  list(rows = member$rows, problem = member$problem)
+  # `missing_locs` is a table for every XML member read, empty for a clean one.
+  list(
+    rows = member$rows,
+    problem = member$problem,
+    missing_locs = if (!is.null(member$missing_locs)) {
+      list(member = name, entries = member$missing_locs)
+    }
+  )
 }
 
 archive_check_file_count <- function(file_count, limits) {
@@ -551,8 +728,9 @@ parse_sitemap_archive <- function(
   encodings <- list()
   undecodable <- character(0)
   unsafe <- character(0)
+  no_loc <- list()
+  unread <- FALSE
   file_count <- 0L
-  long_names <- any(vapply(entries, tar_is_long_name, NA))
 
   for (e in entries) {
     if (tar_is_directory(e$typeflag) || !tar_is_regular_file(e$typeflag)) {
@@ -570,6 +748,8 @@ parse_sitemap_archive <- function(
     encodings[[length(encodings) + 1L]] <- result$encoding
     undecodable <- c(undecodable, result$undecodable_name)
     unsafe <- c(unsafe, result$unsafe_name)
+    no_loc[[length(no_loc) + 1L]] <- result$missing_locs
+    unread <- unread || isTRUE(result$unread_sitemap)
   }
 
   if (file_count == 0L) {
@@ -586,6 +766,8 @@ parse_sitemap_archive <- function(
     encodings = encodings,
     undecodable_names = undecodable,
     unsafe_names = unsafe,
-    long_names = long_names
+    missing_locs = no_loc,
+    unread_sitemap = unread,
+    sparse = any(vapply(entries, `[[`, NA, "sparse"))
   )
 }

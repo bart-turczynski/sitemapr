@@ -65,9 +65,9 @@ row per item/entry.
 \details{
 The result carries a \code{sources} attribute (the per-source fetch-metadata
 records) and a \code{problems} attribute (a tibble of non-fatal issues such as
-skipped archive members, unfetchable index children, or failed members of a
-submitted vector). \code{read_sitemap()} never returns a validation findings
-tibble; use \code{validate_sitemap()} for that.
+skipped archive members, unfetchable index children, entries with no usable
+\verb{<loc>}, or failed members of a submitted vector). \code{read_sitemap()} never
+returns a validation findings tibble; use \code{validate_sitemap()} for that.
 
 For a sitemap index supplied by URL, \code{read_sitemap()} follows child
 sitemaps recursively, detects cycles and applies the depth and count
@@ -75,6 +75,11 @@ limits in \code{index_limits}. Each row identifies its source sitemap.
 A local index contributes no URL rows. If it lists children, \code{\link[=problems]{problems()}}
 records one warning for the index file because its children were neither
 fetched nor opened locally.
+
+A \verb{<url>} with an empty or missing \verb{<loc>} stays a row without a URL. A
+\verb{<url>} or \verb{<sitemap>} outside the sitemap's namespace, such as
+\verb{<url xmlns="">}, is skipped. \code{\link[=problems]{problems()}} records both, listing up to 100
+such entries per sitemap and then counting the rest.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
 and capped using the submitted-list source-record policy. Per-source failures

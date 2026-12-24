@@ -139,7 +139,8 @@ before committing.
 The findings tibble's public contract is its columns, so anything the report
 needs that is *about the run* rather than about a row rides as an attribute.
 Among them: `layers_run` (`R/layers-run.R`), `page_coverage`, `ruleset_run`, and
-`source_checks` and `archive_encoding` (`R/source-checks.R`).
+`source_checks` and `archive_encoding` (`R/source-checks.R`), and `loc_check`
+(`R/missing-loc.R`).
 
 **When a new one is warranted.** A per-row column cannot answer a question about
 a run that produced no rows. The `ruleset` column names the selected engine per

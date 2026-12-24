@@ -178,6 +178,8 @@ these rules derive the mode-specific value:
 failure and `"document"` for a document-generic failure; the CSV records
 `"field"` as its base. A nested index entry with a blank or missing `<loc>`
 takes the subject type its own XSD check gives (see Schema codes).
+`PROTOCOL_LOC_MISSING` has the base `"entry"`, and `"field"` or
+`"archive-member"` in the cases described under Protocol codes.
 
 ---
 
@@ -256,6 +258,27 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   crawlers fetch; `warning` when it contains a character illegal in both a URI
   and an IRI (raw space, `<`, `>`, `{`, `}`, …). XML entity-escaping of
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
+- `PROTOCOL_LOC_MISSING` — a sitemap entry has no usable `<loc>`, so it gives
+  no URL (`error`). Two cases, told apart by the message:
+  - a core `<url>` or `<sitemap>` whose `<loc>` is absent, empty, blank or in
+    another namespace. A `<url>` stays a row without a URL, a `<sitemap>` is
+    skipped. The ref is the entry's own (`#entry:<n>`, or `#index-child:<n>:…`,
+    whose URL part is `NA` when the `<loc>` is absent and empty when it is
+    blank);
+  - a direct `<url>` or `<sitemap>` child outside the root's namespace and the
+    sitemaps.org one (`<url xmlns="">`, `<x:url>`), which is skipped. It has no
+    entry number, so `subject_type` is `"field"`, the ref `#field:url` or
+    `#field:sitemap`, the message gives its position and the excerpt its
+    namespace.
+
+  Reported for a submitted sitemap and for every urlset or index read through
+  an index. In a `.tar.gz` the subject is the member (`"archive-member"`,
+  `#archive-member:<path>`) and the message numbers the entry within it. It is
+  reported next to `SCHEMA_INVALID` or `SCHEMA_UNKNOWN_NAMESPACE`, which name
+  neither the entry nor the reason. A feed or text sitemap has no `<loc>` and
+  never gets it. `read_sitemap()`, `audit_sitemap()` and `probe_url()` record
+  the same entries as problems, except that an expanded index has one problem
+  for all its entries with an empty or missing `<loc>`.
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
 - `PROTOCOL_URL_NO_HOST` — `loc` has no host component
 - `PROTOCOL_URL_BAD_PORT` — `loc` has a host but an invalid port: above
@@ -899,9 +922,9 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 95 rows:
+Two values occur in the registry today, across 96 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**80 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today (**81 codes**). Some fire
   only under an opt-in: the three `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one
