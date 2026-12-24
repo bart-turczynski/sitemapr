@@ -849,14 +849,16 @@ test_that("combining empty findings returns the empty contract", {
 # in-memory ustar writer builds .tar.gz fixtures so member names / bodies are
 # controlled exactly (including a truncated tar the real tar() would not emit).
 
-test_that("decompression member findings scope archive members by fragment", {
-  out <- sitemapr_test_call(
-    "decompression_member_finding",
-    code = "DECOMPRESS_NOT_SITEMAP",
-    base = "https://archive.tar.gz",
-    message = "Skipped archive member.",
-    member_path = "README.md"
+test_that("a skipped member is a finding on that member", {
+  skipped <- sitemapr_test_ns$archive_member(
+    "skipped",
+    "README.md",
+    "README.md",
+    message = "Skipped archive member."
   )
+  base <- "https://archive.tar.gz"
+  found <- sitemapr_test_call("archive_member_findings", list(skipped), base)
+  out <- found$DECOMPRESS_NOT_SITEMAP
 
   expect_identical(out$subject_type, "archive-member")
   expect_identical(
@@ -866,18 +868,21 @@ test_that("decompression member findings scope archive members by fragment", {
   expect_identical(out$evidence[[1L]]$excerpt, "README.md")
 })
 
-test_that("warning archive problems are not decompression findings", {
-  problems <- sitemapr_test_ns$parse_problems(
-    severity = "warning",
-    category = "archive",
-    subject_ref = "https://archive.tar.gz#archive-member:../evil.xml",
-    message = "Skipped unsafe archive member."
+test_that("an unsafe member path is a problem, not a finding", {
+  unsafe <- sitemapr_test_ns$archive_member(
+    "unsafe-name",
+    "../evil.xml",
+    "..%2Fevil.xml",
+    message = "Rejected unsafe archive member path '../evil.xml'."
   )
+  base <- "https://archive.tar.gz"
 
-  out <- sitemapr_test_call("decompression_findings_from_problems", problems)
+  found <- sitemapr_test_call("archive_member_findings", list(unsafe), base)
+  expect_identical(sum(vapply(found, nrow, 0L)), 0L)
 
-  expect_s3_class(out, "tbl_df")
-  expect_identical(nrow(out), 0L)
+  problem <- sitemapr_test_call("archive_member_problems", unsafe, base)
+  expect_identical(problem$severity, "warning")
+  expect_identical(problem$message, unsafe$message)
 })
 
 vs_tar_header <- function(name, size, typeflag = "0") {

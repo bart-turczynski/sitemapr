@@ -485,64 +485,55 @@ archive_member_is_xml_sitemap <- function(doc) {
     (identical(doc$format, "binary") && !is.null(text_detect_bom(doc$content)))
 }
 
-# Parse one opened member into rows. Returns
-# list(rows = <tibble or NULL>, reason = <NULL when parsed, else why it was
-# skipped>, problem = <text lines and entries with no loc inside a parsed
-# member>, missing_locs = <those entries of an XML member, or NULL>).
-archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
+# Why an opened member is not read, or NULL for one to parse.
+archive_doc_skip_reason <- function(doc) {
   if (identical(doc$format, "empty")) {
-    return(list(rows = NULL, reason = "empty member"))
+    return("empty member")
   }
-  reason <- member_skip_reason(doc$ext, doc$format)
-  if (!is.null(reason)) {
-    return(list(rows = NULL, reason = reason))
-  }
+  member_skip_reason(doc$ext, doc$format)
+}
 
-  parsed <- if (identical(doc$ext, "xml")) {
-    parse_sitemap_xml(doc$content, source_sitemap = source_ref)
-  } else {
-    parse_text_document(doc$content, source_ref, problem_ref)
-  }
-  list(
-    rows = parsed$rows,
-    reason = NULL,
-    problem = document_problems(parsed, problem_ref),
-    missing_locs = parsed$missing_locs
-  )
+# ---- one record per member ---------------------------------------------------
+
+# What can happen to a member. The record says what happened; which finding that
+# is, is for archive_outcome_rules (R/decompression-validate.R) to say, and a
+# test holds the two to the same outcomes.
+archive_outcomes <- c(
+  "read",
+  "skipped", # not a sitemap this reader takes, by its name or content
+  "not-well-formed", # XML that does not parse
+  "undecodable-text", # text that does not decode
+  "sparse-unreadable", # a sparse file that cannot be put back together
+  "unsafe-name", # a path that leaves the archive
+  "undecodable-name" # a name that is not valid UTF-8
+)
+
+# The record of one member. Every one has
+#   outcome  one of archive_outcomes
+#   path     its name, marked as UTF-8 (percent-encoded if it is not UTF-8)
+#   ref      the same, percent-encoded for a ref
+# and, unless it was read, `message`, what a reader of the problems is told.
+# `...` is what else is known of it:
+#   detail   the parser's own words
+#   size     the bytes of the document, an inner `.gz` inflated
+#   format   what the document sniffs as
+#   encoding its encoding facts (archive_member_encoding())
+#   maybe_xml_sitemap  whether it is, or may be, an XML sitemap
+#   kind, entries, missing_locs, problems  of a member that was read:
+#            "urlset" or "text", how many entries it lists, those without a
+#            usable <loc> (NULL for text), and its non-fatal problems
+# A member that was not looked into has no `size`, `format` or `encoding`.
+archive_member <- function(outcome, path, ref, ...) {
+  stopifnot(outcome %in% archive_outcomes)
+  list(outcome = outcome, path = path, ref = ref, ...)
+}
+
+archive_member_ref <- function(source_ref, member) {
+  sprintf("%s#archive-member:%s", source_ref, member)
 }
 
 # ---- entry point -------------------------------------------------------------
 
-#' Extract and parse a local `.tar.gz` sitemap archive into rows
-#'
-#' Inflates the outer gzip layer, parses the tar in memory under the configured
-#' bounds, and parses each safe sitemap member into the tidy row schema. Skipped
-#' and rejected members are recorded in the returned `problems` table.
-#'
-#' @param path Path to a local `.tar.gz` file.
-#' @param source_ref Stable provenance prefix for member refs; defaults to
-#'   `path`. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
-#' @param limits Extraction bounds, as from `archive_limits()`.
-#' @return A list with `rows` (combined tidy row tibble; empty when no member
-#'   contributed rows), `problems` (the `parse_problems()` table of
-#'   skipped/rejected members), `not_well_formed` (the
-#'   `archive_not_well_formed()` table of XML and text parse failures),
-#'   `encodings` (one `list(member, meta)` of encoding facts per sitemap
-#'   member, readable or not), `undecodable_names` and `unsafe_names`
-#'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
-#'   `missing_locs` (one `list(member, entries)` of entries with no usable
-#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is, or
-#'   may be, an XML sitemap the extractor does not read), `sparse` (whether a
-#'   sitemap candidate is a sparse file that could not be put back together),
-#'   `members_read` (how many `urlset` and `text` members were parsed),
-#'   `entries_read` (how many entries they have),
-#'   `members_skipped` (whether any member was not), `unread_feed` and
-#'   `unread_index` (whether a feed or a sitemap index is among those),
-#'   `encoding_unread` (whether the encoding of one of these sitemaps was not
-#'   looked at) and `lines_lost` (whether a text member has lines that
-#'   could not be decoded).
-#' @keywords internal
-#' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
 # the on-disk archive-byte and total-decompressed-byte bounds. A missing file
 # raises `sitemapr_archive_not_found`; either bound raises
@@ -598,46 +589,6 @@ archive_display_name <- function(name) {
   encodeString(name)
 }
 
-archive_unsafe_problem <- function(member_ref, name) {
-  parse_problems(
-    severity = "warning",
-    category = "classification",
-    subject_ref = member_ref,
-    message = sprintf(
-      "Rejected unsafe archive member path '%s' (path traversal).",
-      archive_display_name(name)
-    )
-  )
-}
-
-# Skip a failed member on its own. Validation maps the structured failure
-# to UNSUPPORTED_FORMAT without interpreting attacker-controlled messages.
-# A warning avoids a second finding as DECOMPRESS_NOT_SITEMAP.
-archive_parse_error_result <- function(member_ref, name, detail, message) {
-  list(
-    problem = parse_problems(
-      severity = "warning",
-      category = "classification",
-      subject_ref = member_ref,
-      message = message
-    ),
-    not_well_formed = archive_not_well_formed(name, detail, message)
-  )
-}
-
-# Keep the parser's diagnostic separate from the member-specific message.
-archive_not_well_formed <- function(
-  member = character(0),
-  detail = character(0),
-  message = character(0)
-) {
-  tibble::tibble(
-    member = as.character(member),
-    detail = as.character(detail),
-    message = as.character(message)
-  )
-}
-
 # A member name that is not valid UTF-8, with every byte outside the ref's
 # unreserved set percent-encoded, as `ref_encode_payload()` writes a valid one:
 # the raw bytes never reach a ref or a message.
@@ -650,160 +601,186 @@ archive_escape_name <- function(name) {
   paste(chars, collapse = "")
 }
 
-# A member whose name is not valid UTF-8: rejected on its own, so the other
-# members still parse. `undecodable_name` (the escaped name) is carried as data
-# for `validate_archive_parts()`, which reports it as
-# UNSUPPORTED_MALFORMED_ARCHIVE on the member. `warning`, so that
-# `decompression_findings_from_problems()` does not also map it.
-archive_undecodable_result <- function(source_ref, name) {
-  escaped <- archive_escape_name(name)
-  list(
-    problem = parse_problems(
-      severity = "warning",
-      category = "classification",
-      subject_ref = sprintf("%s#archive-member:%s", source_ref, escaped),
-      message = sprintf(
-        "Rejected archive member %s: its name is not valid UTF-8.",
-        escaped
-      )
-    ),
-    undecodable_name = escaped
-  )
-}
-
-# A sparse candidate that cannot be put back together.
-archive_sparse_failure <- function(source_ref, name, detail) {
-  message <- sprintf(
-    "Sparse member %s could not be read: %s; skipped.",
-    archive_display_name(name),
-    detail
-  )
-  ref <- sprintf(
-    "%s#archive-member:%s",
-    source_ref,
-    ref_encode_payload(name)
-  )
-  c(archive_parse_error_result(ref, name, detail, message), sparse = TRUE)
-}
-
-# A sparse member skipped for its name, as a plain one of that name would be.
-# Its content is not looked at, so it may be an XML sitemap all the same.
-archive_sparse_skip <- function(source_ref, name, ext) {
-  ref <- sprintf(
-    "%s#archive-member:%s",
-    source_ref,
-    ref_encode_payload(name)
-  )
-  list(
-    problem = archive_skip_problem(ref, name, member_skip_reason(ext, NA)),
-    unread_sitemap = TRUE
-  )
-}
-
-archive_skip_problem <- function(ref, name, reason) {
-  parse_problems(
-    severity = "info",
-    category = "classification",
-    subject_ref = ref,
-    message = sprintf("Skipped %s: %s.", archive_display_name(name), reason)
-  )
-}
-
-# The content of a sparse member, or list(result = <what to report>) when it is
-# not put back together.
-archive_sparse_content <- function(entry, name, source_ref, budget) {
-  ext <- archive_name_ext(name)
+# A sparse member as list(content), or as list(member = <its record>) when it is
+# not put back together. One skipped for its name, as a plain one of that name
+# would be, is not looked at, so it may be an XML sitemap all the same.
+archive_sparse_content <- function(entry, path, budget) {
+  ref <- ref_encode_payload(path)
+  ext <- archive_name_ext(path)
   if (!ext %in% archive_candidate_exts) {
-    return(list(result = archive_sparse_skip(source_ref, name, ext)))
+    reason <- member_skip_reason(ext, NA)
+    return(list(
+      member = archive_member(
+        "skipped",
+        path,
+        ref,
+        message = archive_skip_message(path, reason),
+        maybe_xml_sitemap = TRUE
+      )
+    ))
   }
   tryCatch(
     list(content = tar_sparse_expand(entry$sparse, entry$content, budget)),
     sitemapr_sparse_error = function(cnd) {
       detail <- rlang::cnd_message(cnd)
-      list(result = archive_sparse_failure(source_ref, name, detail))
+      message <- sprintf(
+        "Sparse member %s could not be read: %s; skipped.",
+        archive_display_name(path),
+        detail
+      )
+      list(
+        member = archive_member(
+          "sparse-unreadable",
+          path,
+          ref,
+          message = message,
+          detail = detail
+        )
+      )
     }
   )
 }
 
-archive_member_result <- function(entry, source_ref, limits, budget) {
-  if (!validUTF8(entry$name)) {
-    return(archive_undecodable_result(source_ref, entry$name))
-  }
-  member_ref <- sprintf("%s#archive-member:%s", source_ref, entry$name)
-  if (tar_is_unsafe_name(entry$name)) {
-    return(list(
-      problem = archive_unsafe_problem(member_ref, entry$name),
-      unsafe_name = archive_escape_name(entry$name)
+archive_skip_message <- function(path, reason) {
+  sprintf("Skipped %s: %s.", archive_display_name(path), reason)
+}
+
+# The record of a member rejected for its name, which is not looked into, or
+# NULL. The bytes of a name that is not valid UTF-8 never reach a ref or a
+# message.
+archive_rejected_name <- function(name) {
+  if (!validUTF8(name)) {
+    escaped <- archive_escape_name(name)
+    return(archive_member(
+      "undecodable-name",
+      escaped,
+      escaped,
+      message = sprintf(
+        "Rejected archive member %s: its name is not valid UTF-8.",
+        escaped
+      )
     ))
   }
+  if (tar_is_unsafe_name(name)) {
+    return(archive_member(
+      "unsafe-name",
+      name,
+      archive_escape_name(name),
+      message = sprintf(
+        "Rejected unsafe archive member path '%s' (path traversal).",
+        archive_display_name(name)
+      )
+    ))
+  }
+  NULL
+}
 
-  name <- entry$name
-  Encoding(name) <- "UTF-8"
+# Read one regular file: list(member = <its record>, rows = <NULL unless read>).
+# A member that fails is recorded, and the others are still read.
+archive_read_entry <- function(entry, source_ref, limits, budget) {
+  rejected <- archive_rejected_name(entry$name)
+  if (!is.null(rejected)) {
+    return(list(member = rejected))
+  }
+  path <- entry$name
+  Encoding(path) <- "UTF-8"
   if (!is.null(entry$sparse)) {
-    whole <- archive_sparse_content(entry, name, source_ref, budget)
-    if (!is.null(whole$result)) {
-      return(whole$result)
+    whole <- archive_sparse_content(entry, path, budget)
+    if (!is.null(whole$member)) {
+      return(whole)
     }
     entry$content <- whole$content
   }
   doc <- archive_open_member(entry$content, entry$name, limits)
-  result <- archive_read_member(doc, entry, name, member_ref, source_ref)
+  read <- archive_read_document(doc, entry$name, path, source_ref)
   # Read off the bytes, so it holds whether or not the member parsed.
-  meta <- archive_member_encoding(doc)
-  if (!is.null(meta)) {
-    result$encoding <- list(member = name, meta = meta)
-  }
-  result$unread_sitemap <- is.null(result$rows) &&
-    archive_member_is_xml_sitemap(doc)
-  result$unread_index <- identical(doc$format, "xml-sitemapindex")
-  result$unread_feed <- is.null(result$rows) && identical(doc$format, "feed")
-  result
+  read$member$size <- as.numeric(length(doc$content))
+  read$member$format <- doc$format
+  read$member$encoding <- archive_member_encoding(doc)
+  read$member$maybe_xml_sitemap <- archive_member_is_xml_sitemap(doc)
+  read
 }
 
-# Keep row provenance unchanged. Skips and parse failures share the
-# percent-encoded path used by their findings. `name` is `entry$name` marked as
-# UTF-8.
-archive_read_member <- function(doc, entry, name, member_ref, source_ref) {
-  escaped <- ref_encode_payload(name)
-  problem_ref <- sprintf("%s#archive-member:%s", source_ref, escaped)
-  member <- tryCatch(
-    archive_parse_member(doc, member_ref, problem_ref),
-    sitemapr_xml_parse_error = function(cnd) {
-      detail <- xml_parse_detail(cnd)
-      message <- sprintf(
-        "Member %s could not be parsed as XML: %s; skipped.",
-        archive_display_name(entry$name),
-        detail
+# Parse one opened member. Its rows keep `name`, the path as written; refs and
+# messages take the percent-encoded one.
+archive_read_document <- function(doc, name, path, source_ref) {
+  ref <- ref_encode_payload(path)
+  reason <- archive_doc_skip_reason(doc)
+  if (!is.null(reason)) {
+    message <- archive_skip_message(path, reason)
+    return(list(
+      member = archive_member("skipped", path, ref, message = message)
+    ))
+  }
+  failed <- function(outcome, template, detail) {
+    message <- sprintf(template, archive_display_name(path), detail)
+    list(
+      member = archive_member(
+        outcome,
+        path,
+        ref,
+        message = message,
+        detail = detail
       )
-      archive_parse_error_result(problem_ref, name, detail, message)
+    )
+  }
+  tryCatch(
+    archive_parse_document(doc, name, path, ref, source_ref),
+    sitemapr_xml_parse_error = function(cnd) {
+      failed(
+        "not-well-formed",
+        "Member %s could not be parsed as XML: %s; skipped.",
+        xml_parse_detail(cnd)
+      )
     },
     sitemapr_text_parse_error = function(cnd) {
       # The parent rawToChar() error can quote the member's entire body.
-      detail <- rlang::cnd_message(cnd, inherit = FALSE)
-      message <- sprintf(
+      failed(
+        "undecodable-text",
         "Member %s could not be decoded as text: %s; skipped.",
-        archive_display_name(name),
-        detail
+        rlang::cnd_message(cnd, inherit = FALSE)
       )
-      archive_parse_error_result(problem_ref, name, detail, message)
     }
   )
-  if (!is.null(member$not_well_formed)) {
-    return(member)
-  }
-  if (is.null(member$rows)) {
-    return(list(
-      problem = archive_skip_problem(problem_ref, entry$name, member$reason)
-    ))
-  }
+}
 
-  # `missing_locs` is a table for every XML member read, empty for a clean one.
+archive_parse_document <- function(doc, name, path, ref, source_ref) {
+  row_ref <- archive_member_ref(source_ref, name)
+  problem_ref <- archive_member_ref(source_ref, ref)
+  parsed <- if (identical(doc$ext, "xml")) {
+    parse_sitemap_xml(doc$content, source_sitemap = row_ref)
+  } else {
+    parse_text_document(doc$content, row_ref, problem_ref)
+  }
   list(
-    rows = member$rows,
-    problem = member$problem,
-    missing_locs = if (!is.null(member$missing_locs)) {
-      list(member = name, entries = member$missing_locs)
-    }
+    member = archive_member(
+      "read",
+      path,
+      ref,
+      kind = parsed$kind,
+      entries = NROW(parsed$rows) + NROW(parsed$missing_locs),
+      missing_locs = parsed$missing_locs,
+      problems = document_problems(parsed, problem_ref)
+    ),
+    rows = parsed$rows
+  )
+}
+
+# The problems of one member. One skipped is no fault of the archive, so it is
+# `info`. An unsafe path is shown as written.
+archive_member_problems <- function(member, source_ref) {
+  if (identical(member$outcome, "read")) {
+    return(member$problems)
+  }
+  unsafe <- identical(member$outcome, "unsafe-name")
+  parse_problems(
+    severity = if (identical(member$outcome, "skipped")) "info" else "warning",
+    category = "classification",
+    subject_ref = archive_member_ref(
+      source_ref,
+      if (unsafe) member$path else member$ref
+    ),
+    message = member$message
   )
 }
 
@@ -829,29 +806,21 @@ archive_rows <- function(rows_parts) {
   }
 }
 
-# Add one member's result to the count of members parsed, skipped (a feed among
-# them), and read with lines that could not be decoded.
-archive_count_member <- function(seen, result) {
-  if (is.null(result$rows)) {
-    seen$skipped <- TRUE
-    seen$feed <- seen$feed || isTRUE(result$unread_feed)
-    seen$index <- seen$index || isTRUE(result$unread_index)
-    # The encoding is looked at only in members named .xml or .txt.
-    sitemap <- isTRUE(result$unread_sitemap) || isTRUE(result$unread_feed)
-    seen$encoding_unread <- seen$encoding_unread ||
-      (sitemap && is.null(result$encoding))
-    return(seen)
-  }
-  kind <- if (is.null(result$missing_locs)) "text" else "urlset"
-  seen$read[[kind]] <- seen$read[[kind]] + 1L
-  entries <- NROW(result$rows) + NROW(result$missing_locs$entries)
-  seen$entries[[kind]] <- seen$entries[[kind]] + entries
-  if (kind == "text" && NROW(result$problem) > 0L) {
-    seen$lines_lost <- TRUE
-  }
-  seen
-}
-
+#' Extract and parse a local `.tar.gz` sitemap archive into rows
+#'
+#' Inflates the outer gzip layer, parses the tar in memory under the configured
+#' bounds, and parses each safe sitemap member into the tidy row schema.
+#'
+#' @param path Path to a local `.tar.gz` file.
+#' @param source_ref Stable provenance prefix for member refs; defaults to
+#'   `path`. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
+#' @param limits Extraction bounds, as from `archive_limits()`.
+#' @return A list with `rows` (combined tidy row tibble; empty when no member
+#'   contributed rows), `members` (one `archive_member()` record per regular
+#'   file, in archive order) and `problems` (the `parse_problems()` table
+#'   derived from them).
+#' @keywords internal
+#' @noRd
 parse_sitemap_archive <- function(
   path,
   source_ref = path,
@@ -860,50 +829,21 @@ parse_sitemap_archive <- function(
   tar_bytes <- read_archive_bytes(path, limits)
   entries <- tar_read_entries(tar_bytes)
 
+  members <- list()
   rows_parts <- list()
-  problem_parts <- list()
-  nwf_parts <- list(archive_not_well_formed())
-  encodings <- list()
-  undecodable <- character(0)
-  unsafe <- character(0)
-  no_loc <- list()
-  unread <- FALSE
-  sparse <- FALSE
-  seen <- list(
-    read = c(urlset = 0L, text = 0L),
-    entries = c(urlset = 0L, text = 0L),
-    skipped = FALSE,
-    feed = FALSE,
-    index = FALSE,
-    encoding_unread = FALSE,
-    lines_lost = FALSE
-  )
-  file_count <- 0L
   budget <- archive_sparse_budget(tar_bytes, limits)
-
   for (e in entries) {
-    if (tar_is_directory(e$typeflag) || !tar_is_regular_file(e$typeflag)) {
+    if (!tar_is_regular_file(e$typeflag)) {
       next # directories and special entries are skipped silently
     }
-
-    file_count <- file_count + 1L
-    archive_check_file_count(file_count, limits)
-
-    result <- archive_member_result(e, source_ref, limits, budget)
-    # A member can add both rows and problems. Assigning NULL adds nothing.
-    rows_parts[[length(rows_parts) + 1L]] <- result$rows
-    problem_parts[[length(problem_parts) + 1L]] <- result$problem
-    nwf_parts[[length(nwf_parts) + 1L]] <- result$not_well_formed
-    encodings[[length(encodings) + 1L]] <- result$encoding
-    undecodable <- c(undecodable, result$undecodable_name)
-    unsafe <- c(unsafe, result$unsafe_name)
-    no_loc[[length(no_loc) + 1L]] <- result$missing_locs
-    unread <- unread || isTRUE(result$unread_sitemap)
-    sparse <- sparse || isTRUE(result$sparse)
-    seen <- archive_count_member(seen, result)
+    archive_check_file_count(length(members) + 1L, limits)
+    read <- archive_read_entry(e, source_ref, limits, budget)
+    members[[length(members) + 1L]] <- read$member
+    # Assigning NULL adds nothing.
+    rows_parts[[length(rows_parts) + 1L]] <- read$rows
   }
 
-  if (file_count == 0L) {
+  if (length(members) == 0L) {
     rlang::abort(
       "The tar archive contains no regular-file members.",
       class = "sitemapr_empty_archive"
@@ -912,20 +852,9 @@ parse_sitemap_archive <- function(
 
   list(
     rows = archive_rows(rows_parts),
-    problems = combine_problems(problem_parts),
-    not_well_formed = do.call(rbind, nwf_parts),
-    encodings = encodings,
-    undecodable_names = undecodable,
-    unsafe_names = unsafe,
-    missing_locs = no_loc,
-    unread_sitemap = unread,
-    sparse = sparse,
-    members_read = seen$read,
-    entries_read = seen$entries,
-    members_skipped = seen$skipped,
-    unread_feed = seen$feed,
-    unread_index = seen$index,
-    encoding_unread = seen$encoding_unread,
-    lines_lost = seen$lines_lost
+    members = members,
+    problems = combine_problems(
+      lapply(members, archive_member_problems, source_ref)
+    )
   )
 }

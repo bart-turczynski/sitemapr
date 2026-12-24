@@ -203,11 +203,11 @@ index_missing_loc_findings <- function(documents) {
   }))
 }
 
-# One part per XML archive member (the extractor's `missing_locs`).
+# One part per XML archive member that was read.
 archive_missing_loc_parts <- function(members, base) {
-  lapply(members, function(m) {
-    ref <- paste0("#archive-member:", ref_encode_payload(m$member))
-    missing_loc_findings(m$entries, base, protocol_ref_fragment(base, ref))
+  read <- members[!vapply(members, function(m) is.null(m$missing_locs), NA)]
+  lapply(read, function(m) {
+    missing_loc_findings(m$missing_locs, base, archive_member_ref(base, m$ref))
   })
 }
 

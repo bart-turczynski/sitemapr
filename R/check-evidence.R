@@ -544,54 +544,90 @@ failed_source_evidence <- function(code, is_local) {
 
 # ---- archives ----------------------------------------------------------------
 
+# What the members of an archive say about its checks, from their records
+# (archive_member(), R/parse-archive.R).
+archive_member_facts <- function(members) {
+  has <- function(name, value) {
+    vapply(members, function(m) identical(m[[name]], value), logical(1L))
+  }
+  read <- has("outcome", "read")
+  text <- has("kind", "text")
+  entries <- vapply(members, function(m) sum(m$entries), numeric(1L))
+  feed <- !read & has("format", "feed")
+  sitemap <- !read & has("maybe_xml_sitemap", TRUE)
+  unlooked <- has("encoding", NULL)
+  lossy <- vapply(members, function(m) NROW(m$problems) > 0L, logical(1L))
+  list(
+    # How many entries the members of each kind that was read have.
+    entries = tapply(
+      entries[read],
+      factor(ifelse(text, "text", "urlset")[read], c("urlset", "text")),
+      sum
+    ),
+    skipped = !all(read),
+    looked = !all(unlooked),
+    feed = any(feed),
+    index = any(!read & has("format", "xml-sitemapindex")),
+    # A sitemap the reader did not read.
+    sitemap = any(sitemap),
+    # The encoding is looked at only in members named .xml or .txt.
+    encoding_unread = any((sitemap | feed) & unlooked),
+    # A text member with lines that could not be decoded.
+    lines_lost = any(text & lossy)
+  )
+}
+
 # An archive that was extracted. `res` is parse_sitemap_archive()'s result.
 # A member that ended early has a source of its own (record_member_ends()).
 archive_evidence <- function(res) {
-  read <- res$members_read
-  kinds <- names(read)[read > 0L]
+  seen <- archive_member_facts(res$members)
+  kinds <- names(seen$entries)[!is.na(seen$entries)]
   none <- "No sitemap in the archive"
   kind <- c("root", "engine-format")
   join_evidence(
     opening_evidence_archive(),
-    if (length(res$encodings) > 0L) {
+    if (seen$looked) {
       stage_evidence(c("encoding", "format"), "checked")
-    } else if (!res$encoding_unread) {
+    } else if (!seen$encoding_unread) {
       stage_evidence(c("encoding", "format"), "excluded", none)
     },
-    if (res$encoding_unread) {
+    if (seen$encoding_unread) {
       stage_evidence("encoding", "missed", evidence_unread_member)
     },
     if (length(kinds) > 0L) stage_evidence(kind, "checked"),
     # A member the extractor passed over is not shown to be anything.
-    if (res$members_skipped) {
+    if (seen$skipped) {
       reason <- "Archive members were skipped"
       stage_evidence(c("format", kind), "missed", reason)
     },
-    if (res$unread_feed) unread_feed_evidence(),
+    if (seen$feed) unread_feed_evidence(),
     stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
-    if (length(kinds) > 0L) {
-      do.call(
-        join_evidence,
-        lapply(kinds, function(kind) {
-          entries <- res$entries_read[[kind]] > 0L
-          document_evidence(kind, evidence_members, entries)
-        })
-      )
-    } else {
-      stage_evidence(
-        c(
-          "namespace",
-          "schema",
-          "missing-loc",
-          check_stage_groups$text,
-          check_stage_groups$index
-        ),
-        "excluded",
-        none
-      )
-    },
+    archive_kinds_evidence(seen$entries[kinds], none),
     if (nrow(res$rows) == 0L) no_entries_evidence(),
-    if (res$lines_lost) lost_lines_evidence()
+    if (seen$lines_lost) lost_lines_evidence()
+  )
+}
+
+# `entries` are the entries of the members read, named by kind.
+archive_kinds_evidence <- function(entries, none) {
+  if (length(entries) > 0L) {
+    return(do.call(
+      join_evidence,
+      lapply(names(entries), function(kind) {
+        document_evidence(kind, evidence_members, entries[[kind]] > 0L)
+      })
+    ))
+  }
+  stage_evidence(
+    c(
+      "namespace",
+      "schema",
+      "missing-loc",
+      check_stage_groups$text,
+      check_stage_groups$index
+    ),
+    "excluded",
+    none
   )
 }
 
@@ -625,33 +661,37 @@ unread_feed_evidence <- function() {
 }
 
 # The members that were not read, each under its own name.
-record_member_ends <- function(sink, res, base) {
-  stop_at <- function(names, stage, reason) {
-    source <- sprintf("%s#archive-member:%s", base, names)
+record_member_ends <- function(sink, members, base) {
+  stop_at <- function(outcomes, stage, reason) {
+    refs <- vapply(archive_members_with(members, outcomes), `[[`, "", "ref")
     record_evidence(
       sink,
-      source,
+      archive_member_ref(base, refs),
       opening_evidence_archive(),
       # The bytes of a member that stopped at its root were looked at.
       if (stage == "root") stage_evidence(c("encoding", "format"), "checked"),
       stage_evidence(stage, "stopped", reason)
     )
   }
-  stop_at(res$unsafe_names, "encoding", "Unsafe archive member path")
-  stop_at(res$undecodable_names, "encoding", "UNSUPPORTED_MALFORMED_ARCHIVE")
+  stop_at("unsafe-name", "encoding", "Unsafe archive member path")
+  stop_at("undecodable-name", "encoding", "UNSUPPORTED_MALFORMED_ARCHIVE")
+  sparse <- length(archive_members_with(members, "sparse-unreadable")) > 0L
   stop_at(
-    ref_encode_payload(res$not_well_formed$member),
-    if (res$sparse) "encoding" else "root",
+    c("not-well-formed", "undecodable-text", "sparse-unreadable"),
+    if (sparse) "encoding" else "root",
     "UNSUPPORTED_FORMAT"
   )
-  for (member in res$missing_locs) {
-    record_evidence(sink, base, lost_entry_evidence(member$entries))
+  for (member in members) {
+    if (!is.null(member$missing_locs)) {
+      record_evidence(sink, base, lost_entry_evidence(member$missing_locs))
+    }
   }
-  if (res$unread_sitemap) {
+  seen <- archive_member_facts(members)
+  if (seen$sitemap) {
     missed <- stage_evidence("namespace", "stopped", evidence_unread_member)
     record_evidence(sink, base, missed)
   }
-  if (res$unread_index) {
+  if (seen$index) {
     # The sitemaps it lists may well be on a server.
     reason <- "A sitemap index in the archive was not read"
     record_evidence(sink, base, stage_evidence("fetch", "stopped", reason))

@@ -55,6 +55,16 @@ write_tar_gz <- function(entries, path) {
   invisible(path)
 }
 
+# One field of the members with one of `outcomes`.
+member_field <- function(res, outcomes, field) {
+  hit <- archive_members_with(res$members, outcomes)
+  vapply(hit, `[[`, "", field)
+}
+
+member_outcomes <- function(res) {
+  vapply(res$members, `[[`, "", "outcome")
+}
+
 urlset_xml <- function(...) {
   urls <- paste0("<url><loc>", c(...), "</loc></url>", collapse = "")
   paste0(
@@ -557,7 +567,8 @@ test_that("member names cannot add lines or terminal controls to messages", {
 
   res <- parse_sitemap_archive(path)
   messages <- res$problems$message
-  expect_identical(res$not_well_formed$member, c(xml, txt))
+  expect_identical(member_field(res, "not-well-formed", "path"), xml)
+  expect_identical(member_field(res, "undecodable-text", "path"), txt)
   expect_match(messages[1L], "Skipped a\\nb.md:", fixed = TRUE)
   expect_match(messages[2L], "'../a\\rb.xml'", fixed = TRUE)
   expect_match(messages[3L], "Member sub/x\\n[OK]\\r\\t#%.xml ", fixed = TRUE)
@@ -948,10 +959,13 @@ test_that("path checks apply to the full path (#57)", {
     res <- parse_sitemap_archive(path)
     expect_identical(res$rows$loc, "https://good/")
     expect_identical(
-      res$unsafe_names,
+      member_field(res, "unsafe-name", "ref"),
       vapply(bad[1:3], archive_escape_name, "", USE.NAMES = FALSE)
     )
-    expect_identical(res$undecodable_names, archive_escape_name(latin1))
+    expect_identical(
+      member_field(res, "undecodable-name", "ref"),
+      archive_escape_name(latin1)
+    )
   }
 })
 
@@ -1232,7 +1246,7 @@ test_that("a sparse sitemap is read under its real name (#58)", {
         paste0("a#archive-member:", c(name, "z.xml"))
       )
       expect_identical(nrow(res$problems), 0L)
-      expect_false(res$sparse)
+      expect_identical(member_outcomes(res), c("read", "read"))
     }
   }
 })
@@ -1290,7 +1304,7 @@ test_that("a sparse map cannot get past the decompressed limit (#58)", {
       res <- read(member(real_size))
       expect_identical(res$rows$loc, "https://z/")
       expect_match(res$problems$message, too_big, fixed = TRUE)
-      expect_true(res$sparse)
+      expect_identical(member_outcomes(res), c("sparse-unreadable", "read"))
     }
     # The members share the limit: two fit, the third does not.
     res <- read(
@@ -1313,7 +1327,7 @@ test_that("a sparse map cannot get past the decompressed limit (#58)", {
         res$problems$message,
         sprintf("Skipped %s: non-sitemap .img file.", name)
       )
-      expect_true(res$unread_sitemap)
+      expect_true(res$members[[1L]]$maybe_xml_sitemap)
     }
   }
 
@@ -1349,8 +1363,7 @@ test_that("a sparse map that is wrong fails only its member (#58)", {
     expect_identical(res$rows$loc, "https://z/")
     expect_match(res$problems$message, detail, fixed = TRUE)
     expect_identical(res$problems$subject_ref, "a#archive-member:s.xml")
-    expect_identical(res$not_well_formed$member, "s.xml")
-    expect_true(res$sparse)
+    expect_identical(member_field(res, "sparse-unreadable", "path"), "s.xml")
   }
   wrong <- "its sparse map does not match its content"
   for (format in sparse_formats) {
@@ -1498,9 +1511,8 @@ test_that("validation reports a sparse member it could not read (#58)", {
 # ---- per-member content dispatch ---------------------------------------------
 
 test_that("an empty member is skipped", {
-  out <- archive_parse_member(archive_open_member(NULL, "empty.xml"), "ref")
-  expect_null(out$rows)
-  expect_identical(out$reason, "empty member")
+  doc <- archive_open_member(NULL, "empty.xml")
+  expect_identical(archive_doc_skip_reason(doc), "empty member")
 })
 
 test_that("a sitemap index member is skipped, not expanded", {
@@ -1509,30 +1521,27 @@ test_that("a sitemap index member is skipped, not expanded", {
     "<sitemap><loc>https://a/s.xml</loc></sitemap>",
     "</sitemapindex>"
   )
-  out <- archive_parse_member(
-    archive_open_member(charToRaw(idx), "idx.xml"),
-    "ref"
+  doc <- archive_open_member(charToRaw(idx), "idx.xml")
+  expect_identical(
+    archive_doc_skip_reason(doc),
+    "sitemap index inside archive is not expanded"
   )
-  expect_null(out$rows)
-  expect_identical(out$reason, "sitemap index inside archive is not expanded")
 })
 
 test_that("a non-sitemap XML member is skipped", {
-  out <- archive_parse_member(
-    archive_open_member(charToRaw("<foo>bar</foo>"), "x.xml"),
-    "ref"
+  doc <- archive_open_member(charToRaw("<foo>bar</foo>"), "x.xml")
+  expect_identical(
+    archive_doc_skip_reason(doc),
+    "non-sitemap XML content"
   )
-  expect_null(out$rows)
-  expect_identical(out$reason, "non-sitemap XML content")
 })
 
 test_that("a .txt member with non-text content is skipped", {
-  out <- archive_parse_member(
-    archive_open_member(as.raw(c(0x00L, 0x01L, 0x02L, 0x03L)), "x.txt"),
-    "ref"
+  doc <- archive_open_member(as.raw(c(0x00L, 0x01L, 0x02L, 0x03L)), "x.txt")
+  expect_identical(
+    archive_doc_skip_reason(doc),
+    "non-text content in .txt member"
   )
-  expect_null(out$rows)
-  expect_identical(out$reason, "non-text content in .txt member")
 })
 
 # ---- a member that is not well-formed XML (SITE-losarcuj) --------------------
@@ -1565,8 +1574,9 @@ test_that("a not-well-formed XML member is skipped; the others still parse", {
   expect_identical(nrow(res$problems), 1L)
   expect_nwf_member_problem(res$problems, "arc#archive-member:bad.xml")
   # The member and the parser's detail are carried as data, not in the message.
-  nwf <- res$not_well_formed
-  expect_identical(nwf$member, "bad.xml")
+  nwf <- res$members[[1L]]
+  expect_identical(nwf$outcome, "not-well-formed")
+  expect_identical(nwf$path, "bad.xml")
   expect_identical(
     res$problems$message,
     sprintf(
@@ -1588,8 +1598,7 @@ test_that("only a parse failure is recorded as not well-formed", {
   )
   res <- parse_sitemap_archive(path, source_ref = "arc")
   expect_identical(nrow(res$problems), 2L)
-  expect_identical(nrow(res$not_well_formed), 0L)
-  expect_named(res$not_well_formed, c("member", "detail", "message"))
+  expect_identical(member_outcomes(res), c("skipped", "unsafe-name", "read"))
 })
 
 test_that("read_sitemap() keeps the good rows and does not raise", {
@@ -1692,23 +1701,14 @@ test_that("a member whose name is not valid UTF-8 is rejected on its own", {
     res$problems$message,
     "Rejected archive member b%E4d.xml: its name is not valid UTF-8."
   )
-  expect_identical(res$undecodable_names, "b%E4d.xml")
-  expect_identical(nrow(res$not_well_formed), 0L)
+  expect_identical(member_outcomes(res), c("undecodable-name", "read"))
+  expect_identical(res$members[[1L]]$ref, "b%E4d.xml")
 
   out <- read_sitemap(path)
   expect_identical(out$loc, "https://g/1")
   expect_identical(
     attr(out, "problems")$subject_ref,
     paste0(path, "#archive-member:b%E4d.xml")
-  )
-})
-
-test_that("an archive with no undecodable member name lists none", {
-  path <- withr::local_tempfile(fileext = ".tar.gz")
-  nwf_member_archive(path)
-  expect_identical(
-    parse_sitemap_archive(path, source_ref = "arc")$undecodable_names,
-    character(0)
   )
 })
 
@@ -1721,4 +1721,54 @@ test_that("an archive whose only members are skipped yields zero rows", {
   res <- parse_sitemap_archive(path, source_ref = "arc")
   expect_identical(nrow(res$rows), 0L)
   expect_identical(nrow(res$problems), 1L)
+})
+
+# ---- one record per member (#66) ---------------------------------------------
+
+test_that("every outcome of a member has a rule, and no other has one", {
+  expect_identical(archive_outcome_rules$outcome, archive_outcomes)
+  expect_error(archive_member("unknown", "a.xml", "a.xml"))
+  codes <- archive_outcome_rules$code
+  registry <- findings_registry()
+  expect_true(all(codes[!is.na(codes)] %in% registry$code))
+})
+
+test_that("each member has one record, in archive order", {
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  xml <- urlset_xml("https://a/1", "")
+  write_tar_gz(
+    list(
+      list(name = "a.xml", content = xml),
+      list(name = "b c.xml.gz", content = gz_bytes(xml)),
+      list(name = "t.txt", content = "https://a/2\n"),
+      list(name = "bad.xml", content = "<urlset><oops"),
+      list(name = "README.md", content = "# x"),
+      list(name = "../up.xml", content = xml)
+    ),
+    path
+  )
+  members <- parse_sitemap_archive(path, source_ref = "arc")$members
+  field <- function(name) lapply(members, `[[`, name)
+  expect_identical(
+    unlist(field("outcome")),
+    c("read", "read", "read", "not-well-formed", "skipped", "unsafe-name")
+  )
+  expect_identical(members[[2L]]$ref, "b%20c.xml.gz")
+  # The size is that of the document, not of its gzip stream.
+  expect_identical(
+    field("size"),
+    list(
+      as.numeric(nchar(xml)),
+      as.numeric(nchar(xml)),
+      12,
+      13,
+      3,
+      NULL
+    )
+  )
+  expect_identical(unlist(field("kind")), c("urlset", "urlset", "text"))
+  expect_identical(unlist(field("entries")), c(3L, 3L, 1L))
+  expect_identical(NROW(members[[1L]]$missing_locs), 1L)
+  # The rows are the result's, not kept a second time.
+  expect_true(all(vapply(field("rows"), is.null, NA)))
 })
