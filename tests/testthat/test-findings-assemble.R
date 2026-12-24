@@ -692,15 +692,20 @@ cap_part <- function(n, code = "ROBOTS_DISALLOWED", severity = "warning") {
   )
 }
 
+# The assembled findings as a call returns them: capped last, once.
+assemble_capped <- function(parts, mode, ruleset = NULL) {
+  findings_cap_per_code(assemble_findings(parts, mode, ruleset), ruleset)
+}
+
 test_that("a code under the cap is untouched and adds no rollup", {
-  out <- assemble_findings(list(cap_part(100L)), "strict")
+  out <- assemble_capped(list(cap_part(100L)), "strict")
 
   expect_identical(nrow(out), 100L)
   expect_false("REPORT_TRUNCATED" %in% out$code)
 })
 
 test_that("a code over the cap keeps 100 rows plus one rollup", {
-  out <- assemble_findings(list(cap_part(5000L)), "strict")
+  out <- assemble_capped(list(cap_part(5000L)), "strict")
 
   expect_identical(nrow(out), 101L)
   expect_identical(sum(out$code == "ROBOTS_DISALLOWED"), 100L)
@@ -718,7 +723,7 @@ test_that("a code over the cap keeps 100 rows plus one rollup", {
 })
 
 test_that("the cap is per code, not per report", {
-  out <- assemble_findings(
+  out <- assemble_capped(
     list(cap_part(300L), cap_part(250L, "ROBOTS_INDETERMINATE", "info")),
     "strict"
   )
@@ -735,17 +740,17 @@ test_that("the cap is per code, not per report", {
 })
 
 test_that("the surviving rows are the first in contract order, and stable", {
-  out <- assemble_findings(list(cap_part(5000L)), "strict")
+  out <- assemble_capped(list(cap_part(5000L)), "strict")
   kept <- out$subject_ref[out$code == "ROBOTS_DISALLOWED"]
 
   expect_identical(kept, sort(kept))
   # Deterministic across runs: same input, same survivors.
-  again <- assemble_findings(list(cap_part(5000L)), "strict")
+  again <- assemble_capped(list(cap_part(5000L)), "strict")
   expect_identical(out, again)
 })
 
 test_that("the rollup sorts last and leaves the contract shape intact", {
-  out <- assemble_findings(list(cap_part(5000L)), "strict")
+  out <- assemble_capped(list(cap_part(5000L)), "strict")
 
   expect_named(out, contract_cols)
   # layer "report" ranks last, so the rollup is the final row.
@@ -754,7 +759,7 @@ test_that("the rollup sorts last and leaves the contract shape intact", {
 
 test_that("Inf opts out of the cap entirely", {
   withr::local_options(list(sitemapr.max_findings_per_code = Inf))
-  out <- assemble_findings(list(cap_part(500L)), "strict")
+  out <- assemble_capped(list(cap_part(500L)), "strict")
 
   expect_identical(nrow(out), 500L)
   expect_false("REPORT_TRUNCATED" %in% out$code)
@@ -762,7 +767,7 @@ test_that("Inf opts out of the cap entirely", {
 
 test_that("the cap is configurable via option", {
   withr::local_options(list(sitemapr.max_findings_per_code = 10L))
-  out <- assemble_findings(list(cap_part(50L)), "strict")
+  out <- assemble_capped(list(cap_part(50L)), "strict")
 
   expect_identical(sum(out$code == "ROBOTS_DISALLOWED"), 10L)
   expect_match(
@@ -779,7 +784,7 @@ test_that("the pre-cap total of every capped code survives assembly", {
   # the
   # real tally rides an attribute — the findings tibble is the public 10-column
   # contract, and a column would be a contract migration.
-  out <- assemble_findings(list(cap_part(5000L)), "strict")
+  out <- assemble_capped(list(cap_part(5000L)), "strict")
 
   expect_identical(
     findings_precap_totals(out),
@@ -791,7 +796,7 @@ test_that("the pre-cap total of every capped code survives assembly", {
 })
 
 test_that("only CAPPED codes are recorded, so nrow() stays authoritative", {
-  out <- assemble_findings(
+  out <- assemble_capped(
     list(cap_part(5000L), cap_part(7L, "ROBOTS_INDETERMINATE", "info")),
     "strict"
   )
@@ -801,14 +806,14 @@ test_that("only CAPPED codes are recorded, so nrow() stays authoritative", {
 })
 
 test_that("an uncapped report carries no tally at all", {
-  out <- assemble_findings(list(cap_part(100L)), "strict")
+  out <- assemble_capped(list(cap_part(100L)), "strict")
   expect_length(findings_precap_totals(out), 0L)
   expect_null(attr(out, "precap_totals", exact = TRUE))
 })
 
 test_that("the tally is exact for several capped codes at once", {
   withr::local_options(list(sitemapr.max_findings_per_code = 10L))
-  out <- assemble_findings(
+  out <- assemble_capped(
     list(cap_part(50L), cap_part(31L, "ROBOTS_INDETERMINATE", "info")),
     "strict"
   )
@@ -820,11 +825,14 @@ test_that("the tally is exact for several capped codes at once", {
 
 test_that("the rollup carries the additive columns under a ruleset overlay", {
   spec <- findings_ruleset_spec("google", ruleset_context())
-  out <- assemble_findings(list(cap_part(200L)), "strict", ruleset = spec)
+  out <- assemble_capped(list(cap_part(200L)), "strict", ruleset = spec)
 
   roll <- out[out$code == "REPORT_TRUNCATED", ]
   expect_identical(nrow(roll), 1L)
   expect_true(all(findings_additive_cols() %in% names(out)))
+  expect_identical(roll$ruleset, "google")
+  expect_identical(roll$context, list(unclass(spec$context)))
+  expect_identical(roll$provenance, "inherited_protocol")
 })
 
 test_that("the rollup pads producer-supplied context and provenance", {
@@ -836,7 +844,7 @@ test_that("the rollup pads producer-supplied context and provenance", {
   part$provenance <- rep("fetched", n)
   part$remediation_hint <- rep("unblock the URL", n)
 
-  out <- assemble_findings(list(part), "strict")
+  out <- assemble_capped(list(part), "strict")
 
   roll <- out[out$code == "REPORT_TRUNCATED", ]
   expect_identical(nrow(roll), 1L)
@@ -844,4 +852,76 @@ test_that("the rollup pads producer-supplied context and provenance", {
   expect_true(is.na(roll$remediation_hint))
   expect_identical(sum(out$code == "ROBOTS_DISALLOWED"), 100L)
   expect_match(roll$message, "50 row(s) omitted", fixed = TRUE)
+})
+
+# ---- one cap per call (#63) --------------------------------------------------
+
+# A sitemap with `n` out-of-range priorities on `host`.
+priority_file <- function(n, host, env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".xml", .local_envir = env)
+  entry <- "<url><loc>https://%s/p%04d</loc><priority>7.5</priority></url>"
+  writeLines(
+    c(
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      sprintf(entry, host, seq_len(n)),
+      "</urlset>"
+    ),
+    path
+  )
+  path
+}
+
+expect_priority_total <- function(paths, total) {
+  results <- list(
+    validate_sitemaps(paths),
+    validate_sitemaps_ruleset(paths, sitemap_ruleset = "google"),
+    audit_findings(audit_sitemap(paths))
+  )
+  code <- "PROTOCOL_PRIORITY_OUT_OF_RANGE"
+  for (out in results) {
+    shown <- sum(out$code == code)
+    expect_identical(shown, min(total, 100L))
+    expect_identical(findings_precap_totals(out)[[code]], total)
+    expect_identical(sum(out$code == "REPORT_TRUNCATED"), 1L)
+  }
+  results
+}
+
+test_that("a capped code's total does not depend on the source order", {
+  many <- priority_file(205L, "a.example")
+  one <- priority_file(1L, "b.example")
+  first <- expect_priority_total(c(many, one), 206L)
+  last <- expect_priority_total(c(one, many), 206L)
+  for (i in seq_along(first)) {
+    # The rows alone: `source_checks` lists the sources as submitted.
+    expect_true(all(mapply(identical, first[[i]], last[[i]])))
+    expect_identical(
+      report_real_total(first[[i]], findings_precap_totals(first[[i]])),
+      report_real_total(last[[i]], findings_precap_totals(last[[i]]))
+    )
+  }
+})
+
+test_that("two sources over the cap add up, and one read twice does not", {
+  a <- priority_file(205L, "a.example")
+  b <- priority_file(150L, "b.example")
+  expect_priority_total(c(a, b), 355L)
+  expect_priority_total(c(a, a), 205L)
+})
+
+test_that("sources under the cap on their own are capped together", {
+  a <- priority_file(60L, "a.example")
+  b <- priority_file(70L, "b.example")
+  expect_priority_total(c(a, b), 130L)
+})
+
+test_that("the cap keeps what the run recorded about itself", {
+  path <- priority_file(150L, "a.example")
+  capped <- validate_sitemap(path)
+  withr::local_options(sitemapr.max_findings_per_code = Inf)
+  whole <- validate_sitemap(path)
+  expect_identical(nrow(capped), nrow(whole) - 49L)
+  stamps <- c("layers_run", "source_checks", "loc_check")
+  expect_true(all(stamps %in% names(attributes(capped))))
+  expect_identical(attributes(capped)[stamps], attributes(whole)[stamps])
 })

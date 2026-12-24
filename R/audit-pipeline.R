@@ -875,7 +875,7 @@ audit_sitemap <- function(
 
   audit <- sitemap_audit(
     urls = urls,
-    findings = combined$findings,
+    findings = findings_cap_per_code(combined$findings),
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree

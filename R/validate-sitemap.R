@@ -1469,13 +1469,13 @@ validate_sitemap_core <- function(
   }
 
   if (!isTRUE(inspect_pages)) {
-    return(base)
+    return(findings_cap_per_code(base, ruleset))
   }
   # The page-layer findings are assembled + combined under the SAME `ruleset` as
   # the base result, so an engine overlay's provenance / context columns
   # (ADR-009 §5.2/§5.3) engage over the transport / canonical / hreflang page
   # findings too rather than emitting as generic baseline diagnostics.
-  page_inspection_finalize(
+  findings <- page_inspection_finalize(
     base = base,
     sink = page_sink,
     mode = mode,
@@ -1487,6 +1487,7 @@ validate_sitemap_core <- function(
     limits = limits,
     policy = policy
   )
+  findings_cap_per_code(findings, ruleset)
 }
 
 #' Validate a sitemap source against the schema, protocol, and classification

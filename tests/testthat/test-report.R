@@ -590,7 +590,7 @@ cnt_findings <- function(..., cap = NULL) {
   if (!is.null(cap)) {
     withr::local_options(list(sitemapr.max_findings_per_code = cap))
   }
-  assemble_findings(parts, "strict")
+  findings_cap_per_code(assemble_findings(parts, "strict"))
 }
 
 cnt_part <- function(n, code = "ROBOTS_DISALLOWED", severity = "warning") {

@@ -89,6 +89,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
+* A capped finding code's total now counts every source of the call, in any order (#63).
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * The hreflang graph skips rows with no alternates, so a large sitemap without hreflang validates much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.
