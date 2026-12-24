@@ -199,51 +199,9 @@ stamp_source_manifest <- function(findings, src, mode, ruleset = NULL) {
       ruleset,
       checks = source_checks_table(findings, src, mode),
       evidence = sink_evidence(src$layer_sink, mode),
-      layers = src$layer_sink$layers,
-      loc_check = source_loc_check(src),
-      archive_encoding = src$layer_sink$archive_encoding
+      layers = src$layer_sink$layers
     )
   )
-}
-
-# Whether the encoding checks covered an archive. TRUE: they ran on every
-# sitemap member. FALSE: some member was never read. NA: the archive holds no
-# sitemap. NULL: the source is not an archive. Kept in the run manifest, because
-# a clean member leaves no finding to prove it was checked.
-record_archive_encoding <- function(sink, covered) {
-  if (!is.null(sink)) {
-    sink$archive_encoding <- covered
-  }
-}
-
-# The same answer for an extracted archive. A rejected member was never opened,
-# and a sparse one that was not put back together was never read.
-archive_encoding_covered <- function(res) {
-  rejected <- length(res$unsafe_names) + length(res$undecodable_names)
-  if (rejected > 0L || res$sparse) {
-    return(FALSE)
-  }
-  if (length(res$encodings) > 0L) TRUE else NA
-}
-
-# An archive that failed as a whole. Its bytes may never have been inflated, so
-# short of an archive's own condition only its name says what it is.
-record_unread_archive <- function(sink, source, cnd) {
-  named <- isTRUE(source$is_local_file[[1L]]) &&
-    grepl("\\.(tar\\.gz|tgz)$", source$normalized_url[[1L]], ignore.case = TRUE)
-  if (named || inherits(cnd, "sitemapr_archive_limit")) {
-    record_archive_encoding(sink, FALSE)
-  }
-}
-
-# One archive with an unread member outweighs any number of covered ones, and
-# an archive without sitemaps has no say beside one that has them.
-archive_encoding_union <- function(covered) {
-  covered <- unlist(covered)
-  if (is.null(covered) || all(is.na(covered))) {
-    return(covered[1L])
-  }
-  all(covered, na.rm = TRUE)
 }
 
 failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
@@ -257,7 +215,6 @@ failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
       isTRUE(source$is_local_file[[1L]])
     )
   )
-  record_unread_archive(sink, source, cnd)
   stamp_source_manifest(
     assemble_findings(list(part), mode, ruleset),
     list(base = source$normalized_url[[1L]], layer_sink = sink),

@@ -151,8 +151,12 @@ expand_stopped <- function(set) {
 }
 
 # Evidence as one row per piece: `source`, `stage`, `state` and `reason`.
-evidence_rows <- function(evidence) {
-  sets <- lapply(evidence$profiles, expand_stopped)
+# `stages` picks some of the stages.
+evidence_rows <- function(evidence, stages = check_stage_names) {
+  sets <- lapply(evidence$profiles, function(set) {
+    set <- expand_stopped(set)
+    lapply(set, `[`, set$stage %in% stages)
+  })
   sets <- sets[evidence$sources$profile]
   n <- vapply(sets, function(set) length(set$stage), integer(1L))
   pick <- function(name) {
@@ -199,6 +203,7 @@ source_check_evidence <- function(checks, rows) {
 
 evidence_local <- "Local file"
 evidence_index <- "Not a sitemap index"
+evidence_no_pages <- "No page URLs"
 evidence_children <- "Not checked in index children"
 evidence_members <- "Not checked in archive members"
 
@@ -295,7 +300,8 @@ no_entries_evidence <- function() {
     "video",
     "news",
     check_stage_groups$hreflang,
-    check_stage_groups$robots
+    check_stage_groups$robots,
+    check_stage_groups$page
   )
   join_evidence(
     stage_evidence(stages, "excluded", "No URL entries"),
@@ -522,7 +528,7 @@ archive_evidence <- function(res) {
 
 opening_evidence_archive <- function() {
   join_evidence(
-    stage_evidence("fetch", "excluded", evidence_local),
+    stage_evidence(c("fetch", "robots-sitemap"), "excluded", evidence_local),
     stage_evidence(c("gzip", "archive"), "checked")
   )
 }
@@ -531,7 +537,14 @@ opening_evidence_archive <- function() {
 record_member_ends <- function(sink, res, base) {
   stop_at <- function(names, stage, reason) {
     source <- sprintf("%s#archive-member:%s", base, names)
-    record_evidence(sink, source, stage_evidence(stage, "stopped", reason))
+    record_evidence(
+      sink,
+      source,
+      opening_evidence_archive(),
+      # The bytes of a member that stopped at its root were looked at.
+      if (stage == "root") stage_evidence(c("encoding", "format"), "checked"),
+      stage_evidence(stage, "stopped", reason)
+    )
   }
   stop_at(res$unsafe_names, "encoding", "Unsafe archive member path")
   stop_at(res$undecodable_names, "encoding", "UNSUPPORTED_MALFORMED_ARCHIVE")
@@ -567,7 +580,8 @@ index_document_evidence <- function() {
         "video",
         "news",
         check_stage_groups$hreflang,
-        check_stage_groups$robots
+        check_stage_groups$robots,
+        check_stage_groups$page
       ),
       "excluded",
       source_check_index_reason
@@ -679,7 +693,11 @@ child_evidence <- function(kind, gzip, document, empty, lost, absolute) {
     ))
   }
   if (kind %in% "unparseable") {
-    return(stage_evidence("gzip", "stopped", "The file could not be read"))
+    return(join_evidence(
+      stage_evidence("fetch", "checked"),
+      stage_evidence("robots-sitemap", "missed", evidence_children),
+      stage_evidence("gzip", "stopped", "The file could not be read")
+    ))
   }
   if (kind %in% "missing-loc") {
     code <- "PROTOCOL_LOC_MISSING"
@@ -736,7 +754,7 @@ nested_index_evidence <- function() {
 robots_evidence <- function(locs, facts) {
   stages <- check_stage_groups$robots
   if (length(robots_testable_locs(locs)) == 0L) {
-    return(stage_evidence(stages, "excluded", "No page URLs"))
+    return(stage_evidence(stages, "excluded", evidence_no_pages))
   }
   allowed <- facts$view$allowed
   if (!robots_facts_consultable(facts) || length(allowed) == 0L) {
@@ -774,7 +792,7 @@ page_evidence <- function(run, subjects) {
   sink <- layer_sink_new()
   stages <- check_stage_groups$page
   if (length(run$artifacts) == 0L && nrow(run$unread) == 0L) {
-    none <- stage_evidence(stages, "excluded", "No page URLs")
+    none <- stage_evidence(stages, "excluded", evidence_no_pages)
     return(call_evidence(none))
   }
   for (reason in unique(run$unread$reason)) {

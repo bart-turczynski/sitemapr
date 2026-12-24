@@ -77,23 +77,22 @@ counts), a per-source sitemap table (format, HTTP status, URL count, and
 \code{lastmod}/\code{priority}/\code{changefreq} presence), \code{lastmod} coverage cards with a
 by-month histogram, a collapsible URL folder tree grouped by path segment, a
 severity dashboard, the findings grouped by validation layer (one example per
-code and severity, with evidence excerpts), the checks that ran and passed,
+code and severity, with evidence excerpts), the verdict on every check,
 prescriptive recommendations, and a searchable, sortable, CSV-exportable URL
 table.
 
 Two sections read the run rather than the findings. The \strong{Checks} section is
-driven by the finding-code registry: it enumerates the checks this package
-actually implements, marks those that ran and did not fire as passed, and
-names the layers the run did not exercise as neither passed nor failed — so
-an empty findings table can be told apart from a validation that never ran.
-A layer counts as having run only on positive evidence, which understates
-rather than overstates: \code{check_robots = TRUE} leaves no trace when nothing is
-disallowed, so a clean robots run reads as "not exercised". A check is also
-gated on the registry's \code{ruleset} column, independently of its layer: a
-baseline call cannot reach an engine-gated emitter however thoroughly it
-exercised the surrounding layer, so those checks are reported as unknown
-rather than clean. Pass the result of \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} as
-\code{findings} to have the selected engine's checks counted. The
+driven by the finding-code registry: it gives every check this package
+implements one verdict, so an empty findings table can be told apart from a
+validation that never ran. A check reported an issue, passed, was partly
+checked (nothing was found, but some input was missed, and the report names
+it), did not apply (the input has nothing for it), or did not run. A check
+that reported an issue but missed some input is listed with what it missed.
+For a check that nobody asked for, such as the robots.txt and page checks, the
+report names the call that adds it. The verdicts rest on what the validation
+recorded in \code{findings}, so a findings table built by hand shows only its own
+findings. An engine's checks run only under its ruleset: pass the result of
+\code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} as \code{findings} to have them counted. The
 \strong{Recommendations} section is prescriptive rather than diagnostic — stale or
 absent \code{lastmod}, \code{priority}/\code{changefreq} that the major engines ignore, and
 the 50,000-URL / 50 MB / 50,000-child bounds as they are approached — each

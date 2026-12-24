@@ -33,12 +33,8 @@ source_outcome <- function(x, code, source = NULL) {
 }
 
 overall_outcome <- function(audit, code) {
-  states <- report_check_states(
-    audit_urls(audit),
-    audit_sources(audit),
-    audit_findings(audit)
-  )
-  states$state[states$code == paste0("PROTOCOL_", code)]
+  states <- check_verdicts(audit_findings(audit))
+  states$verdict[states$code == paste0("PROTOCOL_", code)]
 }
 
 test_that("a local origin is missing and an absent date is inapplicable", {
@@ -92,9 +88,9 @@ test_that("scope is observed for eligible pages under the fetched origin", {
   expect_match(html, "Checked and passed")
   expect_match(html, "Reported an issue")
   f <- edit_manifest(f, "checks", NULL)
-  states <- report_check_states(audit_urls(audit), audit_sources(audit), f)
+  states <- check_verdicts(f)
   expect_identical(
-    states$state[states$code == "PROTOCOL_LASTMOD_INVALID"],
+    states$verdict[states$code == "PROTOCOL_LASTMOD_INVALID"],
     "not-run"
   )
 })
@@ -128,14 +124,14 @@ test_that("an unread child blocks a blanket pass even in streamed audits", {
     expect_false(failed$complete)
     expect_identical(failed$state, "blocked")
     expect_identical(failed$reason, "http-error")
-    expect_identical(overall_outcome(audit, code), "not-run")
+    expect_identical(overall_outcome(audit, code), "partial")
   }
   html <- render_string(root, audit = audit)
   expect_match(html, "Blocked")
   expect_match(html, "http-error")
   expect_match(html, bad, fixed = TRUE)
   mixed <- audit_sitemap(c(bad, ok))
-  expect_identical(overall_outcome(mixed, "URL_OUT_OF_SCOPE"), "not-run")
+  expect_identical(overall_outcome(mixed, "URL_OUT_OF_SCOPE"), "partial")
   expect_identical(audit_findings(mixed), validate_sitemaps(c(bad, ok)))
 })
 
@@ -236,7 +232,7 @@ test_that("unread archive members prevent an archive-wide date pass", {
   expect_equal(nrow(audit_urls(audit)), 1L)
   bad <- paste0(path, "#archive-member:bad.xml")
   expect_identical(source_outcome(f, "LASTMOD_INVALID", bad)$state, "blocked")
-  expect_identical(overall_outcome(audit, "LASTMOD_INVALID"), "not-run")
+  expect_identical(overall_outcome(audit, "LASTMOD_INVALID"), "partial")
 })
 
 test_that("nested indexes and traversal gaps have distinct evidence", {

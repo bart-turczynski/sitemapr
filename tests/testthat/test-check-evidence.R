@@ -74,11 +74,18 @@ stages_after <- function(stage) {
   check_source_stages[(at + 1L):length(check_source_stages)]
 }
 
+# Each source says something about each stage. One that does not is a gap.
+expect_answers <- function(findings) {
+  missed <- unlist(check_verdicts(findings)$missed)
+  expect_false(no_evidence %in% missed)
+}
+
 # The stages a call did not ask for are left out.
 expect_stages <- function(findings, checked, missed) {
   states <- stage_states(findings)
   # Silence is no answer: each stage says something.
   expect_setequal(names(states), check_stage_names)
+  expect_answers(findings)
   states <- states[setdiff(names(states), not_asked)]
   has <- function(state) {
     names(states)[grepl(state, states, fixed = TRUE)]
@@ -333,6 +340,7 @@ test_that("validation and audits record the same evidence", {
   streamed <- suppressWarnings(audit_sitemap(url, collect = FALSE))
   expect_identical(findings_evidence(audit_findings(collected)), expected)
   expect_identical(findings_evidence(audit_findings(streamed)), expected)
+  expect_answers(audit_findings(streamed))
 
   files <- list.files(evidence_corpus(), recursive = TRUE, full.names = TRUE)
   for (path in files) {
@@ -341,6 +349,7 @@ test_that("validation and audits record the same evidence", {
       findings_evidence(validate_sitemap(path)),
       label = path
     )
+    expect_answers(validate_sitemap(path))
   }
 })
 

@@ -134,7 +134,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.
 * Validation and reports no longer list `PROTOCOL_LASTMOD_LOOKS_GENERATED`, a check that never ran (#71).
 * `report_sitemap()` now renders each finding's remediation hint, context, ruleset and provenance, with diagnostic provenance visually distinct (ADR-009).
-* A new **Checks** section lists each check as passed, reported an issue, or not exercised, counting a layer as run only on positive evidence.
+* The report's **Checks** section gives each check one of five verdicts: passed, reported an issue, partly checked, not applicable or not run, with the reason (#63).
+* A check that missed some input is no longer listed as passed, and one with nothing to look at is now "not applicable" (#63).
+* Printed audits and reports name the checks that were not requested and the call that adds them (#63).
 * A new **Recommendations** section flags absent or stale `lastmod`, ignored `priority` and `changefreq`, and documents nearing protocol size bounds.
 * `report_sitemap()` links a URL only when its scheme is `http` or `https`; any other value shows as plain text.
 * The findings tibble may carry a `layers_run` attribute naming layers that ran without leaving rows, such as `"robots"` and `"schema"`.

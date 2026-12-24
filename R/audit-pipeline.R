@@ -429,7 +429,6 @@ audit_findings_projection <- function(artifact, mode) {
   layer_sink <- layer_sink_new()
   artifact$layer_sink <- layer_sink
   if (identical(artifact$kind, "malformed-gzip")) {
-    record_unread_archive(layer_sink, artifact$source, artifact$cnd)
     record_end(layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
   }
   parts <- switch(
@@ -508,7 +507,6 @@ audit_validate_feed_parts <- function(artifact) {
   if (is.null(parsed)) {
     return(audit_validate_xml_parts(artifact))
   }
-  record_loc_check(artifact$layer_sink, NA)
   record_evidence(artifact$layer_sink, artifact$base, document_evidence("feed"))
   list(validate_protocol(
     parsed$rows,
@@ -548,7 +546,6 @@ audit_validate_xml_parts <- function(artifact) {
     )
   )
   if (is.null(artifact$ex)) {
-    record_local_index_loc_check(artifact$layer_sink, children)
     record_index_evidence(artifact$layer_sink, artifact$base, children)
     return(parts)
   }
@@ -559,7 +556,6 @@ audit_validate_xml_parts <- function(artifact) {
     artifact$base
   )
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(artifact$layer_sink, ex)
   record_index_evidence(artifact$layer_sink, artifact$base, children, ex)
   # Streaming derived each leaf's protocol parts incrementally (rows were not
   # retained); the default path derives them from the full `ex$rows`. Both yield

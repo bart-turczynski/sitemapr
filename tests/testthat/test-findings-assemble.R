@@ -955,10 +955,6 @@ test_that("a cap of 1 keeps one row, and the report still says it fired", {
   audit <- audit_sitemap(path)
   code <- "PROTOCOL_PRIORITY_OUT_OF_RANGE"
   expect_identical(sum(audit_findings(audit)$code == code), 1L)
-  states <- report_check_states(
-    audit_urls(audit),
-    audit_sources(audit),
-    audit_findings(audit)
-  )
-  expect_identical(states$state[states$code == code], "fired")
+  states <- check_verdicts(audit_findings(audit))
+  expect_identical(states$verdict[states$code == code], "fired")
 })

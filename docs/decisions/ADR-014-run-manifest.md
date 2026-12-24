@@ -31,15 +31,14 @@ report gave the first one's total, and the result depended on source order.
 3. **An attribute, not columns.** The ten columns are the public contract, and a
    clean run has no row to hold a value.
 4. **Per ruleset where rules differ.** Check outcomes and totals are kept per
-   ruleset, `sitemaps.org` being the baseline. Layers, page coverage, unread
-   documents and unread archive members describe the documents, so all rulesets
-   share them. Totals are also kept for the whole table, one per row: a row can
+   ruleset, `sitemaps.org` being the baseline. Layers and page coverage describe
+   the documents, so all rulesets share them. Totals are also kept for the whole table, one per row: a row can
    fall under several rulesets, so their totals do not add up to it. The whole
    table's are kept per severity too, since one code can have several. A run has
    one ruleset today; #83 adds more without changing the shape. With several,
    `source_checks` gets a leading `ruleset` column.
 5. **Joining.** The manifests of all sources are joined, those without findings
-   included. An unread source outweighs any number of read ones. Per-code totals
+   included. Per-code totals
    are never added up, because two sources can report the same finding: they are
    set once, by the cap, on the joined and de-duplicated findings.
 6. **Only recorded facts.** Silence proves nothing. A findings table without a
@@ -52,6 +51,14 @@ report gave the first one's total, and the result depended on source order.
    carry a reason: the finding code that caused it, or a short phrase.
    `R/check-evidence.R` holds the rules. The map stays out of
    `findings-registry.csv`, which is shared with the sibling validator.
+8. **The manifest gives the verdict.** `check_verdicts()`
+   (`R/check-verdicts.R`) turns the evidence into one of five verdicts per code
+   and ruleset: fired, passed, partly checked, not applicable, not run. The
+   report and the printed audit only display them. "Passed" needs a completed
+   check on at least one source and no gap on any other. "Not applicable" needs
+   proof from every source that it has nothing to check. A finding always fires,
+   with any gap named beside it. A source that says nothing about a stage counts
+   as a gap.
 
 ## Consequences
 
@@ -61,10 +68,10 @@ report gave the first one's total, and the result depended on source order.
   discovery layer is now recorded through the manifest.
 - A new check needs a stage in `check_stages`, and its producer has to record
   that stage on every path, the ones that skip it included.
-- Reports do not change until the last merge of #63 makes the manifest give the
-  verdict for each code, with "partly checked" and "not applicable". Until then
-  the report still infers some layers from the result (`report_layer_ran()`).
+- The report infers nothing from URL rows or source records any more. A clean
+  sitemap shows fewer checks as passed: those it has nothing for are "not
+  applicable", and those that skip some input are "partly checked".
 - Results saved by an earlier development version have no manifest, so a report
-  built from one shows fewer checks as passed.
+  built from one shows only what fired.
 - Option not taken: a new column or a second table in the result. Either would
   change the contract for facts only the report reads.

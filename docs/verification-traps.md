@@ -152,8 +152,9 @@ whatever rows happen to exist makes a check's reported state depend on whether
 an unrelated check fired, so a cleaner sitemap would vouch for fewer checks than
 a dirtier one. That non-monotonicity is the tell.
 
-**Record only positive facts; absence is the safe reading.** A baseline call has
-no `ruleset_run`, so an absent one reads as "no overlay proven" — correct for a
+**Record gaps and exclusions too; silence is never a pass.** A check that was
+skipped has to say so (`R/check-evidence.R`). One that says nothing about a
+source counts as a gap there. Likewise a baseline call has no `ruleset_run`, so an absent one reads as "no overlay proven" — correct for a
 baseline run, an older result and a hand-built tibble alike.
 
 **The trap.** On tibble 3.3.1, `[`, `rbind()` and `tibble::new_tibble()` keep

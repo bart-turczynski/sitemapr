@@ -374,11 +374,9 @@ audit_sitemap_root <- function(
 
 # What discovery itself checked. The discovery checks ran only if robots.txt was
 # read: `supplied`, or fetched and declaring at least one sitemap.
-# A robots.txt that failed to fetch, or `use_robots = FALSE`, leaves them
-# unproven, so the report shows them as not exercised rather than passed
-# (understating, never overstating). A declared sitemap discovery rejected was
-# never read, so its page checks are blocked, and it may hold entries with no
-# loc.
+# A robots.txt that failed to fetch, or `use_robots = FALSE`, leaves them not
+# run. A declared sitemap discovery rejected was never read, so its page checks
+# are blocked.
 audit_discovery_manifest <- function(
   disc,
   refs,
@@ -407,7 +405,6 @@ audit_discovery_manifest <- function(
       rejected = refs[rejected],
       codes = vapply(conditions[rejected], fetch_failure_code, "")
     ),
-    layers = if (use_robots && robots_read) "discovery" else character(0),
-    loc_check = if (length(rejected) > 0L) FALSE
+    layers = if (use_robots && robots_read) "discovery" else character(0)
   )
 }

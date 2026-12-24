@@ -53,9 +53,7 @@ test_that("the documented attributes are written from the manifest", {
     spec,
     checks = checks,
     layers = c("schema", "robots"),
-    page_coverage = coverage,
-    loc_check = NA,
-    archive_encoding = TRUE
+    page_coverage = coverage
   )
 
   expect_identical(attr(f, "layers_run"), c("schema", "robots"))
@@ -63,12 +61,10 @@ test_that("the documented attributes are written from the manifest", {
   expect_identical(attr(f, "ruleset_run"), "yandex")
   expect_identical(attr(f, "source_checks"), checks)
 
-  expect_identical(findings_layers_run(f), c("schema", "robots"))
-  expect_identical(findings_page_coverage(f), coverage)
+  expect_identical(findings_manifest(f)$layers, c("schema", "robots"))
+  expect_identical(findings_manifest(f)$page_coverage, coverage)
   expect_identical(findings_ruleset_run(f), "yandex")
   expect_identical(findings_source_checks(f), checks)
-  expect_identical(findings_loc_check(f), NA)
-  expect_true(findings_archive_encoding(f))
 })
 
 test_that("the readers never read the documented attributes back", {
@@ -78,12 +74,10 @@ test_that("the readers never read the documented attributes back", {
   attr(f, "ruleset_run") <- "yandex"
   attr(f, "source_checks") <- rm_checks("https://e.com/s.xml")
 
-  expect_identical(findings_layers_run(f), character(0))
-  expect_null(findings_page_coverage(f))
+  expect_null(findings_manifest(f))
   expect_identical(findings_ruleset_run(f), character(0))
   expect_null(findings_source_checks(f))
-  expect_null(findings_loc_check(f))
-  expect_null(findings_archive_encoding(f))
+  expect_setequal(check_verdicts(f)$verdict, "not-run")
   expect_identical(
     findings_precap_totals(f),
     stats::setNames(integer(0), character(0))
@@ -102,16 +96,12 @@ test_that("joining keeps every source's evidence, clean ones included", {
   parts <- list(
     run_manifest(
       layers = "schema",
-      checks = rm_checks("a"),
-      loc_check = TRUE,
-      archive_encoding = NA
+      checks = rm_checks("a")
     ),
     NULL,
     run_manifest(
       layers = c("schema", "robots"),
-      checks = rm_checks("b", "blocked"),
-      loc_check = FALSE,
-      archive_encoding = TRUE
+      checks = rm_checks("b", "blocked")
     )
   )
   forward <- run_manifest_combine(parts)
@@ -123,9 +113,6 @@ test_that("joining keeps every source's evidence, clean ones included", {
   expect_identical(backward$rulesets[["sitemaps.org"]]$checks, rbind(b, a))
   for (out in list(forward, backward)) {
     expect_setequal(out$layers, c("schema", "robots"))
-    # One unread document outweighs a read one, and NA has no say.
-    expect_false(out$loc_check)
-    expect_true(out$archive_encoding)
   }
 })
 
@@ -187,8 +174,8 @@ test_that("one run can hold several rulesets, each with its own verdicts", {
   expect_error(findings_source_checks(f))
 
   # Facts about the documents are shared.
-  expect_identical(findings_layers_run(f), "schema")
-  expect_identical(findings_page_coverage(f), page)
+  expect_identical(findings_manifest(f)$layers, "schema")
+  expect_identical(findings_manifest(f)$page_coverage, page)
 
   expect_identical(attr(f, "ruleset_run"), c("google", "yandex"))
   view <- attr(f, "source_checks")
@@ -197,12 +184,11 @@ test_that("one run can hold several rulesets, each with its own verdicts", {
 })
 
 test_that("joined contracts keep one manifest, not the first source's", {
-  a <- rm_stamp(layers = "schema", checks = rm_checks("a"), loc_check = TRUE)
-  b <- rm_stamp(layers = "robots", checks = rm_checks("b"), loc_check = NA)
+  a <- rm_stamp(layers = "schema", checks = rm_checks("a"))
+  b <- rm_stamp(layers = "robots", checks = rm_checks("b"))
   f <- combine_findings_contracts(list(a, b))
-  expect_identical(findings_layers_run(f), c("schema", "robots"))
+  expect_identical(findings_manifest(f)$layers, c("schema", "robots"))
   expect_identical(findings_source_checks(f)$source, rep(c("a", "b"), each = 4))
-  expect_true(findings_loc_check(f))
 })
 
 test_that("the call's ruleset survives a join without any source", {
@@ -247,7 +233,7 @@ test_that("a clean check_robots run records the robots layer", {
 
   # No robots finding fired, yet the layer is recorded as having run.
   expect_identical(sum(f$layer == "robots"), 0L)
-  expect_true("robots" %in% findings_layers_run(f))
+  expect_true("robots" %in% findings_manifest(f)$layers)
 })
 
 test_that("a default call records no robots layer", {
@@ -256,14 +242,14 @@ test_that("a default call records no robots layer", {
   path <- lr_urlset("https://allow.example/ok")
   f <- validate_sitemap(path, mode = "non-strict")
 
-  expect_false("robots" %in% findings_layers_run(f))
+  expect_false("robots" %in% findings_manifest(f)$layers)
 })
 
 test_that("a gzip source records the schema layer its format hides", {
   f <- suppressWarnings(validate_sitemap(
     test_path("fixtures", "corpus", "compressed", "valid.xml.gz")
   ))
-  expect_true("schema" %in% findings_layers_run(f))
+  expect_true("schema" %in% findings_manifest(f)$layers)
 })
 
 test_that("an archive records no schema layer, because none runs", {
@@ -272,7 +258,7 @@ test_that("an archive records no schema layer, because none runs", {
   f <- suppressWarnings(validate_sitemap(
     test_path("fixtures", "corpus", "compressed", "valid.tar.gz")
   ))
-  expect_false("schema" %in% findings_layers_run(f))
+  expect_false("schema" %in% findings_manifest(f)$layers)
 })
 
 test_that("an unsupported root records no schema layer", {
@@ -280,7 +266,7 @@ test_that("an unsupported root records no schema layer", {
   f <- suppressWarnings(validate_sitemap(
     test_path("fixtures", "unsupported-root.xml")
   ))
-  expect_false("schema" %in% findings_layers_run(f))
+  expect_false("schema" %in% findings_manifest(f)$layers)
 })
 
 test_that("a clean batch run keeps its stamp through the zero-row combine", {
@@ -297,7 +283,7 @@ test_that("a clean batch run keeps its stamp through the zero-row combine", {
   )
 
   expect_identical(nrow(f), 0L)
-  expect_true(all(c("schema", "robots") %in% findings_layers_run(f)))
+  expect_true(all(c("schema", "robots") %in% findings_manifest(f)$layers))
 })
 
 test_that("the audit projection stamps the same layers as validate", {
@@ -306,10 +292,10 @@ test_that("the audit projection stamps the same layers as validate", {
   validated <- suppressWarnings(validate_sitemap(gz))
 
   expect_identical(
-    findings_layers_run(audited),
-    findings_layers_run(validated)
+    findings_manifest(audited)$layers,
+    findings_manifest(validated)$layers
   )
-  expect_true("schema" %in% findings_layers_run(audited))
+  expect_true("schema" %in% findings_manifest(audited)$layers)
 })
 
 test_that("a run names its ruleset whether it found anything or not", {

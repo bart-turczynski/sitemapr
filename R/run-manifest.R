@@ -16,7 +16,7 @@
 # This file owns the shape (run_manifest()), the joining across sources
 # (run_manifest_combine()), the attribute (run_manifest_stamp()), and the
 # readers (findings_*()). What each fact means is with its producer:
-# R/check-evidence.R, R/source-checks.R, R/missing-loc.R and R/page-findings.R.
+# R/check-evidence.R, R/source-checks.R and R/page-findings.R.
 
 # ---- recording ---------------------------------------------------------------
 
@@ -80,8 +80,6 @@ layer_sink_join <- function(sink, from) {
 #   layers            layers that ran and may have left no trace.
 #   page_coverage     page_coverage_attr() of the call, NULL without page
 #                     inspection.
-#   loc_check         TRUE, FALSE, NA or NULL: see record_loc_check().
-#   archive_encoding  TRUE, FALSE, NA or NULL: see record_archive_encoding().
 #
 # `ruleset` is a name or the spec of findings_ruleset_spec(), whose NULL is the
 # baseline.
@@ -90,9 +88,7 @@ run_manifest <- function(
   checks = NULL,
   evidence = NULL,
   layers = character(0),
-  page_coverage = NULL,
-  loc_check = NULL,
-  archive_encoding = NULL
+  page_coverage = NULL
 ) {
   entry <- list(
     checks = checks,
@@ -104,9 +100,7 @@ run_manifest <- function(
     totals = no_capped_codes(),
     levels = NULL,
     layers = layers,
-    page_coverage = page_coverage,
-    loc_check = loc_check,
-    archive_encoding = archive_encoding
+    page_coverage = page_coverage
   )
 }
 
@@ -149,15 +143,12 @@ run_manifest_combine <- function(manifests) {
   # Page inspection runs once per call, over every source's pages together.
   coverage <- Filter(Negate(is.null), field("page_coverage"))
   stopifnot(length(coverage) <= 1L)
-  loc_checks <- unlist(field("loc_check"))
   list(
     rulesets = stats::setNames(entries, rulesets),
     totals = no_capped_codes(),
     levels = NULL,
     layers = as.character(unique(unlist(field("layers")))),
-    page_coverage = if (length(coverage) > 0L) coverage[[1L]],
-    loc_check = if (!is.null(loc_checks)) loc_check_union(loc_checks),
-    archive_encoding = archive_encoding_union(field("archive_encoding"))
+    page_coverage = if (length(coverage) > 0L) coverage[[1L]]
   )
 }
 
@@ -236,29 +227,12 @@ findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   if (length(rulesets) > 0L) rulesets[[1L]]
 }
 
-# The layers a run recorded.
-findings_layers_run <- function(findings) {
-  as.character(findings_manifest(findings)$layers)
-}
-
 # The engine rulesets a run applied: none for a baseline run. The additive
 # `ruleset` column has the name too, but per ROW, so a clean run has no value
 # there just when the report needs it (SITE-lbhbltzf).
 findings_ruleset_run <- function(findings) {
   names <- names(findings_manifest(findings)$rulesets)
   setdiff(as.character(names), run_manifest_baseline)
-}
-
-findings_page_coverage <- function(findings) {
-  findings_manifest(findings)$page_coverage
-}
-
-findings_loc_check <- function(findings) {
-  findings_manifest(findings)$loc_check
-}
-
-findings_archive_encoding <- function(findings) {
-  findings_manifest(findings)$archive_encoding
 }
 
 findings_source_checks <- function(findings, ruleset = NULL) {

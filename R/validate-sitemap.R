@@ -216,8 +216,6 @@ archive_limit_part <- function(cnd, src) {
 # in this mapping and re-propagate as the existing condition, preserving the
 # guard behavior.
 validate_archive_parts <- function(src, ruleset = NULL) {
-  # Holds for every early return below: no member was read.
-  record_archive_encoding(src$layer_sink, FALSE)
   result <- tryCatch(
     list(ok = parse_sitemap_archive(src$path, source_ref = src$base)),
     sitemapr_decompression_error = function(cnd) {
@@ -269,9 +267,7 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     res$encodings,
     src$base
   )
-  record_archive_encoding(src$layer_sink, archive_encoding_covered(res))
   parts <- c(parts, archive_missing_loc_parts(res$missing_locs, src$base))
-  record_loc_check(src$layer_sink, archive_loc_covered(res))
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -386,7 +382,6 @@ validate_feed_parts <- function(
       ruleset
     ))
   }
-  record_loc_check(src$layer_sink, NA)
   record_evidence(src$layer_sink, src$base, document_evidence("feed"))
   append_robots_part(
     list(
@@ -434,7 +429,6 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
       stage_evidence("schema", "checked")
     }
   )
-  record_loc_check(src$layer_sink, TRUE)
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
   if (identical(xml$kind, "sitemapindex")) {
     return(list(schema, no_loc))
@@ -528,7 +522,6 @@ validate_index_parts <- function(
     )
   )
   if (is.na(src$final_url)) {
-    record_local_index_loc_check(src$layer_sink, children)
     record_index_evidence(src$layer_sink, src$base, children)
     return(parts)
   }
@@ -545,7 +538,6 @@ validate_index_parts <- function(
 
   parts[[length(parts) + 1L]] <- index_outcome_findings(ex$outcomes, src$base)
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(src$layer_sink, ex)
   record_index_evidence(src$layer_sink, src$base, children, ex)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
@@ -889,6 +881,11 @@ append_robots_part <- function(
   layer_sink = NULL
 ) {
   page_sink_add(sink, locs, base, alternates)
+  if (!is.null(sink) && length(robots_testable_locs(locs)) == 0L) {
+    pages <- check_stage_groups$page
+    none <- stage_evidence(pages, "excluded", evidence_no_pages)
+    record_evidence(layer_sink, base, none)
+  }
   if (is.null(robots_ctx)) {
     return(parts)
   }
@@ -949,7 +946,6 @@ validate_sitemap_source <- function(
   src$layer_sink <- layer_sink
 
   parts <- if (identical(src$kind, "malformed-gzip")) {
-    record_unread_archive(layer_sink, source, src$cnd)
     record_end(layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
     list(decompression_source_finding(
       "UNSUPPORTED_MALFORMED_GZIP",

@@ -397,7 +397,7 @@ test_that("a guess that 404s is never a finding", {
   expect_identical(nrow(audit_findings(audit)), 0L)
   expect_true(all(audit_tree(audit)$status == "rejected"))
   # No robots.txt was read, so the discovery checks are not claimed as run.
-  expect_false("discovery" %in% findings_layers_run(audit_findings(audit)))
+  expect_false("discovery" %in% findings_manifest(audit_findings(audit))$layers)
 })
 
 test_that("a robots.txt that was read marks discovery as run", {
@@ -410,9 +410,9 @@ test_that("a robots.txt that was read marks discovery as run", {
     seen = seen
   ))
   audit <- audit_sitemap("https://ex.com", from = "root")
-  expect_true("discovery" %in% findings_layers_run(audit_findings(audit)))
+  expect_true("discovery" %in% findings_manifest(audit_findings(audit))$layers)
   off <- audit_sitemap("https://ex.com", from = "root", use_robots = FALSE)
-  expect_false("discovery" %in% findings_layers_run(audit_findings(off)))
+  expect_false("discovery" %in% findings_manifest(audit_findings(off))$layers)
 })
 
 # ---- cross-host declarations (SITE-zczpxmow) ---------------------------------
