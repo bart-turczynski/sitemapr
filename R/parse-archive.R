@@ -241,6 +241,23 @@ tar_extend <- function(pending, typeflag, body) {
   pending
 }
 
+# Whether a header is in the old GNU format: magic and version read "ustar", two
+# spaces and a NUL. POSIX ustar has "ustar", a NUL and "00".
+tar_is_old_gnu <- function(header) {
+  identical(header[258:265], c(charToRaw("ustar  "), as.raw(0L)))
+}
+
+# The name in the plain header. Only outside the old GNU format is offset 345 a
+# prefix: there it holds the access time, which `tar --incremental` writes.
+tar_header_name <- function(header) {
+  name <- tar_field_string(header, 0L, 100L)
+  if (tar_is_old_gnu(header)) {
+    return(name)
+  }
+  prefix <- tar_field_string(header, 345L, 155L)
+  if (nzchar(prefix)) file.path(prefix, name) else name
+}
+
 # The name of a regular file: from its own PAX header first, then its GNU long
 # name, a global PAX header and the plain header. An empty PAX path cancels a
 # global one.
@@ -252,9 +269,7 @@ tar_member_name <- function(header, pending) {
     path <- pending$global$path
   }
   if (length(path) == 0L) {
-    name <- tar_field_string(header, 0L, 100L)
-    prefix <- tar_field_string(header, 345L, 155L)
-    return(if (nzchar(prefix)) file.path(prefix, name) else name)
+    return(tar_header_name(header))
   }
   if (length(path) > tar_max_path_bytes) {
     archive_abort_malformed("a member path is too long")

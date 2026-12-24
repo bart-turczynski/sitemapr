@@ -860,6 +860,38 @@ test_that("a ustar prefix field is prepended to the member name", {
   expect_identical(entries[[1L]]$name, "subdir/file.xml")
 })
 
+# The magic and version of the old GNU format, over the POSIX ones.
+as_old_gnu <- function(header) {
+  header[258:265] <- c(charToRaw("ustar  "), as.raw(0L))
+  header
+}
+
+test_that("the access time of a GNU incremental archive is no prefix (#59)", {
+  body <- pad_block(charToRaw(urlset_xml("https://a/")))
+  h <- tar_header("s.xml", nchar(urlset_xml("https://a/")))
+  h[346:356] <- charToRaw("14712345670") # atime in the old GNU format
+  h[358:368] <- charToRaw("14712345671") # ctime
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  con <- gzfile(path, "wb")
+  writeBin(c(as_old_gnu(h), body, raw(1024L)), con)
+  close(con)
+  expect_identical(
+    parse_sitemap_archive(path, source_ref = "a")$rows$source_sitemap,
+    "a#archive-member:s.xml"
+  )
+
+  # The magic alone decides. A long name still replaces the plain one.
+  expect_identical(tar_header_name(h), "14712345670/s.xml")
+  long <- c(charToRaw("dir/long.xml"), as.raw(0L))
+  entries <- tar_read_entries(c(
+    as_old_gnu(tar_header("././@LongLink", length(long), "L")),
+    pad_block(long),
+    as_old_gnu(h),
+    body
+  ))
+  expect_identical(entries[[1L]]$name, "dir/long.xml")
+})
+
 # ---- extended headers (#57) --------------------------------------------------
 
 long_dir <- paste(rep("directory", 12L), collapse = "/") # 119 characters
