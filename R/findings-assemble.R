@@ -144,7 +144,8 @@ findings_default_provenance <- function() {
 # (`PROTOCOL_URL_DECODED_TOO_LONG`): an `application_choice` verdict yandex
 # alone emits (google/bing do not, so no entry there). §12.5/§12.7 yandex
 # per-tag data-limit guard (`PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`): an `advisory`
-# (tool-observed) verdict yandex alone emits. §12.3 yandex sitemap-format
+# verdict yandex alone emits (its 100-byte limit is documented, the `<loc>` one
+# tool-observed). §12.3 yandex sitemap-format
 # acceptance (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`): a `documented` verdict
 # yandex alone emits (its rejected-format list is documented; the
 # parse-then-reject mechanism is a message detail, not the provenance). §12.6

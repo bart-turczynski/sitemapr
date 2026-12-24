@@ -99,7 +99,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap_ruleset()` and `validate_sitemaps_ruleset()` validate under a named engine's rules via `sitemap_ruleset`, enumerated by `sitemap_rulesets()` (ADR-009).
 * `validate_sitemap_ruleset(context =)` rejects anything that is not a `ruleset_context()`.
 * An engine ruleset adds four columns, `ruleset`, `ruleset_revision`, `context`, and `provenance`; a baseline call keeps the ten-column schema unchanged.
-* `provenance` is now `documented` for an invalid `lastmod` under Google rules and `advisory` for an invalid `changefreq` under Yandex rules (#79).
+* `provenance` is `documented` for an invalid `lastmod` under Google rules and `advisory` for an invalid `changefreq` under Yandex rules (#79).
 * `provenance` tags whether a finding is an executable verdict or diagnostic only.
 * `ruleset_context()` and `ruleset_context_for_child()` build the per-source context axes a finding is evaluated under.
 * `gsc_submission()` and `robots_cross_submission()` are presets over `ruleset_context()` for Search Console and `robots.txt` submissions.

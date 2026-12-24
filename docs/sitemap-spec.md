@@ -556,14 +556,13 @@ tester behavior supersedes current documentation or counts as `documented`
 the atomic claims are tagged thus:
 
 - an officially stated Yandex fact → `documented`;
-- a baseline behavior the tester merely confirms (BOM, raw IRI/IDN, date-only
-  `lastmod`) → `inherited_protocol`;
+- a baseline behavior the tester merely confirms (BOM, raw IRI/IDN) → `inherited_protocol`;
 - a chosen executable interpretation the probe resolved but the docs do not state
   atomically (decoded length, whole-URL vs path, treating ~1,024 as operative over
   the requirements-page 2,048) → **`application_choice`** (the ADR-legal way to make
   tester-grounded evidence executable);
-- a purely tool-observed, non-normative behavior (the soft raw-byte guard, the
-  ~100 B optional-element guard) → `advisory` (diagnostic, never a hard verdict).
+- a purely tool-observed, non-normative behavior (the soft raw-byte
+  guard on `<loc>`) → `advisory` (diagnostic, never a hard verdict).
 
 **Source precedence** (ADR-009 §0): current guidance supersedes historical;
 historical values (Bing 2008 10 MB, 2009 XML-only) support only historical
@@ -796,7 +795,7 @@ tag definitions"; Google build-sitemap.
 | sitemap-index files per Search Console site | 500 | `google` | `documented` (a **submission** cap, not a file rule) |
 
 **Historical / obsolete** (labeled, non-normative): Bing **2008 10 MB** and
-**2009 XML-only** are superseded by the 2016 announcement + current Bing help;
+**2009 XML-only** are superseded by Bing's Sep-2023 post (50 MB) and current help (formats);
 they must **not** enter the `bing` ruleset. Parity: 50 MB is **52,428,800 bytes**
 (binary MiB), *not* the round 50,000,000 — `sitemapr` is correct
 (`R/protocol-validate.R:250`); the sitemap-validator fix is tracked under
@@ -814,7 +813,7 @@ Syntax validation stays **separate** from engine use (§4); advisory metadata is
 
 | field | `sitemaps.org` | `google` | `bing` | `yandex` |
 |---|---|---|---|---|
-| `lastmod` | optional | used **only if** consistently accurate | key recrawl signal | accepted; date & datetime; **date-only accepted** (baseline §4; tester-corroborated) |
+| `lastmod` | optional | used **only if** consistently accurate | key recrawl signal | accepted; date & datetime, **date-only included** |
 | `changefreq` | hint | ignored | ignored | accepted; effect `behavior_undocumented` |
 | `priority` | intra-site hint | ignored | ignored | accepted; **documented to affect crawl load order** (effect production-only) |
 
@@ -829,9 +828,11 @@ Provenance (each cell maps to one of the four states):
 **production-unverified** (`SITE-jufaqaql`), `changefreq` = `behavior_undocumented`.
 
 **Google** lists an invalid `lastmod` as the error "Invalid date"
-(`PROTOCOL_LASTMOD_INVALID`, `documented`) and says that the date "is treated as
-invalid". For `changefreq` and `priority` it names no error, so those two codes
-stay `inherited_protocol`.
+(`PROTOCOL_LASTMOD_INVALID`, `documented`) and says that `lastmod` is useful only
+"in a supported date format". For `changefreq` and `priority` it has only the
+general error "Invalid tag value", which names neither tag, so those two codes
+stay `inherited_protocol`. This is about W3C dates in XML: the same code also
+fires on correct RSS `<pubDate>` values, which is a bug (#87).
 
 **Yandex** lists an invalid `lastmod` and an invalid `priority` as warnings in its
 error dictionary (`documented`). It has no entry for `changefreq`: we saw that
@@ -839,7 +840,7 @@ warning only in its sitemap checker (2026-07-16), so
 `PROTOCOL_CHANGEFREQ_INVALID` is `advisory`. In all three cases the checker kept
 the URL as a valid link; the dictionary does not say so (`advisory`). Unknown
 tags are ignored ("The robot ignores unsupported elements", `documented`).
-A per-tag byte guard also fires on over-long tags ("Too much data in tag"). The
+A per-tag byte guard also fires on over-long tags ("Data limit exceeded" or "Too much data in tag"). The
 limit of **100 bytes** for `lastmod`/`changefreq`/`priority` is `documented`; the
 **~1,200–1,500 raw bytes** for `<loc>` (§12.5) are tool-observed. One code,
 `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, reports both, so it keeps the weaker tag,
@@ -876,7 +877,9 @@ into sitemap-specific behavior; historical values are labeled, never normative.
 
 Every quote below was read on 2026-12-24 on the engine's own page. "What it does"
 is behavior the page states. "What it calls it" is only the label the engine
-gives the problem. "Not stated" means that the quoted page names no effect.
+gives the problem: Google labels come from G-report and Yandex labels from
+Y-errors, whatever page the quote is from ("Redirect" is from Y-submit). "Not
+stated" means that the quoted page names no effect.
 
 - **G-build**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap>
 - **G-large**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps>
@@ -901,6 +904,7 @@ from a rendered copy.
 | google | G-build | "unless you submit your sitemap through Search Console, a sitemap affects only descendants of the parent directory" | applies the sitemap only to pages in or below its directory, unless it was submitted through Search Console | — |
 | google | G-report | "Your sitemap includes some URLs that are at a higher level or different domain than the sitemap file." | not stated | error "URL not allowed", in a report that lists only submitted sitemaps |
 | yandex | Y-errors | "A file located in a directory must contain a URL from the same directory or its subdirectories." | not stated | error "Incorrect URL (doesn't match the Sitemap file location)" |
+| yandex | Y-file | "Specify only page links of the domain where the file will be located." | not stated | — |
 | **§12.2b index-child scope** | | | | |
 | sitemaps.org | S-protocol | "A Sitemap index file can only specify Sitemaps that are found on the same site as the Sitemap index file." | not stated | — |
 | google | G-large | "The referenced sitemaps must be hosted on the same site as your sitemap index file. This requirement is waived if you set up cross-site submission." | not stated | — |
@@ -910,7 +914,9 @@ from a rendered copy.
 | sitemaps.org | S-protocol | "By modifying the robots.txt file on www.host1.com and having it point to the Sitemap on www.sitemaphost.com, you have implicitly proven that you own www.host1.com." | accepts the cross-host sitemap | otherwise a "cross submission" error |
 | google | G-build | "To submit cross-site sitemaps that are hosted in a single location, you can either use Search Console or robots.txt." | accepts either route | — |
 | yandex | Y-file | "Place the file on the same domain as the site that it was created for." | not stated | — |
+| yandex | Y-file | "Make sure that the site address matches, including the protocol (HTTP/HTTPS) and the www prefix (if it is included)." | may leave the file unprocessed; the line is in the list of reasons for that | — |
 | **§12.3 formats** | | | | |
+| google | G-build | "Google supports the sitemap formats defined by the sitemaps protocol." | accepts XML and text | — |
 | google | G-build | "Google accepts RSS 2.0 and Atom 1.0 feeds." | accepts them; Atom 0.3 is not mentioned | — |
 | google | G-build | "You can use an mRSS (media RSS) feed to provide Google details about video content on your site." | accepts it for video | — |
 | bing | B-help | "Atom 0.3 and 1.0" | accepts them, with XML, RSS 2.0 and text in the same list | — |
@@ -924,6 +930,7 @@ from a rendered copy.
 | yandex | Y-submit | "Remove the redirect and inform the robot about the update" | not stated | status "Redirect" |
 | **§12.5 encoding and URLs** | | | | |
 | google | G-build | "The sitemap file must be UTF-8 encoded." | not stated | — |
+| google | G-build | "Use fully-qualified, absolute URLs in your sitemaps." | not stated | "URLs not followed", for relative URLs |
 | google | G-build | "Google will attempt to crawl your URLs exactly as listed." | crawls the URL as written | — |
 | yandex | Y-errors | "URL length exceeds the limit (1024 characters)." | not stated | error "URL too long" |
 | yandex | Y-file | "The total character limit is 2048." | not stated; 1,024 for the domain and 1,024 for the path | — |
@@ -942,16 +949,17 @@ from a rendered copy.
 | yandex | Y-file | "The maximum size of the uncompressed file is 50 MB." | not stated | error "Maximum file size exceeded" |
 | **§12.7 metadata** | | | | |
 | google `lastmod` | G-build | "Google uses the &lt;lastmod&gt; value if it's consistently and verifiably (for example by comparing to the last modification of the page) accurate." | uses it to schedule crawls (G-lastmod: "as a signal for scheduling crawls") | — |
-| google `lastmod`, invalid | G-build | "you must also specify a time zone offset (for example, 2026-02-21T18:00:15+00:00) or the date is treated as invalid" | treats the date as invalid; says nothing about the URL | G-report: error "Invalid date" |
-| google `priority`, `changefreq` | G-build | "Google ignores &lt;priority&gt; and &lt;changefreq&gt; values." | ignores both | none by name; G-report has a general "Invalid tag value" |
+| google `lastmod`, invalid | G-lastmod | "For the lastmod element to be useful, first it needs to be in a supported date format" | needs a supported format before the date is "useful"; says nothing about the URL | error "Invalid date" |
+| google `lastmod`, time without a zone | G-build | "you must also specify a time zone offset (for example, 2026-02-21T18:00:15+00:00) or the date is treated as invalid" | treats the date as invalid; says nothing about the URL | error "Invalid date" |
+| google `priority`, `changefreq` | G-build | "Google ignores &lt;priority&gt; and &lt;changefreq&gt; values." | ignores both | none by name; a general "Invalid tag value" |
 | bing `lastmod` | B-2025 | "The lastmod field in your sitemap remains a key signal, helping Bing prioritize URLs for recrawling and reindexing" | uses it | — |
 | bing `lastmod`, dishonest | B-2023-02 | "we will suspect the validity of those dates and may disregard them" | may ignore the dates | — |
 | bing `priority`, `changefreq` | B-2025 | "Optional sitemap tags like changefreq and priority are ignored by Bing" | ignores both | — |
-| yandex `lastmod`, invalid | Y-errors | "The Lastmod tag contains an invalid date." | not stated | warning "Invalid lastmod tag value" |
+| yandex `lastmod`, invalid | Y-errors | "The Lastmod tag contains an invalid date. The date must be in the the W3C Datetime format." | not stated | warning "Invalid lastmod tag value" |
 | yandex `priority` | Y-file | "The robot loads pages one by one, sorted by the presence and value of the coefficient from 0.0 to 1.0." | uses it for load order | — |
 | yandex `priority`, invalid | Y-errors | "Priority must be a number from 0.0 to 1.0." | not stated | warning "Invalid URL priority format" |
 | yandex `changefreq` | Y-file | "Frequency of page changes." | not stated | no entry for an invalid value |
-| yandex, long optional tags | Y-file | "The maximum size is 100 bytes." | not stated; given for `lastmod`, `changefreq` and `priority`, not for `loc` | warning "Too much data in tag" |
+| yandex, long optional tags | Y-file | "The maximum size is 100 bytes." | not stated; given for `lastmod`, `changefreq` and `priority`, not for `loc` | "Data limit exceeded" as an error and "Too much data in tag" as a warning |
 | yandex, unknown tag | Y-file | "The robot ignores unsupported elements when processing Sitemap and takes into account the data from the supported elements." | ignores the tag only | "Unknown tag", listed both as an error and as a warning |
 
 **Statements that cover several rules.** They describe what happens to a sitemap
