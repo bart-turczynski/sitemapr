@@ -140,6 +140,28 @@ test_that("a document with no declared namespaces yields an empty set", {
   expect_identical(schema_document_namespaces(doc), character())
 })
 
+test_that("many declared namespaces give the used ones, in order (#61)", {
+  # Both routes, on each side of schema_max_ns_searches.
+  for (n in c(3L, schema_max_ns_searches + 1L)) {
+    uri <- c("urn:o'x", "urn:\u00e9", sprintf("urn:%d", seq_len(n)))
+    # libxml2 warns that a non-ASCII URI is not valid.
+    doc <- suppressWarnings(read_sitemap_xml(paste0(
+      '<urlset xmlns:unused="urn:unused" xmlns:late="urn:1">',
+      paste(sprintf('<url xmlns="%s"><loc/></url>', uri), collapse = ""),
+      '<url xmlns="urn:deep"><loc xmlns=""><x xmlns="urn:deepest"/></loc>',
+      "</url></urlset>"
+    )))
+    used <- c(uri, "urn:deep", "urn:deepest")
+    expect_identical(schema_document_namespaces(doc), used)
+  }
+  # Past the limit no search runs once per URI, which would be quadratic.
+  local_mocked_bindings(
+    xml_find_first = function(...) stop("one search per namespace"),
+    .package = "xml2"
+  )
+  expect_identical(schema_document_namespaces(doc), used)
+})
+
 test_that("a non-element libxml2 error maps to a document-scoped finding", {
   out <- schema_invalid_row(
     "A structural failure that names no element",

@@ -68,15 +68,31 @@ schema_ref_fragment <- function(base, fragment) {
 }
 
 # The distinct namespace URIs actually used by elements in `doc`. Declared
-# namespaces are the candidate set (a handful); each is kept only if some
-# element is in it, so an over-declared but unused namespace does not trigger a
-# spurious SCHEMA_UNKNOWN_NAMESPACE. Bind each URI to a local XPath prefix
-# so quotes in the URI never become part of the expression.
+# namespaces are the candidate set (normally a handful); each is kept only if
+# some element is in it, so an over-declared but unused namespace does not
+# trigger a spurious SCHEMA_UNKNOWN_NAMESPACE. Bind each URI to a local XPath
+# prefix so quotes in the URI never become part of the expression.
+#
+# One search per URI is fastest for a handful, but quadratic when every entry
+# declares its own (#61). Past schema_max_ns_searches, one pass lists the
+# namespace of every element whose parent is in another one: the topmost element
+# of each used namespace is among those.
+schema_max_ns_searches <- 20L
+
 schema_document_namespaces <- function(doc) {
   declared <- unique(unname(xml2::xml_ns(doc)))
   declared <- declared[nzchar(declared)]
   if (length(declared) == 0L) {
     return(character())
+  }
+  if (length(declared) > schema_max_ns_searches) {
+    nodes <- xml2::xml_find_all(
+      doc,
+      "//*[namespace-uri()!=namespace-uri(..)]",
+      ns = character()
+    )
+    used <- xml2::xml_find_chr(nodes, "namespace-uri(.)", ns = character())
+    return(declared[declared %in% used])
   }
   used <- vapply(
     declared,

@@ -224,9 +224,8 @@ test_that("external entities are not resolved (XXE-safe)", {
 
 test_that("extension list-columns align to owning url across gaps/repeats", {
   # collect_extension() groups document-level extension hits back to their
-  # owning <url> by node path. Exercises the cases the ns-* fixtures don't:
-  # a url with NO extension, a url with TWO, and a third with one — so the
-  # per-element parent mapping (not xml_parent(), which dedups) is verified.
+  # owning <url> by each url's count. Exercises the cases the ns-* fixtures
+  # don't: a url with NO extension, a url with TWO, and a third with one.
   doc <- paste0(
     '<?xml version="1.0"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" ',
@@ -247,6 +246,67 @@ test_that("extension list-columns align to owning url across gaps/repeats", {
   expect_identical(imgs[[2L]][[1L]]$loc[[1L]], "https://e.com/i1.jpg")
   expect_identical(imgs[[2L]][[2L]]$loc[[1L]], "https://e.com/i2.jpg")
   expect_identical(imgs[[3L]][[1L]]$loc[[1L]], "https://e.com/i3.jpg")
+})
+
+test_that("each url keeps its own extensions, in document order (#61)", {
+  link <- function(id) {
+    sprintf('<x:link rel="alternate" hreflang="%s" href="/%s"/>', id, id)
+  }
+  image <- function(id) {
+    sprintf("<i:image><i:loc>%s</i:loc><i:image/></i:image>", id)
+  }
+  doc <- paste0(
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:i="',
+    sitemap_xml_ns[["image"]],
+    '" xmlns:x="',
+    sitemap_xml_ns[["xhtml"]],
+    '">',
+    image("root"),
+    "<url>",
+    link("b"),
+    image("1"),
+    link("a"),
+    "<loc>https://e.com/a</loc>",
+    image("2"),
+    link("c"),
+    "</url>",
+    '<o:url xmlns:o="urn:o">',
+    image("foreign"),
+    "</o:url>",
+    "<url><loc>https://e.com/b</loc></url>",
+    "<url>",
+    link("d"),
+    image("3"),
+    "<wrap>",
+    image("nested"),
+    "</wrap></url>",
+    "</urlset>"
+  )
+  rows <- parse_sitemap_xml(doc)$rows
+  locs <- lapply(rows$images, function(x) {
+    vapply(x, function(i) i$loc[[1L]], "")
+  })
+  langs <- lapply(rows$alternates, vapply, attr, "", "hreflang")
+  expect_identical(lengths(rows$images), c(2L, 0L, 1L))
+  expect_identical(locs[c(1L, 3L)], list(c("1", "2"), "3"))
+  expect_identical(langs[c(1L, 3L)], list(c("b", "a", "c"), "d"))
+  expect_null(rows$images[[2L]])
+  expect_null(names(rows$images))
+  expect_null(names(rows$images[[1L]]))
+})
+
+test_that("extensions are matched to their url without node paths (#61)", {
+  # xml_path() counts the preceding siblings of every node: quadratic.
+  local_mocked_bindings(
+    xml_path = function(...) stop("xml_path() called"),
+    .package = "xml2"
+  )
+  doc <- paste0(
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:i="',
+    sitemap_xml_ns[["image"]],
+    '"><url><loc>https://e.com/a</loc><i:image/></url></urlset>'
+  )
+  expect_identical(lengths(parse_sitemap_xml(doc)$rows$images), 1L)
 })
 
 # ---- core elements and foreign namespaces (SITE-mhpogeou) --------------------
