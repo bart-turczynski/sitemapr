@@ -203,6 +203,14 @@ add_index_problem <- function(acc, category, subject_ref, message) {
   )
 }
 
+# Record one traversal event: its problem, and its INDEX_* finding `code` in
+# the side table (add_child_code()). The mapper reads the code from there and
+# never from `message`, which holds a URL of the sitemap's choosing.
+add_index_event <- function(acc, code, subject_ref, message) {
+  add_index_problem(acc, "index-expansion", subject_ref, message)
+  add_child_code(acc, code, subject_ref)
+}
+
 # Traversal-wide aggregate-budget gate, evaluated at the top of every child
 # loop (so it spans nested recursion via the shared accumulator). Returns TRUE
 # once a budget stops the traversal, recording a single code-free problem the
@@ -214,9 +222,9 @@ index_budget_stop <- function(acc, parent_url, limits) {
     return(TRUE)
   }
   if (acc$total_sitemaps >= limits$max_total_sitemaps) {
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_TOTAL_SITEMAPS_EXCEEDED",
       parent_url,
       sprintf(
         paste0(
@@ -252,9 +260,9 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
   keys <- keys[keep]
 
   if (length(locs) > limits$max_children) {
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_CHILD_COUNT_EXCEEDED",
       parent_url,
       sprintf(
         "Sitemap index %s lists %d children; expanding the first %d (cap).",
@@ -277,9 +285,9 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
 index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   if (!is.na(key) && key %in% acc$visited) {
     child_url <- refused_source_ref(child_url)
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_CYCLE_DETECTED",
       child_url,
       sprintf(
         "Sitemap index cycle: %s already visited; not followed.",
@@ -291,9 +299,9 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
 
   if (child_depth > limits$max_depth) {
     child_url <- refused_source_ref(child_url)
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_DEPTH_EXCEEDED",
       child_url,
       sprintf(
         "Sitemap index depth limit (%d) exceeded at %s; not followed.",
@@ -309,7 +317,7 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
 
 # Record the finding code for the problem just added to `acc$problems`, on
 # `subject` (a sitemap URL). This side table is the channel by which
-# index_findings_from_problems() (R/validate-sitemap.R) learns a child's code
+# index_findings_from_problems() (R/validate-sitemap.R) learns a problem's code
 # without reading it from the message, since problems carry no code (file
 # header). Call it right after add_index_problem(): `problem` is that row. An
 # NA `code` says the problem gets no finding; `detail` is what the mapper
@@ -882,9 +890,9 @@ add_nested_index_child <- function(
   acc,
   gzip
 ) {
-  add_index_problem(
+  add_index_event(
     acc,
-    "index-expansion",
+    "SITEMAP_INDEX_NESTED",
     crec$final_url,
     sprintf(
       "Nested sitemap index at %s; expanded with a warning.",
@@ -984,9 +992,9 @@ add_leaf_index_child <- function(
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
   if (acc$total_urls + n > limits$max_total_urls) {
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_TOTAL_URLS_EXCEEDED",
       crec$final_url,
       sprintf(
         paste0(

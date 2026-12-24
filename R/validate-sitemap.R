@@ -350,35 +350,6 @@ archive_member_name_findings <- function(names, base) {
   )
 }
 
-# Map one `expand_index()` problem row to its stable INDEX_* finding code from
-# the message wording set in `expand_index_node()`. Returns NA for a problem
-# that is not an index-expansion traversal event (a fetch or classification
-# problem on a child); index_findings_from_problems() maps the fetch ones.
-index_problem_code <- function(category, message) {
-  if (!identical(category, "index-expansion")) {
-    return(NA_character_)
-  }
-  if (grepl("cycle", message, fixed = TRUE)) {
-    return("INDEX_CYCLE_DETECTED")
-  }
-  if (grepl("depth limit", message, fixed = TRUE)) {
-    return("INDEX_DEPTH_EXCEEDED")
-  }
-  if (grepl("Nested sitemap index", message, fixed = TRUE)) {
-    return("SITEMAP_INDEX_NESTED")
-  }
-  if (grepl("Aggregate sitemap budget", message, fixed = TRUE)) {
-    return("INDEX_TOTAL_SITEMAPS_EXCEEDED")
-  }
-  if (grepl("Aggregate URL budget", message, fixed = TRUE)) {
-    return("INDEX_TOTAL_URLS_EXCEEDED")
-  }
-  if (grepl("children", message, fixed = TRUE)) {
-    return("INDEX_CHILD_COUNT_EXCEEDED")
-  }
-  NA_character_
-}
-
 # The aggregate traversal budgets (sitemap-spec.md §2, Axis 3). Unlike every
 # other INDEX_* event these describe the WHOLE run rather than any one child:
 # they fire when a caller-configured budget (`max_total_sitemaps` /
@@ -414,89 +385,90 @@ index_budget_subject_ref <- function(base) {
 }
 
 # Build a contract-shaped (8-column) index-expansion findings tibble from the
-# `problems` table `expand_index()` records. `layer = "index-expansion"` for all
-# of them; the per-child events take `subject_type = "index-child"` and turn the
-# problem's subject_ref (a child/index URL) into a `#index-child:-:<url>` ref
-# (the ordinal is `-` because the child may sit arbitrarily deep below `base`,
-# so its position in the base document does not exist), while the
-# aggregate-budget events are report-scoped (see `index_budget_codes`).
-# Non-traversal problems are skipped, except a child the fetch policy refused,
-# which is FETCH_SSRF_BLOCKED in the fetch layer, a child that failed to
-# fetch, which is FETCH_TIMEOUT, FETCH_BODY_CEILING_EXCEEDED or FETCH_FAILED
-# there, a nested index entry with no loc, which is SCHEMA_INVALID on that
-# index, and a child that fetched but failed to parse, which gets the finding
-# its body gets when submitted alone (index_child_parse_finding()), read from
-# the side table and never from the message. `child_codes` is
-# expand_index()'s side table: the code of a problem row, which the problem
-# itself does not carry (R/problems.R). Returns a zero-row tibble when there
-# is nothing to map.
+# `problems` table `expand_index()` records and `child_codes`, its side table:
+# the code of a problem row, which the problem itself does not carry
+# (R/problems.R). Returns a zero-row tibble when there is nothing to map.
 index_findings_from_problems <- function(problems, base, child_codes = NULL) {
   if (is.null(problems) || nrow(problems) == 0L) {
     return(empty_index_findings())
   }
-  out <- list()
-  for (i in seq_len(nrow(problems))) {
-    coded <- index_problem_child_code(child_codes, i)
-    # An entry with no loc is mapped from the side table alone: its message
-    # names the index, whose URL the wording predicates below need not read.
-    if (!is.null(coded) && is.na(coded$code)) {
-      next
-    }
-    if (!is.null(coded) && identical(coded$code, "SCHEMA_INVALID")) {
-      if (!is.null(coded$detail)) {
-        out[[length(out) + 1L]] <- index_nested_missing_loc_findings(
-          coded$detail,
-          coded$subject
-        )
-      }
-      next
-    }
-    if (!is.null(coded) && identical(problems$category[i], "classification")) {
-      out[[length(out) + 1L]] <- index_child_parse_finding(coded)
-      next
-    }
-    if (index_child_refused(problems$category[i], problems$message[i])) {
-      out[[length(out) + 1L]] <- index_child_fetch_finding(
-        "FETCH_SSRF_BLOCKED",
-        problems$subject_ref[i],
-        problems$message[i]
-      )
-      next
-    }
-    if (
-      index_child_fetch_failed(problems$category[i], problems$message[i]) &&
-        index_child_absolute(problems$subject_ref[i])
-    ) {
-      out[[length(out) + 1L]] <- index_child_fetch_finding(
-        if (is.null(coded)) "FETCH_FAILED" else coded$code,
-        problems$subject_ref[i],
-        problems$message[i]
-      )
-      next
-    }
-    code <- index_problem_code(problems$category[i], problems$message[i])
-    if (is.na(code)) {
-      next
-    }
-    is_budget <- code %in% index_budget_codes
-    out[[length(out) + 1L]] <- index_findings(
-      code = code,
-      severity = index_code_severity(code),
-      subject_type = if (is_budget) "report" else "index-child",
-      subject_ref = if (is_budget) {
-        index_budget_subject_ref(base)
-      } else {
-        index_child_subject_ref(base, NA_integer_, problems$subject_ref[i])
-      },
-      message = problems$message[i],
-      evidence = list(finding_evidence(excerpt = problems$subject_ref[i])),
-      is_strict_only = FALSE
+  coded <- match(seq_len(nrow(problems)), child_codes$problem)
+  out <- lapply(seq_len(nrow(problems)), function(i) {
+    index_problem_findings(
+      problems[i, , drop = FALSE],
+      index_child_code_at(child_codes, coded[[i]]),
+      base
     )
+  })
+  do.call(rbind, c(list(empty_index_findings()), out))
+}
+
+# The findings of one problem row, or NULL for none. `coded` is its side-table
+# row (index_child_code_at()), or NULL. A traversal event gets its INDEX_* code
+# (index_event_finding()). A child the fetch policy refused is
+# FETCH_SSRF_BLOCKED in the fetch layer, and one that failed to fetch is
+# FETCH_TIMEOUT, FETCH_BODY_CEILING_EXCEEDED or FETCH_FAILED there. A nested
+# index entry with no loc is SCHEMA_INVALID on that index, and a child that
+# fetched but failed to parse gets the finding its body gets when submitted
+# alone (index_child_parse_finding()).
+index_problem_findings <- function(problem, coded, base) {
+  # An entry with no loc is mapped from the side table alone: its message
+  # names the index, whose URL the wording predicates below need not read.
+  if (!is.null(coded) && is.na(coded$code)) {
+    return(NULL)
   }
-  if (length(out) == 0L) {
-    return(empty_index_findings())
+  if (identical(coded$code, "SCHEMA_INVALID")) {
+    if (is.null(coded$detail)) {
+      return(NULL)
+    }
+    return(index_nested_missing_loc_findings(coded$detail, coded$subject))
   }
-  do.call(rbind, out)
+  switch(
+    problem$category,
+    "classification" = if (!is.null(coded)) index_child_parse_finding(coded),
+    "fetch" = index_fetch_problem_finding(problem, coded),
+    "index-expansion" = if (!is.null(coded)) {
+      index_event_finding(problem, coded$code, base)
+    }
+  )
+}
+
+index_fetch_problem_finding <- function(problem, coded) {
+  code <- if (index_child_refused(problem$category, problem$message)) {
+    "FETCH_SSRF_BLOCKED"
+  } else if (
+    index_child_fetch_failed(problem$category, problem$message) &&
+      index_child_absolute(problem$subject_ref)
+  ) {
+    if (is.null(coded)) "FETCH_FAILED" else coded$code
+  }
+  if (is.null(code)) {
+    return(NULL)
+  }
+  index_child_fetch_finding(code, problem$subject_ref, problem$message)
+}
+
+# A traversal event's finding. The per-child events take `subject_type =
+# "index-child"` and turn the problem's subject_ref (a child/index URL) into a
+# `#index-child:-:<url>` ref (the ordinal is `-` because the child may sit
+# arbitrarily deep below `base`, so its position in the base document does not
+# exist), while the aggregate-budget events are report-scoped (see
+# `index_budget_codes`).
+index_event_finding <- function(problem, code, base) {
+  is_budget <- code %in% index_budget_codes
+  index_findings(
+    code = code,
+    severity = index_code_severity(code),
+    subject_type = if (is_budget) "report" else "index-child",
+    subject_ref = if (is_budget) {
+      index_budget_subject_ref(base)
+    } else {
+      index_child_subject_ref(base, NA_integer_, problem$subject_ref)
+    },
+    message = problem$message,
+    evidence = list(finding_evidence(excerpt = problem$subject_ref)),
+    is_strict_only = FALSE
+  )
 }
 
 # TRUE for the problem `index_blocked_child()` records: an index child the
@@ -506,21 +478,17 @@ index_child_refused <- function(category, message) {
     grepl("refused by the fetch policy", message, fixed = TRUE)
 }
 
-# The `child_codes` row (see add_child_code(), R/index-expansion.R) for
-# problem row `i`, as a list of `code`, `subject` and `detail`, or NULL when
-# that problem has none.
-index_problem_child_code <- function(child_codes, i) {
-  if (is.null(child_codes)) {
-    return(NULL)
-  }
-  hit <- which(child_codes$problem == i)
-  if (length(hit) == 0L) {
+# Row `row` of `child_codes` (see add_child_code(), R/index-expansion.R) as a
+# list of `code`, `subject` and `detail`, or NULL when `row` is NA: that
+# problem has no code.
+index_child_code_at <- function(child_codes, row) {
+  if (is.na(row)) {
     return(NULL)
   }
   list(
-    code = child_codes$code[[hit[[1L]]]],
-    subject = child_codes$subject[[hit[[1L]]]],
-    detail = child_codes$detail[[hit[[1L]]]]
+    code = child_codes$code[[row]],
+    subject = child_codes$subject[[row]],
+    detail = child_codes$detail[[row]]
   )
 }
 
