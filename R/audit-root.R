@@ -353,41 +353,33 @@ audit_sitemap_root <- function(
     )
   }
   combined <- audit_combine_outputs(outs)
-  own <- Filter(Negate(is.null), own)
-  if (length(own) > 0L) {
-    discovery <- assemble_findings(own, mode)
-    rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
-    attr(discovery, "source_checks") <- do.call(
-      rbind,
-      lapply(rejected, function(i) {
-        source_check_rows(
-          refs[i],
-          "blocked",
-          disc$reason[i],
-          FALSE
-        )
-      })
-    )
-    # A declared sitemap that was not read may hold entries with no loc.
-    if (length(rejected) > 0L) {
-      attr(discovery, "loc_check") <- FALSE
-    }
-    combined$findings <- combine_findings_contracts(list(
-      combined$findings,
-      discovery
-    ))
-  }
-  # The discovery checks ran only if robots.txt was read: supplied, or fetched
-  # and declaring at least one sitemap. A robots.txt that failed to fetch, or
-  # `use_robots = FALSE`, leaves them unproven, so the report shows them as not
-  # exercised rather than passed (understating, never overstating).
   robots_read <- !is.null(robots_txt) || any(disc$provenance == "robots")
-  if (isTRUE(use_robots) && robots_read) {
-    combined$findings <- findings_stamp_layers(
-      combined$findings,
-      union(findings_layers_run(combined$findings), "discovery")
+  combined$findings <- combine_findings_contracts(list(
+    combined$findings,
+    run_manifest_stamp(
+      assemble_findings(Filter(Negate(is.null), own), mode),
+      audit_discovery_manifest(disc, refs, isTRUE(use_robots) && robots_read)
     )
-  }
+  ))
   combined$tree <- audit_combine_trees(list(base, combined$tree))
   combined
+}
+
+# What discovery itself checked. The discovery checks ran only if robots.txt was
+# read (`robots_read`): supplied, or fetched and declaring at least one sitemap.
+# A robots.txt that failed to fetch, or `use_robots = FALSE`, leaves them
+# unproven, so the report shows them as not exercised rather than passed
+# (understating, never overstating). A declared sitemap discovery rejected was
+# never read, so its page checks are blocked, and it may hold entries with no
+# loc.
+audit_discovery_manifest <- function(disc, refs, robots_read) {
+  rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
+  checks <- lapply(rejected, function(i) {
+    source_check_rows(refs[i], "blocked", disc$reason[i], FALSE)
+  })
+  run_manifest(
+    checks = do.call(rbind, checks),
+    layers = if (robots_read) "discovery" else character(0),
+    loc_check = if (length(rejected) > 0L) FALSE
+  )
 }

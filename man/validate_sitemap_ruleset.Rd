@@ -133,11 +133,11 @@ list), and \code{provenance} (character, per finding), appended in that order
 after the ten pinned columns. The same source, mode, ruleset, and context
 yield a row-for-row identical tibble across calls. An engine overlay also
 stamps a \code{ruleset_run} attribute (\code{attr(x, "ruleset_run")}) naming the
-selected ruleset, so \code{\link[=report_sitemap]{report_sitemap()}} can tell an engine-gated check that
-ran and passed from one this call could never reach — the \code{ruleset} column
-answers that per row, and a clean run has no rows. Like \code{layers_run} it is
-a run manifest and not part of the row contract; the baseline path stamps
-nothing. Supplying \code{robots_context} appends one further list-column,
+selected ruleset, to tell an engine-gated check that ran and passed from
+one this call could never reach — the \code{ruleset} column answers that per
+row, and a clean run has no rows. Like \code{layers_run} it is a read-only view
+and not part of the row contract; the baseline path stamps nothing.
+Supplying \code{robots_context} appends one further list-column,
 \code{robots_context}, last — after the additive ruleset columns when both axes
 are selected. Because each axis governs its own columns, a baseline call
 carrying a robots context returns exactly \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}}'s

@@ -1222,17 +1222,12 @@ test_that("a no-loc entry under a non-UTF-8 index URL maps without warning", {
   parent <- "https://ex.com/\xff\xfe.xml"
   for (depth in c(1L, 2L)) {
     acc <- new.env()
-    acc$problems <- list()
-    acc$tree <- list()
-    acc$child_codes <- list()
+    acc$outcomes <- list()
     acc$missing_loc_docs <- list()
     acc$root_depth <- 0L
-    index_unfetchable_child(acc, NA_character_, depth, parent)
-    problems <- combine_problems(acc$problems)
-    codes <- do.call(rbind, acc$child_codes)
-    expect_no_warning(
-      f <- index_findings_from_problems(problems, parent, codes)
-    )
+    index_missing_loc_child(parent, depth, acc)
+    expect_identical(outcome_field(acc$outcomes, "kind"), "missing-loc")
+    expect_no_warning(f <- index_outcome_findings(acc$outcomes, parent))
     expect_identical(nrow(f), 0L)
   }
 })
@@ -1473,8 +1468,11 @@ test_that("a text decode failure is coded and a UTF-16 urlset is read (#30)", {
   )
   expect_identical(res$problems$subject_ref, text)
   expect_identical(res$problems$category, "classification")
-  expect_identical(res$child_codes$subject, text)
-  expect_identical(res$child_codes$code, "UNSUPPORTED_FORMAT")
+  expect_identical(outcome_url(res$outcomes), c(text, utf16, parse_ok))
+  expect_identical(
+    outcome_field(res$outcomes, "kind"),
+    c("undecodable-text", "accepted", "accepted")
+  )
   tree <- res$tree[match(c(text, utf16), res$tree$sitemap_url), ]
   expect_identical(tree$status, c("rejected", "accepted"))
   expect_identical(tree$reason, c("unparseable", NA_character_))

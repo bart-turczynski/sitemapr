@@ -141,7 +141,7 @@ missing_loc_problems <- function(x, base) {
   if (n == 0L) {
     return(empty_problems())
   }
-  shown <- x[seq_len(min(n, max(0, findings_per_code_cap()))), , drop = FALSE]
+  shown <- x[seq_len(min(n, findings_per_code_cap())), , drop = FALSE]
   listed <- parse_problems(
     severity = rep("warning", nrow(shown)),
     category = rep("protocol", nrow(shown)),
@@ -165,7 +165,7 @@ missing_loc_problems <- function(x, base) {
 }
 
 # For an expanded index. Its core entries with no loc already have a problem,
-# which names the index (index_unfetchable_child()), unless the expansion
+# which names the index (index_missing_loc_child()), unless the expansion
 # stopped at a limit before it reached one. `reported` lists those indexes.
 expanded_missing_loc_problems <- function(x, base, reported) {
   reported <- !is.na(x$entry) & x$tag == "sitemap" & base %in% reported
@@ -176,8 +176,8 @@ expanded_missing_loc_problems <- function(x, base, reported) {
 #
 # Whether a run looked for missing locs in every sitemap that can have one.
 # TRUE: in each. FALSE: some sitemap was not read. NA: only text sitemaps or
-# feeds were. Carried as the `loc_check` attribute, since a clean document
-# leaves no finding, and another document's rows do not prove this one's.
+# feeds were. Kept in the run manifest, since a clean document leaves no
+# finding, and another document's rows do not prove this one's.
 
 record_loc_check <- function(sink, covered) {
   if (!is.null(sink)) {
@@ -188,12 +188,9 @@ record_loc_check <- function(sink, covered) {
 
 # An expansion that rejected a child, or stopped at a cap, left one unread. A
 # cycle did not: that sitemap has a tree row of its own, or is the root.
-record_index_loc_check <- function(sink, ex, issues) {
-  capped <- c(index_budget_codes, "INDEX_CHILD_COUNT_EXCEEDED")
-  tree <- ex$tree
-  cycle <- !is.na(tree$reason) & tree$reason == "cycle"
-  unread <- tree$status != "accepted" & !cycle
-  if (any(unread) || any(capped %in% issues$code)) {
+record_index_loc_check <- function(sink, ex) {
+  read <- c("accepted", "nested", "cycle")
+  if (!all(outcome_field(ex$outcomes, "kind") %in% read)) {
     record_loc_check(sink, FALSE)
   }
 }
@@ -229,8 +226,4 @@ source_loc_check <- function(src) {
     return(loc_check_union(covered))
   }
   if (identical(src$format, "text")) NA else FALSE
-}
-
-findings_loc_check <- function(findings) {
-  attr(findings, "loc_check", exact = TRUE)
 }

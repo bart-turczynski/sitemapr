@@ -66,8 +66,8 @@ ml_all <- function(x) {
       as.data.frame(ml_findings(findings))
     )
     expect_identical(
-      attr(audit_findings(a), "loc_check"),
-      attr(findings, "loc_check")
+      findings_loc_check(audit_findings(a)),
+      findings_loc_check(findings)
     )
   }
   mine <- function(p) p[p$category == "protocol", ]
@@ -330,8 +330,6 @@ test_that("very many entries with no loc give a bounded report", {
 
   withr::local_options(sitemapr.max_findings_per_code = Inf)
   expect_identical(nrow(problems(read_sitemap(path))), 5000L)
-  withr::local_options(sitemapr.max_findings_per_code = 0L)
-  expect_identical(nrow(problems(read_sitemap(path))), 1L)
 })
 
 test_that("the check passes only when every sitemap was read for it", {
@@ -392,7 +390,7 @@ test_that("a sitemap the run never read keeps the check open", {
   # A local index: its children are not fetched.
   index <- ml_file(ml_index(ml_child("https://e.com/s.xml")))
   expect_identical(ml_state(index, clean), "not-run")
-  expect_false(attr(validate_sitemap(index), "loc_check"))
+  expect_false(findings_loc_check(validate_sitemap(index)))
   # An archive member skipped for its name. A feed or a note is no gap.
   named <- ml_archive(list("a.xml" = body, "sitemap" = ml_urlset("<url/>")))
   expect_identical(ml_state(named), "not-run")

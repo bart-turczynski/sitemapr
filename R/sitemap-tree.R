@@ -286,6 +286,8 @@ sitemap_tree <- function(
   check_user_agent_arg(user_agent, "user_agent")
   from <- match.arg(from)
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
+  # Refuse a bad cap before any fetch.
+  findings_per_code_cap()
   policy <- policy_set_max_active(policy, max_active)
   if (is.null(index_limits)) {
     index_limits <- index_limits()

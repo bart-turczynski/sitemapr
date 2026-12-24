@@ -300,40 +300,7 @@ findings_stamp_ruleset <- function(
     findings$severity
   )
   findings <- findings_sort(findings)
-  findings_stamp_ruleset_run(tibble::new_tibble(findings, nrow = n), ruleset)
-}
-
-# The engine half of the run manifest: the ruleset a call SELECTED, as
-# `attr(x, "ruleset_run")` (SITE-lbhbltzf).
-#
-# The additive `ruleset` column already carries the same name, but per ROW — so
-# an overlay run that found nothing has the column and no value in it, and the
-# engine is unrecoverable from the data exactly when the report most needs it
-# (deciding whether an engine-gated check ran and passed). That is the same
-# class of fact `layers_run` exists for: something the RUN knows and the RESULT
-# forgets. It is an attribute for the same reason too — the findings tibble is
-# the public ten-column contract, so a column would be a contract migration.
-#
-# Only a selected overlay is stamped. A baseline call (`ruleset = NULL`) leaves
-# the tibble untouched, so its attributes stay byte-identical to what it emitted
-# before this stamp existed, and an absent stamp reads as "no overlay proven" —
-# correct for a baseline run, an older result and a hand-built tibble alike.
-findings_stamp_ruleset_run <- function(findings, ruleset) {
-  if (is.null(ruleset)) {
-    return(findings)
-  }
-  attr(findings, "ruleset_run") <- ruleset$ruleset
-  findings
-}
-
-# The ruleset a run selected, or `character(0)` when it carries no stamp. The
-# one reader of the attribute, mirroring `findings_layers_run()`.
-findings_ruleset_run <- function(findings) {
-  ruleset <- attr(findings, "ruleset_run", exact = TRUE)
-  if (is.null(ruleset)) {
-    return(character(0))
-  }
-  ruleset
+  tibble::new_tibble(findings, nrow = n)
 }
 
 # Sort into the contract's stable order: layer (per the layer vocabulary, not
@@ -358,8 +325,32 @@ findings_sort <- function(findings) {
 # URL: a report nobody can read, however fast it was produced. Each code
 # contributes at most this many rows plus one rollup accounting for the rest.
 # Resolves from `getOption("sitemapr.max_findings_per_code")`; `Inf` opts out.
+#
+# A cap below 1 is refused (#89): it would keep no row of a code that fired, and
+# the report reads a code without rows as a check that passed. The exported
+# functions that reach the cap call this first, before any fetch.
 findings_per_code_cap <- function() {
-  getOption("sitemapr.max_findings_per_code", 100L)
+  cap <- getOption("sitemapr.max_findings_per_code", 100L)
+  if (!is.numeric(cap) || length(cap) != 1L || is.na(cap) || cap < 1) {
+    rlang::abort(
+      paste(
+        "Option `sitemapr.max_findings_per_code` must be a single number of at",
+        "least 1, or Inf for no cap."
+      ),
+      class = "sitemapr_invalid_limits"
+    )
+  }
+  cap
+}
+
+# How often each of `codes` occurs in `code`, as a named integer vector. By
+# default the codes present, in the C locale's order: table() would sort them by
+# the session's locale, so a report could differ between machines (#89).
+findings_count_codes <- function(
+  code,
+  codes = sort(unique(code), method = "radix")
+) {
+  stats::setNames(tabulate(match(code, codes), length(codes)), codes)
 }
 
 # Within-group occurrence number for each row, in the row order given (so a
@@ -377,9 +368,9 @@ findings_code_rank <- function(code) {
 # from an existing row so the column set (including the additive columns)
 # matches by construction. Truncation is operational, not a document
 # defect, so this is `info` and report-scoped — the same treatment the aggregate
-# traversal budgets get (`index_budget_codes`, R/validate-sitemap.R).
+# traversal budgets get (`index_budget_codes`, R/index-findings.R).
 findings_truncation_row <- function(template, omitted, cap, ruleset) {
-  detail <- paste0(names(omitted), ": ", as.integer(omitted))
+  detail <- paste0(names(omitted), ": ", omitted)
   row <- template[1L, , drop = FALSE]
   row$code <- "REPORT_TRUNCATED"
   row$severity <- "info"
@@ -394,7 +385,7 @@ findings_truncation_row <- function(template, omitted, cap, ruleset) {
     ),
     length(omitted),
     format(cap),
-    sum(as.integer(omitted)),
+    sum(omitted),
     paste(detail, collapse = "; ")
   )
   row$evidence <- finding_evidence(paste(detail, collapse = "; "))
@@ -412,18 +403,12 @@ findings_truncation_row <- function(template, omitted, cap, ruleset) {
 # only place that caps (#63): capping each source first would drop rows before
 # de-duplication and leave totals that cannot be added up. Expects `findings`
 # already sorted, so the survivors are the first `cap` in contract order and the
-# choice is deterministic across runs. Every attribute the run stamped is
-# carried over.
+# choice is deterministic across runs.
 #
-# Also stamps the `precap_totals` attribute — a named integer vector of the REAL
-# occurrence count of every capped code. The row set alone can no longer answer
-# "how often did this fire", and a reader who only counts rows understates a
-# capped code by up to three orders of magnitude. Deliberately an attribute and
-# not a column: the findings tibble is the PUBLIC 10-column contract (schema
-# v1), so a column would be a contract migration. Only CAPPED codes are
-# recorded —
-# for every other code the row count IS the total, so a consumer falls back to
-# nrow() and cannot be misled by an absent entry.
+# The run manifest gets the REAL count of every capped code. The rows can no
+# longer answer "how often did this fire", and a reader who only counts them
+# understates a capped code by up to three orders of magnitude. Only CAPPED
+# codes are recorded: for every other code the row count IS the total.
 findings_cap_per_code <- function(
   findings,
   ruleset = NULL,
@@ -436,32 +421,18 @@ findings_cap_per_code <- function(
   if (all(keep)) {
     return(findings)
   }
-  omitted <- table(findings$code[!keep])
+  omitted <- findings_count_codes(findings$code[!keep])
   rollup <- findings_truncation_row(findings, omitted, cap, ruleset)
   capped <- findings_sort(rbind(findings[keep, , drop = FALSE], rollup))
   out <- tibble::new_tibble(capped, nrow = nrow(capped))
-  stamps <- setdiff(
-    names(attributes(findings)),
-    c("names", "row.names", "class")
+  totals <- findings_count_codes(findings$code, names(omitted))
+  # A run has one ruleset today, so its rows are all the rows.
+  by_ruleset <- stats::setNames(
+    list(totals),
+    run_manifest_ruleset_name(ruleset)
   )
-  attributes(out)[stamps] <- attributes(findings)[stamps]
-  totals <- table(findings$code)[names(omitted)]
-  attr(out, "precap_totals") <- stats::setNames(
-    as.integer(totals),
-    names(omitted)
-  )
-  out
-}
-
-# The real pre-cap occurrence count of every capped code, or an empty vector
-# when nothing was capped. The one reader of the `precap_totals` attribute, so a
-# consumer never has to know whether it is present.
-findings_precap_totals <- function(findings) {
-  totals <- attr(findings, "precap_totals", exact = TRUE)
-  if (is.null(totals)) {
-    return(stats::setNames(integer(0), character(0)))
-  }
-  totals
+  manifest <- findings_manifest(findings)
+  run_manifest_stamp(out, run_manifest_set_totals(manifest, totals, by_ruleset))
 }
 
 #' Assemble producer finding tibbles into the final contract tibble (Layer F)

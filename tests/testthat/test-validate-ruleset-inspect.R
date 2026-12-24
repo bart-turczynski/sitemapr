@@ -140,8 +140,10 @@ test_that("validate_sitemaps_ruleset threads the page params through", {
   # The findings themselves are row-for-row identical; the coverage attribute
   # carries a wall-clock `elapsed`, so it is compared field-wise minus timing.
   attr(singular, "page_coverage") <- NULL
+  attr(singular, "run_manifest") <- NULL
   cov_plural <- attr(plural, "page_coverage")
   attr(plural, "page_coverage") <- NULL
+  attr(plural, "run_manifest") <- NULL
   expect_identical(singular, plural)
   expect_identical(cov_plural$eligible, 1L)
   expect_identical(cov_plural$attempted, 1L)

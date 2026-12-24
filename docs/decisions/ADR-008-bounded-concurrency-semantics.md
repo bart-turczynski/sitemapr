@@ -16,7 +16,7 @@
 `sitemap_tree()` and index expansion walk a `sitemapindex` by fetching each
 child sitemap, parsing it, and (for nested indexes) recursing. Today every
 child fetch is **sequential**: `expand_index_node()` loops over the deduped,
-capped child list and calls `fetch_and_parse_child()` one child at a time
+capped child list and calls `expand_index_child()` one child at a time
 (`R/index-expansion.R`). For a large index tree this is network-bound and slow,
 because each fetch's round-trip latency is paid serially even though the
 requests are independent.
@@ -140,11 +140,10 @@ A single child fetch error does **not** abort the traversal. This is the
 captured in place, attributed to that child, and the walk continues to the
 budget. The captured failure becomes the **same** problem/finding it produces
 today — `fetch` / `classification` problems with the same wording and the same
-rejected `tree` row (`unfetchable` / `http-error` / `unparseable`) that
-`index_unfetchable_child()`, `index_http_error_child()`, and
-`index_unparseable_child()` emit — so a run with one dead child yields an
-identical result table whether that child was fetched sequentially or
-concurrently.
+rejected `tree` row (`unfetchable` / `http-error` / `unparseable`), all derived
+from the one outcome recorded for that child (`R/index-outcomes.R`) — so a run
+with one dead child yields an identical result table whether that child was
+fetched sequentially or concurrently.
 
 ### 5. Nested indexes and cancellation / error propagation
 

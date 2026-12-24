@@ -122,9 +122,10 @@ classification_source_finding <- function(
 # `#index-child:<n>:<url>` subject_ref fragment (findings-contract.md).
 #
 # `ordinal` is NA here by default and renders as `-`: these findings are derived
-# from the traversal problems table (`index_feed_children()`), which records a
-# child URL without its position in any particular index -- and the child may
-# sit below `base` rather than directly in it. See `index_child_subject_ref()`.
+# from the outcomes of an index expansion (index_outcome_findings()), which
+# record a child URL without its position in any particular index -- and the
+# child may sit below `base` rather than directly in it. See
+# `index_child_subject_ref()`.
 classification_child_finding <- function(
   code,
   base,

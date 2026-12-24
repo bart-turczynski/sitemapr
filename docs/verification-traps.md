@@ -134,36 +134,50 @@ validity checks — length, NA, charset — not a uniform equality pattern, so n
 clean fold exists. Check a candidate rewrite with `cyclocomp::cyclocomp(f)`
 before committing.
 
-## 6. Every re-impose drops the run-manifest attributes
+## 6. Joined tables keep the first source's attributes
 
 The findings tibble's public contract is its columns, so anything the report
 needs that is *about the run* rather than about a row rides as an attribute.
-Among them: `layers_run` (`R/layers-run.R`), `page_coverage`, `ruleset_run`, and
-`source_checks` and `archive_encoding` (`R/source-checks.R`), and `loc_check`
-(`R/missing-loc.R`).
+All of it is in one, the run manifest (`R/run-manifest.R`, ADR-014).
 
-**When a new one is warranted.** A per-row column cannot answer a question about
-a run that produced no rows. The `ruleset` column names the selected engine per
-finding, so an overlay run that finds nothing has the column with zero values in
-it — the engine is unrecoverable exactly when every engine-gated check passed
-cleanly. Reach for an attribute when the fact is one the *run* knows and the
-*result* forgets.
+**When something belongs there.** A per-row column cannot answer a question
+about a run that produced no rows. The `ruleset` column names the selected
+engine per finding, so an overlay run that finds nothing has the column with
+zero values in it — the engine is unrecoverable exactly when every engine-gated
+check passed cleanly. Record a fact in the manifest when the *run* knows it and
+the *result* forgets it.
 
 **The rejected alternative is worth remembering.** Deriving the fact from
 whatever rows happen to exist makes a check's reported state depend on whether
 an unrelated check fired, so a cleaner sitemap would vouch for fewer checks than
 a dirtier one. That non-monotonicity is the tell.
 
-**Stamp only positive facts; absence is the safe reading.** A baseline call
-stamps no `ruleset_run`, so an absent stamp reads as "no overlay proven" —
-correct for a baseline run, an older result and a hand-built tibble alike.
+**Record only positive facts; absence is the safe reading.** A baseline call has
+no `ruleset_run`, so an absent one reads as "no overlay proven" — correct for a
+baseline run, an older result and a hand-built tibble alike.
 
-**The trap.** `[` and `tibble::new_tibble()` both discard attributes, so every
-assembly path must carry a stamp across by hand: the three `assemble_findings()`
-exits, `combine_findings_contracts()` (re-read from the argument, not unioned —
-one call shares one ruleset), and the page path in `R/page-findings.R`. This has
-now bitten `precap_totals` (SITE-tudzmegl), `layers_run` and `ruleset_run`.
-Assume it applies to the next one, and pin it with a test covering every exit.
+**The trap.** On tibble 3.3.1, `[`, `rbind()` and `tibble::new_tibble()` keep
+the attributes of their *first* input and discard the rest. This entry used to
+say that they drop them. A joined table therefore looks stamped, with one
+source's evidence standing for all: that is how two sources over the cap were
+counted as one (#63), and it fails without an error. Rows with no evidence are
+no safer: joining only the parts that have rows loses the manifest of every
+clean source.
+
+So the manifest is never carried along. Each path that changes which sources a
+table covers builds the manifest it should have and replaces the old one with
+`run_manifest_stamp()`:
+
+- `stamp_source_manifest()` puts it on each source's findings, read or failed.
+- `combine_findings_contracts()` joins the manifests of *all* parts, before the
+  empty ones are dropped.
+- `findings_cap_per_code()`, the last step of a call, adds the real total of
+  every capped code. Joining drops totals, because two sources can report the
+  same finding: a total is counted on the joined, de-duplicated findings or not
+  at all.
+
+A new path that joins, filters or rebuilds findings needs the same care. Pin it
+with a test in which the second source's evidence differs from the first's.
 
 ## 7. A local `--as-cran` skips two of CRAN's incoming checks
 

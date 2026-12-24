@@ -112,12 +112,10 @@ combine_redirect_checks <- function(sink, observed, leaves) {
 # The tree also names children that never supplied protocol rows, including
 # transport failures with no fetch metadata. Retain rejected visits even if
 # another visit to the same URL succeeded.
-record_index_checks <- function(sink, ex, issues, base) {
+record_index_checks <- function(sink, ex, base) {
   tree <- ex$tree
   observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
-  # Side-table subjects retain the entire child URL, even past the excerpt cap.
-  codes <- ex$child_codes
-  nested <- codes$subject[which(codes$code == "SITEMAP_INDEX_NESTED")]
+  nested <- outcome_field(outcomes_of_kind(ex$outcomes, "nested"), "final")
   accepted <- tree$status == "accepted"
   leaves <- tree$sitemap_url[accepted & !tree$sitemap_url %in% nested]
   if (anyDuplicated(leaves)) {
@@ -144,10 +142,7 @@ record_index_checks <- function(sink, ex, issues, base) {
     }
     sink$checks[[length(sink$checks) + 1L]] <- checks
   }
-  limits <- intersect(
-    c(index_budget_codes, "INDEX_CHILD_COUNT_EXCEEDED"),
-    issues$code
-  )
+  limits <- index_truncation_codes(ex$outcomes)
   if (length(limits) > 0L) {
     record_blocked_checks(
       sink,
@@ -157,7 +152,9 @@ record_index_checks <- function(sink, ex, issues, base) {
   }
 }
 
-stamp_source_checks <- function(findings, src, mode) {
+# The four checks' states on one source. `findings` are the source's own, after
+# the mode was applied: the first code explains a source that recorded nothing.
+source_checks_table <- function(findings, src, mode) {
   checks <- src$layer_sink$checks
   if (length(checks) == 0L) {
     if (identical(src$format, "text")) {
@@ -187,16 +184,28 @@ stamp_source_checks <- function(findings, src, mode) {
       checks$reason[strict] <- "Strict mode only"
     }
   }
-  attr(findings, "source_checks") <- checks
-  attr(findings, "archive_encoding") <- src$layer_sink$archive_encoding
-  attr(findings, "loc_check") <- source_loc_check(src)
-  findings
+  checks
+}
+
+# Put one source's run manifest on its assembled findings, from what its sink
+# recorded. Every source passes here once, whether it was read or failed.
+stamp_source_manifest <- function(findings, src, mode, ruleset = NULL) {
+  run_manifest_stamp(
+    findings,
+    run_manifest(
+      ruleset,
+      checks = source_checks_table(findings, src, mode),
+      layers = src$layer_sink$layers,
+      loc_check = source_loc_check(src),
+      archive_encoding = src$layer_sink$archive_encoding
+    )
+  )
 }
 
 # Whether the encoding checks covered an archive. TRUE: they ran on every
 # sitemap member. FALSE: some member was never read. NA: the archive holds no
-# sitemap. NULL: the source is not an archive. Carried as the `archive_encoding`
-# attribute, because a clean member leaves no finding to prove it was checked.
+# sitemap. NULL: the source is not an archive. Kept in the run manifest, because
+# a clean member leaves no finding to prove it was checked.
 record_archive_encoding <- function(sink, covered) {
   if (!is.null(sink)) {
     sink$archive_encoding <- covered
@@ -225,29 +234,22 @@ record_unread_archive <- function(sink, source, cnd) {
 
 # One archive with an unread member outweighs any number of covered ones, and
 # an archive without sitemaps has no say beside one that has them.
-archive_encoding_union <- function(parts) {
-  covered <- unlist(lapply(parts, findings_archive_encoding))
+archive_encoding_union <- function(covered) {
+  covered <- unlist(covered)
   if (is.null(covered) || all(is.na(covered))) {
     return(covered[1L])
   }
   all(covered, na.rm = TRUE)
 }
 
-findings_archive_encoding <- function(findings) {
-  attr(findings, "archive_encoding", exact = TRUE)
-}
-
 failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
   part <- validate_failure_finding(source, cnd)
   sink <- layer_sink_new()
   record_unread_archive(sink, source, cnd)
-  stamp_source_checks(
+  stamp_source_manifest(
     assemble_findings(list(part), mode, ruleset),
     list(base = source$normalized_url[[1L]], layer_sink = sink),
-    mode
+    mode,
+    ruleset
   )
-}
-
-findings_source_checks <- function(findings) {
-  attr(findings, "source_checks", exact = TRUE)
 }

@@ -1,0 +1,275 @@
+# What happened to each child of a sitemap index (#65).
+#
+# Index expansion (R/index-expansion.R) records one outcome per event, once, in
+# traversal order. Everything else is derived from that list:
+#
+#   problems   index_outcome_problems()  the code-free parse companion
+#   tree rows  index_outcome_tree()      the `sitemap_tree` rows
+#   findings   index_outcome_findings()  R/index-findings.R
+#   gaps       R/source-checks.R and R/missing-loc.R, for the run manifest
+#
+# An outcome is a list of:
+#   kind    what happened, from index_outcome_kinds
+#   listed  the child's URL as the index lists it (NA for an entry with no loc)
+#   final   the URL it was read from, after redirects (NA if it never answered)
+#   parent  the index that lists it
+#   depth   its depth in the tree
+#   detail  a named list of what the kind's message, row or finding needs
+#
+# A kind says what happened and never names a finding code: the parse API knows
+# no findings (architecture.md §3). It is internal. `problems()` shows neither,
+# and the tree keeps its own `reason` values.
+#
+# The order of the outcomes is the order of the problems and of the tree rows,
+# in sequential and concurrent mode alike (ADR-008 §0).
+
+# One kind: the `category` of its problem (NA: no problem), and the `status` and
+# `reason` of its tree row (NA status: no row).
+outcome_kind <- function(kind, category, status, reason = NA_character_) {
+  data.frame(kind = kind, category = category, status = status, reason = reason)
+}
+
+# A test holds this table and index_outcome_rules (R/index-findings.R), which
+# gives each kind its finding, to the same kinds.
+index_outcome_kinds <- rbind(
+  # Read, and its rows handed on.
+  outcome_kind("accepted", NA_character_, "accepted"),
+  # Another index, read and expanded.
+  outcome_kind("nested", "index-expansion", "accepted"),
+  # Not followed.
+  outcome_kind("cycle", "index-expansion", "rejected", "cycle"),
+  outcome_kind(
+    "depth-exceeded",
+    "index-expansion",
+    "rejected",
+    "depth-exceeded"
+  ),
+  # A limit cut an index short. `parent` is that index, and no child is named.
+  outcome_kind("child-cap", "index-expansion", NA_character_),
+  outcome_kind("sitemap-budget", "index-expansion", NA_character_),
+  # A leaf left out whole, as its rows would pass the URL budget.
+  outcome_kind("url-budget", "index-expansion", "rejected", "url-budget"),
+  # An entry without a usable <loc>.
+  outcome_kind("missing-loc", "fetch", "rejected", "unfetchable"),
+  # The fetch policy refused it.
+  outcome_kind("refused", "fetch", "rejected", "blocked"),
+  # The fetch gave no document.
+  outcome_kind("timeout", "fetch", "rejected", "unfetchable"),
+  outcome_kind("too-large", "fetch", "rejected", "unfetchable"),
+  outcome_kind("fetch-failed", "fetch", "rejected", "unfetchable"),
+  outcome_kind("http-error", "fetch", "rejected", "http-error"),
+  # Fetched, but not readable as a sitemap.
+  outcome_kind("not-well-formed", "classification", "rejected", "unparseable"),
+  outcome_kind("unsupported-root", "classification", "rejected", "unparseable"),
+  outcome_kind("other-format", "classification", "rejected", "unparseable"),
+  outcome_kind("html-page", "classification", "rejected", "unparseable"),
+  outcome_kind("malformed-gzip", "classification", "rejected", "unparseable"),
+  outcome_kind("undecodable-text", "classification", "rejected", "unparseable"),
+  outcome_kind("inflated-too-big", "classification", "rejected", "unparseable"),
+  outcome_kind("unsupported-feed", "feed", "rejected", "unsupported-feed"),
+  # Fetched, and not readable for a reason no check covers.
+  outcome_kind("unparseable", "classification", "rejected", "unparseable")
+)
+
+# Record one outcome for `child`, the list index_child() makes. `...` is the
+# outcome's detail.
+record_outcome <- function(acc, kind, child, final = NA_character_, ...) {
+  stopifnot(kind %in% index_outcome_kinds$kind)
+  acc$outcomes[[length(acc$outcomes) + 1L]] <- list(
+    kind = kind,
+    listed = child$listed,
+    final = final,
+    parent = child$parent,
+    depth = child$depth,
+    detail = list(...)
+  )
+  invisible(NULL)
+}
+
+index_child <- function(listed, parent, depth) {
+  list(listed = listed, parent = parent, depth = depth)
+}
+
+outcomes_of_kind <- function(outcomes, kinds) {
+  outcomes[outcome_field(outcomes, "kind") %in% kinds]
+}
+
+# One field of every outcome, as a character vector.
+outcome_field <- function(outcomes, field) {
+  vapply(outcomes, `[[`, character(1L), field, USE.NAMES = FALSE)
+}
+
+# One detail of every outcome, NA where the outcome has none.
+outcome_detail <- function(outcomes, name) {
+  unlist(lapply(outcomes, function(x) {
+    if (is.null(x$detail[[name]])) NA else x$detail[[name]]
+  }))
+}
+
+# The URL a child goes by: where it was read from, else as listed.
+outcome_url <- function(outcomes) {
+  final <- outcome_field(outcomes, "final")
+  listed <- outcome_field(outcomes, "listed")
+  ifelse(is.na(final), listed, final)
+}
+
+# The kinds' rows of index_outcome_kinds, one per outcome.
+outcome_kind_rows <- function(outcomes) {
+  kinds <- outcome_field(outcomes, "kind")
+  index_outcome_kinds[match(kinds, index_outcome_kinds$kind), ]
+}
+
+# ---- tree rows ---------------------------------------------------------------
+
+# `provenance` is "child-of-index" for every node expansion reaches.
+# `page_count` and `gzip` are NA for a child that was never read.
+index_outcome_tree <- function(outcomes) {
+  rows <- outcome_kind_rows(outcomes)
+  shown <- !is.na(rows$status)
+  if (!any(shown)) {
+    return(empty_sitemap_tree())
+  }
+  outcomes <- outcomes[shown]
+  sitemap_tree_rows(
+    depth = vapply(outcomes, function(x) as.integer(x$depth), integer(1L)),
+    parent_sitemap = outcome_field(outcomes, "parent"),
+    sitemap_url = outcome_url(outcomes),
+    page_count = outcome_detail(outcomes, "page_count"),
+    gzip = outcome_detail(outcomes, "gzip"),
+    status = rows$status[shown],
+    reason = rows$reason[shown],
+    provenance = "child-of-index"
+  )
+}
+
+# ---- problems ----------------------------------------------------------------
+
+# Every problem is a warning. Its message holds URLs of the sitemap's choosing,
+# so nothing may be read back from it (#62).
+index_outcome_problems <- function(outcomes) {
+  category <- outcome_kind_rows(outcomes)$category
+  shown <- !is.na(category)
+  if (!any(shown)) {
+    return(empty_problems())
+  }
+  outcomes <- outcomes[shown]
+  parse_problems(
+    severity = "warning",
+    category = category[shown],
+    subject_ref = vapply(outcomes, index_outcome_subject, character(1L)),
+    message = vapply(outcomes, index_outcome_message, character(1L))
+  )
+}
+
+# The URL a problem is about. A limit concerns the index it stopped. A URL that
+# was refused, or not followed, is shown without credentials.
+index_outcome_subject <- function(outcome) {
+  if (outcome$kind %in% c("child-cap", "sitemap-budget")) {
+    return(outcome$parent)
+  }
+  if (outcome$kind %in% c("cycle", "depth-exceeded", "refused")) {
+    return(refused_source_ref(outcome$listed))
+  }
+  outcome_url(list(outcome))
+}
+
+index_outcome_message <- function(outcome) {
+  write <- index_outcome_messages[[outcome$kind]]
+  if (is.null(write)) {
+    write <- index_outcome_messages[["unparseable"]]
+  }
+  write(index_outcome_subject(outcome), outcome, outcome$detail)
+}
+
+message_not_fetched <- function(url, outcome, detail) {
+  sprintf("Child sitemap %s could not be fetched; skipped.", url)
+}
+
+# The message of each kind, from its subject, the outcome and its detail. A
+# fetched child of a kind that is not here has the message of "unparseable".
+index_outcome_messages <- list(
+  "nested" = function(url, outcome, detail) {
+    sprintf("Nested sitemap index at %s; expanded with a warning.", url)
+  },
+  "cycle" = function(url, outcome, detail) {
+    sprintf("Sitemap index cycle: %s already visited; not followed.", url)
+  },
+  "depth-exceeded" = function(url, outcome, detail) {
+    sprintf(
+      "Sitemap index depth limit (%d) exceeded at %s; not followed.",
+      detail$max_depth,
+      url
+    )
+  },
+  "child-cap" = function(url, outcome, detail) {
+    sprintf(
+      "Sitemap index %s lists %d children; expanding the first %d (cap).",
+      url,
+      detail$listed,
+      detail$max_children
+    )
+  },
+  "sitemap-budget" = function(url, outcome, detail) {
+    sprintf(
+      paste0(
+        "Aggregate sitemap budget reached: %d child sitemaps fetched ",
+        "(max_total_sitemaps = %s); traversal stopped, partial result."
+      ),
+      detail$fetched,
+      format(detail$max_total_sitemaps)
+    )
+  },
+  "url-budget" = function(url, outcome, detail) {
+    sprintf(
+      paste0(
+        "Aggregate URL budget reached: %d URL rows gathered, %d more from ",
+        "%s would breach max_total_urls = %s; traversal stopped, partial ",
+        "result."
+      ),
+      detail$gathered,
+      detail$page_count,
+      url,
+      format(detail$max_total_urls)
+    )
+  },
+  "missing-loc" = function(url, outcome, detail) {
+    sprintf(
+      "Sitemap index %s lists a child with an empty or missing <loc>; %s",
+      outcome$parent,
+      "skipped."
+    )
+  },
+  "refused" = function(url, outcome, detail) {
+    sprintf(
+      "Child sitemap %s was refused by the fetch policy (%s); skipped.",
+      url,
+      detail$reason
+    )
+  },
+  "timeout" = message_not_fetched,
+  "too-large" = message_not_fetched,
+  "fetch-failed" = message_not_fetched,
+  "http-error" = function(url, outcome, detail) {
+    sprintf(
+      "Child sitemap %s returned HTTP %s; skipped.",
+      url,
+      detail$http_status
+    )
+  },
+  "not-well-formed" = function(url, outcome, detail) {
+    sprintf(
+      "Child sitemap %s could not be parsed as XML: %s; skipped.",
+      url,
+      detail$cause
+    )
+  },
+  "unsupported-feed" = function(url, outcome, detail) {
+    sprintf(
+      "Child sitemap %s is an unsupported RSS/Atom feed dialect; skipped.",
+      url
+    )
+  },
+  "unparseable" = function(url, outcome, detail) {
+    sprintf("Child sitemap %s could not be parsed; skipped.", url)
+  }
+)

@@ -8,12 +8,10 @@
 # terminates and never materializes an unbounded global tree.
 #
 # Layering (architecture.md §3). This engine runs inside the parse API
-# (`read_sitemap()` / `sitemap_tree()`), so the bounded-traversal events it
-# detects are recorded as `problems` (the code-free parse companion), never as
-# findings. The stable INDEX_* finding codes (INDEX_CYCLE_DETECTED,
-# INDEX_DEPTH_EXCEEDED, INDEX_CHILD_COUNT_EXCEEDED, SITEMAP_INDEX_NESTED) are
-# emitted later by `validate_sitemap()` (Layer F), which maps these problems to
-# the findings contract.
+# (`read_sitemap()` / `sitemap_tree()`), so what happens to each child is
+# recorded as an outcome that names no finding (R/index-outcomes.R). The
+# `problems` and tree rows are derived from the outcomes here, and
+# `validate_sitemap()` (Layer F) derives the findings (R/index-findings.R).
 #
 # Reused internals (do NOT reimplement here):
 #   fetch_source()          R/fetch.R          child fetch + metadata record
@@ -167,85 +165,40 @@ index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
   )
 }
 
-# Record one index-expansion tree row into the accumulator. `provenance` is
-# "child-of-index" for every node reached by expansion (the parent is the index
-# that listed it); `page_count`/`gzip` are NA for nodes never fetched.
-add_tree_row <- function(
-  acc,
-  depth,
-  parent_sitemap,
-  sitemap_url,
-  page_count = NA_integer_,
-  gzip = NA,
-  status,
-  reason = NA_character_
-) {
-  acc$tree[[length(acc$tree) + 1L]] <- sitemap_tree_rows(
-    depth = depth,
-    parent_sitemap = parent_sitemap,
-    sitemap_url = sitemap_url,
-    page_count = page_count,
-    gzip = gzip,
-    status = status,
-    reason = reason,
-    provenance = "child-of-index"
-  )
-}
-
-# Record one index-expansion problem into the accumulator (severity "warning",
-# code-free per the problems!=findings invariant; see file header).
-add_index_problem <- function(acc, category, subject_ref, message) {
-  acc$problems[[length(acc$problems) + 1L]] <- parse_problems(
-    severity = "warning",
-    category = category,
-    subject_ref = subject_ref,
-    message = message
-  )
-}
-
-# Record one traversal event: its problem, and its INDEX_* finding `code` in
-# the side table (add_child_code()). The mapper reads the code from there and
-# never from `message`, which holds a URL of the sitemap's choosing.
-add_index_event <- function(acc, code, subject_ref, message) {
-  add_index_problem(acc, "index-expansion", subject_ref, message)
-  add_child_code(acc, code, subject_ref)
-}
+# The traversal's shared state is one environment, `acc`: the policies every
+# fetch uses, the running counts, the visited keys, and the lists that
+# expand_index() returns. Each event is recorded once, as an outcome
+# (record_outcome(), R/index-outcomes.R).
 
 # Traversal-wide aggregate-budget gate, evaluated at the top of every child
 # loop (so it spans nested recursion via the shared accumulator). Returns TRUE
-# once a budget stops the traversal, recording a single code-free problem the
-# first time. The sitemap-count budget is enforced here (before fetching one
-# more child); the URL-row budget is enforced in `add_leaf_index_child()`, which
-# knows a leaf's row count and sets `acc$stopped` for this gate to honor.
-index_budget_stop <- function(acc, parent_url, limits) {
+# once a budget stops the traversal, recording a single outcome the first time.
+# The sitemap-count budget is enforced here (before fetching one more child);
+# the URL-row budget is enforced in `add_leaf_index_child()`, which knows a
+# leaf's row count and sets `acc$stopped` for this gate to honor.
+index_budget_stop <- function(parent_url, child_depth, acc) {
   if (isTRUE(acc$stopped)) {
     return(TRUE)
   }
-  if (acc$total_sitemaps >= limits$max_total_sitemaps) {
-    add_index_event(
-      acc,
-      "INDEX_TOTAL_SITEMAPS_EXCEEDED",
-      parent_url,
-      sprintf(
-        paste0(
-          "Aggregate sitemap budget reached: %d child sitemaps fetched ",
-          "(max_total_sitemaps = %s); traversal stopped, partial result."
-        ),
-        acc$total_sitemaps,
-        format(limits$max_total_sitemaps)
-      )
-    )
-    acc$stopped <- TRUE
-    return(TRUE)
+  if (acc$total_sitemaps < acc$limits$max_total_sitemaps) {
+    return(FALSE)
   }
-  FALSE
+  record_outcome(
+    acc,
+    "sitemap-budget",
+    index_child(NA_character_, parent_url, child_depth),
+    fetched = acc$total_sitemaps,
+    max_total_sitemaps = acc$limits$max_total_sitemaps
+  )
+  acc$stopped <- TRUE
+  TRUE
 }
 
 # Deduplicate an index's children on the full-URL identity key (keeping catalog
 # order) and apply the per-index child-count cap. The same child listed twice is
 # fetched and expanded exactly once; overflow beyond the cap is dropped with one
-# recorded event. Returns `list(locs, keys)` of the survivors.
-dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
+# recorded outcome. Returns `list(locs, keys)` of the survivors.
+dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   keys <- vapply(locs, index_loc_key, character(1L))
   keep <- !duplicated(keys)
   # Within this index only, deduplicate hostless entries by their text.
@@ -259,94 +212,66 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
   locs <- locs[keep]
   keys <- keys[keep]
 
-  if (length(locs) > limits$max_children) {
-    add_index_event(
+  cap <- acc$limits$max_children
+  if (length(locs) > cap) {
+    record_outcome(
       acc,
-      "INDEX_CHILD_COUNT_EXCEEDED",
-      parent_url,
-      sprintf(
-        "Sitemap index %s lists %d children; expanding the first %d (cap).",
-        parent_url,
-        length(locs),
-        limits$max_children
-      )
+      "child-cap",
+      index_child(NA_character_, parent_url, child_depth),
+      listed = length(locs),
+      max_children = cap
     )
-    locs <- locs[seq_len(limits$max_children)]
-    keys <- keys[seq_len(limits$max_children)]
+    locs <- locs[seq_len(cap)]
+    keys <- keys[seq_len(cap)]
   }
 
   list(locs = locs, keys = keys)
 }
 
-# Pre-fetch reject gates for one child, evaluated in order. Returns a rejection
-# reason (`"cycle"` / `"depth-exceeded"`) and records the matching problem, or
-# `NA_character_` when the child is fetchable. Cycle detection runs first and
-# before any fetch, so a self-reference or A -> B -> A loop never recurses.
-index_child_reject <- function(child_url, key, child_depth, limits, acc) {
+# Pre-fetch reject gates for one child, evaluated in order. Returns TRUE, with
+# the outcome recorded, when the child must not be fetched. Cycle detection runs
+# first and before any fetch, so a self-reference or A -> B -> A loop never
+# recurses.
+index_child_rejected <- function(child, key, acc) {
   if (!is.na(key) && key %in% acc$visited) {
-    child_url <- refused_source_ref(child_url)
-    add_index_event(
-      acc,
-      "INDEX_CYCLE_DETECTED",
-      child_url,
-      sprintf(
-        "Sitemap index cycle: %s already visited; not followed.",
-        child_url
-      )
-    )
-    return("cycle")
+    record_outcome(acc, "cycle", child)
+    return(TRUE)
   }
-
-  if (child_depth > limits$max_depth) {
-    child_url <- refused_source_ref(child_url)
-    add_index_event(
+  if (child$depth > acc$limits$max_depth) {
+    record_outcome(
       acc,
-      "INDEX_DEPTH_EXCEEDED",
-      child_url,
-      sprintf(
-        "Sitemap index depth limit (%d) exceeded at %s; not followed.",
-        limits$max_depth,
-        child_url
-      )
+      "depth-exceeded",
+      child,
+      max_depth = acc$limits$max_depth
     )
-    return("depth-exceeded")
+    return(TRUE)
   }
-
-  NA_character_
+  FALSE
 }
 
-# Record the finding code for the problem just added to `acc$problems`, on
-# `subject` (a sitemap URL). This side table is the channel by which
-# index_findings_from_problems() (R/validate-sitemap.R) learns a problem's code
-# without reading it from the message, since problems carry no code (file
-# header). Call it right after add_index_problem(): `problem` is that row. An
-# NA `code` says the problem gets no finding; `detail` is what the mapper
-# needs to build the code's rows, if anything (see index_unfetchable_child()).
-add_child_code <- function(acc, code, subject, detail = NULL) {
-  acc$child_codes[[length(acc$child_codes) + 1L]] <- tibble::tibble(
-    problem = length(acc$problems),
-    code = code,
-    subject = subject,
-    detail = list(detail)
-  )
-}
-
-# The child-code side table: one row per coded problem.
-empty_child_codes <- function() {
-  tibble::tibble(
-    problem = integer(0),
-    code = character(0),
-    subject = character(0),
-    detail = list()
-  )
+# An entry with an empty or missing loc. The root's own entries are left to the
+# root's XSD check. In a nested index the entry is reported as that index's own
+# XSD check reports it: the first such entry carries the index's two documents
+# (index_note_missing_locs()), which index_missing_loc_schema_findings()
+# validates once for all of them (SITE-dmpiqaum).
+index_missing_loc_child <- function(parent_url, child_depth, acc) {
+  docs <- NULL
+  if (isTRUE(child_depth > acc$root_depth + 1L)) {
+    docs <- acc$missing_loc_docs[[parent_url]]
+    # Released once taken: the index's later no-loc entries carry nothing, so
+    # its rows are built once, and the documents are not held further.
+    acc$missing_loc_docs[[parent_url]] <- NULL
+  }
+  child <- index_child(NA_character_, parent_url, child_depth)
+  record_outcome(acc, "missing-loc", child, docs = docs)
 }
 
 # A nested index's entries with a blank or missing loc, for their schema
 # finding (SITE-dmpiqaum): the index document parsed twice from the bytes
 # already fetched (never refetched), as `full` and as `stripped`, the latter
 # without those `<sitemap>` entries, matched as parse_sitemapindex() matches
-# them. index_nested_missing_loc_findings() (R/validate-sitemap.R) keeps what
-# the XSD check gives `full` and not `stripped`. Kept on `acc` by index URL
+# them. index_missing_loc_schema_findings() (R/index-findings.R) keeps what the
+# XSD check gives `full` and not `stripped`. Kept on `acc` by index URL
 # until its entries are reported; nothing is kept for an index with none, or
 # whose bytes fail to parse again (no finding, never an abort).
 index_note_missing_locs <- function(acc, crec, cparsed) {
@@ -390,212 +315,6 @@ index_missing_loc_docs <- function(bytes) {
   entry_loc <- core_child_text(entries, "loc")
   xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
   list(full = read_sitemap_xml(bytes), stripped = stripped)
-}
-
-# A child that could not be fetched. `code` is its fetch finding's
-# (fetch_failure_code(): a timeout, the body ceiling, else FETCH_FAILED). A
-# child with an empty or missing loc (NA) is worded apart, naming the index
-# that lists it, and gets no fetch finding (SITE-brphivwe). The root's own
-# entries are left to the root's XSD check (code NA: no finding). In a nested
-# index the entry is reported as that index's own XSD check reports it: the
-# first such entry carries the index's two documents
-# (index_note_missing_locs()), which the mapper validates once for all of them
-# (SITE-dmpiqaum).
-index_unfetchable_child <- function(
-  acc,
-  child_url,
-  child_depth,
-  parent_url,
-  code = "FETCH_FAILED"
-) {
-  if (is.na(child_url)) {
-    add_index_problem(
-      acc,
-      "fetch",
-      child_url,
-      sprintf(
-        "Sitemap index %s lists a child with an empty or missing <loc>; %s",
-        parent_url,
-        "skipped."
-      )
-    )
-    acc$no_loc_indexes <- c(acc$no_loc_indexes, parent_url)
-    if (isTRUE(child_depth > acc$root_depth + 1L)) {
-      docs <- acc$missing_loc_docs[[parent_url]]
-      # Released once taken: the index's later no-loc entries carry nothing,
-      # so its rows are built once, and the documents are not held further.
-      acc$missing_loc_docs[[parent_url]] <- NULL
-      add_child_code(acc, "SCHEMA_INVALID", parent_url, detail = docs)
-    } else {
-      add_child_code(acc, NA_character_, parent_url)
-    }
-  } else {
-    add_index_problem(
-      acc,
-      "fetch",
-      child_url,
-      sprintf("Child sitemap %s could not be fetched; skipped.", child_url)
-    )
-    add_child_code(acc, code, child_url)
-  }
-  add_tree_row(
-    acc,
-    child_depth,
-    parent_url,
-    child_url,
-    status = "rejected",
-    reason = "unfetchable"
-  )
-}
-
-# A child the fetch guard refused (a private address, a downgrade under
-# "strict"): reported as refused, with discovery's reason "blocked", never as
-# an unfetchable or invalid sitemap (ADR-013 §3).
-index_blocked_child <- function(acc, cnd, child_url, child_depth, parent_url) {
-  target <- refused_source_ref(child_url)
-  add_index_problem(
-    acc,
-    "fetch",
-    target,
-    sprintf(
-      "Child sitemap %s was refused by the fetch policy (%s); skipped.",
-      target,
-      cnd$reason
-    )
-  )
-  add_child_code(acc, "FETCH_SSRF_BLOCKED", target)
-  add_tree_row(
-    acc,
-    child_depth,
-    parent_url,
-    child_url,
-    status = "rejected",
-    reason = "blocked"
-  )
-}
-
-index_http_error_child <- function(acc, crec, child_depth, parent_url) {
-  add_index_problem(
-    acc,
-    "fetch",
-    crec$final_url,
-    sprintf(
-      "Child sitemap %s returned HTTP %s; skipped.",
-      crec$final_url,
-      crec$status
-    )
-  )
-  add_child_code(acc, "FETCH_FAILED", crec$final_url)
-  add_tree_row(
-    acc,
-    child_depth,
-    parent_url,
-    crec$final_url,
-    status = "rejected",
-    reason = "http-error"
-  )
-}
-
-# A child that fetched but could not be parsed, and `failure`, the
-# child_parse_failure() that says why. The problem names the XML parser's
-# message when the body is not well-formed XML, else it is generic. The code is
-# the one the same body gets when submitted alone, kept in the side table with
-# what index_child_parse_finding() (R/validate-sitemap.R) needs to build that
-# row. An uncoded failure gets no finding.
-index_unparseable_child <- function(
-  acc,
-  final_url,
-  child_depth,
-  parent_url,
-  failure
-) {
-  message <- if (is.null(failure$xml_detail)) {
-    sprintf("Child sitemap %s could not be parsed; skipped.", final_url)
-  } else {
-    sprintf(
-      "Child sitemap %s could not be parsed as XML: %s; skipped.",
-      final_url,
-      failure$xml_detail
-    )
-  }
-  add_index_problem(acc, "classification", final_url, message)
-  subject <- if (is.null(failure$subject)) final_url else failure$subject
-  add_child_code(acc, failure$code, subject, detail = failure$detail)
-  add_tree_row(
-    acc,
-    child_depth,
-    parent_url,
-    final_url,
-    status = "rejected",
-    reason = "unparseable"
-  )
-}
-
-# Why a fetched child failed to parse: its finding `code` (NA for none), the
-# `detail` the mapper needs to build that code's row (the root name, the gzip
-# or XML parser's message, a source failure condition), `xml_detail`, the XML
-# parser's message when the body is not well-formed XML, for the problem's
-# wording, and `subject`, the URL the row names when it is not the child's
-# final URL (NULL).
-child_parse_failure <- function(
-  code,
-  detail = NULL,
-  xml_detail = NULL,
-  subject = NULL
-) {
-  structure(
-    list(
-      code = code,
-      detail = detail,
-      xml_detail = xml_detail,
-      subject = subject
-    ),
-    class = "child_parse_failure"
-  )
-}
-
-# A body parse_dispatch() refuses by its sniffed format, coded as the same body
-# submitted alone: HTML is UNSUPPORTED_HTML_MASQUERADE, and any other format (an
-# empty or binary body, a tar over the network) is UNSUPPORTED_FORMAT with
-# refuse_format()'s reason. A child is never skipped without a finding (#64).
-child_format_failure <- function(cnd, bytes) {
-  if (identical(cnd$format, "html")) {
-    return(child_parse_failure("UNSUPPORTED_HTML_MASQUERADE"))
-  }
-  if (identical(sniff_format(bytes), "gzip")) {
-    bytes <- gzip_decompress(bytes)
-  }
-  tryCatch(
-    refuse_format(bytes, cnd$format),
-    sitemapr_xml_parse_error = function(e) {
-      child_parse_failure("UNSUPPORTED_FORMAT", xml_parse_detail(e))
-    }
-  )
-}
-
-# A child sniffed as a feed but rejected by `parse_feed()` as an unsupported
-# dialect (a `<feed>` in a non-Atom namespace). Recorded under the distinct
-# `"feed"` problem category so Layer F maps it to UNSUPPORTED_FEED, separate
-# from a generic unparseable child; supported feeds parse into rows and never
-# reach here.
-index_unsupported_feed_child <- function(acc, final_url, child_depth, parent) {
-  add_index_problem(
-    acc,
-    "feed",
-    final_url,
-    sprintf(
-      "Child sitemap %s is an unsupported RSS/Atom feed dialect; skipped.",
-      final_url
-    )
-  )
-  add_tree_row(
-    acc,
-    child_depth,
-    parent,
-    final_url,
-    status = "rejected",
-    reason = "unsupported-feed"
-  )
 }
 
 # ---- bounded-concurrency scheduler (ADR-008) ---------------------------------
@@ -773,35 +492,35 @@ prefetch_index_children <- function(
   )
 }
 
-# Fetch one child sitemap and parse it, recording its source metadata and any
-# fetch/HTTP/parse failure as a problem + rejected tree row. Returns
-# `list(crec, cparsed)` on success, or `NULL` when the child was skipped (the
-# caller advances to the next child). The caller records the requested URL
-# when it has a host. Record the final URL too, for later cycle checks.
-fetch_and_parse_child <- function(
-  child_url,
-  child_depth,
-  parent_url,
-  user_agent,
-  net_limits,
-  policy,
-  acc
-) {
-  crec <- child_fetch_cached(child_url, user_agent, net_limits, policy, acc)
-  # A URL ssrfr could not read is a `sitemapr_ssrf_blocked` condition too, but
-  # not a refusal: it is unfetchable (fetch_policy_refusal()).
-  if (fetch_policy_refusal(crec)) {
-    index_blocked_child(acc, crec, child_url, child_depth, parent_url)
-    return(NULL)
+# What happened to a child whose fetch ended with the condition `cnd`. A URL
+# ssrfr could not read is a `sitemapr_ssrf_blocked` condition too, but not a
+# refusal: it could not be fetched (fetch_policy_refusal()).
+fetch_failure_kind <- function(cnd) {
+  if (fetch_policy_refusal(cnd)) {
+    "refused"
+  } else if (inherits(cnd, "sitemapr_timeout")) {
+    "timeout"
+  } else if (inherits(cnd, "sitemapr_body_ceiling")) {
+    "too-large"
+  } else {
+    "fetch-failed"
   }
+}
+
+# Fetch one child sitemap and keep its source metadata. Returns its fetch
+# record, or NULL when it gave no document, with that outcome recorded. The
+# caller records the requested URL as visited when it has a host. Record the
+# final URL too, for later cycle checks.
+fetch_index_child <- function(child, acc) {
+  crec <- child_fetch_cached(
+    child$listed,
+    acc$user_agent,
+    acc$net_limits,
+    acc$policy,
+    acc
+  )
   if (inherits(crec, "condition")) {
-    index_unfetchable_child(
-      acc,
-      child_url,
-      child_depth,
-      parent_url,
-      code = fetch_failure_code(crec)
-    )
+    record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
     return(NULL)
   }
   acc$sources[[length(acc$sources) + 1L]] <- crec
@@ -810,106 +529,88 @@ fetch_and_parse_child <- function(
   acc$visited <- c(acc$visited, final_key)
 
   if (!is.na(crec$error_class)) {
-    index_http_error_child(acc, crec, child_depth, parent_url)
+    record_outcome(
+      acc,
+      "http-error",
+      child,
+      crec$final_url,
+      http_status = crec$status
+    )
     return(NULL)
   }
+  crec
+}
 
-  # Batched validation reports these conditions on the submitted URL, before
-  # redirects. Keep the condition for validate_failure_finding().
-  source_failure <- function(e) {
-    child_parse_failure(
-      source_failure_code(e),
-      e,
-      subject = index_loc_key(child_url, hostless = child_url)
-    )
+# Why a fetched child is not a sitemap: the outcome's `kind`, and its `cause`,
+# which the finding needs: the root name, the message of the gzip or XML parser,
+# or the condition that ended the read.
+child_parse_failure <- function(kind, cause = NULL) {
+  structure(list(kind = kind, cause = cause), class = "child_parse_failure")
+}
+
+# A body parse_dispatch() refuses by its sniffed format: HTML, or any other
+# format (an empty or binary body, a tar over the network), with
+# refuse_format()'s reason. A child is never skipped without a finding (#64).
+child_format_failure <- function(cnd, bytes) {
+  if (identical(cnd$format, "html")) {
+    return(child_parse_failure("html-page"))
   }
+  if (identical(sniff_format(bytes), "gzip")) {
+    bytes <- gzip_decompress(bytes)
+  }
+  tryCatch(
+    refuse_format(bytes, cnd$format),
+    sitemapr_xml_parse_error = function(e) {
+      child_parse_failure("other-format", xml_parse_detail(e))
+    }
+  )
+}
 
-  # Each parse failure is coded as the same body submitted alone is reported
-  # (validate_sitemap_source()); index_unparseable_child() records the code.
-  cparsed <- tryCatch(
+# Parse a fetched child: parse_dispatch()'s result, or a child_parse_failure().
+parse_index_child <- function(crec, acc) {
+  tryCatch(
     parse_dispatch(
       attr(crec, "body"),
       source_sitemap = crec$final_url,
       evidence = acc$evidence
     ),
-    sitemapr_unsupported_feed = function(e) "unsupported-feed",
+    sitemapr_unsupported_feed = function(e) {
+      child_parse_failure("unsupported-feed")
+    },
     sitemapr_xml_parse_error = function(e) {
-      detail <- xml_parse_detail(e)
-      child_parse_failure("UNSUPPORTED_FORMAT", detail, xml_detail = detail)
+      child_parse_failure("not-well-formed", xml_parse_detail(e))
     },
     sitemapr_unsupported_root = function(e) {
-      child_parse_failure("UNSUPPORTED_ROOT", e$root)
+      child_parse_failure("unsupported-root", e$root)
     },
     sitemapr_unsupported_format = function(e) {
       child_format_failure(e, attr(crec, "body"))
     },
     sitemapr_decompression_error = function(e) {
-      child_parse_failure("UNSUPPORTED_MALFORMED_GZIP", conditionMessage(e))
+      child_parse_failure("malformed-gzip", conditionMessage(e))
     },
-    sitemapr_body_ceiling = source_failure,
-    sitemapr_text_parse_error = source_failure,
-    error = function(e) child_parse_failure(NA_character_)
+    sitemapr_body_ceiling = function(e) {
+      child_parse_failure("inflated-too-big", e)
+    },
+    sitemapr_text_parse_error = function(e) {
+      child_parse_failure("undecodable-text", e)
+    },
+    error = function(e) child_parse_failure("unparseable")
   )
-  if (identical(cparsed, "unsupported-feed")) {
-    index_unsupported_feed_child(acc, crec$final_url, child_depth, parent_url)
-    return(NULL)
-  }
-  if (inherits(cparsed, "child_parse_failure")) {
-    index_unparseable_child(
-      acc,
-      crec$final_url,
-      child_depth,
-      parent_url,
-      cparsed
-    )
-    return(NULL)
-  }
-
-  list(crec = crec, cparsed = cparsed)
 }
 
-add_nested_index_child <- function(
-  crec,
-  cparsed,
-  child_depth,
-  parent_url,
-  user_agent,
-  limits,
-  net_limits,
-  policy,
-  acc,
-  gzip
-) {
-  add_index_event(
+add_nested_index_child <- function(child, crec, cparsed, gzip, acc) {
+  record_outcome(
     acc,
-    "SITEMAP_INDEX_NESTED",
-    crec$final_url,
-    sprintf(
-      "Nested sitemap index at %s; expanded with a warning.",
-      crec$final_url
-    )
-  )
-  add_tree_row(
-    acc,
-    child_depth,
-    parent_url,
+    "nested",
+    child,
     crec$final_url,
     page_count = nrow(cparsed$children),
-    gzip = gzip,
-    status = "accepted"
+    gzip = gzip
   )
   index_note_missing_locs(acc, crec, cparsed)
   note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
-  expand_index_node(
-    crec$final_url,
-    cparsed$children,
-    child_depth,
-    user_agent,
-    limits,
-    net_limits,
-    policy,
-    acc
-  )
+  expand_index_node(crec$final_url, cparsed$children, child$depth, acc)
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
@@ -960,15 +661,7 @@ stream_emit_leaf <- function(on_urls, rows, source) {
   invisible(NULL)
 }
 
-add_leaf_index_child <- function(
-  crec,
-  cparsed,
-  child_depth,
-  parent_url,
-  limits,
-  acc,
-  gzip
-) {
+add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
   n <- nrow(cparsed$rows)
   # Format is a property of the parsed source, even for an empty feed or
   # one whose rows exceed the budget. The fetch record may say only "gzip".
@@ -981,128 +674,72 @@ add_leaf_index_child <- function(
   # Stop before emitting rows that would breach the aggregate URL budget: the
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
-  if (acc$total_urls + n > limits$max_total_urls) {
-    add_index_event(
+  if (acc$total_urls + n > acc$limits$max_total_urls) {
+    record_outcome(
       acc,
-      "INDEX_TOTAL_URLS_EXCEEDED",
-      crec$final_url,
-      sprintf(
-        paste0(
-          "Aggregate URL budget reached: %d URL rows gathered, %d more from ",
-          "%s would breach max_total_urls = %s; traversal stopped, partial ",
-          "result."
-        ),
-        acc$total_urls,
-        n,
-        crec$final_url,
-        format(limits$max_total_urls)
-      )
-    )
-    acc$stopped <- TRUE
-    add_tree_row(
-      acc,
-      child_depth,
-      parent_url,
+      "url-budget",
+      child,
       crec$final_url,
       page_count = n,
       gzip = gzip,
-      status = "rejected",
-      reason = "url-budget"
+      gathered = acc$total_urls,
+      max_total_urls = acc$limits$max_total_urls
     )
+    acc$stopped <- TRUE
     return(invisible(NULL))
   }
   note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
-  # and drop). Sink failures propagate BEFORE the budget/tree updates below, so
-  # the accumulator is never left half-updated for this leaf.
+  # and drop). Sink failures propagate BEFORE the budget and outcome updates
+  # below, so the accumulator is never left half-updated for this leaf.
   acc$sink(cparsed$rows, crec)
   acc$total_urls <- acc$total_urls + n
-  add_tree_row(
+  record_outcome(
     acc,
-    child_depth,
-    parent_url,
+    "accepted",
+    child,
     crec$final_url,
     page_count = n,
-    gzip = gzip,
-    status = "accepted"
+    gzip = gzip
   )
 }
 
-expand_index_child <- function(
-  child_url,
-  child_depth,
-  parent_url,
-  user_agent,
-  limits,
-  net_limits,
-  policy,
-  acc
-) {
-  res <- fetch_and_parse_child(
-    child_url,
-    child_depth,
-    parent_url,
-    user_agent,
-    net_limits,
-    policy,
-    acc
-  )
-  if (is.null(res)) {
+# Fetch, parse and expand one child that passed the gates.
+expand_index_child <- function(child, acc) {
+  crec <- fetch_index_child(child, acc)
+  if (is.null(crec)) {
     return(invisible(NULL))
   }
-
-  crec <- res$crec
-  cparsed <- res$cparsed
-  gzip <- identical(as.character(crec$format), "gzip")
-
-  if (identical(cparsed$kind, "sitemapindex")) {
-    add_nested_index_child(
-      crec,
-      cparsed,
-      child_depth,
-      parent_url,
-      user_agent,
-      limits,
-      net_limits,
-      policy,
+  cparsed <- parse_index_child(crec, acc)
+  if (inherits(cparsed, "child_parse_failure")) {
+    record_outcome(
       acc,
-      gzip
+      cparsed$kind,
+      child,
+      crec$final_url,
+      cause = cparsed$cause
     )
     return(invisible(NULL))
   }
-
-  add_leaf_index_child(
-    crec,
-    cparsed,
-    child_depth,
-    parent_url,
-    limits,
-    acc,
-    gzip
-  )
+  add <- if (identical(cparsed$kind, "sitemapindex")) {
+    add_nested_index_child
+  } else {
+    add_leaf_index_child
+  }
+  gzip <- identical(as.character(crec$format), "gzip")
+  add(child, crec, cparsed, gzip, acc)
   invisible(NULL)
 }
 
 # Expand one already-parsed sitemapindex node's children into the accumulator,
 # recursing into nested indexes. `parent_url` is the index that listed these
 # children; `parent_depth` is that index's depth (its children land at
-# `parent_depth + 1`). The accumulator `acc` is an environment carrying the
-# growing `rows`/`sources`/`problems`/`tree` lists and the `visited` key set.
-expand_index_node <- function(
-  parent_url,
-  children,
-  parent_depth,
-  user_agent,
-  limits,
-  net_limits,
-  policy,
-  acc
-) {
-  capped <- dedup_and_cap_children(children$loc, parent_url, limits, acc)
+# `parent_depth + 1`).
+expand_index_node <- function(parent_url, children, parent_depth, acc) {
+  child_depth <- parent_depth + 1L
+  capped <- dedup_and_cap_children(children$loc, parent_url, child_depth, acc)
   locs <- capped$locs
   keys <- capped$keys
-
-  child_depth <- parent_depth + 1L
 
   # Opt-in bounded concurrency: warm this node's child bodies concurrently
   # (§2/§3) before the deterministic commit loop below consumes them in catalog
@@ -1112,56 +749,34 @@ expand_index_node <- function(
       locs,
       keys,
       child_depth,
-      user_agent,
-      limits,
-      net_limits,
-      policy,
+      acc$user_agent,
+      acc$limits,
+      acc$net_limits,
+      acc$policy,
       acc
     )
   }
 
   for (i in seq_along(locs)) {
-    if (index_budget_stop(acc, parent_url, limits)) {
+    if (index_budget_stop(parent_url, child_depth, acc)) {
       break
     }
-    child_url <- locs[[i]]
-    key <- keys[[i]]
     # A blank or NA loc is a missing one (SITE-brphivwe). It is reported before
     # the cycle and depth gates, so its key never enters `acc$visited` (every
     # such loc keys alike, and a second one would read as a cycle), and it never
     # reaches the fetch-cache lookup, which cannot take an empty name.
-    if (is.na(child_url) || !nzchar(trimws(child_url))) {
-      index_unfetchable_child(acc, NA_character_, child_depth, parent_url)
+    if (is.na(locs[[i]]) || !nzchar(trimws(locs[[i]]))) {
+      index_missing_loc_child(parent_url, child_depth, acc)
       next
     }
-
-    reason <- index_child_reject(child_url, key, child_depth, limits, acc)
-    if (!is.na(reason)) {
-      add_tree_row(
-        acc,
-        child_depth,
-        parent_url,
-        child_url,
-        status = "rejected",
-        reason = reason
-      )
+    child <- index_child(locs[[i]], parent_url, child_depth)
+    if (index_child_rejected(child, keys[[i]], acc)) {
       next
     }
-
-    if (!is.na(key)) {
-      acc$visited <- c(acc$visited, key)
+    if (!is.na(keys[[i]])) {
+      acc$visited <- c(acc$visited, keys[[i]])
     }
-
-    expand_index_child(
-      child_url,
-      child_depth,
-      parent_url,
-      user_agent,
-      limits,
-      net_limits,
-      policy,
-      acc
-    )
+    expand_index_child(child, acc)
   }
 
   invisible(NULL)
@@ -1176,18 +791,18 @@ expand_index_node <- function(
 # identity key seeds the visited set, so a child pointing back at the root is a
 # cycle.
 #
-# Returns `list(rows, sources, problems, tree, child_codes, feeds,
-# missing_locs, no_loc_indexes)`:
+# Returns `list(rows, sources, problems, tree, outcomes, feeds, missing_locs,
+# no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
-#   problems    index-expansion / fetch / classification events (warnings).
+#   problems    index-expansion / fetch / classification events (warnings),
+#               then the entries with no loc that none of them reports.
 #   tree        one `sitemap_tree` row per visited child node (depth >=
 #               depth + 1).
-#   child_codes the finding code of a coded problem (`problem` is its row in
-#               `problems`; NA for none), the sitemap it is on (`subject`)
-#               and what the mapper needs to build it (`detail`); see
-#               add_child_code().
+#   outcomes    what happened to each child, in order (R/index-outcomes.R).
+#               `problems`, `tree` and `no_loc_indexes` are derived from it, and
+#               so are the findings (index_outcome_findings()).
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
@@ -1209,16 +824,17 @@ expand_index <- function(
   # Entry points pin first; this is the backstop for one that forgets.
   policy <- request_policy_pin(policy, root_url)
   acc <- new.env(parent = emptyenv())
+  acc$user_agent <- user_agent
+  acc$limits <- limits
+  acc$net_limits <- net_limits
+  acc$policy <- policy
   acc$evidence <- evidence
   acc$rows <- list()
   acc$sources <- list()
-  acc$problems <- list()
-  acc$child_codes <- list()
+  acc$outcomes <- list()
   acc$feeds <- list()
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
-  acc$no_loc_indexes <- character(0)
-  acc$tree <- list()
   acc$root_depth <- depth
   acc$visited <- if (is.null(visited)) {
     index_loc_key(root_url, hostless = character(0))
@@ -1246,50 +862,35 @@ expand_index <- function(
   # collector, keeping the default return byte-identical to the historical one.
   acc$sink <- if (is.null(sink)) default_row_sink(acc) else sink
 
-  expand_index_node(
-    root_url,
-    root_children,
-    depth,
-    user_agent,
-    limits,
-    net_limits,
-    policy,
-    acc
-  )
+  expand_index_node(root_url, root_children, depth, acc)
+  index_expansion_result(acc)
+}
 
+# What expand_index() returns, from the finished traversal.
+index_expansion_result <- function(acc) {
+  no_loc_indexes <- outcome_field(
+    outcomes_of_kind(acc$outcomes, "missing-loc"),
+    "parent"
+  )
+  # Last, whatever document they are in.
+  no_loc <- lapply(acc$missing_locs, function(d) {
+    expanded_missing_loc_problems(d$entries, d$url, no_loc_indexes)
+  })
   rows <- if (length(acc$rows) > 0L) {
     do.call(rbind, acc$rows)
   } else {
     empty_sitemap_rows()
   }
-  sources <- if (length(acc$sources) > 0L) {
-    do.call(rbind, acc$sources)
-  } else {
-    NULL
-  }
-  tree <- if (length(acc$tree) > 0L) {
-    do.call(rbind, acc$tree)
-  } else {
-    empty_sitemap_tree()
-  }
-
-  # Last, so that `child_codes` still names the row it was recorded for.
-  no_loc <- lapply(acc$missing_locs, function(d) {
-    expanded_missing_loc_problems(d$entries, d$url, acc$no_loc_indexes)
-  })
-
   list(
     rows = rows,
-    sources = sources,
-    problems = combine_problems(c(acc$problems, no_loc)),
-    tree = tree,
-    child_codes = if (length(acc$child_codes) > 0L) {
-      do.call(rbind, acc$child_codes)
-    } else {
-      empty_child_codes()
-    },
+    sources = do.call(rbind, acc$sources),
+    problems = combine_problems(
+      c(list(index_outcome_problems(acc$outcomes)), no_loc)
+    ),
+    tree = index_outcome_tree(acc$outcomes),
+    outcomes = acc$outcomes,
     feeds = acc$feeds,
     missing_locs = acc$missing_locs,
-    no_loc_indexes = acc$no_loc_indexes
+    no_loc_indexes = no_loc_indexes
   )
 }

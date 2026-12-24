@@ -384,6 +384,8 @@ read_sitemap <- function(
   max_active = NULL
 ) {
   check_user_agent_arg(user_agent, "user_agent")
+  # Refuse a bad cap before any fetch.
+  findings_per_code_cap()
   policy <- policy_set_max_active(policy, max_active)
   sources <- sitemap_public_source_records(x)
   if (is.null(index_limits)) {

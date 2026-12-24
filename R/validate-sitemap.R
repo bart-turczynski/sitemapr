@@ -310,7 +310,7 @@ archive_member_format_findings <- function(nwf, base) {
 # per-member facts. This blocks no source check itself: a text line has no
 # dates, and an archive has no origin to check page scope against. An archive
 # with no rows at all still gets the blocked fallback of
-# `stamp_source_checks()`. Returns a (possibly empty) findings tibble.
+# `source_checks_table()`. Returns a (possibly empty) findings tibble.
 archive_member_encoding_findings <- function(encodings, base) {
   bind_findings(lapply(encodings, function(x) {
     ref <- paste0("#archive-member:", ref_encode_payload(x$member))
@@ -343,224 +343,6 @@ archive_member_name_findings <- function(names, base) {
     ),
     excerpt = names
   )
-}
-
-# The aggregate traversal budgets (sitemap-spec.md §2, Axis 3). Unlike every
-# other INDEX_* event these describe the WHOLE run rather than any one child:
-# they fire when a caller-configured budget (`max_total_sitemaps` /
-# `max_total_urls`, both defaulting to Inf) stops the traversal, yielding a
-# partial result. That is operational truncation, not a document defect, so they
-# are report-scoped and `info` — matching sitemapr's other truncation codes
-# (REPORT_TRUNCATED, INSPECTION_*_CAP_HIT) rather than the conformance codes.
-index_budget_codes <- c(
-  "INDEX_TOTAL_SITEMAPS_EXCEEDED",
-  "INDEX_TOTAL_URLS_EXCEEDED"
-)
-
-# Contract severity for an INDEX_* code: nesting is a warning (still expanded),
-# the aggregate-budget events are info (see above), and the cycle / depth-cap /
-# count-cap events are errors (sitemap-spec.md §8).
-index_code_severity <- function(code) {
-  if (identical(code, "SITEMAP_INDEX_NESTED")) {
-    return("warning")
-  }
-  if (code %in% index_budget_codes) {
-    return("info")
-  }
-  "error"
-}
-
-# The run-level subject_ref for a traversal-budget event: the traversal root
-# with a `#report:<scope>` fragment (findings-contract.md). Deliberately NOT
-# anchored to a child — the budget belongs to the call, and anchoring it to
-# whichever child happened to be in hand when it ran out reads as an accusation
-# against an innocent document. The child is kept as evidence instead.
-index_budget_subject_ref <- function(base) {
-  protocol_ref_fragment(base, "#report:traversal-budget")
-}
-
-# Build a contract-shaped (8-column) index-expansion findings tibble from the
-# `problems` table `expand_index()` records and `child_codes`, its side table:
-# the code of a problem row, which the problem itself does not carry
-# (R/problems.R). Returns a zero-row tibble when there is nothing to map.
-index_findings_from_problems <- function(problems, base, child_codes = NULL) {
-  if (is.null(problems) || nrow(problems) == 0L) {
-    return(empty_findings())
-  }
-  coded <- match(seq_len(nrow(problems)), child_codes$problem)
-  out <- lapply(seq_len(nrow(problems)), function(i) {
-    index_problem_findings(
-      problems[i, , drop = FALSE],
-      index_child_code_at(child_codes, coded[[i]]),
-      base
-    )
-  })
-  bind_findings(out)
-}
-
-# The findings of one problem row, or NULL for none. `coded` is its side-table
-# row (index_child_code_at()), or NULL. A traversal event gets its INDEX_* code
-# (index_event_finding()). A child the fetch policy refused is
-# FETCH_SSRF_BLOCKED in the fetch layer, and one that failed to fetch is
-# FETCH_TIMEOUT, FETCH_BODY_CEILING_EXCEEDED or FETCH_FAILED there. A nested
-# index entry with no loc is SCHEMA_INVALID on that index, and a child that
-# fetched but failed to parse gets the finding its body gets when submitted
-# alone (index_child_parse_finding()).
-index_problem_findings <- function(problem, coded, base) {
-  # NA: the problem gets no finding.
-  if (!is.null(coded) && is.na(coded$code)) {
-    return(NULL)
-  }
-  if (identical(coded$code, "SCHEMA_INVALID")) {
-    if (is.null(coded$detail)) {
-      return(NULL)
-    }
-    return(index_nested_missing_loc_findings(coded$detail, coded$subject))
-  }
-  switch(
-    problem$category,
-    "classification" = if (!is.null(coded)) index_child_parse_finding(coded),
-    "fetch" = if (!is.null(coded)) index_fetch_finding(problem, coded$code),
-    "index-expansion" = if (!is.null(coded)) {
-      index_event_finding(problem, coded$code, base)
-    }
-  )
-}
-
-# A refused child is reported whatever its loc; a failed fetch only for an
-# absolute one (index_child_absolute()).
-index_fetch_finding <- function(problem, code) {
-  child_url <- problem$subject_ref
-  if (code != "FETCH_SSRF_BLOCKED" && !index_child_absolute(child_url)) {
-    return(NULL)
-  }
-  index_child_fetch_finding(code, child_url, problem$message)
-}
-
-# A traversal event's finding. The per-child events take `subject_type =
-# "index-child"` and turn the problem's subject_ref (a child/index URL) into a
-# `#index-child:-:<url>` ref (the ordinal is `-` because the child may sit
-# arbitrarily deep below `base`, so its position in the base document does not
-# exist), while the aggregate-budget events are report-scoped (see
-# `index_budget_codes`).
-index_event_finding <- function(problem, code, base) {
-  is_budget <- code %in% index_budget_codes
-  build_findings(
-    layer = "index-expansion",
-    code = code,
-    severity = index_code_severity(code),
-    subject_type = if (is_budget) "report" else "index-child",
-    subject_ref = if (is_budget) {
-      index_budget_subject_ref(base)
-    } else {
-      index_child_subject_ref(base, NA_integer_, problem$subject_ref)
-    },
-    message = problem$message,
-    excerpt = problem$subject_ref
-  )
-}
-
-# Row `row` of `child_codes` (see add_child_code(), R/index-expansion.R) as a
-# list of `code`, `subject` and `detail`, or NULL when `row` is NA: that
-# problem has no code.
-index_child_code_at <- function(child_codes, row) {
-  if (is.na(row)) {
-    return(NULL)
-  }
-  list(
-    code = child_codes$code[[row]],
-    subject = child_codes$subject[[row]],
-    detail = child_codes$detail[[row]]
-  )
-}
-
-# The row for an index child that fetched but failed to parse
-# (index_unparseable_child(), R/index-expansion.R): the one the same body gets
-# when submitted alone (validate_sitemap_source()), built by the same producers
-# on the child's URL from its side-table row `coded`, so findings_dedup() keeps
-# one when both are reported (SITE-eycxhdkj). Batched validation reports
-# decompression ceiling and text decode errors on the URL as listed, using
-# the condition kept as `detail`.
-index_child_parse_finding <- function(coded) {
-  if (inherits(coded$detail, "condition")) {
-    return(validate_failure_finding(
-      list(normalized_url = coded$subject),
-      coded$detail
-    ))
-  }
-  ref <- sitemap_subject_ref(coded$subject)
-  switch(
-    coded$code,
-    UNSUPPORTED_HTML_MASQUERADE = validate_classification(
-      source_meta(html_masquerade = TRUE),
-      ref
-    ),
-    UNSUPPORTED_ROOT = validate_classification(
-      source_meta(unsupported_root = coded$detail),
-      ref
-    ),
-    UNSUPPORTED_FORMAT = validate_classification(
-      source_meta(not_well_formed = coded$detail),
-      ref
-    ),
-    UNSUPPORTED_MALFORMED_GZIP = decompression_source_finding(
-      coded$code,
-      ref,
-      coded$detail
-    )
-  )
-}
-
-# TRUE when a child's loc is an absolute http(s) URL. A missing or relative
-# loc is never fetched as itself, and the schema and protocol checks already
-# report it on the index (SCHEMA_INVALID, PROTOCOL_URL_NOT_ABSOLUTE), so its
-# failed fetch adds no FETCH_FAILED of its own.
-index_child_absolute <- function(loc) {
-  !is.na(loc) && nzchar(loc) && identical(loc_absoluteness(loc), "http(s)")
-}
-
-# The finding for an index child that was refused (FETCH_SSRF_BLOCKED), failed
-# to fetch (FETCH_FAILED and the specific fetch codes): on the child, as a
-# submitted sitemap gets it, so a run that lost a child never reports that
-# check as passed.
-index_child_fetch_finding <- function(
-  code,
-  child_url,
-  message,
-  severity = "fatal",
-  layer = "fetch"
-) {
-  build_findings(
-    code = code,
-    severity = severity,
-    layer = layer,
-    subject_type = "source",
-    subject_ref = sitemap_subject_ref(child_url),
-    message = message,
-    excerpt = child_url
-  )
-}
-
-# A nested index's entries with no loc, or a blank one: no schema check runs
-# on a nested index, so the XSD check a submitted index gets is run on its
-# `full` document and on the `stripped` one, without those entries
-# (index_note_missing_locs(), R/index-expansion.R). The rows of `full` that
-# `stripped` lacks, by code, ref, message and evidence, are what the entries
-# cause in that check: never the index's other faults, and none when it stops
-# at an unknown namespace either way. They are rows the check gives the index
-# itself, so findings_dedup() collapses the two when both are submitted
-# (SITE-dmpiqaum).
-index_nested_missing_loc_findings <- function(docs, index_url) {
-  ref <- sitemap_subject_ref(index_url)
-  full <- validate_schema(docs$full, ref)
-  stripped <- validate_schema(docs$stripped, ref)
-  full[!schema_row_keys(full) %in% schema_row_keys(stripped), , drop = FALSE]
-}
-
-# One string per schema finding row, from its code, ref, message and evidence.
-schema_row_keys <- function(rows) {
-  evidence <- vapply(rows$evidence, deparse1, character(1))
-  paste(rows$code, rows$subject_ref, rows$message, evidence, sep = "\r")
 }
 
 # Build the producer `parts` list for a top-level RSS/Atom feed source. A
@@ -670,10 +452,9 @@ validate_xml_parts <- function(
     return(parts)
   }
 
-  # sitemapindex: schema + bounded expansion. The expansion problems become
-  # INDEX_* findings; unsupported-dialect feed children become UNSUPPORTED_FEED
-  # (supported feeds parse into rows); the rows gathered from leaf children
-  # (urlset/text/feed) feed the protocol layer.
+  # sitemapindex: schema + bounded expansion. What happened to each child
+  # becomes its finding (index_outcome_findings()); the rows gathered from leaf
+  # children (urlset/text/feed) feed the protocol layer.
   validate_index_parts(
     src,
     parts,
@@ -725,10 +506,9 @@ validate_index_parts <- function(
     policy = policy
   )
 
-  issues <- index_findings_from_problems(ex$problems, src$base, ex$child_codes)
-  parts[[length(parts) + 1L]] <- issues
+  parts[[length(parts) + 1L]] <- index_outcome_findings(ex$outcomes, src$base)
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(src$layer_sink, ex, issues)
+  record_index_loc_check(src$layer_sink, ex)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
     src$final_url,
@@ -751,16 +531,6 @@ validate_index_parts <- function(
     }
   }
 
-  # A child sniffed as a feed but rejected by parse_feed() (unsupported dialect)
-  # -> one UNSUPPORTED_FEED per child via the source_meta/classification path.
-  feeds <- index_feed_children(ex$problems)
-  if (length(feeds) > 0L) {
-    parts[[length(parts) + 1L]] <- validate_classification(
-      source_meta(feed_children = feeds),
-      src$base
-    )
-  }
-
   if (nrow(ex$rows) > 0L) {
     parts <- c(
       parts,
@@ -775,20 +545,8 @@ validate_index_parts <- function(
       )
     )
   }
-  record_index_checks(src$layer_sink, ex, issues, src$base)
+  record_index_checks(src$layer_sink, ex, src$base)
   parts
-}
-
-# Child URLs the expander sniffed as a feed but `parse_feed()` rejected as an
-# unsupported dialect (recorded as a `"feed"`-category expansion problem). These
-# drive one UNSUPPORTED_FEED finding each. A SUPPORTED feed child is parsed into
-# rows like any leaf and never appears here.
-index_feed_children <- function(problems) {
-  if (is.null(problems) || nrow(problems) == 0L) {
-    return(character(0))
-  }
-  is_feed <- as.character(problems$category) == "feed"
-  as.character(problems$subject_ref[is_feed])
 }
 
 index_source_row <- function(sources, sitemap_url) {
@@ -876,7 +634,7 @@ index_protocol_parts <- function(
   parts
 }
 
-# Keep the index child's code and the submitted source's finding in sync.
+# The code for a condition that ended a source before its checks.
 source_failure_code <- function(cnd) {
   if (inherits(cnd, "sitemapr_text_parse_error")) {
     "UNSUPPORTED_FORMAT"
@@ -1138,10 +896,9 @@ validate_sitemap_source <- function(
   # locs into it via append_robots_part (NULL = page inspection off).
   src$robots_ctx <- robots_ctx
   src$page_sink <- page_sink
-  # The run manifest rides along the same way (R/layers-run.R): the branches
-  # record the layers they exercise, and the stamp is attached to this source's
-  # contract below. Always created — recording is cheap and the stamp is omitted
-  # when nothing was recorded.
+  # The run manifest rides along the same way (R/run-manifest.R): the
+  # branches record what they check, and stamp_source_manifest() puts it on this
+  # source's contract below.
   layer_sink <- layer_sink_new()
   src$layer_sink <- layer_sink
 
@@ -1219,8 +976,8 @@ validate_sitemap_source <- function(
     layer_sink_record(layer_sink, "robots")
   }
 
-  out <- layer_sink_stamp(assemble_findings(parts, mode, ruleset), layer_sink)
-  stamp_source_checks(out, src, mode)
+  findings <- assemble_findings(parts, mode, ruleset)
+  stamp_source_manifest(findings, src, mode, ruleset)
 }
 
 # Append the encoding-conflict part for a resolved source. Only a "document"
@@ -1275,31 +1032,22 @@ prefer_submitted_feed_format <- function(findings, ruleset) {
 # Row-bind already assembled findings contracts from per-source validation. The
 # per-source contracts are already stamped with the additive columns when an
 # engine `ruleset` is active, so the column set widens to match; the baseline
-# (`ruleset = NULL`) path keeps the pinned ten columns unchanged.
+# (`ruleset = NULL`) path keeps the pinned ten columns unchanged. The manifests
+# are joined from ALL the parts: a source that ran cleanly has no rows, and is
+# just what the manifest is for. The empty one keeps the call's ruleset when no
+# part has a manifest.
 combine_findings_contracts <- function(parts, ruleset = NULL) {
-  checks <- do.call(rbind, lapply(parts, findings_source_checks))
-  out <- combine_findings_rows(parts, ruleset)
-  attr(out, "source_checks") <- checks
-  attr(out, "archive_encoding") <- archive_encoding_union(parts)
-  covered <- unlist(lapply(parts, findings_loc_check))
-  if (!is.null(covered)) {
-    attr(out, "loc_check") <- loc_check_union(covered)
-  }
-  out
+  manifests <- c(list(run_manifest(ruleset)), lapply(parts, findings_manifest))
+  run_manifest_stamp(
+    combine_findings_rows(parts, ruleset),
+    run_manifest_combine(manifests)
+  )
 }
 
 combine_findings_rows <- function(parts, ruleset) {
-  # Unioned from the UNFILTERED parts, and before the re-impose below: the
-  # zero-row drop that follows would discard the stamp of a source that ran a
-  # layer cleanly, which is precisely the run this manifest exists to describe.
-  # A layer one source exercised was exercised by the call as a whole.
-  layers_run <- findings_layers_run_union(parts)
   parts <- parts[vapply(parts, nrow, integer(1L)) > 0L]
   if (length(parts) == 0L) {
-    return(findings_stamp_layers(
-      findings_stamp_ruleset(empty_findings_contract(), ruleset),
-      layers_run
-    ))
+    return(findings_stamp_ruleset(empty_findings_contract(), ruleset))
   }
   findings <- do.call(rbind, parts)
   if (!is.null(ruleset)) {
@@ -1312,10 +1060,7 @@ combine_findings_rows <- function(parts, ruleset) {
     cols <- c(cols, findings_additive_cols())
   }
   findings <- findings[, cols, drop = FALSE]
-  out <- tibble::new_tibble(findings, nrow = nrow(findings))
-  # `[` and new_tibble() drop both stamps; the engine half is re-read from the
-  # argument rather than unioned, because every part of one call shares it.
-  findings_stamp_layers(findings_stamp_ruleset_run(out, ruleset), layers_run)
+  tibble::new_tibble(findings, nrow = nrow(findings))
 }
 
 # Validate multiple normalized source records, converting source-level failures
@@ -1398,6 +1143,8 @@ validate_sitemap_core <- function(
   page_budget,
   page_user_agent
 ) {
+  # Refuse a bad cap before any fetch.
+  findings_per_code_cap()
   sources <- sitemap_public_source_records(x)
   if (is.null(index_limits)) {
     index_limits <- index_limits()
@@ -1544,12 +1291,13 @@ validate_sitemap_core <- function(
 #'   never misread as clean; it is absent when `inspect_pages = FALSE`. The
 #'   tibble may also carry a `layers_run` attribute (`attr(x, "layers_run")`) —
 #'   a character vector naming validation layers this run exercised whose
-#'   execution the result cannot otherwise evidence, so that
-#'   [report_sitemap()] can tell "ran and found nothing" from "never ran". It
-#'   records `"robots"` for `check_robots = TRUE` (a clean robots run emits no
-#'   findings) and `"schema"` when XSD validation ran on the parsed document. It
-#'   is a run manifest and not part of the row contract: treat it as advisory,
-#'   present only when there was something to record.
+#'   execution the result cannot otherwise evidence, to tell "ran and found
+#'   nothing" from "never ran". It records `"robots"` for `check_robots = TRUE`
+#'   (a clean robots run emits no findings) and `"schema"` when XSD validation
+#'   ran on the parsed document. It is not part of the row contract: treat it as
+#'   advisory, present only when there was something to record.
+#'   [report_sitemap()] uses its own record of the run, so setting this
+#'   attribute by hand changes no report.
 #' @export
 #' @examples
 #' xml <- paste0(
@@ -1740,11 +1488,11 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   after the ten pinned columns. The same source, mode, ruleset, and context
 #'   yield a row-for-row identical tibble across calls. An engine overlay also
 #'   stamps a `ruleset_run` attribute (`attr(x, "ruleset_run")`) naming the
-#'   selected ruleset, so [report_sitemap()] can tell an engine-gated check that
-#'   ran and passed from one this call could never reach — the `ruleset` column
-#'   answers that per row, and a clean run has no rows. Like `layers_run` it is
-#'   a run manifest and not part of the row contract; the baseline path stamps
-#'   nothing. Supplying `robots_context` appends one further list-column,
+#'   selected ruleset, to tell an engine-gated check that ran and passed from
+#'   one this call could never reach — the `ruleset` column answers that per
+#'   row, and a clean run has no rows. Like `layers_run` it is a read-only view
+#'   and not part of the row contract; the baseline path stamps nothing.
+#'   Supplying `robots_context` appends one further list-column,
 #'   `robots_context`, last — after the additive ruleset columns when both axes
 #'   are selected. Because each axis governs its own columns, a baseline call
 #'   carrying a robots context returns exactly [validate_sitemap_robots()]'s

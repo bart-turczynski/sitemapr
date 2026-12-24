@@ -460,50 +460,6 @@ test_that("findings_stamp_ruleset returns input unchanged for NULL", {
     is_strict_only = FALSE
   )
   expect_identical(findings_stamp_ruleset(small, NULL), small)
-  # Including the run stamp: an absent attribute is what a baseline call has
-  # always had, and what the report reads as "no overlay proven".
-  expect_identical(findings_ruleset_run(small), character(0))
-})
-
-test_that("the ruleset run stamp survives every re-impose (SITE-lbhbltzf)", {
-  # `[` and new_tibble() drop attributes, so each assembly path has to carry the
-  # stamp across by hand -- the trap `precap_totals` and `layers_run` both hit.
-  spec <- findings_ruleset_spec("yandex", ruleset_context())
-  part <- build_findings(
-    layer = "protocol",
-    code = "PROTOCOL_LASTMOD_INVALID",
-    severity = "error",
-    subject_type = "entry",
-    subject_ref = "https://e.com/s.xml#entry:1",
-    message = "bad lastmod",
-    is_strict_only = FALSE
-  )
-
-  # The three assembler exits: rows, no parts, and parts that are all empty.
-  expect_identical(
-    findings_ruleset_run(assemble_findings(list(part), "strict", spec)),
-    "yandex"
-  )
-  expect_identical(
-    findings_ruleset_run(assemble_findings(list(), "strict", spec)),
-    "yandex"
-  )
-  expect_identical(
-    findings_ruleset_run(assemble_findings(list(part[0L, ]), "strict", spec)),
-    "yandex"
-  )
-  # And the row-bind across per-source contracts, empty set included.
-  combined <- sitemapr_test_ns$combine_findings_contracts(
-    list(assemble_findings(list(part), "strict", spec)),
-    spec
-  )
-  expect_identical(findings_ruleset_run(combined), "yandex")
-  expect_identical(
-    findings_ruleset_run(
-      sitemapr_test_ns$combine_findings_contracts(list(), spec)
-    ),
-    "yandex"
-  )
 })
 
 test_that("yandex overlay relabels metadata error to warning end-to-end", {
@@ -770,6 +726,49 @@ test_that("Inf opts out of the cap entirely", {
   expect_false("REPORT_TRUNCATED" %in% out$code)
 })
 
+test_that("a cap below 1 is refused before anything is fetched (#89)", {
+  # A code without rows would read as a check that passed.
+  httr2::local_mocked_responses(function(req) stop("fetched"))
+  url <- "https://example.com/sitemap.xml"
+  calls <- list(
+    function() read_sitemap(url),
+    function() validate_sitemap(url),
+    function() validate_sitemaps(c(url, url)),
+    function() audit_sitemap(url),
+    function() audit_sitemap("https://example.com", from = "root"),
+    function() sitemap_tree("https://example.com"),
+    function() sitemap_tree_from_bytes("<urlset/>", source_url = url),
+    function() probe_url(url)
+  )
+  for (cap in list(0L, 0.5, -1, NA_real_, "100", c(1L, 2L))) {
+    withr::local_options(list(sitemapr.max_findings_per_code = cap))
+    for (call in calls) {
+      expect_error(
+        call(),
+        "`sitemapr.max_findings_per_code` must be a single number of at",
+        fixed = TRUE,
+        class = "sitemapr_invalid_limits"
+      )
+    }
+  }
+})
+
+test_that("capped codes come in one order in every locale (#89)", {
+  # "_" sorts after "A" in the C locale and before it in the others.
+  parts <- list(cap_part(5L, "AB_C"), cap_part(4L, "ABA_C"))
+  withr::local_options(list(sitemapr.max_findings_per_code = 2L))
+  for (locale in c("C", "en_US.UTF-8", "tr_TR.UTF-8")) {
+    suppressWarnings(withr::local_locale(c(LC_COLLATE = locale)))
+    out <- assemble_capped(parts, "strict")
+    expect_identical(findings_precap_totals(out), c(ABA_C = 4L, AB_C = 5L))
+    expect_match(
+      out$message[out$code == "REPORT_TRUNCATED"],
+      "(ABA_C: 2; AB_C: 3)",
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("the cap is configurable via option", {
   withr::local_options(list(sitemapr.max_findings_per_code = 10L))
   out <- assemble_capped(list(cap_part(50L)), "strict")
@@ -813,7 +812,6 @@ test_that("only CAPPED codes are recorded, so nrow() stays authoritative", {
 test_that("an uncapped report carries no tally at all", {
   out <- assemble_capped(list(cap_part(100L)), "strict")
   expect_length(findings_precap_totals(out), 0L)
-  expect_null(attr(out, "precap_totals", exact = TRUE))
 })
 
 test_that("the tally is exact for several capped codes at once", {
@@ -926,7 +924,24 @@ test_that("the cap keeps what the run recorded about itself", {
   withr::local_options(sitemapr.max_findings_per_code = Inf)
   whole <- validate_sitemap(path)
   expect_identical(nrow(capped), nrow(whole) - 49L)
-  stamps <- c("layers_run", "source_checks", "loc_check")
-  expect_true(all(stamps %in% names(attributes(capped))))
-  expect_identical(attributes(capped)[stamps], attributes(whole)[stamps])
+  expect_identical(findings_precap_totals(capped)[[1L]], 150L)
+  expect_identical(attr(capped, "source_checks"), attr(whole, "source_checks"))
+  expect_identical(
+    run_manifest_combine(list(findings_manifest(capped))),
+    findings_manifest(whole)
+  )
+})
+
+test_that("a cap of 1 keeps one row, and the report still says it fired", {
+  withr::local_options(list(sitemapr.max_findings_per_code = 1L))
+  path <- priority_file(3L, "a.example")
+  audit <- audit_sitemap(path)
+  code <- "PROTOCOL_PRIORITY_OUT_OF_RANGE"
+  expect_identical(sum(audit_findings(audit)$code == code), 1L)
+  states <- report_check_states(
+    audit_urls(audit),
+    audit_sources(audit),
+    audit_findings(audit)
+  )
+  expect_identical(states$state[states$code == code], "fired")
 })

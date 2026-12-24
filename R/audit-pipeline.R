@@ -418,8 +418,8 @@ audit_read_document <- function(artifact) {
 # expand_index() result instead of re-fetching/re-parsing.
 audit_findings_projection <- function(artifact, mode) {
   # The run manifest rides the artifact here exactly as it rides `src` on the
-  # validate path (R/layers-run.R). audit_sitemap() has no `check_robots` and no
-  # `inspect_pages`, so `schema` is the only layer this branch can record.
+  # validate path (R/run-manifest.R). audit_sitemap() has no `check_robots` and
+  # no `inspect_pages`, so `schema` is the only layer this branch can record.
   layer_sink <- layer_sink_new()
   artifact$layer_sink <- layer_sink
   if (identical(artifact$kind, "malformed-gzip")) {
@@ -451,8 +451,7 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base
     )
   }
-  out <- layer_sink_stamp(assemble_findings(parts, mode), layer_sink)
-  stamp_source_checks(out, artifact, mode)
+  stamp_source_manifest(assemble_findings(parts, mode), artifact, mode)
 }
 
 audit_findings_document <- function(artifact) {
@@ -536,21 +535,12 @@ audit_validate_xml_parts <- function(artifact) {
   }
 
   ex <- artifact$ex
-  issues <- index_findings_from_problems(
-    ex$problems,
-    artifact$base,
-    ex$child_codes
+  parts[[length(parts) + 1L]] <- index_outcome_findings(
+    ex$outcomes,
+    artifact$base
   )
-  parts[[length(parts) + 1L]] <- issues
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(artifact$layer_sink, ex, issues)
-  feeds <- index_feed_children(ex$problems)
-  if (length(feeds) > 0L) {
-    parts[[length(parts) + 1L]] <- validate_classification(
-      source_meta(feed_children = feeds),
-      artifact$base
-    )
-  }
+  record_index_loc_check(artifact$layer_sink, ex)
   # Streaming derived each leaf's protocol parts incrementally (rows were not
   # retained); the default path derives them from the full `ex$rows`. Both yield
   # the same assembled findings.
@@ -571,7 +561,7 @@ audit_validate_xml_parts <- function(artifact) {
       )
     )
   }
-  record_index_checks(artifact$layer_sink, ex, issues, artifact$base)
+  record_index_checks(artifact$layer_sink, ex, artifact$base)
   parts
 }
 
@@ -799,6 +789,8 @@ audit_sitemap <- function(
   coverage = FALSE
 ) {
   audit_check_coverage_flag(coverage)
+  # Refuse a bad cap before any fetch.
+  findings_per_code_cap()
   evidence <- if (coverage) {
     list2env(list(documents = list()), parent = emptyenv())
   }

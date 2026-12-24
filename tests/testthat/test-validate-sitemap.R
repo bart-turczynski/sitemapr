@@ -777,49 +777,6 @@ test_that("a duplicate child is reported BEFORE expansion dedupes it", {
   )
 })
 
-# --- Internal helper guards (empty/NULL inputs) ----------------------------
-# These map/feed helpers are only reached with non-empty inputs by the public
-# entry point, but each documents an empty-input contract (a zero-row tibble /
-# an empty character vector). Exercise that guard directly.
-
-test_that("index_findings_from_problems is an empty tibble for no problems", {
-  base <- "https://example.com/sitemap.xml"
-  empty_probs <- tibble::tibble(
-    category = character(0),
-    message = character(0),
-    subject_ref = character(0)
-  )
-  for (problems in list(NULL, empty_probs)) {
-    out <- sitemapr_test_call("index_findings_from_problems", problems, base)
-    expect_s3_class(out, "tbl_df")
-    expect_identical(nrow(out), 0L)
-  }
-})
-
-test_that("index_feed_children is an empty character vector for no problems", {
-  empty_problems <- tibble::tibble(
-    category = character(0),
-    subject_ref = character(0)
-  )
-  for (problems in list(NULL, empty_problems)) {
-    out <- sitemapr_test_call("index_feed_children", problems)
-    expect_identical(out, character(0))
-  }
-})
-
-test_that("index_feed_children returns only feed-category problem subjects", {
-  problems <- tibble::tibble(
-    category = c("fetch", "feed", "index-expansion"),
-    subject_ref = c(
-      "https://example.com/a.xml",
-      "https://example.com/feed.xml",
-      "https://example.com/b.xml"
-    )
-  )
-  out <- sitemapr_test_call("index_feed_children", problems)
-  expect_identical(out, "https://example.com/feed.xml")
-})
-
 test_that("validation_target handles a raw character target", {
   out <- sitemapr_test_ns$validation_target(fixture("valid-minimal.xml"))
 
