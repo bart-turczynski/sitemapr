@@ -45,7 +45,6 @@ parse_dispatch <- function(bytes, source_sitemap, evidence = NULL) {
     }
   }
 
-  fmt <- xml_root_format(bytes, fmt)
   if (fmt %in% xml_sitemap_formats) {
     return(parse_sitemap_xml(bytes, source_sitemap, evidence))
   }

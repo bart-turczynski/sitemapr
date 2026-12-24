@@ -29,7 +29,7 @@
 # "Not found" page does not become a text sitemap.
 audit_guess_qualifies <- function(rec) {
   bytes <- attr(rec, "body")
-  fmt <- xml_root_format(bytes)
+  fmt <- sniff_format(bytes)
   if (fmt %in% c("gzip", "xml-urlset", "xml-sitemapindex", "feed")) {
     return(TRUE)
   }

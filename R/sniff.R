@@ -49,19 +49,27 @@ sniff_content_start <- function(bytes) {
   unit <- sniff_code_unit(bytes)
   n <- length(bytes)
   at <- unit$from
+  size <- 4096
   while (at + unit$width - 1L <= n) {
-    starts <- seq(at, min(n - unit$width + 1L, at + 4095L), by = unit$width)
-    low <- as.integer(bytes[starts + unit$low])
+    block <- bytes[seq(at, min(n, at + size - 1))]
+    low <- block
+    wide <- FALSE
     if (unit$width == 2L) {
-      high <- as.integer(bytes[starts + 1L - unit$low])
-      low[high != 0L] <- -1L
+      block <- block[seq_len(length(block) - length(block) %% 2L)]
+      low <- block[c(unit$low == 0L, unit$low == 1L)]
+      wide <- block[c(unit$low == 1L, unit$low == 0L)] != 0L
     }
-    other <- which(!low %in% sniff_xml_space)
+    blank <- low == 0x20L | low == 0x0AL | low == 0x0DL | low == 0x09L
+    other <- which(wide | !blank)
     if (length(other) > 0L) {
       first <- other[[1L]]
-      return(list(at = starts[[first]], markup = low[[first]] == 0x3CL))
+      return(list(
+        at = at + (first - 1L) * unit$width,
+        markup = low[[first]] == 0x3CL && !any(wide[first], na.rm = TRUE)
+      ))
     }
-    at <- starts[[length(starts)]] + unit$width
+    at <- at + length(block)
+    size <- min(size * 16, 2^20)
   }
   list(at = at, markup = FALSE)
 }
@@ -278,22 +286,80 @@ sniff_classify_root <- function(root) {
 # (sniff_content_start()), drops the XML prologue, then classifies the root
 # element. A bare `<!doctype html ...>` with no separate root (one the prologue
 # stripping would have eaten) is also HTML. Content that opens with "<" but
-# shows no root in the preview (a long comment, a truncated document) is "xml":
-# the XML parser decides what it is (#64).
+# shows no root in the preview (a long comment, a truncated document) is scanned
+# further, and is "xml" at least: the XML parser decides what it is (#64).
 sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   end <- min(length(bytes), start$at + 4095)
   preview <- sniff_markup_preview(bytes[seq.int(start$at, end)])
   trimmed <- sub("^[[:space:]]+", "", preview)
-  if (startsWith(trimmed, "<")) {
-    fmt <- sniff_classify_root(sniff_strip_prologue(trimmed))
-    if (!is.na(fmt)) {
-      return(fmt)
-    }
+  fmt <- if (startsWith(trimmed, "<")) {
+    sniff_classify_root(sniff_strip_prologue(trimmed))
+  } else {
+    NA_character_
+  }
+  if (!fmt %in% c("xml", NA)) {
+    return(fmt)
   }
   if (startsWith(trimmed, "<!doctype html")) {
     return("html")
   }
-  if (start$markup) "xml" else NA_character_
+  # "xml" may be a sitemap root the preview cut in half.
+  if (start$markup) sniff_deep_root(bytes, start$at) else fmt
+}
+
+# The format of markup whose root lies past the preview, "xml" when no root is
+# found. Rare, so only here is the whole document scanned.
+sniff_deep_root <- function(bytes, at) {
+  rest <- bytes[seq.int(at, length(bytes))]
+  ascii <- rest[rest >= 0x09L & rest <= 0x7EL]
+  root <- sniff_prologue_end(ascii)
+  if (is.na(root)) {
+    return("xml")
+  }
+  fmt <- sniff_classify_root(sniff_window(ascii, root))
+  if (is.na(fmt)) "xml" else fmt
+}
+
+# Up to 4,096 characters of `ascii` from position `at`, lowercase.
+sniff_window <- function(ascii, at) {
+  sniff_markup_preview(ascii[seq.int(at, min(length(ascii), at + 4095))])
+}
+
+# The position in `ascii` of the first markup that is not prologue, or NA. It
+# steps from one construct to the next without copying what remains, unlike
+# sniff_strip_prologue(), so a long document is read once. A prologue of more
+# than `max_tokens` constructs is given up on, and so is a DOCTYPE longer than
+# the preview.
+sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
+  at <- 1L
+  for (i in seq_len(max_tokens)) {
+    at <- grepRaw("[^ \t\r\n]", ascii, offset = at)
+    if (length(at) == 0L) {
+      return(NA_integer_)
+    }
+    opening <- rawToChar(ascii[seq.int(at, min(length(ascii), at + 3L))])
+    if (!startsWith(opening, "<!") && !startsWith(opening, "<?")) {
+      return(at)
+    }
+    at <- at + sniff_token_length(ascii, at, opening)
+    if (is.na(at) || at > length(ascii)) {
+      return(NA_integer_)
+    }
+  }
+  NA_integer_
+}
+
+# The length of the comment, processing instruction or declaration at `at`, NA
+# when it does not end.
+sniff_token_length <- function(ascii, at, opening) {
+  if (startsWith(opening, "<!") && opening != "<!--") {
+    window <- sniff_window(ascii, at)
+    step <- strip_declaration(window)
+    return(if (step$done) NA else nchar(window) - nchar(step$s))
+  }
+  close <- if (opening == "<!--") "-->" else "?>"
+  end <- grepRaw(close, ascii, offset = at, fixed = TRUE)
+  if (length(end) == 0L) NA else end - at + nchar(close)
 }
 
 # ---- main entry point --------------------------------------------------------
@@ -332,26 +398,4 @@ sniff_format <- function(bytes) {
     return("text")
   }
   "binary"
-}
-
-# The format of content sniffed as generic "xml", read from its parsed root:
-# the preview may have ended before it (#64). Any other format, and content
-# that is not well-formed, is returned as sniffed.
-xml_root_format <- function(bytes, fmt = sniff_format(bytes)) {
-  if (!identical(fmt, "xml")) {
-    return(fmt)
-  }
-  root <- tryCatch(
-    # The real parse that follows raises the parser's warnings.
-    suppressWarnings(xml2::xml_name(xml2::xml_root(read_sitemap_xml(bytes)))),
-    sitemapr_xml_parse_error = function(cnd) ""
-  )
-  switch(
-    root,
-    "urlset" = "xml-urlset",
-    "sitemapindex" = "xml-sitemapindex",
-    "rss" = ,
-    "feed" = "feed",
-    fmt
-  )
 }

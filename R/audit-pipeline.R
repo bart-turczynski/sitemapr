@@ -204,7 +204,6 @@ audit_artifact_document <- function(
   strm = NULL,
   evidence = NULL
 ) {
-  doc_fmt <- xml_root_format(doc_bytes, doc_fmt)
   art <- list(
     kind = "document",
     source = source,

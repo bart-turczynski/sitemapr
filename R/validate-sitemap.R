@@ -162,7 +162,7 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
   # charset rather than re-deriving the rule.
   validation_document_source(
     bytes,
-    xml_root_format(bytes, fmt),
+    fmt,
     final_url,
     base,
     charset_for_document(source$charset, source$content_type, was_gzip)

@@ -134,6 +134,60 @@ test_that("an index with a long opening comment is expanded", {
   expect_identical(read_sitemap(lp_root)$loc, lp_locs)
   expect_identical(lp_codes(validate_sitemap(lp_root)), "SITEMAP_INDEX_NESTED")
   expect_identical(probe_url(lp_child)$detected_type, "sitemap_index")
+
+  # The sources name the index, so the report counts it as one.
+  sources <- audit_sources(audit_sitemap(lp_child))
+  expect_identical(sources$format, c("xml-sitemapindex", "xml-urlset"))
+  expect_identical(
+    attr(read_sitemap(lp_child), "sources")$format,
+    sources$format
+  )
+})
+
+test_that("a malformed sitemap behind a long comment is still a sitemap", {
+  broken <- sub("</loc>", "&</loc>", lp_urlset(), fixed = TRUE)
+  broken <- paste0(lp_comment(5000L), broken)
+  bodies <- list(
+    lp_encode(broken),
+    lp_encode(broken, "UTF-16LE", lp_le)
+  )
+  for (body in bodies) {
+    lp_serve(body)
+    audit <- audit_sitemap("https://ex.com", from = "root", use_robots = FALSE)
+    expect_identical(lp_codes(audit_findings(audit)), "UNSUPPORTED_FORMAT")
+
+    dir <- withr::local_tempdir()
+    writeBin(body, file.path(dir, "sitemap.xml"))
+    archive <- file.path(dir, "maps.tar.gz")
+    withr::with_dir(
+      dir,
+      utils::tar(archive, "sitemap.xml", compression = "gzip", tar = "internal")
+    )
+    out <- validate_sitemap(archive)
+    expect_identical(lp_codes(out), "UNSUPPORTED_FORMAT")
+    expect_identical(
+      "ENCODING_BOM_DETECTED" %in% out$code,
+      identical(body[1:2], lp_le)
+    )
+  }
+})
+
+test_that("an HTML page with a long opening comment is HTML", {
+  page <- "<html><head><title>t</title></head><body><p>x</p></body></html>"
+  lp_serve(charToRaw(paste0(lp_comment(5000L), page)))
+  expect_identical(
+    lp_codes(validate_sitemap(lp_child)),
+    "UNSUPPORTED_HTML_MASQUERADE"
+  )
+  expect_identical(probe_url(lp_child)$detected_type, "html")
+})
+
+test_that("a blank robots.txt is still a robots.txt", {
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(200L, url = req$url, body = charToRaw("\n"))
+  })
+  got <- probe_url("https://ex.com/robots.txt")
+  expect_identical(got$detected_type, "robots_txt")
 })
 
 test_that("a feed with a long opening comment is a feed", {
@@ -198,13 +252,27 @@ test_that("the opening bracket and the root sniff at the preview's edge", {
     }
     # A comment of `n` bytes in all, then the root.
     body <- charToRaw(paste0(lp_comment(n - 7L), root))
-    expect_identical(
-      sniff_format(body),
-      if (n + nchar(root) <= 4097L) "xml-urlset" else "xml",
-      info = as.character(n)
-    )
-    expect_identical(xml_root_format(body), "xml")
+    expect_identical(sniff_format(body), "xml-urlset", info = as.character(n))
   }
+})
+
+test_that("the scan past the preview steps over every kind of prologue", {
+  long <- lp_comment(5000L)
+  kind <- function(...) sniff_format(charToRaw(paste0(...)))
+  expect_identical(
+    kind("<?xml version='1.0'?>", long, "<urlset>"),
+    "xml-urlset"
+  )
+  expect_identical(kind(long, "\n<?x y?>\n<foo>"), "xml")
+  expect_identical(kind(long, "<!DOCTYPE a [<!ENTITY b '>'>]><feed>"), "feed")
+  expect_identical(kind("<!DOCTYPE urlset>", long, " <urlset/>"), "xml-urlset")
+  # No root: the end of the document, or a construct that never ends.
+  expect_identical(kind(long), "xml")
+  expect_identical(kind(long, " "), "xml")
+  expect_identical(kind(long, "<!-- open"), "xml")
+  expect_identical(kind(long, "<!DOCTYPE a [ b >"), "xml")
+  # Given up on after a bounded number of constructs.
+  expect_identical(kind(strrep("<?a?>", 10001L), "<urlset>"), "xml")
 })
 
 test_that("only a real opening bracket makes content XML", {

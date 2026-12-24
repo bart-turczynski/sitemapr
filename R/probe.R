@@ -138,14 +138,14 @@ probe_prepare_bytes <- function(body) {
     }
     return(list(
       bytes = inner,
-      fmt = xml_root_format(inner),
+      fmt = sniff_format(inner),
       compressed = TRUE,
       decomp_ok = TRUE
     ))
   }
   list(
     bytes = body,
-    fmt = xml_root_format(body, fmt),
+    fmt = fmt,
     compressed = identical(fmt, "tar"),
     decomp_ok = TRUE
   )
@@ -240,7 +240,12 @@ probe_classify_body <- function(body, url) {
   if (!is.na(type)) {
     return(probe_finish_known(base, type, prep$fmt, prep$bytes, url))
   }
-  if (identical(prep$fmt, "text") && probe_looks_like_robots(url, prep$bytes)) {
+  # An empty robots.txt is a valid one.
+  if (
+    prep$fmt %in%
+      c("text", "empty") &&
+      probe_looks_like_robots(url, prep$bytes)
+  ) {
     base$detected_type <- "robots_txt"
     return(base)
   }
