@@ -536,8 +536,10 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   sitemap candidate is a sparse file that could not be put back together),
 #'   `members_read` (how many `urlset` and `text` members were parsed),
 #'   `entries_read` (how many entries they have),
-#'   `members_skipped` (whether any member was not), `unread_feed` (whether a
-#'   feed is among those) and `lines_lost` (whether a text member has lines that
+#'   `members_skipped` (whether any member was not), `unread_feed` and
+#'   `unread_index` (whether a feed or a sitemap index is among those),
+#'   `encoding_unread` (whether the encoding of one of these sitemaps was not
+#'   looked at) and `lines_lost` (whether a text member has lines that
 #'   could not be decoded).
 #' @keywords internal
 #' @noRd
@@ -753,6 +755,7 @@ archive_member_result <- function(entry, source_ref, limits, budget) {
   }
   result$unread_sitemap <- is.null(result$rows) &&
     archive_member_is_xml_sitemap(doc)
+  result$unread_index <- identical(doc$format, "xml-sitemapindex")
   result$unread_feed <- is.null(result$rows) && identical(doc$format, "feed")
   result
 }
@@ -832,6 +835,11 @@ archive_count_member <- function(seen, result) {
   if (is.null(result$rows)) {
     seen$skipped <- TRUE
     seen$feed <- seen$feed || isTRUE(result$unread_feed)
+    seen$index <- seen$index || isTRUE(result$unread_index)
+    # The encoding is looked at only in members named .xml or .txt.
+    sitemap <- isTRUE(result$unread_sitemap) || isTRUE(result$unread_feed)
+    seen$encoding_unread <- seen$encoding_unread ||
+      (sitemap && is.null(result$encoding))
     return(seen)
   }
   kind <- if (is.null(result$missing_locs)) "text" else "urlset"
@@ -866,6 +874,8 @@ parse_sitemap_archive <- function(
     entries = c(urlset = 0L, text = 0L),
     skipped = FALSE,
     feed = FALSE,
+    index = FALSE,
+    encoding_unread = FALSE,
     lines_lost = FALSE
   )
   file_count <- 0L
@@ -914,6 +924,8 @@ parse_sitemap_archive <- function(
     entries_read = seen$entries,
     members_skipped = seen$skipped,
     unread_feed = seen$feed,
+    unread_index = seen$index,
+    encoding_unread = seen$encoding_unread,
     lines_lost = seen$lines_lost
   )
 }

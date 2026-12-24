@@ -11,8 +11,8 @@
 # package is built, and the registry is shared with another validator.
 #
 # Some checks belong to one ruleset. Their stage is recorded in every run, as it
-# is the same step, and check_verdicts() looks at the ruleset first: a check that
-# the run's ruleset does not have is not run, whatever its stage did.
+# is the same step, and check_verdicts() looks at the ruleset first: a check
+# that the run's ruleset does not have is not run, whatever its stage did.
 #
 #   stage     the step
 #   code      a finding code the step can report

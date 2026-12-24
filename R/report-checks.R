@@ -50,15 +50,15 @@ report_check_reasons <- function(verdicts) {
   ]
   why <- verdicts$why
   request <- text("request")
-  call <- endsWith(request, ")")
+  call <- is_request_call(request)
   request[call] <- sprintf("Not requested. To add it: %s", request[call])
-  out[why %in% "request"] <- request[why %in% "request"]
-  out[why %in% "ruleset"] <- sprintf(
+  out[which(why == "request")] <- request[which(why == "request")]
+  out[which(why == "ruleset")] <- sprintf(
     "Applies under: %s",
-    report_ruleset_label(verdicts$ruleset[why %in% "ruleset"])
+    report_ruleset_label(verdicts$ruleset[which(why == "ruleset")])
   )
-  out[why %in% "evidence"] <- "No evidence"
-  out[why %in% "changed"] <- "The findings were changed after the run"
+  out[which(why == "evidence")] <- "No evidence"
+  out[which(why == "changed")] <- "The findings were changed after the run"
   out
 }
 
@@ -127,7 +127,7 @@ report_ruleset_label <- function(ruleset) {
 
 # The checks this run's RULESET could not reach.
 report_checks_ruleset_note <- function(verdicts, run) {
-  gated <- verdicts[verdicts$why %in% "ruleset", , drop = FALSE]
+  gated <- verdicts[which(verdicts$why == "ruleset"), , drop = FALSE]
   if (nrow(gated) == 0L) {
     return(NULL)
   }

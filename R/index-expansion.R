@@ -178,7 +178,7 @@ index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
 # leaf's row count and sets `acc$stopped` for this gate to honor.
 index_budget_stop <- function(parent_url, child_depth, acc) {
   if (isTRUE(acc$stopped)) {
-    acc$children_left <- TRUE
+    acc$children_left <- acc$stop_code
     return(TRUE)
   }
   if (acc$total_sitemaps < acc$limits$max_total_sitemaps) {
@@ -192,6 +192,7 @@ index_budget_stop <- function(parent_url, child_depth, acc) {
     max_total_sitemaps = acc$limits$max_total_sitemaps
   )
   acc$stopped <- TRUE
+  acc$stop_code <- "INDEX_TOTAL_SITEMAPS_EXCEEDED"
   TRUE
 }
 
@@ -688,6 +689,7 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
       max_total_urls = acc$limits$max_total_urls
     )
     acc$stopped <- TRUE
+    acc$stop_code <- "INDEX_TOTAL_URLS_EXCEEDED"
     return(invisible(NULL))
   }
   note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
@@ -810,7 +812,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 #               `problems`, `tree` and `no_loc_indexes` are derived from it, and
 #               so are the findings (index_outcome_findings()).
 #   limits      the limits the expansion ran under.
-#   children_left whether a limit stopped it before it came to every child.
+#   children_left the code of the limit that stopped it before it came to every
+#                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
@@ -898,7 +901,7 @@ index_expansion_result <- function(acc) {
     tree = index_outcome_tree(acc$outcomes),
     outcomes = acc$outcomes,
     limits = acc$limits,
-    children_left = isTRUE(acc$children_left),
+    children_left = acc$children_left,
     feeds = acc$feeds,
     missing_locs = acc$missing_locs,
     no_loc_indexes = no_loc_indexes

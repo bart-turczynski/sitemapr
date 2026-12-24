@@ -389,6 +389,10 @@ audit_discovery_manifest <- function(
 ) {
   declared <- any(disc$provenance == "robots")
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
+  # An answer such as 403 or 404 is one, and says that no sitemap is served.
+  unanswered <- disc$provenance != "robots" &
+    (disc$reason == "unreachable" |
+      disc$http_status %in% c(408L, 429L, 500:599))
   conditions <- attr(disc, "conditions")
   checks <- lapply(rejected, function(i) {
     source_check_rows(refs[i], "blocked", disc$reason[i], FALSE)
@@ -402,7 +406,8 @@ audit_discovery_manifest <- function(
       full = full,
       empty = read == 0L && !declared,
       rejected = refs[rejected],
-      codes = vapply(conditions[rejected], fetch_failure_code, "")
+      codes = vapply(conditions[rejected], fetch_failure_code, ""),
+      unanswered = refs[unanswered]
     ),
     layers = if (supplied || declared) "discovery" else character(0)
   )

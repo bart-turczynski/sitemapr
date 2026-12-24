@@ -364,10 +364,11 @@ test_that("a member gets the encoding findings of the same file alone (#56)", {
           )
         }
       }
-      # Alone, an index is a list of sitemaps the run did not read.
       expected_states <- encoding_states(bare)
-      if (kind == "sitemapindex") {
-        expected_states[expected_states == "partial"] <- "passed"
+      # Alone, this file is not known to be an index. The archive skips it as
+      # one, so the sitemaps it lists were not read.
+      if (info == "sitemapindex undecodable") {
+        expected_states[expected_states == "passed"] <- "partial"
       }
       expect_identical(encoding_states(tar), expected_states, info = info)
     }

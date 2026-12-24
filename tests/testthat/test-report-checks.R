@@ -9,7 +9,7 @@ checks_section <- function(findings) {
 checks_block <- function(html, label) {
   blocks <- strsplit(html, "<details class=\"smr-checks\">", fixed = TRUE)[[1L]]
   blocks <- sub("</details>.*$", "", blocks[-1L])
-  paste(blocks[grepl(label, blocks, fixed = TRUE)], collapse = "")
+  paste(grep(label, blocks, fixed = TRUE, value = TRUE), collapse = "")
 }
 
 test_that("a clean local run shows what passed and what did not run", {

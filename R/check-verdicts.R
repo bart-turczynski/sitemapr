@@ -79,12 +79,17 @@ check_verdicts <- function(findings, ruleset = NULL) {
   codes[order(layer, codes$code, method = "radix"), ]
 }
 
+# Whether the reason of a check nobody asked for is the call that adds it.
+is_request_call <- function(request) {
+  grepl("^[a-z_]+\\(", request)
+}
+
 # The checks a run did not ask for, by the call that asks for them: a data frame
 # of `layer`, `request` and the number of checks `n`.
 check_requests <- function(verdicts) {
-  verdicts <- verdicts[verdicts$why %in% "request", ]
+  verdicts <- verdicts[which(verdicts$why == "request"), ]
   request <- vapply(verdicts$request, `[[`, character(1L), 1L)
-  is_call <- endsWith(request, ")")
+  is_call <- is_request_call(request)
   key <- paste(verdicts$layer, request)[is_call]
   first <- !duplicated(key)
   data.frame(

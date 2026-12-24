@@ -7,7 +7,7 @@ urlset_xml <- function(locs = character(), fields = "", attrs = "") {
     '<?xml version="1.0"?>\n<urlset xmlns="%s"%s>%s</urlset>',
     sitemap_ns,
     attrs,
-    paste0(
+    paste(
       sprintf("<url><loc>%s</loc>%s</url>", locs, fields),
       collapse = ""
     )
@@ -18,7 +18,7 @@ index_xml <- function(locs) {
   sprintf(
     '<?xml version="1.0"?>\n<sitemapindex xmlns="%s">%s</sitemapindex>',
     sitemap_ns,
-    paste0(
+    paste(
       ifelse(
         is.na(locs),
         "<sitemap/>",
@@ -116,9 +116,9 @@ test_that("one table gives every active code a stage", {
     )
   )
   strict <- findings_registry()
-  strict <- strict$code[
-    strict$status == "active" & strict$is_strict_only %in% TRUE
-  ]
+  strict <- strict$code[which(
+    strict$status == "active" & strict$is_strict_only
+  )]
   expect_setequal(
     check_stage_codes(c(check_strict_stages, "lastmod-time")),
     strict
@@ -491,7 +491,7 @@ test_that("a robots check that could not run is not a pass", {
   expect_identical(stage_states(f)[["robots-rules"]], "not-requested")
   expect_identical(
     stage_reason(f, "robots-rules", "not-requested"),
-    robotstxtr_install_hint()
+    paste("Needs the robotstxtr package:", robotstxtr_install_hint())
   )
 })
 
@@ -552,6 +552,17 @@ test_that("a page is evidence for what could be read of it", {
     states(evidence_page(outcome = "partial"), FALSE)[["page-hreflang"]],
     "excluded"
   )
+
+  # So is a page of which the server sent only a range.
+  part <- evidence_page()
+  part$hops[[1L]]$status <- 206L
+  expect_identical(states(part), cut)
+
+  # A page nobody read had nothing to compare without links in the sitemap.
+  gone <- evidence_page(outcome = "http_status")
+  expect_identical(states(gone)[["page-hreflang"]], "missed")
+  expect_identical(states(gone, FALSE)[["page-hreflang"]], "excluded")
+  expect_identical(states(gone, FALSE)[["page-canonical"]], "missed")
 
   pdf <- list("content-type" = "application/pdf")
   pdf <- states(evidence_page(terminal_headers = pdf))

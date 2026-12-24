@@ -479,7 +479,12 @@ test_that("an address nobody read is a gap for the checks of addresses", {
 
   index <- "https://e.com/index.xml"
   leaf <- "https://e.com/s.xml"
-  child <- sub("</loc>", "</loc><loc>https://e.com/t.xml</loc>", cv_child(leaf))
+  child <- sub(
+    "</loc>",
+    "</loc><loc>https://e.com/t.xml</loc>",
+    cv_child(leaf),
+    fixed = TRUE
+  )
   cv_serve(stats::setNames(
     list(cv_index(child), cv_urlset(cv_url("https://e.com/a"))),
     c(index, leaf)
@@ -501,7 +506,8 @@ test_that("two children behind one URL keep their own compression", {
     readBin(path, "raw", file.size(path))
   }
   verdict <- function(first, second) {
-    served <- 0L
+    seen <- new.env()
+    seen$n <- 0L
     httr2::local_mocked_responses(function(req) {
       if (req$url %in% kids) {
         to <- list(Location = "https://e.com/s.xml")
@@ -509,8 +515,8 @@ test_that("two children behind one URL keep their own compression", {
       }
       body <- charToRaw(cv_index(cv_child(kids)))
       if (req$url != index) {
-        served <<- served + 1L
-        body <- if (served == 1L) first else second
+        seen$n <- seen$n + 1L
+        body <- if (seen$n == 1L) first else second
       }
       httr2::response(200L, url = req$url, body = body)
     })
@@ -662,4 +668,121 @@ test_that("a sitemap that is also submitted has no gaps of a child", {
   expect_identical(verdict(index), "partial")
   expect_identical(verdict(c(index, leaf)), "passed")
   expect_identical(verdict(c(leaf, index)), "passed")
+})
+
+test_that("a sitemap that discovery could not read is a gap", {
+  home <- "https://e.com/"
+  clean <- cv_urlset(cv_url("https://e.com/a"))
+  audit <- function(robots = NULL, status = list(), ...) {
+    bodies <- list(clean, "x")
+    names(bodies) <- paste0(home, c("sitemap.xml", "sitemap_index.xml"))
+    bodies[[paste0(home, "robots.txt")]] <- robots
+    if (length(status) == 0L) {
+      bodies[[2L]] <- NULL
+    }
+    cv_serve(bodies, status = status)
+    found <- suppressWarnings(audit_sitemap(home, from = "root", ...))
+    got <- check_verdicts(audit_findings(found))
+    split(got, got$code)
+  }
+  bad <- "robots.txt names a sitemap by an unusable URL"
+  cross <- "DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST"
+  got <- audit("Sitemap: /real.xml")
+  expect_identical(got[[cross]]$verdict, "not-run")
+  expect_identical(got[[cross]]$missed[[1L]], bad)
+  expect_identical(got$FETCH_FAILED$verdict, "partial")
+  expect_true(bad %in% got$PROTOCOL_URL_FRAGMENT$missed[[1L]])
+
+  # One good line does not make up for a bad one.
+  got <- audit("Sitemap: https://e.com/sitemap.xml\nSitemap: /real.xml")
+  expect_identical(got[[cross]]$verdict, "partial")
+
+  # A usual address that is not there is no gap, one that fails is.
+  got <- audit("User-agent: *")
+  expect_identical(got$FETCH_FAILED$verdict, "passed")
+  down <- list("https://e.com/sitemap_index.xml" = 503L)
+  got <- audit("User-agent: *", status = down)
+  expect_identical(got$FETCH_FAILED$verdict, "partial")
+  expect_identical(
+    got$FETCH_FAILED$missed[[1L]],
+    "A usual sitemap address gave no answer"
+  )
+})
+
+test_that("a sitemap in an archive that nobody opened has no encoding", {
+  verdicts <- function(members) {
+    path <- withr::local_tempfile(fileext = ".tar.gz")
+    withr::with_dir(withr::local_tempdir(), {
+      for (name in names(members)) {
+        writeLines(members[[name]], name)
+      }
+      utils::tar(path, names(members), compression = "gzip", tar = "internal")
+    })
+    got <- check_verdicts(validate_sitemap(path))
+    split(got, got$code)
+  }
+  body <- cv_urlset(cv_url("https://e.com/a"))
+  gap <- "A sitemap in the archive was not read"
+  got <- verdicts(list("a.xml" = body, "b.smap" = body))$ENCODING_BOM_DETECTED
+  expect_identical(got$verdict, "partial")
+  expect_identical(got$missed[[1L]], gap)
+  got <- verdicts(list("b.smap" = body))$ENCODING_BOM_DETECTED
+  expect_identical(got$verdict, "not-run")
+  expect_identical(got$missed[[1L]], gap)
+
+  # The sitemaps an index lists may be on a server.
+  index <- cv_index(cv_child("https://e.com/s.xml"))
+  got <- verdicts(list("a.xml" = body, "i.xml" = index))$FETCH_FAILED
+  expect_identical(got$verdict, "not-run")
+  expect_identical(
+    got$missed[[1L]],
+    "A sitemap index in the archive was not read"
+  )
+})
+
+test_that("a limit is named only if it stopped the run", {
+  url <- function(name) sprintf("https://e.com/%s.xml", name)
+  body <- cv_urlset(cv_url("https://e.com/a"))
+  cv_serve(stats::setNames(
+    list(
+      cv_index(cv_child(url(c("n", "b")))),
+      cv_index(cv_child(url(c("c", "d")))),
+      body,
+      body,
+      body
+    ),
+    url(c("index", "n", "b", "c", "d"))
+  ))
+  got <- cv_agreed(
+    url("index"),
+    index_limits = index_limits(max_total_sitemaps = 2)
+  )
+  gaps <- unlist(got$missed)
+  expect_true("INDEX_TOTAL_SITEMAPS_EXCEEDED" %in% gaps)
+  expect_false("INDEX_TOTAL_URLS_EXCEEDED" %in% gaps)
+})
+
+test_that("an index none of whose sitemaps was read says so", {
+  index <- "https://e.com/index.xml"
+  gone <- cv_child("https://e.com/gone.xml")
+  cv_serve(stats::setNames(list(cv_index(gone)), index))
+  got <- cv_agreed(index)
+  expect_identical(got$verdict[["INDEX_CYCLE_DETECTED"]], "not-run")
+  expect_true(
+    "None of the sitemaps of an index was read" %in%
+      got$missed[["INDEX_CYCLE_DETECTED"]]
+  )
+})
+
+test_that("a missing robotstxtr is named, not taken for a check left out", {
+  local_mocked_bindings(robotstxtr_available = function() FALSE)
+  path <- cv_file(cv_urlset(cv_url("https://e.com/a")))
+  findings <- suppressWarnings(validate_sitemap(path, check_robots = TRUE))
+  verdicts <- check_verdicts(findings)
+  row <- verdicts[verdicts$code == "ROBOTS_DISALLOWED", ]
+  expect_identical(
+    report_check_reasons(row),
+    paste("Needs the robotstxtr package:", robotstxtr_install_hint())
+  )
+  expect_false("robots" %in% check_requests(verdicts)$layer)
 })

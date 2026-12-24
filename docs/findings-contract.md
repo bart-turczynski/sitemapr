@@ -797,9 +797,11 @@ displays:
 
 A findings tibble without a manifest, built by hand or by an older version,
 proves nothing beyond its own rows: every other check is "not run: no evidence".
-The same holds for a tibble whose rows changed after the run, by a filter or a
-join: the manifest keeps the number of rows of each code to tell. The order of
-the rows does not matter.
+The same holds for a tibble whose rows changed after the run, such as by a
+filter: the manifest keeps the number of rows of each code to tell. The order of
+the rows does not matter. Do not bind the tibbles of several runs. A run with no
+findings adds no rows, so its gaps would be lost unnoticed. Pass all sources to
+`validate_sitemaps()` instead.
 
 #### The run stamp: `attr(x, "ruleset_run")`
 

@@ -88,11 +88,12 @@ validation that never ran. A check reported an issue, passed, was partly
 checked (nothing was found, but some input was missed, and the report names
 it), did not apply (the input has nothing for it), or did not run. A check
 that reported an issue but missed some input is listed with what it missed.
-For a check that nobody asked for, such as the robots.txt and page checks, the
-report names the call that adds it. The verdicts rest on what the validation
-recorded in \code{findings}, so a findings table built by hand shows only its own
-findings. An engine's checks run only under its ruleset: pass the result of
-\code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} as \code{findings} to have them counted. The
+For a check that nobody asked for, such as the robots.txt and page checks,
+the report names the call that adds it. The verdicts rest on what the
+validation recorded in \code{findings}, so a findings table built by hand shows
+only its own findings. An engine's checks run only under its ruleset: pass
+the result of \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} as \code{findings} to have them
+counted. The
 \strong{Recommendations} section is prescriptive rather than diagnostic — stale or
 absent \code{lastmod}, \code{priority}/\code{changefreq} that the major engines ignore, and
 the 50,000-URL / 50 MB / 50,000-child bounds as they are approached — each

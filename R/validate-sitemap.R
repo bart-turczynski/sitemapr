@@ -1227,7 +1227,7 @@ validate_sitemap_core <- function(
       stage_evidence(
         c("robots-sitemap", check_stage_groups$robots),
         "not-requested",
-        robotstxtr_install_hint()
+        paste("Needs the robotstxtr package:", robotstxtr_install_hint())
       )
     }
   )

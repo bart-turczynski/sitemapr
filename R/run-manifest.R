@@ -33,8 +33,9 @@ layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
   sink$checks <- list()
-  # An environment, as an index can add 50,000 records.
+  # An environment and a counter, as an index can add 50,000 records.
   sink$evidence <- new.env(parent = emptyenv())
+  sink$count <- 0L
   sink$profiles <- list()
   sink
 }

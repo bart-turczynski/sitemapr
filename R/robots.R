@@ -120,6 +120,29 @@ check_robots_txt_call <- function(robots_txt, from, use_robots) {
   robots_txt
 }
 
+# parse_robots_sitemaps(), noting on `evidence` that it left out a line: one
+# that is not a usable URL names a sitemap nobody reads.
+robots_declared <- function(text, evidence) {
+  withCallingHandlers(
+    parse_robots_sitemaps(text),
+    sitemapr_robots_bad_directive = function(w) {
+      evidence$robots <- c(evidence$robots, "skipped")
+    }
+  )
+}
+
+# The fetch record of a robots.txt, NULL when nothing answered.
+robots_record <- function(url, ...) {
+  tryCatch(
+    withCallingHandlers(
+      fetch_source(url, ...),
+      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
+    ),
+    sitemapr_ssrf_blocked = function(e) NULL,
+    error = function(e) NULL
+  )
+}
+
 # Fetch and harvest `Sitemap:` URLs from an origin's robots.txt. Fetch failures
 # are swallowed gracefully (an SSRF block, transport failure, or non-2xx status
 # yields no URLs, never an error), mirroring discovery's candidate handling — a
@@ -138,31 +161,23 @@ discover_robots_sitemaps <- function(
   robots_txt = NULL,
   evidence = NULL
 ) {
+  if (is.null(evidence)) {
+    evidence <- new.env(parent = emptyenv())
+  }
+  note <- function(outcome) evidence$robots <- outcome
   # Supplied text stands in for the fetched file: no request is made, and the
   # declared URLs then go through the same candidate fetch as discovery's.
-  note <- function(outcome) {
-    if (!is.null(evidence)) {
-      evidence$robots <- outcome
-    }
-  }
   if (!is.null(robots_txt)) {
     note("read")
-    return(parse_robots_sitemaps(robots_txt))
+    return(robots_declared(robots_txt, evidence))
   }
   url <- robots_txt_url(origin)
-  rec <- tryCatch(
-    withCallingHandlers(
-      fetch_source(
-        url,
-        user_agent = user_agent,
-        limits = net_limits,
-        policy = policy,
-        throttle_state = throttle_state
-      ),
-      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
-    ),
-    sitemapr_ssrf_blocked = function(e) NULL,
-    error = function(e) NULL
+  rec <- robots_record(
+    url,
+    user_agent = user_agent,
+    limits = net_limits,
+    policy = policy,
+    throttle_state = throttle_state
   )
   if (is.null(rec) || !is.na(rec$error_class)) {
     note(if (isTRUE(rec$status %in% c(404L, 410L))) "absent" else "failed")
@@ -171,22 +186,19 @@ discover_robots_sitemaps <- function(
   robots_url <- as.character(rec$final_url)
   cut <- isTRUE(rec$status == 206L)
   note(if (cut) "cut" else "read")
-  if (!is.null(evidence) && cut) {
+  if (cut) {
     evidence$discovery <- "partial"
   }
   body <- attr(rec, "body")
-  if (is.null(body) || length(body) == 0L) {
-    return(character(0))
-  }
   # Best-effort decode: a binary or otherwise undecodable body carries no
   # recoverable directive, so it degrades to "none found" like every other
   # failure in this function rather than aborting the caller's tree walk.
-  text <- decode_text_or_null(body)
+  text <- if (length(body) == 0L) "" else decode_text_or_null(body)
   if (is.null(text)) {
     note("failed")
     return(character(0))
   }
-  urls <- parse_robots_sitemaps(text)
+  urls <- robots_declared(text, evidence)
   if (length(urls) > 0L) {
     attr(urls, "robots_url") <- robots_url
   }

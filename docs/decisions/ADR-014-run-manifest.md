@@ -62,8 +62,9 @@ report gave the first one's total, and the result depended on source order.
    is not run, whatever its stage recorded. In non-strict mode the strict-only
    checks are not applicable to any source, unread ones included.
 9. **The evidence is about one table.** The manifest keeps the number of rows of
-   each code. A table filtered or joined after the run no longer matches, and
-   shows only its own findings.
+   each code. A table whose rows changed after the run no longer matches, and
+   shows only its own findings. A run without findings adds no rows, so binding
+   one on cannot be noticed: `validate_sitemaps()` is the way to join runs.
 
 ## Consequences
 

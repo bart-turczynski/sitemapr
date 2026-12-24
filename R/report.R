@@ -1401,11 +1401,12 @@ report_return <- function(html, output) {
 #' checked (nothing was found, but some input was missed, and the report names
 #' it), did not apply (the input has nothing for it), or did not run. A check
 #' that reported an issue but missed some input is listed with what it missed.
-#' For a check that nobody asked for, such as the robots.txt and page checks, the
-#' report names the call that adds it. The verdicts rest on what the validation
-#' recorded in `findings`, so a findings table built by hand shows only its own
-#' findings. An engine's checks run only under its ruleset: pass the result of
-#' [validate_sitemap_ruleset()] as `findings` to have them counted. The
+#' For a check that nobody asked for, such as the robots.txt and page checks,
+#' the report names the call that adds it. The verdicts rest on what the
+#' validation recorded in `findings`, so a findings table built by hand shows
+#' only its own findings. An engine's checks run only under its ruleset: pass
+#' the result of [validate_sitemap_ruleset()] as `findings` to have them
+#' counted. The
 #' **Recommendations** section is prescriptive rather than diagnostic — stale or
 #' absent `lastmod`, `priority`/`changefreq` that the major engines ignore, and
 #' the 50,000-URL / 50 MB / 50,000-child bounds as they are approached — each
