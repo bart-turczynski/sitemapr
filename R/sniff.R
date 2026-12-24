@@ -1,6 +1,6 @@
 # Byte-level format sniffer (Layer B, architecture.md §3).
 #
-# Pure, side-effect-free, no-network, no-parse. The fetch engine calls
+# Pure, side-effect-free, no-network. The fetch engine calls
 # `sniff_format()` on the RAW response body bytes (the kind returned by
 # an ssrfr response's `body` / `readBin(..., what = "raw")`) to classify a
 # source by its CONTENT, independent of file extension or Content-Type header.
@@ -281,14 +281,19 @@ sniff_classify_root <- function(root) {
   NA_character_
 }
 
+# A DOCTYPE with an internal subset. Its end needs a parser: a "]", a ">" or a
+# whole tag can stand inside its quoted values and comments.
+sniff_doctype_subset <- "<!doctype[^>\\[]*\\["
+
 # Detect a markup format from raw bytes — an XML sitemap root, a feed, HTML, or
 # generic XML — or NA_character_ when the bytes are not recognizable markup.
 # Builds a lowercase ASCII preview of the content from `start`
 # (sniff_content_start()), drops the XML prologue, then classifies the root
 # element. A bare `<!doctype html ...>` with no separate root (one the prologue
 # stripping would have eaten) is also HTML. Content that opens with "<" but
-# whose root name does not end within the preview (a long comment, a truncated
-# document) is looked at further, and is "xml" at least (#64).
+# whose root the preview does not settle (a long comment, a truncated document,
+# a DOCTYPE with an internal subset) is looked at further, and is "xml" at
+# least (#64).
 sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   end <- min(length(bytes), start$at + 4095)
   preview <- sniff_markup_preview(bytes[seq.int(start$at, end)])
@@ -298,12 +303,16 @@ sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   }
   root <- sniff_strip_prologue(trimmed)
   whole <- end == length(bytes) || grepl("^<[^[:space:]>/]+[[:space:]>/]", root)
+  whole <- whole && !grepl(sniff_doctype_subset, trimmed)
   fmt <- if (whole) sniff_classify_root(root) else NA_character_
-  if (!is.na(fmt)) {
+  if (!fmt %in% c("xml", NA)) {
     return(fmt)
   }
   if (startsWith(trimmed, "<!doctype html")) {
     return("html")
+  }
+  if (!is.na(fmt)) {
+    return(fmt)
   }
   if (start$markup) sniff_deep_root(bytes, start$at) else NA_character_
 }
@@ -338,8 +347,8 @@ sniff_window <- function(ascii, at) {
 # The position in `ascii` of the first markup that is not prologue, or NA. It
 # steps from one construct to the next without copying what remains, unlike
 # sniff_strip_prologue(), so a long document is read once. A prologue of more
-# than `max_tokens` constructs is given up on, and so is a DOCTYPE longer than
-# the preview or one that leaves text behind (a "]" or ">" inside quotes).
+# than `max_tokens` constructs is given up on, and so is a DOCTYPE that has an
+# internal subset, is longer than the preview or leaves text behind.
 sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
   at <- 1L
   for (i in seq_len(max_tokens)) {
@@ -367,6 +376,9 @@ sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
 sniff_token_length <- function(ascii, at, opening) {
   if (startsWith(opening, "<!") && opening != "<!--") {
     window <- sniff_window(ascii, at)
+    if (grepl(paste0("^", sniff_doctype_subset), window)) {
+      return(NA)
+    }
     step <- strip_declaration(window)
     return(if (step$done) NA else nchar(window) - nchar(step$s))
   }

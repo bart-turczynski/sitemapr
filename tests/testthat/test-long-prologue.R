@@ -264,7 +264,7 @@ test_that("the scan past the preview steps over every kind of prologue", {
     "xml-urlset"
   )
   expect_identical(kind(long, "\n<?x y?>\n<foo>"), "xml")
-  expect_identical(kind(long, "<!DOCTYPE a [<!ENTITY b '>'>]><feed>"), "feed")
+  expect_identical(kind(long, "<!DOCTYPE a [<!ENTITY b '>'>]><feed/>"), "feed")
   expect_identical(kind("<!DOCTYPE urlset>", long, " <urlset/>"), "xml-urlset")
   # No root: the end of the document, or a construct that never ends.
   expect_identical(kind(long), "xml")
@@ -282,6 +282,8 @@ test_that("a DOCTYPE the scan cannot read is left to the parser", {
   doctypes <- c(
     "<!DOCTYPE urlset [<!ENTITY a '[x]'>]>",
     "<!DOCTYPE urlset [<!-- ] -->]>",
+    "<!DOCTYPE urlset [<!-- ] > <feed> -->]>",
+    "<!DOCTYPE urlset [<!ENTITY a '[x]<br/><p>'>]>",
     "<!DOCTYPE urlset SYSTEM \"a>b\">",
     sprintf("<!DOCTYPE urlset [%s]>", entities)
   )
@@ -291,6 +293,11 @@ test_that("a DOCTYPE the scan cannot read is left to the parser", {
       expect_identical(sniff_format(body), "xml-urlset", info = doctype)
     }
   }
+})
+
+test_that("an HTML doctype settles a page that opens with another tag", {
+  page <- charToRaw("<!doctype html><h1>404</h1>")
+  expect_identical(sniff_format(page), "html")
 })
 
 test_that("a root name cut by the preview is not taken for another", {
