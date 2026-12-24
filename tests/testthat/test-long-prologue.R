@@ -271,8 +271,41 @@ test_that("the scan past the preview steps over every kind of prologue", {
   expect_identical(kind(long, " "), "xml")
   expect_identical(kind(long, "<!-- open"), "xml")
   expect_identical(kind(long, "<!DOCTYPE a [ b >"), "xml")
-  # Given up on after a bounded number of constructs.
-  expect_identical(kind(strrep("<?a?>", 10001L), "<urlset>"), "xml")
+  # The scan gives up on many constructs; the parser still names the root.
+  many <- strrep("<?a?>", 10001L)
+  expect_identical(kind(many, "<urlset/>"), "xml-urlset")
+  expect_identical(kind(many, "<urlset>"), "xml")
+})
+
+test_that("a DOCTYPE the scan cannot read is left to the parser", {
+  entities <- paste(sprintf("<!ENTITY e%d 'v'>", 1:400), collapse = "")
+  doctypes <- c(
+    "<!DOCTYPE urlset [<!ENTITY a '[x]'>]>",
+    "<!DOCTYPE urlset [<!-- ] -->]>",
+    "<!DOCTYPE urlset SYSTEM \"a>b\">",
+    sprintf("<!DOCTYPE urlset [%s]>", entities)
+  )
+  for (doctype in doctypes) {
+    for (comment in c("", lp_comment(5000L))) {
+      body <- charToRaw(paste0(doctype, comment, lp_urlset()))
+      expect_identical(sniff_format(body), "xml-urlset", info = doctype)
+    }
+  }
+})
+
+test_that("a root name cut by the preview is not taken for another", {
+  roots <- c("<a:urlset>", "<header>", "<feedback>", "<urlset>", "<html>")
+  kinds <- c("xml-urlset", "xml", "xml", "xml-urlset", "html")
+  for (n in 4080:4097) {
+    for (i in seq_along(roots)) {
+      body <- charToRaw(paste0(lp_comment(n - 7L), roots[[i]], strrep(" ", 20)))
+      expect_identical(
+        sniff_format(body),
+        kinds[[i]],
+        info = paste(n, roots[i])
+      )
+    }
+  }
 })
 
 test_that("only a real opening bracket makes content XML", {

@@ -6,7 +6,8 @@
 # source by its CONTENT, independent of file extension or Content-Type header.
 #
 # This is a LIGHTWEIGHT leading-bytes scan, NOT a parser. It never pulls in
-# `xml2` and never attempts a full XML parse. Full root-element / namespace
+# `xml2` and never attempts a full XML parse, but for one rare case
+# (sniff_deep_root()). Full root-element / namespace
 # extraction is a downstream slice's job; here we only peek at the first element
 # name enough to distinguish the sitemap roots from other XML/HTML.
 #
@@ -286,37 +287,46 @@ sniff_classify_root <- function(root) {
 # (sniff_content_start()), drops the XML prologue, then classifies the root
 # element. A bare `<!doctype html ...>` with no separate root (one the prologue
 # stripping would have eaten) is also HTML. Content that opens with "<" but
-# shows no root in the preview (a long comment, a truncated document) is scanned
-# further, and is "xml" at least: the XML parser decides what it is (#64).
+# whose root name does not end within the preview (a long comment, a truncated
+# document) is looked at further, and is "xml" at least (#64).
 sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   end <- min(length(bytes), start$at + 4095)
   preview <- sniff_markup_preview(bytes[seq.int(start$at, end)])
   trimmed <- sub("^[[:space:]]+", "", preview)
-  fmt <- if (startsWith(trimmed, "<")) {
-    sniff_classify_root(sniff_strip_prologue(trimmed))
-  } else {
-    NA_character_
+  if (!startsWith(trimmed, "<")) {
+    return(NA_character_)
   }
-  if (!fmt %in% c("xml", NA)) {
+  root <- sniff_strip_prologue(trimmed)
+  whole <- end == length(bytes) || grepl("^<[^[:space:]>/]+[[:space:]>/]", root)
+  fmt <- if (whole) sniff_classify_root(root) else NA_character_
+  if (!is.na(fmt)) {
     return(fmt)
   }
   if (startsWith(trimmed, "<!doctype html")) {
     return("html")
   }
-  # "xml" may be a sitemap root the preview cut in half.
-  if (start$markup) sniff_deep_root(bytes, start$at) else fmt
+  if (start$markup) sniff_deep_root(bytes, start$at) else NA_character_
 }
 
-# The format of markup whose root lies past the preview, "xml" when no root is
-# found. Rare, so only here is the whole document scanned.
+# The format of markup whose root the preview does not show, "xml" when none is
+# found. Rare, so only here is the whole document read: scanned first, which
+# also names the root of a malformed document, and then parsed, which copes
+# with any DOCTYPE. The parse that follows elsewhere raises the warnings.
 sniff_deep_root <- function(bytes, at) {
   rest <- bytes[seq.int(at, length(bytes))]
   ascii <- rest[rest >= 0x09L & rest <= 0x7EL]
-  root <- sniff_prologue_end(ascii)
-  if (is.na(root)) {
-    return("xml")
+  scanned <- sniff_prologue_end(ascii)
+  root <- if (is.na(scanned)) {
+    tryCatch(
+      suppressWarnings(
+        sprintf("<%s>", xml2::xml_name(xml2::xml_root(read_sitemap_xml(bytes))))
+      ),
+      sitemapr_xml_parse_error = function(cnd) ""
+    )
+  } else {
+    sniff_window(ascii, scanned)
   }
-  fmt <- sniff_classify_root(sniff_window(ascii, root))
+  fmt <- sniff_classify_root(ascii_lower(root))
   if (is.na(fmt)) "xml" else fmt
 }
 
@@ -329,7 +339,7 @@ sniff_window <- function(ascii, at) {
 # steps from one construct to the next without copying what remains, unlike
 # sniff_strip_prologue(), so a long document is read once. A prologue of more
 # than `max_tokens` constructs is given up on, and so is a DOCTYPE longer than
-# the preview.
+# the preview or one that leaves text behind (a "]" or ">" inside quotes).
 sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
   at <- 1L
   for (i in seq_len(max_tokens)) {
@@ -338,8 +348,11 @@ sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
       return(NA_integer_)
     }
     opening <- rawToChar(ascii[seq.int(at, min(length(ascii), at + 3L))])
-    if (!startsWith(opening, "<!") && !startsWith(opening, "<?")) {
+    if (grepl("^<[^!?]", opening, useBytes = TRUE)) {
       return(at)
+    }
+    if (!startsWith(opening, "<")) {
+      return(NA_integer_)
     }
     at <- at + sniff_token_length(ascii, at, opening)
     if (is.na(at) || at > length(ascii)) {

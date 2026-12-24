@@ -1213,9 +1213,7 @@ validate_sitemap_source <- function(
       ),
       src$base
     )
-  } else if (!src$format %in% xml_sitemap_formats) {
-    xml_parts_or_format_finding(refuse_format(src$bytes, src$format), src$base)
-  } else {
+  } else if (src$format %in% xml_sitemap_formats) {
     xml_parts_or_format_finding(
       validate_xml_parts(
         src,
@@ -1227,6 +1225,8 @@ validate_sitemap_source <- function(
       ),
       src$base
     )
+  } else {
+    xml_parts_or_format_finding(refuse_format(src$bytes, src$format), src$base)
   }
 
   # The encoding signals (§3) are read from the source BYTES and are likewise
