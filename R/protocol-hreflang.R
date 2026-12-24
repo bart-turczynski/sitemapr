@@ -293,8 +293,8 @@ hreflang_token_findings <- function(links, tokens, base) {
 # Duplicate non-`x-default` tokens within one `<url>`: each repeat past the
 # first occurrence is flagged against its own link, naming the first.
 hreflang_duplicate_findings <- function(links, tokens, base) {
-  key <- hreflang_entry_token(links$entry, tokens$norm)
-  first <- first_occurrence(key, eligible = TRUE)
+  key <- combination_id(links$entry, tokens$norm)
+  first <- first_occurrence(key, eligible = !is.na(tokens$norm))
   k <- which(first < seq_along(key))
   findings_at(
     links$entry[k],
@@ -312,12 +312,6 @@ hreflang_duplicate_findings <- function(links, tokens, base) {
       )
     )
   )
-}
-
-# A number per distinct pair of entry and token, NA for no token.
-hreflang_entry_token <- function(entry, token) {
-  known <- unique(token)
-  entry * (length(known) + 1) + match(token, known, incomparables = NA)
 }
 
 # More than one clean `x-default` in one `<url>` is a duplicate (malformed ones

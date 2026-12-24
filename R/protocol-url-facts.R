@@ -159,3 +159,18 @@ first_occurrence <- function(x, eligible) {
   out[pos] <- pos[match(x[pos], x[pos])]
   out
 }
+
+# One number per distinct combination of the vectors' values, in linear time.
+# NA is a value of its own, unlike in a pasted key, where it reads as "NA".
+combination_id <- function(...) {
+  Reduce(
+    function(id, x) {
+      values <- unique(x)
+      # A double: the product passes the largest integer at 46,341 values.
+      pair <- as.numeric(id) * length(values) + match(x, values)
+      match(pair, unique(pair))
+    },
+    list(...),
+    0
+  )
+}
