@@ -377,6 +377,85 @@ test_that("an index cycle yields an INDEX_CYCLE_DETECTED error finding", {
   expect_identical(row$subject_type, "index-child")
 })
 
+# The finding code never comes from text that holds a URL (#62).
+both_index_findings <- function(root) {
+  list(
+    validate = validate_sitemap(root),
+    audit = audit_findings(audit_sitemap(root))
+  )
+}
+
+index_event_codes <- function(findings) {
+  sort(findings$code[startsWith(findings$layer, "index-")])
+}
+
+test_that("a nested index with \"cycle\" in its URL is not a cycle", {
+  root <- "https://example.com/index.xml"
+  leaf <- "https://example.com/leaf.xml"
+  for (path in c("shop/index.xml", "bicycles/index.xml")) {
+    nested <- paste0("https://example.com/", path)
+    map <- list()
+    map[[root]] <- index_body(nested)
+    map[[nested]] <- index_body(leaf)
+    map[[leaf]] <- urlset_body("https://example.com/p1")
+    httr2::local_mocked_responses(mock_by_url(map))
+
+    for (out in both_index_findings(root)) {
+      expect_identical(index_event_codes(out), "SITEMAP_INDEX_NESTED")
+      checks <- findings_source_checks(out)
+      checks <- checks[checks$source == nested, ]
+      expect_identical(
+        checks$reason[checks$code == "PROTOCOL_URL_OUT_OF_SCOPE"],
+        "Index lists sitemaps, not pages"
+      )
+    }
+  }
+})
+
+test_that("a capped index with \"cycle\" in its URL is not a cycle", {
+  withr::local_options(sitemapr.max_index_children = 1L)
+  children <- c("https://example.com/a.xml", "https://example.com/b.xml")
+  for (path in c("plain.xml", "bicycle.xml")) {
+    root <- paste0("https://example.com/", path)
+    map <- list()
+    map[[root]] <- index_body(children)
+    map[[children[[1L]]]] <- urlset_body("https://example.com/p1")
+    httr2::local_mocked_responses(mock_by_url(map))
+
+    for (out in both_index_findings(root)) {
+      expect_identical(index_event_codes(out), "INDEX_CHILD_COUNT_EXCEEDED")
+    }
+  }
+})
+
+test_that("a failed child is not refused because its URL says so", {
+  root <- "https://example.com/index.xml"
+  child <- "https://example.com/refused by the fetch policy.xml"
+  map <- list()
+  map[[root]] <- index_body(child)
+  httr2::local_mocked_responses(mock_by_url(map))
+
+  for (out in suppressWarnings(both_index_findings(root))) {
+    expect_identical(out$code[out$layer == "fetch"], "FETCH_FAILED")
+  }
+})
+
+test_that("a cycle between indexes with other event words is a cycle", {
+  root <- "https://example.com/children.xml"
+  b <- "https://example.com/b.xml"
+  map <- list()
+  map[[root]] <- index_body(b)
+  map[[b]] <- index_body(root)
+  httr2::local_mocked_responses(mock_by_url(map))
+
+  for (out in both_index_findings(root)) {
+    expect_identical(
+      index_event_codes(out),
+      c("INDEX_CYCLE_DETECTED", "SITEMAP_INDEX_NESTED")
+    )
+  }
+})
+
 test_that("a nested index warns SITEMAP_INDEX_NESTED and expands leaf rows", {
   root <- "https://example.com/index.xml"
   nested <- "https://example.com/nested-index.xml"

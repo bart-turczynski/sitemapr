@@ -203,6 +203,14 @@ add_index_problem <- function(acc, category, subject_ref, message) {
   )
 }
 
+# Record one traversal event: its problem, and its INDEX_* finding `code` in
+# the side table (add_child_code()). The mapper reads the code from there and
+# never from `message`, which holds a URL of the sitemap's choosing.
+add_index_event <- function(acc, code, subject_ref, message) {
+  add_index_problem(acc, "index-expansion", subject_ref, message)
+  add_child_code(acc, code, subject_ref)
+}
+
 # Traversal-wide aggregate-budget gate, evaluated at the top of every child
 # loop (so it spans nested recursion via the shared accumulator). Returns TRUE
 # once a budget stops the traversal, recording a single code-free problem the
@@ -214,9 +222,9 @@ index_budget_stop <- function(acc, parent_url, limits) {
     return(TRUE)
   }
   if (acc$total_sitemaps >= limits$max_total_sitemaps) {
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_TOTAL_SITEMAPS_EXCEEDED",
       parent_url,
       sprintf(
         paste0(
@@ -252,9 +260,9 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
   keys <- keys[keep]
 
   if (length(locs) > limits$max_children) {
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_CHILD_COUNT_EXCEEDED",
       parent_url,
       sprintf(
         "Sitemap index %s lists %d children; expanding the first %d (cap).",
@@ -277,9 +285,9 @@ dedup_and_cap_children <- function(locs, parent_url, limits, acc) {
 index_child_reject <- function(child_url, key, child_depth, limits, acc) {
   if (!is.na(key) && key %in% acc$visited) {
     child_url <- refused_source_ref(child_url)
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_CYCLE_DETECTED",
       child_url,
       sprintf(
         "Sitemap index cycle: %s already visited; not followed.",
@@ -291,9 +299,9 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
 
   if (child_depth > limits$max_depth) {
     child_url <- refused_source_ref(child_url)
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_DEPTH_EXCEEDED",
       child_url,
       sprintf(
         "Sitemap index depth limit (%d) exceeded at %s; not followed.",
@@ -309,7 +317,7 @@ index_child_reject <- function(child_url, key, child_depth, limits, acc) {
 
 # Record the finding code for the problem just added to `acc$problems`, on
 # `subject` (a sitemap URL). This side table is the channel by which
-# index_findings_from_problems() (R/validate-sitemap.R) learns a child's code
+# index_findings_from_problems() (R/validate-sitemap.R) learns a problem's code
 # without reading it from the message, since problems carry no code (file
 # header). Call it right after add_index_problem(): `problem` is that row. An
 # NA `code` says the problem gets no finding; `detail` is what the mapper
@@ -384,16 +392,15 @@ index_missing_loc_docs <- function(bytes) {
   list(full = read_sitemap_xml(bytes), stripped = stripped)
 }
 
-# A child that could not be fetched. index_child_fetch_failed()
-# (R/validate-sitemap.R) reads this message and index_http_error_child()'s to
-# emit a fetch finding, whose code `code` records (fetch_failure_code(): a
-# timeout, the body ceiling, else FETCH_FAILED). A child with an empty or
-# missing loc (NA) is worded apart, naming the index that lists it, and gets
-# no fetch finding (SITE-brphivwe). The root's own entries are left to the
-# root's XSD check (code NA: no finding). In a nested index the entry is
-# reported as that index's own XSD check reports it: the first such entry
-# carries the index's two documents (index_note_missing_locs()), which the
-# mapper validates once for all of them (SITE-dmpiqaum).
+# A child that could not be fetched. `code` is its fetch finding's
+# (fetch_failure_code(): a timeout, the body ceiling, else FETCH_FAILED). A
+# child with an empty or missing loc (NA) is worded apart, naming the index
+# that lists it, and gets no fetch finding (SITE-brphivwe). The root's own
+# entries are left to the root's XSD check (code NA: no finding). In a nested
+# index the entry is reported as that index's own XSD check reports it: the
+# first such entry carries the index's two documents
+# (index_note_missing_locs()), which the mapper validates once for all of them
+# (SITE-dmpiqaum).
 index_unfetchable_child <- function(
   acc,
   child_url,
@@ -456,6 +463,7 @@ index_blocked_child <- function(acc, cnd, child_url, child_depth, parent_url) {
       cnd$reason
     )
   )
+  add_child_code(acc, "FETCH_SSRF_BLOCKED", target)
   add_tree_row(
     acc,
     child_depth,
@@ -477,6 +485,7 @@ index_http_error_child <- function(acc, crec, child_depth, parent_url) {
       crec$status
     )
   )
+  add_child_code(acc, "FETCH_FAILED", crec$final_url)
   add_tree_row(
     acc,
     child_depth,
@@ -545,15 +554,10 @@ child_parse_failure <- function(
   )
 }
 
-# A body parse_dispatch() refuses by its sniffed format. HTML is
-# UNSUPPORTED_HTML_MASQUERADE, as a submitted source; any other format (an
-# empty or binary body, a tar over the network) reaches the XML parser as a
-# submitted source (validate_sitemap_source(), validate_xml_parts()), and the
-# same parse is run here for it: a body that is not well-formed is
-# UNSUPPORTED_FORMAT with the parser's message, and one that parses is checked
-# for its root as the source is, so another root is UNSUPPORTED_ROOT. A body
-# that parses to a supported root (one the sniffer took for binary) gets no
-# classification finding as a source, so none here either: NA.
+# A body parse_dispatch() refuses by its sniffed format, coded as the same body
+# submitted alone: HTML is UNSUPPORTED_HTML_MASQUERADE, and any other format (an
+# empty or binary body, a tar over the network) is UNSUPPORTED_FORMAT with
+# refuse_format()'s reason. A child is never skipped without a finding (#64).
 child_format_failure <- function(cnd, bytes) {
   if (identical(cnd$format, "html")) {
     return(child_parse_failure("UNSUPPORTED_HTML_MASQUERADE"))
@@ -561,18 +565,12 @@ child_format_failure <- function(cnd, bytes) {
   if (identical(sniff_format(bytes), "gzip")) {
     bytes <- gzip_decompress(bytes)
   }
-  doc <- tryCatch(
-    read_sitemap_xml(bytes),
-    sitemapr_xml_parse_error = function(e) e
+  tryCatch(
+    refuse_format(bytes, cnd$format),
+    sitemapr_xml_parse_error = function(e) {
+      child_parse_failure("UNSUPPORTED_FORMAT", xml_parse_detail(e))
+    }
   )
-  if (inherits(doc, "condition")) {
-    return(child_parse_failure("UNSUPPORTED_FORMAT", xml_parse_detail(doc)))
-  }
-  root <- xml2::xml_name(xml2::xml_root(doc))
-  if (is.na(schema_root_kind(root))) {
-    return(child_parse_failure("UNSUPPORTED_ROOT", root))
-  }
-  child_parse_failure(NA_character_)
 }
 
 # A child sniffed as a feed but rejected by `parse_feed()` as an unsupported
@@ -882,9 +880,9 @@ add_nested_index_child <- function(
   acc,
   gzip
 ) {
-  add_index_problem(
+  add_index_event(
     acc,
-    "index-expansion",
+    "SITEMAP_INDEX_NESTED",
     crec$final_url,
     sprintf(
       "Nested sitemap index at %s; expanded with a warning.",
@@ -984,9 +982,9 @@ add_leaf_index_child <- function(
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
   if (acc$total_urls + n > limits$max_total_urls) {
-    add_index_problem(
+    add_index_event(
       acc,
-      "index-expansion",
+      "INDEX_TOTAL_URLS_EXCEEDED",
       crec$final_url,
       sprintf(
         paste0(

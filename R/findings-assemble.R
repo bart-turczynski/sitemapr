@@ -409,7 +409,7 @@ findings_sort <- function(findings) {
   findings[ord, , drop = FALSE]
 }
 
-# Per-code ceiling on INDIVIDUAL findings in one assembled report. A blanket
+# Per-code ceiling on INDIVIDUAL findings in the result of one call. A blanket
 # `Disallow: /` over a 50 000-URL sitemap yields one ROBOTS_DISALLOWED row per
 # URL: a report nobody can read, however fast it was produced. Each code
 # contributes at most this many rows plus one rollup accounting for the rest.
@@ -430,11 +430,11 @@ findings_code_rank <- function(code) {
 }
 
 # The single report-scoped row accounting for every capped-away finding. Built
-# from a surviving row so the column set (including any additive/producer
-# columns) matches by construction. Truncation is operational, not a document
+# from an existing row so the column set (including the additive columns)
+# matches by construction. Truncation is operational, not a document
 # defect, so this is `info` and report-scoped — the same treatment the aggregate
 # traversal budgets get (`index_budget_codes`, R/validate-sitemap.R).
-findings_truncation_row <- function(template, omitted, cap) {
+findings_truncation_row <- function(template, omitted, cap, ruleset) {
   detail <- paste0(names(omitted), ": ", as.integer(omitted))
   row <- template[1L, , drop = FALSE]
   row$code <- "REPORT_TRUNCATED"
@@ -457,22 +457,21 @@ findings_truncation_row <- function(template, omitted, cap) {
     excerpt = paste(detail, collapse = "; ")
   ))
   row$is_strict_only <- FALSE
-  if (!is.null(row[["remediation_hint"]])) {
-    row$remediation_hint <- NA_character_
-  }
-  if (!is.null(row[["context"]])) {
-    row$context <- vector("list", 1L)
-  }
-  if (!is.null(row[["provenance"]])) {
-    row$provenance <- NA_character_
+  row$remediation_hint <- NA_character_
+  if (!is.null(ruleset)) {
+    row$context <- list(unclass(ruleset$context))
+    row$provenance <- findings_provenance_for(row$code, ruleset$ruleset)
   }
   row
 }
 
 # Apply the per-code cap, accounting for the omissions in one REPORT_TRUNCATED
-# row. Expects `findings` already sorted, so the survivors are the first `cap`
-# in contract order and the choice is deterministic across runs. Re-sorts only
-# when a rollup is actually appended, leaving the uncapped path untouched.
+# row. The LAST step of a call, on its joined, de-duplicated findings, and the
+# only place that caps (#63): capping each source first would drop rows before
+# de-duplication and leave totals that cannot be added up. Expects `findings`
+# already sorted, so the survivors are the first `cap` in contract order and the
+# choice is deterministic across runs. Every attribute the run stamped is
+# carried over.
 #
 # Also stamps the `precap_totals` attribute — a named integer vector of the REAL
 # occurrence count of every capped code. The row set alone can no longer answer
@@ -483,7 +482,11 @@ findings_truncation_row <- function(template, omitted, cap) {
 # recorded —
 # for every other code the row count IS the total, so a consumer falls back to
 # nrow() and cannot be misled by an absent entry.
-findings_cap_per_code <- function(findings, cap = findings_per_code_cap()) {
+findings_cap_per_code <- function(
+  findings,
+  ruleset = NULL,
+  cap = findings_per_code_cap()
+) {
   if (!is.finite(cap) || nrow(findings) == 0L) {
     return(findings)
   }
@@ -492,8 +495,14 @@ findings_cap_per_code <- function(findings, cap = findings_per_code_cap()) {
     return(findings)
   }
   omitted <- table(findings$code[!keep])
-  kept <- findings[keep, , drop = FALSE]
-  out <- findings_sort(rbind(kept, findings_truncation_row(kept, omitted, cap)))
+  rollup <- findings_truncation_row(findings, omitted, cap, ruleset)
+  capped <- findings_sort(rbind(findings[keep, , drop = FALSE], rollup))
+  out <- tibble::new_tibble(capped, nrow = nrow(capped))
+  stamps <- setdiff(
+    names(attributes(findings)),
+    c("names", "row.names", "class")
+  )
+  attributes(out)[stamps] <- attributes(findings)[stamps]
   totals <- table(findings$code)[names(omitted)]
   attr(out, "precap_totals") <- stats::setNames(
     as.integer(totals),
@@ -519,7 +528,8 @@ findings_precap_totals <- function(findings) {
 #' per-producer finding tibbles, stamps `mode`, applies the strict/non-strict
 #' severity model, adds `remediation_hint`, de-duplicates, and sorts into the
 #' contract's stable order. Pure assembly only — it does not read sources,
-#' parse, or call the producers (that is F.2).
+#' parse, or call the producers (that is F.2). It never caps: the call does,
+#' once, on everything it assembled (`findings_cap_per_code()`).
 #'
 #' @param parts A list of producer finding tibbles, each the 8-column shape
 #'   (`code, severity, layer, subject_type, subject_ref, message, evidence,
@@ -563,7 +573,6 @@ assemble_findings <- function(parts, mode, ruleset = NULL) {
 
   findings <- findings_dedup(findings)
   findings <- findings_sort(findings)
-  findings <- findings_cap_per_code(findings)
 
   # Capture the row-aligned producer-supplied context / provenance BEFORE the
   # 10-column re-impose drops them; they feed the stamp's per-finding merge /
@@ -572,16 +581,11 @@ assemble_findings <- function(parts, mode, ruleset = NULL) {
   producer_provenance <- findings[["provenance"]]
 
   cols <- names(empty_findings_contract())
-  # `[` and new_tibble() both drop it, so the cap's pre-cap tally is carried
-  # across the re-impose by hand and re-attached to what callers actually get.
-  precap_totals <- attr(findings, "precap_totals", exact = TRUE)
   findings <- findings[, cols, drop = FALSE]
-  out <- findings_stamp_ruleset(
+  findings_stamp_ruleset(
     tibble::new_tibble(findings, nrow = nrow(findings)),
     ruleset,
     producer_context,
     producer_provenance
   )
-  attr(out, "precap_totals") <- precap_totals
-  out
 }

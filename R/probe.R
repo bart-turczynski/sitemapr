@@ -240,7 +240,12 @@ probe_classify_body <- function(body, url) {
   if (!is.na(type)) {
     return(probe_finish_known(base, type, prep$fmt, prep$bytes, url))
   }
-  if (identical(prep$fmt, "text") && probe_looks_like_robots(url, prep$bytes)) {
+  # An empty robots.txt is a valid one.
+  if (
+    prep$fmt %in%
+      c("text", "empty") &&
+      probe_looks_like_robots(url, prep$bytes)
+  ) {
     base$detected_type <- "robots_txt"
     return(base)
   }

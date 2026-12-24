@@ -6,6 +6,8 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `read_sitemap()` reads a sitemap from a URL or a local file (`.xml`, `.txt`, `.gz`, `.tar.gz`) into one tidy tibble row per URL, with list-columns for the image, video, news, and hreflang extensions.
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
+* XML sitemaps with a long comment or whitespace before the root element, or a non-ASCII root prefix, are no longer read as text (#64).
+* A sitemap that holds only whitespace is now reported as unsupported instead of read as empty (#64).
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * Reads, audits and validation now report lines with invalid UTF-8 in text sitemaps inside a `.tar.gz` archive (#55).
 * Validation and audits now report encoding problems in XML sitemaps and byte-order marks inside a `.tar.gz` archive (#56).
@@ -39,6 +41,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
 * `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
+* An index URL containing "cycle" is no longer reported as `INDEX_CYCLE_DETECTED` (#62).
 * Yandex validation now flags RSS and Atom feeds listed in sitemap indexes as unsupported (#35).
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
 * A stray `%` in a path now keeps `/%%32%30` and `/%20` distinct in URL keys and fetch targets (RFC 3986 §6.2.2.2).
@@ -68,6 +71,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr` >= 0.3.0.
 * `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.
 * `inspect_pages` opts into budgeted, deterministically sampled page inspection of transport outcome, canonical, `noindex` signals, and hreflang reciprocity, under eleven `page`-layer codes.
+* Page inspection now reads canonical and hreflang tags whose `rel` holds several words (HTML §4.2.4, #74).
 * `page_mode`, `page_sample`, `page_budget`, and `page_user_agent` control page inspection, which always fetches sequentially (ADR-008).
 * Both checks default to `FALSE`, and with them off the result is identical to a call without them.
 * A run with `inspect_pages = TRUE` carries a `page_coverage` attribute reporting what was actually covered and which caps bit.
@@ -88,6 +92,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
+* A capped finding code's total now counts every source of the call, in any order (#63).
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * The hreflang graph skips rows with no alternates, so a large sitemap without hreflang validates much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.

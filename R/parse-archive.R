@@ -470,7 +470,8 @@ archive_member_encoding <- function(doc) {
     return(NULL)
   }
   sitemap <- c("xml-urlset", "xml-sitemapindex", "feed", "text")
-  marked <- identical(doc$format, "binary") &&
+  marked <- doc$format %in%
+    c("binary", "empty") &&
     !is.null(text_detect_bom(doc$content))
   if (marked || doc$format %in% sitemap) encoding_meta(doc$content)
 }
@@ -489,7 +490,7 @@ archive_member_is_xml_sitemap <- function(doc) {
 # skipped>, problem = <text lines and entries with no loc inside a parsed
 # member>, missing_locs = <those entries of an XML member, or NULL>).
 archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
-  if (length(doc$content) == 0L) {
+  if (identical(doc$format, "empty")) {
     return(list(rows = NULL, reason = "empty member"))
   }
   reason <- member_skip_reason(doc$ext, doc$format)

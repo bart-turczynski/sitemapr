@@ -115,16 +115,9 @@ combine_redirect_checks <- function(sink, observed, leaves) {
 record_index_checks <- function(sink, ex, issues, base) {
   tree <- ex$tree
   observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
-  # Problem subjects retain the entire child URL, even past the excerpt cap.
-  problems <- ex$problems
-  nested <- problems$subject_ref[vapply(
-    seq_len(nrow(problems)),
-    function(i) {
-      code <- index_problem_code(problems$category[i], problems$message[i])
-      identical(code, "SITEMAP_INDEX_NESTED")
-    },
-    logical(1)
-  )]
+  # Side-table subjects retain the entire child URL, even past the excerpt cap.
+  codes <- ex$child_codes
+  nested <- codes$subject[which(codes$code == "SITEMAP_INDEX_NESTED")]
   accepted <- tree$status == "accepted"
   leaves <- tree$sitemap_url[accepted & !tree$sitemap_url %in% nested]
   if (anyDuplicated(leaves)) {

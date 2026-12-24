@@ -21,6 +21,9 @@
 # nested indexes) are recorded as `problems`, never findings — the stable
 # INDEX_* finding codes are `validate_sitemap()`'s job (Layer F).
 
+# The sniffed formats handed to the XML sitemap parser.
+xml_sitemap_formats <- c("xml-urlset", "xml-sitemapindex", "xml")
+
 # Dispatch one already-fetched document's bytes to the right format parser,
 # returning the normalized list(kind, rows, children) shape that the XML parser
 # uses. A gzip stream is transparently inflated and re-sniffed first; a tar
@@ -42,7 +45,7 @@ parse_dispatch <- function(bytes, source_sitemap, evidence = NULL) {
     }
   }
 
-  if (fmt %in% c("xml-urlset", "xml-sitemapindex", "xml")) {
+  if (fmt %in% xml_sitemap_formats) {
     return(parse_sitemap_xml(bytes, source_sitemap, evidence))
   }
   if (identical(fmt, "text")) {

@@ -75,7 +75,7 @@ report_layer_ran <- function(urls, sources, findings) {
     # Nothing in the result proves this one; it comes from the run manifest (or
     # from a fired robots finding) below.
     robots = FALSE,
-    # The per-code cap that emits REPORT_TRUNCATED runs at every assembly.
+    # The per-code cap that emits REPORT_TRUNCATED runs once per call.
     report = TRUE
   )
   # What the run itself recorded. Only ever adds evidence — an unrecognized

@@ -221,7 +221,7 @@ audit_artifact_document <- function(
     stream = NULL
   )
 
-  if (!(doc_fmt %in% c("xml-urlset", "xml-sitemapindex", "xml"))) {
+  if (!(doc_fmt %in% xml_sitemap_formats)) {
     return(art)
   }
 
@@ -472,7 +472,14 @@ audit_findings_document <- function(artifact) {
       artifact$base
     ))
   }
-  xml_parts_or_format_finding(audit_validate_xml_parts(artifact), artifact$base)
+  xml_parts_or_format_finding(
+    if (fmt %in% xml_sitemap_formats) {
+      audit_validate_xml_parts(artifact)
+    } else {
+      refuse_format(artifact$bytes, fmt)
+    },
+    artifact$base
+  )
 }
 
 # Mirror validate_feed_parts() off the shared artifact bytes: a supported feed
@@ -875,7 +882,7 @@ audit_sitemap <- function(
 
   audit <- sitemap_audit(
     urls = urls,
-    findings = combined$findings,
+    findings = findings_cap_per_code(combined$findings),
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree

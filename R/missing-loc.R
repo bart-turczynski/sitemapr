@@ -93,7 +93,7 @@ missing_loc_refs <- function(x, base) {
   refs
 }
 
-# One PROTOCOL_LOC_MISSING row per entry. `assemble_findings()` caps the code.
+# One PROTOCOL_LOC_MISSING row per entry. The call caps the code.
 # An archive passes the member's own ref as `member_ref`: a ref takes one
 # fragment, and an entry number means nothing without its member.
 missing_loc_findings <- function(x, base, member_ref = NULL) {

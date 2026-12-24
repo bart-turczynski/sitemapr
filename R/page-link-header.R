@@ -114,8 +114,24 @@ page_link_rel_tokens <- function(entry) {
   if (length(rels) == 0L) {
     return(character(0))
   }
-  tokens <- strsplit(trimws(rels[[1L]]), "[[:space:]]+")[[1L]]
+  page_rel_tokens(rels[[1L]])
+}
+
+# The words of one `rel` value, lowercased: a list separated by ASCII
+# whitespace, in the `Link` header and in HTML alike (#74).
+page_rel_tokens <- function(rel) {
+  tokens <- strsplit(rel, "[ \t\n\f\r]+")[[1L]]
   ascii_lower(tokens[nzchar(tokens)])
+}
+
+# Which HTML `<link>` nodes name `rel` as one of their relation types.
+page_nodes_have_rel <- function(nodes, rel) {
+  vapply(
+    xml2::xml_attr(nodes, "rel"),
+    function(value) rel %in% page_rel_tokens(value),
+    logical(1),
+    USE.NAMES = FALSE
+  )
 }
 
 # Does this link-value declare `rel` as ONE OF its relation types? Membership,

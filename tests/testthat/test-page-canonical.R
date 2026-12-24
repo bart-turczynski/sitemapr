@@ -493,3 +493,49 @@ test_that("a subject loc with no fetched artifact is skipped", {
   # The unfetched loc is skipped rather than erroring on a NULL artifact.
   expect_identical(nrow(page_canonical_findings(pc_run(art), subjects)), 0L)
 })
+
+# ---- rel is a list of words (#74) --------------------------------------------
+
+# Findings when the page names `href` with `rel`, in HTML and in the header.
+pc_rel_codes <- function(rel, href) {
+  arts <- list(
+    html = pc_art(sprintf(
+      "<html><head><link rel=\"%s\" href=\"%s\"></head></html>",
+      rel,
+      href
+    )),
+    header = pc_art(
+      headers = list(
+        "Content-Type" = "text/html",
+        Link = sprintf("<%s>; rel=\"%s\"", href, rel)
+      )
+    )
+  )
+  lapply(arts, function(art) page_canonical_findings(pc_run(art))$code)
+}
+
+test_that("a canonical among other rel words reads the same in HTML", {
+  rels <- c(
+    "canonical nofollow",
+    "alternate canonical",
+    "canonical shortlink",
+    "shortlink\tCANONICAL",
+    " canonical "
+  )
+  for (rel in rels) {
+    right <- pc_rel_codes(rel, "https://example.com/a")
+    expect_length(right$html, 0L)
+    expect_length(right$header, 0L)
+    wrong <- pc_rel_codes(rel, "https://example.com/other")
+    expect_identical(wrong$html, "PAGE_CANONICAL_MISMATCH", info = rel)
+    expect_identical(wrong$header, "PAGE_CANONICAL_MISMATCH", info = rel)
+  }
+})
+
+test_that("a word that only contains canonical is not one", {
+  for (rel in c("canonical-old", "xcanonical", "canonical\u00a0x", "")) {
+    codes <- pc_rel_codes(rel, "https://example.com/a")
+    expect_identical(codes$html, "PAGE_CANONICAL_MISSING", info = rel)
+    expect_identical(codes$header, "PAGE_CANONICAL_MISSING", info = rel)
+  }
+})

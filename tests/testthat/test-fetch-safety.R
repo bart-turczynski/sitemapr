@@ -1301,8 +1301,7 @@ parse_tar_block <- function() {
 }
 parse_ceiling <- 600
 parse_html <- "<html><body>Not found</body></html>"
-# UTF-16LE with its byte-order mark: the sniffer reads these bytes as binary,
-# the XML parser reads the document.
+# UTF-16LE with its byte-order mark.
 parse_utf16 <- function(text) {
   c(
     as.raw(c(0xff, 0xfe)),
@@ -1445,8 +1444,7 @@ test_that("a child that fails to parse is the row its source form gets", {
   expect_identical(parse_row(a, big), own)
 })
 
-test_that("a text decode failure is coded but a binary urlset is not", {
-  # Both are rejected. Only the text child fails as a submitted source.
+test_that("a text decode failure is coded and a UTF-16 urlset is read (#30)", {
   text <- "https://ex.com/bad.txt"
   utf16 <- "https://ex.com/utf16-urlset.xml"
   bodies <- list(
@@ -1473,14 +1471,13 @@ test_that("a text decode failure is coded but a binary urlset is not", {
     "https://ex.com/index.xml",
     bodies[["https://ex.com/index.xml"]]
   )
-  lost <- c(text, utf16)
-  expect_identical(res$problems$subject_ref, lost)
-  expect_identical(res$problems$category, c("classification", "classification"))
-  expect_identical(res$child_codes$subject, lost)
-  expect_identical(res$child_codes$code, c("UNSUPPORTED_FORMAT", NA_character_))
-  rows <- res$tree[res$tree$sitemap_url %in% lost, ]
-  expect_identical(rows$status, c("rejected", "rejected"))
-  expect_identical(rows$reason, c("unparseable", "unparseable"))
+  expect_identical(res$problems$subject_ref, text)
+  expect_identical(res$problems$category, "classification")
+  expect_identical(res$child_codes$subject, text)
+  expect_identical(res$child_codes$code, "UNSUPPORTED_FORMAT")
+  tree <- res$tree[match(c(text, utf16), res$tree$sitemap_url), ]
+  expect_identical(tree$status, c("rejected", "accepted"))
+  expect_identical(tree$reason, c("unparseable", NA_character_))
 })
 
 test_that("text decode failures match direct findings once in either order", {

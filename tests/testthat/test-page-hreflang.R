@@ -438,3 +438,36 @@ test_that("a subject loc with no fetched artifact is skipped", {
   # The unfetched loc is skipped rather than erroring on a NULL artifact.
   expect_identical(nrow(page_hreflang_findings(ph_run(art), subjects)), 0L)
 })
+
+# ---- rel is a list of words (#74) --------------------------------------------
+
+test_that("an alternate among other rel words reads the same in HTML", {
+  sitemap <- list(ph_alt("de", "https://example.com/de"))
+  codes <- function(rel, href, header) {
+    link <- if (header) {
+      sprintf("<%s>; rel=\"%s\"; hreflang=\"de\"", href, rel)
+    }
+    html <- if (!header) {
+      sprintf("<link rel=\"%s\" hreflang=\"de\" href=\"%s\">", rel, href)
+    }
+    art <- ph_art(
+      paste0("<html><head>", html, "</head></html>"),
+      headers = c(list("Content-Type" = "text/html"), Link = link)
+    )
+    page_hreflang_findings(ph_run(art), ph_subjects(art, sitemap))$code
+  }
+  for (header in c(FALSE, TRUE)) {
+    for (rel in c("alternate nofollow", "canonical\nAlternate")) {
+      expect_length(codes(rel, "https://example.com/de", header), 0L)
+      expect_identical(
+        codes(rel, "https://example.com/other", header),
+        "PAGE_HREFLANG_MISMATCH"
+      )
+    }
+    # Not an alternate, so the page declares no set to compare.
+    expect_length(
+      codes("alternate-old", "https://example.com/other", header),
+      0L
+    )
+  }
+})
