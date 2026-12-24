@@ -171,7 +171,7 @@ report_check_states <- function(urls, sources, findings) {
   state[unread] <- "not-run"
   # Rows of one sitemap do not prove that another was read for missing locs.
   unproven <- state == "passed" &
-    codes$code == "PROTOCOL_LOC_MISSING" &
+    codes$code %in% loc_check_codes &
     !isTRUE(findings_loc_check(findings))
   state[unproven] <- "not-run"
   # A fired code is proof of its own reachability, and outranks both gates for

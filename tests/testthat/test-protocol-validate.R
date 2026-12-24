@@ -130,7 +130,9 @@ test_that("validate_protocol keeps cross-family finding order", {
       "HREFLANG_XDEFAULT_MISSING",
       "HREFLANG_MISSING_SELF_REFERENCE",
       "HREFLANG_NON_RECIPROCAL",
-      "PROTOCOL_IMAGE_COUNT_EXCEEDED"
+      "PROTOCOL_IMAGE_COUNT_EXCEEDED",
+      "PROTOCOL_IMAGE_FIELD_INVALID",
+      "PROTOCOL_IMAGE_FIELD_INVALID"
     )
   )
 })

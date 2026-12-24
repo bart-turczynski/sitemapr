@@ -62,6 +62,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
 * `DECOMPRESS_NOT_SITEMAP` now percent-encodes archive member paths in `subject_ref` (RFC 3986 §2.1, #20).
 * An entry with no usable `<loc>` now reports `PROTOCOL_LOC_MISSING`, and a problem when read, audited or probed (sitemaps.org protocol, #49).
+* An image without a usable absolute address now reports `PROTOCOL_IMAGE_FIELD_INVALID` (#78).
+* A video or news entry without a required field now reports `PROTOCOL_VIDEO_FIELD_INVALID` or `PROTOCOL_NEWS_FIELD_INVALID` (#78).
+* An entry with a second `<loc>` now reports `PROTOCOL_LOC_MULTIPLE`, since only the first address is read (#78).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.

@@ -380,7 +380,7 @@ test_that("a check left open is named in the report", {
   ))
   expect_match(
     section,
-    "Not proven for every XML sitemap in this run \\(1\\): PROTOCOL_LOC_MISSING"
+    "Not proven for every XML sitemap in this run \\(2\\): PROTOCOL_LOC_MISSING"
   )
 })
 

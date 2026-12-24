@@ -179,6 +179,8 @@ failure and `"document"` for a document-generic failure; the CSV records
 takes the subject type its own XSD check gives (see Schema codes).
 `PROTOCOL_LOC_MISSING` has the base `"entry"`, and `"field"` or
 `"archive-member"` in the cases described under Protocol codes.
+`PROTOCOL_LOC_MULTIPLE` has the base `"entry"`, and `"archive-member"` in an
+archive.
 
 ---
 
@@ -281,6 +283,11 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   never gets it. `read_sitemap()`, `audit_sitemap()` and `probe_url()` record
   the same entries as problems, except that an expanded index has one problem
   for all its entries with an empty or missing `<loc>`.
+- `PROTOCOL_LOC_MULTIPLE` — a core `<url>` or `<sitemap>` has a second `<loc>`
+  with another address (`error`). Only the first is read, so the other page or
+  sitemap is lost. The excerpt is the first lost address. Reported wherever
+  `PROTOCOL_LOC_MISSING` is, with the same refs, and as a problem by the same
+  calls. An entry whose first `<loc>` is blank gets `PROTOCOL_LOC_MISSING`
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
 - `PROTOCOL_URL_NO_HOST` — `loc` has no host component
 - `PROTOCOL_URL_BAD_PORT` — `loc` has a host but an invalid port: above
@@ -311,10 +318,17 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 - `PROTOCOL_URL_FRAGMENT` — `loc` contains a fragment (`info`)
 - `PROTOCOL_URL_USERINFO` — `loc` contains userinfo (`info`)
 - `PROTOCOL_IMAGE_COUNT_EXCEEDED` — more than 1 000 images per page entry
+- `PROTOCOL_IMAGE_FIELD_INVALID` — an `<image:image>` without a usable address:
+  `<image:loc>` is missing, blank, not an absolute `http`/`https` URL, or has no
+  valid host and port. One finding per image (`#entry:<n>:image:<m>`)
 - `PROTOCOL_VIDEO_FIELD_INVALID` — video extension field fails protocol rules
   (e.g. `duration` outside 1–28 800 s, `rating` outside 0.0–5.0, more than 32
   `<video:tag>`, missing required child)
-- `PROTOCOL_NEWS_FIELD_INVALID` — news extension field fails protocol rules
+- `PROTOCOL_NEWS_FIELD_INVALID` — news extension field fails protocol rules (a
+  bad language code or publication date), or a required one is missing or blank:
+  publication name and language, publication date, title. For both codes a
+  missing required field is one finding each, next to the `SCHEMA_INVALID` that
+  names neither the entry nor the field
 - `PROTOCOL_NEWS_COUNT_EXCEEDED` — more than 1 000 `<news:news>` entries per file
 - `PROTOCOL_TEXT_URL_TOO_LONG` — text sitemap URL exceeds 2 048 chars
 - `PROTOCOL_TEXT_BLANK_LINE` — blank line in text sitemap; strict-only `info`
@@ -812,7 +826,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-24` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-24.2` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-07-16` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
@@ -951,9 +965,9 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 96 rows:
+Two values occur in the registry today, across 98 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**80 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today (**82 codes**). Some fire
   only under an opt-in: the three `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one

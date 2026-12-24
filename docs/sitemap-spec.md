@@ -213,7 +213,7 @@ Required vs optional (sitemaps.org):
 
 | Field | Rule | Invalid → |
 |---|---|---|
-| `<loc>` | Absolute `http`/`https`, host present, < 2,048 chars, RFC-3986/3987, entity-escaped (`& ' " < >`). Same host + same-or-lower directory as the sitemap's own URL (scope). | `PROTOCOL_LOC_MISSING`, `PROTOCOL_URL_NOT_ABSOLUTE`, `PROTOCOL_URL_NO_HOST`, `PROTOCOL_URL_BAD_PORT`, `PROTOCOL_URL_OUT_OF_SCOPE`, `PROTOCOL_URL_INVALID_ESCAPE`, `PROTOCOL_URL_TOO_LONG` |
+| `<loc>` | Absolute `http`/`https`, host present, < 2,048 chars, RFC-3986/3987, entity-escaped (`& ' " < >`). Same host + same-or-lower directory as the sitemap's own URL (scope). | `PROTOCOL_LOC_MISSING`, `PROTOCOL_LOC_MULTIPLE`, `PROTOCOL_URL_NOT_ABSOLUTE`, `PROTOCOL_URL_NO_HOST`, `PROTOCOL_URL_BAD_PORT`, `PROTOCOL_URL_OUT_OF_SCOPE`, `PROTOCOL_URL_INVALID_ESCAPE`, `PROTOCOL_URL_TOO_LONG` |
 | `<lastmod>` | W3C Datetime (ISO 8601 profile): full `2004-12-23T18:00:15+00:00` or date-only `YYYY-MM-DD`. | `PROTOCOL_LASTMOD_INVALID` (`error`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
 | `<changefreq>` | Enum: `always hourly daily weekly monthly yearly never`. | `PROTOCOL_CHANGEFREQ_INVALID` (`error`) |
 | `<priority>` | Decimal in **[0.0, 1.0]** inclusive; default 0.5. | `PROTOCOL_PRIORITY_OUT_OF_RANGE` (`error`) |
@@ -265,7 +265,8 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 **not** relax child order *inside* an extension block — see §5.1.
 
 ### 5.1 Image
-- `<url>` → `<image:image>` (≤ 1,000 per `<url>`) → required `<image:loc>`.
+- `<url>` → `<image:image>` (≤ 1,000 per `<url>`) → required `<image:loc>`, an
+  absolute `http`/`https` URL (`PROTOCOL_IMAGE_FIELD_INVALID`).
 - `<image:loc>` may be a different host (must be Search-Console-verified +
   robots-crawlable — not something the library can check; informational).
 - **Child order is significant.** Google's canonical image XSD models
@@ -289,6 +290,7 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
     exceptions `zh-cn`, `zh-tw`).
   - `<news:publication_date>` (W3C date; date or datetime+TZ forms).
   - `<news:title>` (headline only).
+- A missing or blank required child is `PROTOCOL_NEWS_FIELD_INVALID`.
 - **Recency window: articles from the last 2 days only** — older entries should
   be dropped. (Time-relative; surface as `info`/`warning`, not a hard error.)
 - **Accept-but-ignore** deprecated elements (`news:access`, `news:genres`,
@@ -297,7 +299,8 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 ### 5.3 Video
 - `<url>` → `<video:video>` (multiple allowed). Required children:
   `<video:thumbnail_loc>`, `<video:title>`, `<video:description>` (≤ 2,048 chars),
-  and **at least one of** `<video:content_loc>` / `<video:player_loc>`.
+  and **at least one of** `<video:content_loc>` / `<video:player_loc>`. A missing
+  or blank one is `PROTOCOL_VIDEO_FIELD_INVALID`.
 - Bounded optionals: `<video:duration>` integer **1–28800** s; `<video:rating>`
   float **0.0–5.0**; `<video:tag>` ≤ **32** per video; enum-like
   `family_friendly`/`requires_subscription`/`live` ∈ {`yes`,`no`};

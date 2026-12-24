@@ -36,10 +36,12 @@ PROTOCOL_LASTMOD_DATE_ONLY,info,protocol,entry,TRUE,active,,PROTOCOL_LASTMOD_DAT
 PROTOCOL_LASTMOD_ALL_IDENTICAL,warning,protocol,document,FALSE,active,,PROTOCOL_LASTMOD_ALL_IDENTICAL,baseline
 PROTOCOL_LASTMOD_LOOKS_GENERATED,info,protocol,document,FALSE,validator-only,,PROTOCOL_LASTMOD_LOOKS_GENERATED,baseline
 PROTOCOL_IMAGE_COUNT_EXCEEDED,error,protocol,entry,FALSE,active,,PROTOCOL_IMAGE_COUNT_EXCEEDED,baseline
+PROTOCOL_IMAGE_FIELD_INVALID,error,protocol,entry,FALSE,active,open,,baseline
 PROTOCOL_VIDEO_FIELD_INVALID,error,protocol,entry,FALSE,active,,PROTOCOL_VIDEO_FIELD_INVALID,baseline
 PROTOCOL_NEWS_FIELD_INVALID,error,protocol,entry,FALSE,active,,PROTOCOL_NEWS_FIELD_INVALID,baseline
 PROTOCOL_NEWS_COUNT_EXCEEDED,error,protocol,document,FALSE,active,,PROTOCOL_NEWS_COUNT_EXCEEDED,baseline
 PROTOCOL_LOC_MISSING,error,protocol,entry,FALSE,active,,,baseline
+PROTOCOL_LOC_MULTIPLE,error,protocol,entry,FALSE,active,open,,baseline
 PROTOCOL_URL_NOT_ABSOLUTE,error,protocol,entry,FALSE,active,,PROTOCOL_URL_NOT_ABSOLUTE,baseline
 PROTOCOL_URL_NO_HOST,error,protocol,entry,FALSE,active,,PROTOCOL_URL_NO_HOST,baseline
 PROTOCOL_URL_BAD_PORT,error,protocol,entry,FALSE,active,,,baseline
