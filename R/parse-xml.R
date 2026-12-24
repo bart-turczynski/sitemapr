@@ -73,6 +73,10 @@ core_child_text <- function(nodes, name) {
 # `Z` or `+hh:mm` offset, with optional fractional seconds. Unparseable or
 # empty values become `NA` (a malformed `lastmod` is a Layer D finding, not a
 # parse error). Vectorized over `x`.
+#
+# as.POSIXct() stops on a string of more than 1,000 characters, counted in the
+# native encoding, so one such value would lose the whole document (#91). No
+# date has non-ASCII characters, so those values never reach it either.
 parse_lastmod <- function(x) {
   out <- as.POSIXct(rep(NA_real_, length(x)), tz = "UTC")
   x <- trimws(as.character(x))
@@ -91,6 +95,9 @@ parse_lastmod <- function(x) {
   if (any(dt)) {
     norm <- sub("[Zz]$", "+0000", x[dt])
     norm <- sub("([+-][0-9]{2}):([0-9]{2})$", "\\1\\2", norm)
+    fits <- nchar(norm, type = "bytes") <= 1000L &
+      !grepl("[^ -~]", norm, perl = TRUE, useBytes = TRUE)
+    norm[!fits] <- NA_character_
     out[dt] <- as.POSIXct(
       norm,
       format = "%Y-%m-%dT%H:%M:%OS%z",
