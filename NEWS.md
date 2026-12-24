@@ -17,6 +17,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
 * Sitemaps with many image, video, news or hreflang entries no longer take quadratic time to read (#61).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
+* One `<lastmod>` or feed date over 1,000 characters no longer stops the whole sitemap from being read or validated (#91).
 * Problem and finding messages now escape control characters in archive member names (#23).
 * A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * `read_sitemap()` reports unread children of a local sitemap index in `problems()`.
@@ -34,6 +35,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Validation
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
+* Severity now says what is lost: an `error` is something listed that won't be used, and 15 codes changed level (#80).
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
 * Schema validation now reports unknown namespace URIs containing apostrophes (#48).
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
@@ -41,8 +43,10 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validating a large sitemap with a finding on most entries, such as date-only `<lastmod>` values, is much faster (#75).
 * Validating a large sitemap with hreflang links is much faster (#76).
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
-* `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
+* `mode = "non-strict"` drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
+* Sitemap, news and Atom dates are now read and accepted in exactly the six W3C forms, so `2024`, `2024-05` and a time without seconds are valid (W3C NOTE-datetime, #92).
+* A correct `<pubDate>` in an RSS feed no longer gives `PROTOCOL_LASTMOD_INVALID` (RFC 822 §5, #87).
 * An index URL containing "cycle" is no longer reported as `INDEX_CYCLE_DETECTED` (#62).
 * Yandex validation now flags RSS and Atom feeds listed in sitemap indexes as unsupported (#35).
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
@@ -60,6 +64,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap()` reports invalid tar member sizes as `UNSUPPORTED_MALFORMED_ARCHIVE` (#24).
 * `DECOMPRESS_NOT_SITEMAP` now percent-encodes archive member paths in `subject_ref` (RFC 3986 §2.1, #20).
 * An entry with no usable `<loc>` now reports `PROTOCOL_LOC_MISSING`, and a problem when read, audited or probed (sitemaps.org protocol, #49).
+* An image without a usable absolute address now reports `PROTOCOL_IMAGE_FIELD_INVALID` (#78).
+* A video or news entry without a required field now reports `PROTOCOL_VIDEO_FIELD_INVALID` or `PROTOCOL_NEWS_FIELD_INVALID` (#78).
+* An entry with a second `<loc>` now reports `PROTOCOL_LOC_MULTIPLE`, since only the first address is read (sitemaps.org protocol, #78).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.
@@ -108,6 +115,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap_ruleset(context =)` rejects anything that is not a `ruleset_context()`.
 * An engine ruleset adds four columns, `ruleset`, `ruleset_revision`, `context`, and `provenance`; a baseline call keeps the ten-column schema unchanged.
 * `provenance` is `documented` for an invalid `lastmod` under Google rules and `advisory` for an invalid `changefreq` under Yandex rules (#79).
+* A URL with escapes that are not UTF-8, such as `caf%E9`, no longer stops a Yandex check (RFC 3986 §2.1, #94).
+* Yandex rules now allow a `lastmod`, `changefreq` or `priority` of exactly 100 bytes (#88).
 * `provenance` tags whether a finding is an executable verdict or diagnostic only.
 * `ruleset_context()` and `ruleset_context_for_child()` build the per-source context axes a finding is evaluated under.
 * `gsc_submission()` and `robots_cross_submission()` are presets over `ruleset_context()` for Search Console and `robots.txt` submissions.
@@ -120,6 +129,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.
 * Validation and reports no longer list `PROTOCOL_LASTMOD_LOOKS_GENERATED`, a check that never ran (#71).
 * `report_sitemap()` now renders each finding's remediation hint, context, ruleset and provenance, with diagnostic provenance visually distinct (ADR-009).

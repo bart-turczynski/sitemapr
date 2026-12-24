@@ -60,8 +60,8 @@ separate \code{robots_context} argument, and passing one where the other belongs
 is rejected rather than silently accepted.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
-strict-only findings are dropped and schema violations are downgraded to
-\code{warning}; in \code{strict}, the documented info-to-warning codes are elevated.}
+strict-only findings are dropped; in \code{strict}, the documented
+info-to-warning codes are elevated.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}

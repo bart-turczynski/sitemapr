@@ -379,6 +379,7 @@ validate_feed_parts <- function(
       validate_protocol(
         parsed$rows,
         sitemap_url = src$final_url,
+        feed = parsed$variant,
         layer_sink = src$layer_sink,
         subject_ref = src$base,
         byte_size = src$byte_size,
@@ -541,7 +542,8 @@ validate_index_parts <- function(
         src$robots_ctx,
         ruleset,
         src$page_sink,
-        src$layer_sink
+        src$layer_sink,
+        ex$feeds
       )
     )
   }
@@ -579,7 +581,8 @@ index_protocol_parts <- function(
   robots_ctx = NULL,
   ruleset = NULL,
   page_sink = NULL,
-  layer_sink = NULL
+  layer_sink = NULL,
+  feeds = NULL
 ) {
   if (is.null(rows) || nrow(rows) == 0L) {
     return(list())
@@ -607,6 +610,7 @@ index_protocol_parts <- function(
   }
 
   groups <- split(which(known), sitemap_url[known], drop = TRUE)
+  variants <- feed_variants_at(feeds, names(groups))
   parts <- list()
   for (i in seq_along(groups)) {
     child_url <- names(groups)[[i]]
@@ -617,6 +621,7 @@ index_protocol_parts <- function(
       child_rows,
       sitemap_url = child_url,
       subject_ref = child_base,
+      feed = variants[[i]],
       layer_sink = layer_sink,
       byte_size = index_source_byte_size(child_source),
       source_meta = NULL,
@@ -1234,19 +1239,19 @@ validate_sitemap_core <- function(
 #' When `check_robots = TRUE`, each sitemap-advertised URL is additionally
 #' tested against its governing robots.txt (via the optional `robotstxtr`
 #' engine), emitting `robots`-layer findings for URLs that are disallowed
-#' (`ROBOTS_DISALLOWED`, `warning`) or that cannot be decided because robots.txt
+#' (`ROBOTS_DISALLOWED`, `error`) or that cannot be decided because robots.txt
 #' would not fetch (`ROBOTS_INDETERMINATE`, `info`). Each distinct origin's
 #' robots.txt is fetched once under the SSRF-guarded fetch policy; matching is
 #' offline, so every advertised URL is checked with no sampling. The sitemap
 #' document's own URL is tested too: a sitemap published at a path its own
-#' robots.txt disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`warning`, scoped to
+#' robots.txt disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to
 #' the source). When `robotstxtr` is not installed, a classed warning naming the
 #' install command is signaled and the check is skipped; every other layer is
 #' unaffected.
 #'
 #' @param mode `"strict"` (the default) or `"non-strict"`. In `non-strict`,
-#'   strict-only findings are dropped and schema violations are downgraded to
-#'   `warning`; in `strict`, the documented info-to-warning codes are elevated.
+#'   strict-only findings are dropped; in `strict`, the documented
+#'   info-to-warning codes are elevated.
 #' @param check_robots Logical; when `TRUE`, run the robots.txt allow/disallow
 #'   check over the advertised URLs and the sitemap document itself (requires
 #'   the optional `robotstxtr` package). Defaults to `FALSE`.

@@ -4,7 +4,7 @@
 # schema findings (`layer = "schema"`) in the docs/findings-contract.md shape.
 # It is the C-layer half of the findings pipeline: it produces stable, scoped
 # rows but does NOT assemble the final tibble. Specifically, the `mode` column,
-# strict/non-strict severity adjustment and filtering, de-duplication, and the
+# strict-only filtering, per-ruleset levels, de-duplication, and the
 # final sort are all Layer F's job (SITE-ymzvnlpr); they are deliberately not
 # done here. The rows emitted here carry: code, severity, layer, subject_type,
 # subject_ref, message, evidence, and is_strict_only.
@@ -97,9 +97,25 @@ schema_unknown_ns_findings <- function(namespaces, subject_ref) {
   )
 }
 
+# The level of a schema error about the VALUE of a core tag that is only a hint:
+# the general level of that tag's own protocol code (findings-contract.md
+# "Severity levels", rule 4). A ruleset with another level for the tag also has
+# one for its schema finding, in findings_severity_overrides(). Any other schema
+# error, a tag in the wrong order or given twice included, is a "warning".
+schema_value_severity <- c(
+  lastmod = "warning",
+  changefreq = "info",
+  priority = "info"
+)
+
 # Map libxml2 validation error strings to SCHEMA_INVALID findings, each scoped
 # to the offending element and its namespace when the message names one (libxml2
 # prefixes structural and datatype errors with `Element '{ns}local'`).
+#
+# xml2 passes on only the text of an error, so that is what tells a bad value
+# from bad structure. Only the first character after the prefix is read: a
+# datatype error goes on with the quoted value or a `[facet ...]`, a structural
+# one with a sentence. Nothing the document contains comes before it.
 schema_error_findings <- function(errors, subject_ref) {
   pattern <- "^Element '\\{([^}]*)\\}([^']*)'"
   match <- regmatches(errors, regexec(pattern, errors))
@@ -111,10 +127,15 @@ schema_error_findings <- function(errors, subject_ref) {
   el_local <- field(3L)
   namespaces <- unique(el_ns)
   labels <- vapply(namespaces, schema_namespace_label, character(1L))
+  value <- el_ns == schema_core_namespace &
+    el_local %in% names(schema_value_severity) &
+    grepl(paste0(pattern, ": ['[]"), errors)
+  severity <- rep("warning", length(errors))
+  severity[value] <- schema_value_severity[el_local[value]]
   build_findings(
     layer = "schema",
     code = "SCHEMA_INVALID",
-    severity = "error",
+    severity = severity,
     subject_type = ifelse(named, "field", "document"),
     subject_ref = ifelse(
       named,
@@ -127,7 +148,8 @@ schema_error_findings <- function(errors, subject_ref) {
     message = ifelse(
       named,
       sprintf(
-        "Element <%s> in the %s namespace scope failed XSD schema validation.",
+        "%s <%s> in the %s namespace scope failed XSD schema validation.",
+        ifelse(value, "The value of element", "Element"),
         el_local,
         labels[match(el_ns, namespaces)]
       ),
@@ -147,7 +169,7 @@ schema_invalid_findings <- function(errors, subject_ref) {
     return(build_findings(
       layer = "schema",
       code = "SCHEMA_INVALID",
-      severity = "error",
+      severity = "warning",
       subject_type = "document",
       subject_ref = subject_ref,
       message = paste0(

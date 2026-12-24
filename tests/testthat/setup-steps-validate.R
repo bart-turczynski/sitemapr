@@ -283,13 +283,6 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
     expect_true(is.na(context$row$remediation_hint[[1L]]))
   })
 
-  then(
-    'at least one finding has severity "error" or "fatal"',
-    function(context) {
-      expect_true(any(context$result$severity %in% c("error", "fatal")))
-    }
-  )
-
   then("schema findings are still present in the result", function(context) {
     expect_gt(nrow(validate_schema_rows(context)), 0L)
   })

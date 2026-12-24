@@ -89,7 +89,7 @@ norm_encoding <- function(x) {
   if (is.null(x) || length(x) == 0L) {
     return(NA_character_)
   }
-  x <- trimws(as.character(x[1]))
+  x <- trim_space(as.character(x[1]))
   if (is.na(x) || !nzchar(x)) {
     return(NA_character_)
   }
@@ -226,7 +226,7 @@ refuse_format <- function(bytes, fmt) {
 # condition, falling back to the wrapper's message.
 xml_parse_detail <- function(cnd) {
   src <- if (is.null(cnd$parent)) cnd else cnd$parent
-  msg <- trimws(gsub("\\s+", " ", conditionMessage(src)))
+  msg <- trim_space(gsub("\\s+", " ", conditionMessage(src)))
   if (nzchar(msg)) msg else conditionMessage(cnd)
 }
 
@@ -481,7 +481,8 @@ validate_encoding <- function(meta, base) {
         "Sitemap file is not UTF-8 encoded: %s. The protocol requires UTF-8.",
         not_utf8
       ),
-      excerpt = resolution
+      excerpt = resolution,
+      severity = "warning"
     )
   }
 
@@ -521,7 +522,7 @@ encoding_signal_label <- function(x) {
   if (is.null(x) || length(x) == 0L) {
     return("absent")
   }
-  x <- trimws(as.character(x[1]))
+  x <- trim_space(as.character(x[1]))
   if (is.na(x) || !nzchar(x)) {
     return("absent")
   }

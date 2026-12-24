@@ -206,7 +206,7 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   hostless <- is.na(keys)
   if (any(hostless)) {
     text <- locs[hostless]
-    text[!nzchar(trimws(text))] <- NA_character_
+    text[!nzchar(trim_space(text))] <- NA_character_
     keep[hostless] <- !duplicated(text)
   }
   locs <- locs[keep]
@@ -477,7 +477,7 @@ prefetch_index_children <- function(
       next
     }
     # A blank or NA loc has no URL to fetch; the commit loop reports it.
-    if (is.na(locs[[i]]) || !nzchar(trimws(locs[[i]]))) {
+    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
       next
     }
     dispatch <- c(dispatch, locs[[i]])
@@ -614,15 +614,16 @@ add_nested_index_child <- function(child, crec, cparsed, gzip, acc) {
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
-# URL rows plus the leaf's fetch record (a `source_metadata` row) each time the
-# expander admits a leaf under the aggregate URL budget. The DEFAULT sink keeps
-# the rows in the accumulator, so `expand_index()` returns one combined tibble
-# exactly as it always has (the "default collection is byte-identical" bar). A
+# URL rows, its fetch record (a `source_metadata` row) and its `feeds` record
+# (NULL unless it is a feed) each time the expander admits a leaf under the
+# aggregate URL budget. The DEFAULT sink keeps the rows in the accumulator, so
+# `expand_index()` returns one combined tibble exactly as it always has (the
+# "default collection is byte-identical" bar). A
 # caller-supplied sink instead consumes each leaf as it lands (e.g. streaming it
 # out) and retains nothing, bounding peak retained-row memory to a single leaf.
 # The sink is invoked for its side effect only; its return value is ignored.
 default_row_sink <- function(acc) {
-  function(rows, source) {
+  function(rows, source, feeds) {
     acc$rows[[length(acc$rows) + 1L]] <- rows
   }
 }
@@ -665,12 +666,10 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
   n <- nrow(cparsed$rows)
   # Format is a property of the parsed source, even for an empty feed or
   # one whose rows exceed the budget. The fetch record may say only "gzip".
-  if (identical(cparsed$kind, "feed")) {
-    acc$feeds[[length(acc$feeds) + 1L]] <- list(
-      url = crec$final_url,
-      variant = cparsed$variant
-    )
+  feed <- if (identical(cparsed$kind, "feed")) {
+    list(list(url = crec$final_url, variant = cparsed$variant))
   }
+  acc$feeds <- c(acc$feeds, feed)
   # Stop before emitting rows that would breach the aggregate URL budget: the
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
@@ -692,7 +691,7 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(cparsed$rows, crec)
+  acc$sink(cparsed$rows, crec, feed)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -765,7 +764,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
     # the cycle and depth gates, so its key never enters `acc$visited` (every
     # such loc keys alike, and a second one would read as a cycle), and it never
     # reaches the fetch-cache lookup, which cannot take an empty name.
-    if (is.na(locs[[i]]) || !nzchar(trimws(locs[[i]]))) {
+    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
       index_missing_loc_child(parent_url, child_depth, acc)
       next
     }

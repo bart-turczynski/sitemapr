@@ -122,7 +122,7 @@ never do.
 - Index recursion deduplicates children, detects cycles (self-ref, repeated
   child, A→B→A), enforces a max depth (3) and the count caps, and preserves the
   parent→child chain. A `sitemapindex` nested in a `sitemapindex` is
-  non-conformant (`SITEMAP_INDEX_NESTED` warning) but still expanded.
+  non-conformant (`SITEMAP_INDEX_NESTED` error) but still expanded.
 
 **Output.**
 - `read_sitemap()` → tidy tibble: `loc`, `lastmod` (POSIXct), `changefreq`,
@@ -166,12 +166,10 @@ findings tibble.
   - **Unsupported inputs → typed findings** (§9.5, §13.1): HTML-masquerade,
     `UNSUPPORTED_ROOT`, unknown namespace, malformed gzip/archive.
 
-**Modes (§14.2): `strict` (default) / `non-strict`** — a failure-behavior
-switch, not a rule filter. `strict` fails on schema violations; `non-strict`
-does a best-effort parse when XSD fails but still reports the violations and runs
-safe protocol checks. Independently, some rules are strict-only (date-only
-`lastmod`, blank-line, relative hreflang `href`) and don't fire under
-`non-strict`.
+**Modes (§14.2): `strict` (default) / `non-strict`.** Both report schema
+violations at the same level and run the protocol checks. Some rules are
+strict-only (date-only `lastmod`, blank-line, relative hreflang `href`) and don't
+fire under `non-strict`; one code is raised from `info` to `warning` in `strict`.
 
 **Findings model (§21).** Tidy tibble — `code`, `severity`
 (`fatal`/`error`/`warning`/`info`), `layer` (`input`/`fetch`/`discovery`/

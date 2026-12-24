@@ -135,7 +135,7 @@ test_that("text validation is deterministic across repeated calls", {
 
 # --- Text: duplicate lines (shares PROTOCOL_DUPLICATE_LOC) -----------------
 
-test_that("a repeated line is a warning PROTOCOL_DUPLICATE_LOC", {
+test_that("a repeated line is an info PROTOCOL_DUPLICATE_LOC", {
   out <- validate_text_protocol(
     paste(
       "https://example.com/a",
@@ -146,7 +146,7 @@ test_that("a repeated line is a warning PROTOCOL_DUPLICATE_LOC", {
     base
   )
   expect_identical(out$code, "PROTOCOL_DUPLICATE_LOC")
-  expect_identical(out$severity, "warning")
+  expect_identical(out$severity, "info")
   expect_identical(out$subject_ref, paste0(base, "#line:3"))
   expect_identical(out$message, "Line 3: URL is byte-identical to line 1.")
 })

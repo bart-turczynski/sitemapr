@@ -164,7 +164,8 @@ test_that("hreflang duplicates compare the entire token past 10,000 bytes", {
   expect_identical(sum(out$code == "HREFLANG_FORMAT_INVALID"), 4L)
   dup <- out[out$code == "HREFLANG_DUPLICATE", ]
   expect_identical(dup$subject_ref, paste0(base, "#entry:1:link:", 4:5))
-  expected <- paste0("hreflang '", token, "' duplicates link 2 in this <url>.")
+  shown <- paste0(strrep("a", 200L), "...")
+  expected <- paste0("hreflang '", shown, "' duplicates link 2 in this <url>.")
   expect_identical(dup$message, rep(expected, 2L))
   expect_identical(dup$evidence[[1]]$excerpt, substr(token, 1L, 500L))
 })

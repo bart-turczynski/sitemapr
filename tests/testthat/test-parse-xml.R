@@ -86,19 +86,6 @@ test_that("core fields are parsed into the faithful (raw character) form", {
   expect_identical(rows$priority, "0.8")
 })
 
-test_that("lastmod accepts date-only and timezone offsets, NA on garbage", {
-  expect_identical(
-    parse_lastmod("2026-06-01"),
-    as.POSIXct("2026-06-01 00:00:00", tz = "UTC")
-  )
-  expect_identical(
-    parse_lastmod("2026-01-02T03:04:05+02:00"),
-    as.POSIXct("2026-01-02 01:04:05", tz = "UTC")
-  )
-  expect_true(is.na(parse_lastmod("not-a-date")))
-  expect_true(is.na(parse_lastmod("")))
-})
-
 test_that("image extension data appears as a per-row list-column", {
   xml <- paste0(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" ',

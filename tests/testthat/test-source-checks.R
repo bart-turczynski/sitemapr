@@ -203,7 +203,7 @@ test_that("a feed date alone gets no sitemap-specific correction", {
     c(
       '<rss version="2.0"><channel><item>',
       "<link>https://example.com/a</link>",
-      "<pubDate>Mon, 06 Sep 2010 16:45:00 +0000</pubDate>",
+      "<pubDate>Fri, 31 Sep 2010 16:45:00 +0000</pubDate>",
       "</item></channel></rss>"
     ),
     path

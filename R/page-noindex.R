@@ -26,16 +26,11 @@
 # other time-scoped directives are out of scope for v0.2, and canonical / HTTP
 # status / robots access are reported by their own checks.
 
-# Registry-conformant severity for a noindex code (findings-registry.csv). The
-# producer emits the CODE and looks the severity up here so it can never
-# diverge from the registry; pinned as literals because the CSV is not in the
-# installed package tree. A registry severity change is a coordinated migration.
-page_noindex_severity <- function(code) {
-  sev <- c(
-    PAGE_META_ROBOTS_NOINDEX = "warning",
-    PAGE_XROBOTSTAG_NOINDEX = "warning"
-  )
-  unname(sev[[code]])
+# Severity of both noindex codes: an "error", because the engine drops the page
+# (findings-registry.csv). Where the engine lets an explicit index override the
+# noindex, the page stays indexable and the contradiction is only a "warning".
+page_noindex_severity <- function(fold) {
+  if (isFALSE(fold$effective_noindex)) "warning" else "error"
 }
 
 # The directive tokens that suppress indexing, and the ones that explicitly
@@ -71,7 +66,7 @@ page_directive_tokens <- function(value) {
     return(character(0))
   }
   parts <- unlist(strsplit(as.character(value), ",", fixed = TRUE))
-  parts <- ascii_lower(trimws(parts))
+  parts <- ascii_lower(trim_space(parts))
   parts[nzchar(parts)]
 }
 
@@ -90,7 +85,7 @@ page_meta_robots_facts <- function(body) {
   if (length(nodes) == 0L) {
     return(list())
   }
-  names_attr <- ascii_lower(trimws(xml2::xml_attr(nodes, "name")))
+  names_attr <- ascii_lower(trim_space(xml2::xml_attr(nodes, "name")))
   content <- xml2::xml_attr(nodes, "content")
   known <- c(
     "robots",
@@ -137,8 +132,8 @@ page_xrobots_facts <- function(headers) {
     scope <- "*"
     rest <- value
     m <- regmatches(value, regexec("^\\s*([^:,]+)\\s*:\\s*(.*)$", value))[[1L]]
-    if (length(m) == 3L && ascii_lower(trimws(m[[2L]])) %in% known) {
-      scope <- ascii_lower(trimws(m[[2L]]))
+    if (length(m) == 3L && ascii_lower(trim_space(m[[2L]])) %in% known) {
+      scope <- ascii_lower(trim_space(m[[2L]]))
       rest <- m[[3L]]
     }
     tokens <- page_directive_tokens(rest)
@@ -349,7 +344,7 @@ page_noindex_channel_finding <- function(
   }
   page_finding(
     code,
-    page_noindex_severity(code),
+    page_noindex_severity(fold),
     base,
     loc,
     page_noindex_message(channel, loc, fold, engine),

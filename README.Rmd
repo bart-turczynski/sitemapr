@@ -120,8 +120,9 @@ findings <- validate_sitemap(path)
 findings[, c("code", "severity", "layer")]
 ```
 
-Pass `mode = "non-strict"` to downgrade schema violations to warnings and drop
-strict-only findings.
+An `error` means that something listed won't be used, a `warning` that a rule is
+broken or a hint is lost. Pass `mode = "non-strict"` to drop strict-only
+findings.
 
 ### Discover a site's sitemaps
 

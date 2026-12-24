@@ -473,34 +473,34 @@ rp_extensions_expected <- rp_expected(
     code = c(
       "SCHEMA_INVALID",
       "SCHEMA_INVALID",
-      "PROTOCOL_PRIORITY_OUT_OF_RANGE",
-      "PROTOCOL_CHANGEFREQ_INVALID",
       "HREFLANG_MISSING_SELF_REFERENCE",
-      "PROTOCOL_DUPLICATE_LOC",
       "HREFLANG_XDEFAULT_MISSING",
-      "PROTOCOL_LASTMOD_DATE_ONLY"
+      "PROTOCOL_LASTMOD_DATE_ONLY",
+      "PROTOCOL_DUPLICATE_LOC",
+      "PROTOCOL_PRIORITY_OUT_OF_RANGE",
+      "PROTOCOL_CHANGEFREQ_INVALID"
     ),
     subject_ref = c(
       "<src>#field:changefreq",
       "<src>#field:priority",
-      "<src>#entry:2",
-      "<src>#entry:3",
       "<src>",
-      "<src>#entry:2",
       "<src>#entry:1",
-      "<src>#entry:1"
+      "<src>#entry:1",
+      "<src>#entry:2",
+      "<src>#entry:2",
+      "<src>#entry:3"
     ),
     excerpt = c(
       paste0("{", rp_ns, "}changefreq"),
       paste0("{", rp_ns, "}priority"),
-      "2.0",
-      "sometimes",
-      "https://example.org/a",
       "https://example.org/a",
       NA,
-      "2024-01-02"
+      "2024-01-02",
+      "https://example.org/a",
+      "2.0",
+      "sometimes"
     ),
-    detail = "059812ee"
+    detail = "23437fad"
   ),
   state = "1/0/0 189d6bb2"
 )
@@ -640,13 +640,13 @@ test_that("a repeated loc stays a repeated row and one duplicate finding", {
       ),
       rp_found(
         code = c(
-          "PROTOCOL_DUPLICATE_LOC",
           "PROTOCOL_LASTMOD_DATE_ONLY",
+          "PROTOCOL_DUPLICATE_LOC",
           "PROTOCOL_LASTMOD_DATE_ONLY"
         ),
-        subject_ref = c("<src>#entry:2", "<src>#entry:1", "<src>#entry:2"),
-        excerpt = c("https://example.com/page1", "2024-01-15", "2024-01-10"),
-        detail = "5d4b44fe"
+        subject_ref = c("<src>#entry:1", "<src>#entry:2", "<src>#entry:2"),
+        excerpt = c("2024-01-15", "https://example.com/page1", "2024-01-10"),
+        detail = "54a277a9"
       ),
       state = "1/0/0 4fb6a2e3"
     )
@@ -686,7 +686,7 @@ test_that("prefixed and unprefixed core namespaces replay the same fields", {
         code = c("SCHEMA_INVALID", "PROTOCOL_LASTMOD_DATE_ONLY"),
         subject_ref = c("<src>", "<src>#entry:1"),
         excerpt = c(NA, "2024-01-15"),
-        detail = "6ecaf2cd"
+        detail = "62350cd8"
       ),
       state = "1/0/0 528cb114"
     )
@@ -713,13 +713,13 @@ test_that("a BOM is reported and a UTF-16 document yields no rows", {
       rp_rows_of(),
       rp_found(
         code = c(
-          "ENCODING_NOT_UTF8",
           "UNSUPPORTED_FORMAT",
           "ENCODING_BOM_DECLARATION_CONFLICT",
+          "ENCODING_NOT_UTF8",
           "ENCODING_BOM_DETECTED"
         ),
-        excerpt = c("UTF-16LE", "<parser message>", NA, "UTF-16LE"),
-        detail = "402f4c8c",
+        excerpt = c("<parser message>", NA, "UTF-16LE", "UTF-16LE"),
+        detail = "50e21c23",
         layers_run = NULL
       ),
       state = "0/1/0 0f2c8a9c",
@@ -738,7 +738,7 @@ test_that("empty urlset and a local index file replay as zero rows", {
         code = "SCHEMA_INVALID",
         subject_ref = "<src>#field:urlset",
         excerpt = paste0("{", rp_ns, "}urlset"),
-        detail = "60f3817a"
+        detail = "7fcf7e4b"
       ),
       state = "1/0/0 47f3d9e6"
     )
@@ -785,9 +785,9 @@ test_that("hreflang links and graph findings track rows across a gap", {
     ),
     rp_found(
       code = c(
-        "HREFLANG_MISSING_SELF_REFERENCE",
-        "HREFLANG_MISSING_SELF_REFERENCE",
         "HREFLANG_NON_RECIPROCAL",
+        "HREFLANG_MISSING_SELF_REFERENCE",
+        "HREFLANG_MISSING_SELF_REFERENCE",
         "HREFLANG_XDEFAULT_MISSING",
         "HREFLANG_XDEFAULT_MISSING"
       ),
@@ -799,13 +799,13 @@ test_that("hreflang links and graph findings track rows across a gap", {
         "<src>#entry:3"
       ),
       excerpt = c(
+        "https://example.org/c -> https://example.org/a",
         "https://example.org/a",
         "https://example.org/c",
-        "https://example.org/c -> https://example.org/a",
         NA,
         NA
       ),
-      detail = "775c4028"
+      detail = "7dcb7315"
     ),
     state = "1/0/0 70f49858"
   )
@@ -817,11 +817,11 @@ test_that("hreflang links and graph findings track rows across a gap", {
     c(
       "$read$alternates[2, 3]: differs",
       "$validate$subject_ref[5]: differs",
-      "$validate$excerpt[2, 3]: differs",
+      "$validate$excerpt[1, 3]: differs",
       "$validate$detail[1]: differs",
       "$audit_urls$alternates[2, 3]: differs",
       "$audit_findings$subject_ref[5]: differs",
-      "$audit_findings$excerpt[2, 3]: differs",
+      "$audit_findings$excerpt[1, 3]: differs",
       "$audit_findings$detail[1]: differs"
     )
   )
@@ -920,10 +920,10 @@ test_that("a mocked index replays its children's rows, findings and fetches", {
         source = c(c1, c1, c2)
       ),
       rp_found(
-        code = c("PROTOCOL_PRIORITY_OUT_OF_RANGE", "PROTOCOL_DUPLICATE_LOC"),
-        subject_ref = c(paste0(c2, "#entry:1"), paste0(c1, "#entry:2")),
-        excerpt = c("9", "https://example.org/a"),
-        detail = "34f4de38"
+        code = c("PROTOCOL_DUPLICATE_LOC", "PROTOCOL_PRIORITY_OUT_OF_RANGE"),
+        subject_ref = c(paste0(c1, "#entry:2"), paste0(c2, "#entry:1")),
+        excerpt = c("https://example.org/a", "9"),
+        detail = "3978ae1d"
       ),
       state = "3/0/2 3e1c7c74"
     )
@@ -977,7 +977,7 @@ cdtaemxi_intended_xml <- rp_found(
     cdtaemxi_later,
     substr(cdtaemxi_long, 1L, 500L)
   ),
-  detail = "439d5b16"
+  detail = "184b107a"
 )
 cdtaemxi_intended_text <- rp_found(
   code = c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG"),
@@ -1049,7 +1049,7 @@ cdtaemxi_intended_index <- rp_found(
     cdtaemxi_later,
     substr(cdtaemxi_long, 1L, 500L)
   ),
-  detail = "59eabf95"
+  detail = "2de09fed"
 )
 
 test_that("SITE-cdtaemxi: a 10,001-byte index child is reported on read", {
@@ -1357,7 +1357,7 @@ test_that("a bad byte costs one line and leaves a problem at that line", {
     rp_found(
       code = "ENCODING_NOT_UTF8",
       excerpt = "UTF-8",
-      detail = "42b1a910",
+      detail = "69fa64f4",
       layers_run = NULL
     ),
     state = "1/1/0 7ffd0cef"

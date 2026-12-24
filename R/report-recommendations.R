@@ -108,7 +108,7 @@ report_rec_lastmod_absent <- function(urls) {
         "consistently accurate, and Bing treats it as a key recrawl signal,",
         "so leaving it out discards the strongest freshness hint a sitemap",
         "has. Emit the real last-modification time, with a time component,",
-        "in ISO 8601."
+        "in ISO 8601. In an RSS feed, use <pubDate> with an RFC 822 date."
       ),
       format(n_total, big.mark = ",")
     ),
@@ -342,14 +342,33 @@ report_rec_invalid_dates <- function(findings) {
   })
 }
 
+# Whether validation saw a date on some page entry, valid or not. The `urls`
+# table can't tell: `read_sitemap()` leaves an invalid date and an RSS
+# `<pubDate>` empty. An index dates its child sitemaps, not pages.
+report_rec_pages_dated <- function(findings) {
+  if (
+    any(
+      findings$code == "PROTOCOL_LASTMOD_INVALID" &
+        grepl("#entry:[0-9]+$", findings$subject_ref)
+    )
+  ) {
+    return(TRUE)
+  }
+  checks <- findings_source_checks(findings)
+  index <- checks$source[checks$reason %in% source_check_index_reason]
+  any(
+    checks$code == "PROTOCOL_LASTMOD_INVALID" &
+      checks$state %in% c("passed", "fired") &
+      !checks$source %in% index
+  )
+}
+
 # Every recommendation this run triggers, in a fixed order (freshness first,
 # then advisory fields, then the size/count bounds).
 report_recommendations <- function(urls, sources, findings = NULL) {
   dates <- report_rec_invalid_dates(findings)
-  invalid_pages <- findings$code == "PROTOCOL_LASTMOD_INVALID" &
-    grepl("#entry:[0-9]+$", findings$subject_ref)
   recs <- list(
-    if (!any(invalid_pages)) report_rec_lastmod_absent(urls),
+    if (!report_rec_pages_dated(findings)) report_rec_lastmod_absent(urls),
     report_rec_lastmod_stale(urls),
     report_rec_advisory_fields(urls),
     report_rec_url_count(urls, sources),

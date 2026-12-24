@@ -1,11 +1,13 @@
 # The extension rules (D.4) read the `images`/`video`/`news` list-columns,
 # whose entries are `xml2::as_list()` conversions of the extension elements
 # (child text in `[[1]]`, repeated children as repeated names, XML attributes as
-# R attributes). Only the value/cap rules XSD cannot express are checked here:
-# per-`<url>` image count, per-file news count, the bounded `<video:*>`
-# optionals (duration/rating/tag-count/description/enums/relationship), and the
-# `<news:language>`/`<news:publication_date>` value formats. Required-child
-# presence and structural one-of constraints remain the schema layer's job.
+# R attributes). Checked here are the per-`<url>` image count, the per-file news
+# count, the required children of all three, the bounded `<video:*>` optionals
+# (duration/rating/tag-count/description/enums/relationship), and the
+# `<news:language>`/`<news:publication_date>` value formats. The schema also
+# reports a missing child, but by the element after the gap and with no entry,
+# so its finding cannot tell a lost image, video or news entry from a wrong
+# order (#78).
 
 # --- Extension field rules (D.4): image / video / news ---------------------
 
@@ -25,17 +27,74 @@ protocol_news_lang_exceptions <- c("zh-cn", "zh-tw")
 
 # Read the trimmed text of an extension element's first `name` child, or `NA`
 # when the child is absent or empty. Children of an `as_list()` element are
-# named list members (namespace prefix stripped); a leaf's text sits in `[[1]]`.
+# named list members (namespace prefix stripped).
 ext_child_text <- function(el, name) {
+  text <- ext_child_raw(el, name)
+  if (is.na(text)) text else trim_space(text)
+}
+
+# The same text, not trimmed: trimws() on one string at a time is slow, so a
+# caller with many elements trims their texts together.
+ext_child_raw <- function(el, name) {
   idx <- which(names(el) == name)
   if (length(idx) == 0L) {
     return(NA_character_)
   }
-  child <- el[[idx[1]]]
-  if (length(child) == 0L || !is.character(child[[1]])) {
+  ext_leaf_text(el[[idx[1]]])
+}
+
+# The whole text of a leaf. as_list() gives one unnamed piece per text node or
+# CDATA section, a nested list for an entity, and a stand-in for a comment, a
+# processing instruction or an empty entity. Named members are child elements,
+# not text.
+ext_stand_ins <- c("[ comment ]", "[ pi ]", "[ entity_decl ]")
+
+ext_leaf_text <- function(child) {
+  if (!is.null(names(child))) {
+    child <- child[!nzchar(names(child))]
+  }
+  if (length(child) != 1L || is.list(child[[1L]])) {
+    child <- lapply(child, ext_piece_text)
+  }
+  text <- unlist(child, use.names = FALSE)
+  text <- text[!text %in% ext_stand_ins]
+  if (length(text) == 0L || !is.character(text)) {
     return(NA_character_)
   }
-  trimws(child[[1]])
+  paste(text, collapse = "")
+}
+
+# An entity's list holds the pieces of its own value first, then those of every
+# entity declared after it.
+ext_piece_text <- function(piece) {
+  if (is.list(piece) && length(piece) > 0L) {
+    piece <- unlist(piece[[1L]], use.names = FALSE)
+  }
+  piece
+}
+
+# The `children` the element does not have, or whose first one is blank.
+ext_lacking <- function(el, children) {
+  at <- match(children, names(el))
+  has <- !is.na(at)
+  text <- vapply(unclass(el)[at[has]], ext_leaf_text, character(1L))
+  has[has] <- grepl("[^ \t\r\n]", text)
+  children[!has]
+}
+
+# One message per required child of `<tag>` that is `lacking`. `prefix` is the
+# usual prefix of its namespace.
+ext_required_msgs <- function(prefix, tag, lacking) {
+  if (length(lacking) == 0L) {
+    return(character(0))
+  }
+  sprintf(
+    "<%s:%s> has an empty or missing <%s:%s>, which is required.",
+    prefix,
+    tag,
+    prefix,
+    lacking
+  )
 }
 
 # How many `name` children the element has (repeated elements repeat the name).
@@ -55,14 +114,22 @@ ext_child_attr <- function(el, name, attrname) {
 
 # Findings on members of entries, one per element of `i` (ref
 # `…#entry:i:kind:m`, e.g. `…#entry:3:video:1`).
-extension_member_findings <- function(code, base, i, kind, m, message) {
+extension_member_findings <- function(
+  code,
+  base,
+  i,
+  kind,
+  m,
+  message,
+  severity = "error"
+) {
   if (length(i) == 0L) {
     return(empty_findings())
   }
   build_findings(
     layer = "protocol",
     code = code,
-    severity = "error",
+    severity = severity,
     subject_type = "entry",
     subject_ref = protocol_ref_fragment(
       base,
@@ -78,46 +145,58 @@ news_language_ok <- function(lang) {
   grepl("^[a-z]{2,3}$", lang) || lang %in% protocol_news_lang_exceptions
 }
 
-# Value-rule violations for one `<news:news>` element, as a character vector of
-# messages (empty = clean). Required-child presence is the schema layer's job;
-# here only the value formats XSD cannot express are checked.
+# Violations in one `<news:news>` element, as a character vector of messages
+# (empty = clean): a missing required child, or a bad value. A missing
+# `<news:publication>` is one message, not one per child it would hold.
 validate_news_element <- function(n) {
-  msgs <- character(0)
-
   pub_idx <- which(names(n) == "publication")
-  if (length(pub_idx) > 0L) {
-    lang <- ext_child_text(n[[pub_idx[1]]], "language")
-    if (!is.na(lang) && !news_language_ok(lang)) {
-      msgs <- c(
-        msgs,
-        sprintf(
-          "<news:language> '%s' is not a valid ISO 639 language code.",
-          lang
-        )
-      )
-    }
+  pub_msgs <- if (length(pub_idx) == 0L) {
+    ext_required_msgs("news", "news", "publication")
+  } else {
+    news_publication_msgs(n[[pub_idx[1]]])
   }
+  lacking <- ext_lacking(n, c("publication_date", "title"))
+  c(
+    pub_msgs,
+    ext_required_msgs("news", "news", lacking),
+    if (!"publication_date" %in% lacking) news_date_msgs(n)
+  )
+}
 
-  pdate <- ext_child_text(n, "publication_date")
-  if (!is.na(pdate) && is.na(parse_lastmod(pdate))) {
+news_publication_msgs <- function(pub) {
+  lacking <- ext_lacking(pub, c("name", "language"))
+  msgs <- ext_required_msgs("news", "publication", lacking)
+  if ("language" %in% lacking) {
+    return(msgs)
+  }
+  lang <- ext_child_text(pub, "language")
+  if (!news_language_ok(lang)) {
     msgs <- c(
       msgs,
       sprintf(
-        "<news:publication_date> '%s' is not a valid W3C date-time value.",
-        pdate
+        "<news:language> '%s' is not a valid ISO 639 language code.",
+        shown_value(lang)
       )
     )
   }
-
   msgs
 }
 
-# Value-rule violations for one `<video:video>` element, as a character vector
-# of messages (empty = clean). Covers the bounded optionals (sitemap-spec.md
-# §5.3) plus the content_loc/player_loc one-of rule. Required-child presence is
-# structural and IS enforced by the schema layer; the one-of rule is NOT, and
-# cannot be — it is not expressible in XSD 1.0 (see the note in
-# inst/schemas/sitemap-video.xsd), which is why it lives here.
+news_date_msgs <- function(n) {
+  pdate <- ext_child_text(n, "publication_date")
+  if (!is.na(parse_lastmod(pdate))) {
+    return(character(0))
+  }
+  sprintf(
+    "<news:publication_date> '%s' is not a valid W3C date-time value.",
+    shown_value(pdate)
+  )
+}
+
+# The rules for one `<video:video>` element each return a character vector of
+# messages (empty = clean): the bounded optionals (sitemap-spec.md §5.3) and the
+# required children, of which the content_loc/player_loc one-of rule is not
+# expressible in XSD 1.0 (see the note in inst/schemas/sitemap-video.xsd).
 # `<video:duration>` must be an integer within the protocol range.
 video_duration_msgs <- function(v) {
   dur <- ext_child_text(v, "duration")
@@ -129,7 +208,7 @@ video_duration_msgs <- function(v) {
   if (is.na(d) || d != round(d) || d < rng[1] || d > rng[2]) {
     return(sprintf(
       "<video:duration> '%s' must be an integer between %d and %d seconds.",
-      dur,
+      shown_value(dur),
       rng[1],
       rng[2]
     ))
@@ -148,7 +227,7 @@ video_rating_msgs <- function(v) {
   if (is.na(r) || r < rng[1] || r > rng[2]) {
     return(sprintf(
       "<video:rating> '%s' must be a number between %.1f and %.1f.",
-      rat,
+      shown_value(rat),
       rng[1],
       rng[2]
     ))
@@ -190,7 +269,11 @@ video_enum_msgs <- function(v) {
     if (!is.na(val) && !val %in% protocol_video_bool_values) {
       msgs <- c(
         msgs,
-        sprintf("<video:%s> '%s' must be 'yes' or 'no'.", enum, val)
+        sprintf(
+          "<video:%s> '%s' must be 'yes' or 'no'.",
+          enum,
+          shown_value(val)
+        )
       )
     }
   }
@@ -217,29 +300,88 @@ video_relationship_msgs <- function(v) {
   msgs
 }
 
-# At least one of `<video:player_loc>` / `<video:content_loc>` must be present
-# (sitemap-spec.md §5.3). Each is individually optional in the XSD — the
-# alternation is not expressible in XSD 1.0 — so this is the only layer that
-# can catch a `<video:video>` carrying neither.
-video_one_of_loc_msgs <- function(v) {
-  if (ext_has_child(v, "player_loc") || ext_has_child(v, "content_loc")) {
-    return(character(0))
-  }
-  paste0(
-    "<video:video> has neither <video:player_loc> nor <video:content_loc>; ",
-    "at least one is required."
+# The three required children, and at least one of `<video:player_loc>` /
+# `<video:content_loc>`, must be present and not blank (sitemap-spec.md §5.3).
+# Each of the two is individually optional in the XSD — the alternation is not
+# expressible in XSD 1.0 — so this is the only layer that can catch a
+# `<video:video>` carrying neither.
+video_required_msgs <- function(v) {
+  required <- c("thumbnail_loc", "title", "description")
+  one_of <- c("player_loc", "content_loc")
+  lacking <- ext_lacking(v, c(required, one_of))
+  c(
+    ext_required_msgs("video", "video", lacking[lacking %in% required]),
+    if (all(one_of %in% lacking)) {
+      paste0(
+        "<video:video> has neither <video:player_loc> nor <video:content_loc>",
+        "; at least one is required."
+      )
+    }
   )
 }
 
+# Every message on one video, named by its severity: a bad required field loses
+# the video, a bad optional one only a hint.
 validate_video_element <- function(v, max_tags) {
-  c(
-    video_one_of_loc_msgs(v),
+  required <- c(video_required_msgs(v), video_description_msgs(v))
+  optional <- c(
     video_duration_msgs(v),
     video_rating_msgs(v),
     video_tag_count_msgs(v, max_tags),
-    video_description_msgs(v),
     video_enum_msgs(v),
     video_relationship_msgs(v)
+  )
+  names(required) <- rep("error", length(required))
+  names(optional) <- rep("warning", length(optional))
+  c(required, optional)
+}
+
+# What is wrong with each image address, "" where it is usable: an absolute
+# http(s) URL with a host. A plain host name needs no parsing.
+image_loc_problems <- function(loc) {
+  out <- rep("", length(loc))
+  blank <- is.na(loc) | !nzchar(loc)
+  out[blank] <- paste(
+    "<image:image> has an empty or missing <image:loc>,",
+    "which is required."
+  )
+  relative <- !blank & loc_absoluteness(loc) != "http(s)"
+  out[relative] <- sprintf(
+    "<image:loc> '%s' is not an absolute http/https URL.",
+    shown_value(loc[relative])
+  )
+  plain <- "^https?://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]+([/?#]|$)"
+  parse <- which(!blank & !relative & !grepl(plain, loc, ignore.case = TRUE))
+  if (length(parse) > 0L) {
+    host <- as.character(parse_url_adapter(loc[parse])$host)
+    parse <- parse[is.na(host) | !nzchar(host)]
+    out[parse] <- sprintf(
+      "<image:loc> '%s' has no valid host and port.",
+      shown_value(loc[parse])
+    )
+  }
+  out
+}
+
+# One finding per image without a usable address. An image has only this field,
+# so all of them are checked together rather than one by one.
+extension_image_loc_findings <- function(images, base) {
+  sizes <- lengths(images)
+  members <- do.call(c, unname(as.list(images[sizes > 0L])))
+  loc <- vapply(members, ext_child_raw, character(1L), name = "loc")
+  problems <- image_loc_problems(trim_space(loc))
+  bad <- which(nzchar(problems))
+  at <- rep(seq_along(sizes), sizes)[bad]
+  findings_at(
+    at,
+    extension_member_findings(
+      "PROTOCOL_IMAGE_FIELD_INVALID",
+      base,
+      at,
+      "image",
+      sequence(sizes)[bad],
+      problems[bad]
+    )
   )
 }
 
@@ -260,16 +402,30 @@ extension_image_findings <- function(images, base, i, limits) {
 }
 
 # One finding per message `check` returns for a member of the entries' `kind`
-# lists. `at` is the entry of each finding, for `bind_findings_at()`.
+# lists. A message may have its severity as its name. `at` is the entry of each
+# finding, for `bind_findings_at()`.
 extension_field_findings <- function(members, code, base, kind, check) {
   sizes <- lengths(members)
   msgs <- lapply(do.call(c, unname(as.list(members[sizes > 0L]))), check)
   hits <- lengths(msgs)
   at <- rep(rep(seq_along(sizes), sizes), hits)
   m <- rep(sequence(sizes), hits)
+  msgs <- unlist(msgs)
+  severity <- names(msgs)
+  if (is.null(severity)) {
+    severity <- "error"
+  }
   findings_at(
     at,
-    extension_member_findings(code, base, at, kind, m, unlist(msgs))
+    extension_member_findings(
+      code,
+      base,
+      at,
+      kind,
+      m,
+      unname(msgs),
+      severity
+    )
   )
 }
 
@@ -297,7 +453,8 @@ validate_extensions <- function(rows, base, limits) {
     crowded,
     extension_image_findings(rows$images, base, crowded, limits)
   )
-  entries <- bind_findings_at(list(images, video, news))
+  image_locs <- extension_image_loc_findings(rows$images, base)
+  entries <- bind_findings_at(list(images, image_locs, video, news))
   total_news <- sum(lengths(rows$news))
   if (total_news <= limits$max_news_per_file) {
     return(entries)

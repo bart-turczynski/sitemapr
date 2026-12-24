@@ -105,7 +105,7 @@ separate, coordinated cross-repo migration, never a silent flip in an issue.
 ### 0.6 New check — sitemap document blocked by robots.txt (E.5 sibling)
 
 > **DELIVERED — SITE-zfggbgsj.** The registry decision went to the **new code**
-> option: `ROBOTS_SITEMAP_DISALLOWED` (`warning`, `layer = robots`,
+> option: `ROBOTS_SITEMAP_DISALLOWED` (`error`, `layer = robots`,
 > `subject_type = source`, `ruleset = baseline`, `reconcile = open`). Reusing
 > `ROBOTS_DISALLOWED` would have collapsed two cases whose remediations differ —
 > "fix robots.txt / move the sitemap" vs. "unblock or drop these listed URLs" —

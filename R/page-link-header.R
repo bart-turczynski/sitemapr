@@ -42,7 +42,7 @@ page_link_header_entries <- function(headers) {
       next
     }
     out[[length(out) + 1L]] <- list(
-      uri = trimws(m[[2L]]),
+      uri = trim_space(m[[2L]]),
       params = page_link_params(m[[3L]])
     )
   }
@@ -62,7 +62,7 @@ page_link_params <- function(params) {
   chunks <- regmatches(params, gregexpr(rx, params, perl = TRUE))[[1L]]
   out <- list()
   for (chunk in chunks) {
-    one <- page_link_one_param(trimws(chunk))
+    one <- page_link_one_param(trim_space(chunk))
     if (is.null(one)) {
       next
     }
@@ -87,7 +87,7 @@ page_link_one_param <- function(chunk) {
 # quoted-pairs (`\"` -> `"`). A bare token value is returned trimmed.
 page_link_unquote <- function(value) {
   if (!grepl("^\".*\"$", value)) {
-    return(trimws(value))
+    return(trim_space(value))
   }
   inner <- substr(value, 2L, nchar(value) - 1L)
   gsub("\\\\(.)", "\\1", inner)

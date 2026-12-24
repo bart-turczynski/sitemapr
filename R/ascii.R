@@ -18,3 +18,19 @@ ascii_lower <- function(x) {
 ascii_upper <- function(x) {
   chartr(paste(letters, collapse = ""), paste(LETTERS, collapse = ""), x)
 }
+
+# trimws() in time linear in the text. Its pattern for the right side is tried
+# from every space of a run and scans to the end of the run each time, so one
+# value with 100 kB of inner spaces takes minutes, and a remote sitemap decides
+# what its values hold (#91). The lookbehind tries each run once.
+trim_space <- function(x) {
+  x <- sub("^[ \\t\\r\\n]+", "", x, perl = TRUE)
+  sub("(?<![ \\t\\r\\n])[ \\t\\r\\n]++\\z", "", x, perl = TRUE)
+}
+
+# A value from the document as a message shows it: the start of a long one.
+shown_value <- function(x, max = 200L) {
+  long <- !is.na(x) & nchar(x) > max
+  x[long] <- paste0(substr(x[long], 1L, max), "...")
+  x
+}

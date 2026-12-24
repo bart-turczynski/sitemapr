@@ -129,7 +129,7 @@ text_sitemap_lines <- function(x) {
 }
 
 text_sitemap_locs <- function(lines) {
-  locs <- trimws(lines[!is.na(lines)])
+  locs <- trim_space(lines[!is.na(lines)])
   locs[nzchar(locs)]
 }
 

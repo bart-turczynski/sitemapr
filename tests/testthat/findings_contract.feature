@@ -55,11 +55,6 @@ Feature: Stable findings output contract
     When I inspect the finding row
     Then the remediation_hint value is NA
 
-  Scenario: strict mode fails on schema violations
-    Given fixture "schema-invalid-urlset.xml"
-    When I call validate_sitemap in strict mode
-    Then at least one finding has severity "error" or "fatal"
-
   Scenario: non-strict mode performs best-effort parse and still reports schema violations
     Given fixture "schema-invalid-urlset.xml"
     When I call validate_sitemap in non-strict mode

@@ -202,7 +202,7 @@ test_that("the canonical UTF-16 spelling fires no conflict (SITE-zarjabyz)", {
     sort(out$code),
     c("ENCODING_BOM_DETECTED", "ENCODING_NOT_UTF8")
   )
-  expect_identical(out$severity[out$code == "ENCODING_NOT_UTF8"], "error")
+  expect_identical(out$severity[out$code == "ENCODING_NOT_UTF8"], "warning")
   # The document still decodes: these findings judge it, they do not reject it.
   expect_identical(
     suppressWarnings(read_sitemap(path))$loc,
@@ -235,7 +235,7 @@ test_that("a non-UTF-8 declaration is a violation even with ASCII bytes", {
   )
 
   expect_identical(out$code, "ENCODING_NOT_UTF8")
-  expect_identical(out$severity, "error")
+  expect_identical(out$severity, "warning")
   expect_match(out$message, "ISO-8859-1", fixed = TRUE)
 })
 

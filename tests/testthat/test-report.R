@@ -575,7 +575,8 @@ test_that("a missing provenance emits no badge", {
 # `n` synthetic findings under one code, assembled so the per-code cap runs.
 cnt_findings <- function(..., cap = NULL) {
   parts <- lapply(list(...), function(p) {
-    loc <- sprintf("https://e.com/p/%04d", seq_len(p$n))
+    # A code given twice needs other URLs, or the two parts are one finding.
+    loc <- sprintf("https://e.com/p/%04d", seq_len(p$n) + max(0L, p$from))
     build_findings(
       layer = "robots",
       subject_type = "page-url",
@@ -603,7 +604,7 @@ cnt_samples <- function(findings, layer = "robots") {
     report_severity_levels
   )
   sub <- findings[findings$layer == layer, , drop = FALSE]
-  report_finding_samples(sub, sev_rank, findings_precap_totals(findings))
+  report_finding_samples(sub, sev_rank, findings_precap_levels(findings))
 }
 
 test_that("a capped code reports its REAL count, not the surviving rows", {
@@ -650,6 +651,92 @@ test_that("severity still outranks the count", {
   expect_identical(s[[1L]]$row$severity, "error")
 })
 
+test_that("a code with two levels gets a row and a count for each", {
+  code <- "PROTOCOL_VIDEO_FIELD_INVALID"
+  findings <- cnt_findings(
+    cnt_part(3L, code, "error"),
+    list(n = 200L, code = code, severity = "warning", from = 1000L)
+  )
+  s <- cnt_samples(findings)
+  expect_identical(
+    vapply(s, function(x) x$row$severity, character(1)),
+    c("error", "warning")
+  )
+  expect_identical(vapply(s, function(x) x$count, integer(1)), c(3L, 200L))
+  expect_identical(vapply(s, function(x) x$shown, integer(1)), c(3L, 97L))
+})
+
+test_that("the cap leaves a row of every level a code fired at", {
+  code <- "PROTOCOL_VIDEO_FIELD_INVALID"
+  for (cap in c(1L, 2L, 100L)) {
+    findings <- cnt_findings(
+      cnt_part(480L, code, "error"),
+      list(n = 5L, code = code, severity = "warning", from = 1000L),
+      cap = cap
+    )
+    expect_identical(sum(findings$code == code), max(cap, 2L))
+    s <- cnt_samples(findings)
+    expect_identical(vapply(s, function(x) x$count, integer(1)), c(480L, 5L))
+    counts <- report_severity_counts(findings)
+    expect_identical(unname(counts), c(0L, 480L, 5L, 1L))
+  }
+})
+
+test_that("a cap that cuts nothing leaves no trace", {
+  code <- "PROTOCOL_VIDEO_FIELD_INVALID"
+  findings <- cnt_findings(
+    cnt_part(1L, code, "error"),
+    list(n = 1L, code = code, severity = "warning", from = 1000L),
+    cap = 1L
+  )
+  expect_identical(findings$severity, c("error", "warning"))
+  expect_null(findings_precap_levels(findings))
+})
+
+test_that("the counts of a filtered table cover only what is left in it", {
+  findings <- cnt_findings(
+    cnt_part(480L),
+    cnt_part(5L, "ROBOTS_INDETERMINATE", "error")
+  )
+  left <- findings[findings$severity == "error", ]
+  tally <- findings_precap_levels(left)
+  expect_identical(tally$level, "ROBOTS_DISALLOWED warning")
+  expect_identical(unname(report_severity_counts(left)), c(0L, 5L, 0L, 0L))
+  expect_identical(
+    report_real_total(left, findings_precap_levels(left)),
+    5L
+  )
+  # Three rows of the capped code are three findings, not 480.
+  some <- findings[findings$code == "ROBOTS_DISALLOWED", ][1:3, ]
+  expect_identical(cnt_samples(some)[[1L]]$count, 3L)
+  # The code left whole still has its real count.
+  whole <- findings[findings$code == "ROBOTS_DISALLOWED", ]
+  expect_identical(cnt_samples(whole)[[1L]]$count, 480L)
+})
+
+test_that("the severity counts include the rows the cap left out", {
+  findings <- cnt_findings(
+    cnt_part(5000L),
+    cnt_part(7L, "ROBOTS_INDETERMINATE", "info")
+  )
+  counts <- report_severity_counts(findings)
+  # One info is the REPORT_TRUNCATED row, as in the section's total.
+  expect_identical(
+    counts,
+    c(fatal = 0L, error = 0L, warning = 5000L, info = 8L)
+  )
+  expect_identical(
+    sum(counts),
+    report_real_total(findings, findings_precap_levels(findings))
+  )
+  expect_identical(
+    report_status(findings)$label,
+    "No errors (5,000 warnings, 8 infos)"
+  )
+  plain <- report_severity_counts(cnt_findings(cnt_part(4L)))
+  expect_identical(plain[["warning"]], 4L)
+})
+
 test_that("a sampled count label discloses the gap; an exact one does not", {
   expect_identical(
     report_count_label(list(count = 5000L, shown = 100L)),
@@ -662,16 +749,16 @@ test_that("a sampled count label discloses the gap; an exact one does not", {
 
 test_that("the layer and section totals count omitted rows too", {
   findings <- cnt_findings(cnt_part(5000L))
-  totals <- findings_precap_totals(findings)
+  levels <- findings_precap_levels(findings)
   sub <- findings[findings$layer == "robots", , drop = FALSE]
 
-  expect_identical(report_real_total(sub, totals), 5000L)
+  expect_identical(report_real_total(sub, levels), 5000L)
   # The whole report adds the rollup row itself: 5,000 + 1.
-  expect_identical(report_real_total(findings, totals), 5001L)
+  expect_identical(report_real_total(findings, levels), 5001L)
   # With nothing capped the real total is just the row count.
   plain <- cnt_findings(cnt_part(4L))
   expect_identical(
-    report_real_total(plain, findings_precap_totals(plain)),
+    report_real_total(plain, findings_precap_levels(plain)),
     4L
   )
 })

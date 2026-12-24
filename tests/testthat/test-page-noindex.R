@@ -247,7 +247,7 @@ test_that("a meta noindex emits PAGE_META_ROBOTS_NOINDEX only", {
   expect_identical(nrow(f), 1L)
   expect_identical(f$code, "PAGE_META_ROBOTS_NOINDEX")
   expect_identical(f$layer, "page")
-  expect_identical(f$severity, "warning")
+  expect_identical(f$severity, "error")
 })
 
 test_that("both channels fire independently when both carry a noindex", {

@@ -60,7 +60,7 @@ page_canonical_severity <- function(code) {
 # and the wrong one for this fact. The lexical test also matches the sibling
 # TypeScript port, where `new URL(raw)` throws for exactly these forms.
 page_canonical_is_relative <- function(raw) {
-  raw <- trimws(as.character(raw))
+  raw <- trim_space(as.character(raw))
   if (length(raw) == 0L || is.na(raw) || !nzchar(raw)) {
     return(NA)
   }
@@ -72,7 +72,7 @@ page_canonical_is_relative <- function(raw) {
 # present. The fragment is a fact only: ADR-005 drops it from the comparison
 # key, so it never changes a consistency verdict.
 page_canonical_fragment <- function(raw) {
-  raw <- trimws(as.character(raw))
+  raw <- trim_space(as.character(raw))
   if (length(raw) == 0L || is.na(raw) || !grepl("#", raw, fixed = TRUE)) {
     return(NA_character_)
   }
@@ -96,7 +96,7 @@ page_content_is_html <- function(art) {
 # present). Relative targets resolve to absolute; an already-absolute target is
 # returned unchanged. Returns NA for an unresolvable / empty target.
 page_canonical_resolve <- function(raw, base) {
-  raw <- trimws(as.character(raw))
+  raw <- trim_space(as.character(raw))
   if (length(raw) == 0L || is.na(raw) || !nzchar(raw)) {
     return(NA_character_)
   }

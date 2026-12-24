@@ -75,6 +75,8 @@ protocol_limits <- function(
 #' @param ruleset The engine ruleset spec (`list(ruleset, ruleset_revision,
 #'   context)`) or `NULL` for the baseline, used only by the per-engine
 #'   page-scope evaluator (sitemap-spec §12.2a).
+#' @param feed The feed variant `rows` were parsed from (`parse_feed()`), which
+#'   decides the format of their dates; `NULL` for an XML sitemap.
 #' @param limits Layer D limit thresholds; see `protocol_limits()`.
 #' @return A findings tibble (zero rows when the document conforms and no
 #'   diagnostics apply). Protocol rows carry `layer = "protocol"`; the D.6
@@ -88,6 +90,7 @@ validate_protocol <- function(
   byte_size = NA_real_,
   source_meta = NULL,
   ruleset = NULL,
+  feed = NULL,
   limits = protocol_limits(),
   layer_sink = NULL
 ) {
@@ -108,9 +111,9 @@ validate_protocol <- function(
           subject_ref,
           limits$max_uncompressed_bytes
         ),
-        validate_field_values(rows, subject_ref),
+        validate_field_values(rows, subject_ref, feed),
         validate_tag_data_limits(rows, subject_ref, ruleset),
-        validate_lastmod_corpus(rows, subject_ref, limits),
+        validate_lastmod_corpus(rows, subject_ref, limits, feed),
         validate_hreflang(rows, subject_ref),
         validate_hreflang_graph(rows, subject_ref),
         validate_extensions(rows, subject_ref, limits)

@@ -96,8 +96,8 @@ one applies:
 | Char illegal in URI and IRI (`{` `}`) | `url-unescaped-illegal.xml` | `PROTOCOL_URL_NOT_ESCAPED` warning |
 | Punycode/IDNA host | in-memory | Host lowercased, IDNA applied — `test-input.R` ("unicode host is normalized via IDNA, original retained") and `test-url.R` ("parse_url_adapter emits Punycode host for Unicode input") |
 | Default port stripped (`:80` / `:443`) | in-memory | Port absent from identity key — `test-url.R` ("build_loc_key collapses the scheme's default port to identity"); a *non*-default port is retained, and a mismatched `http:443` is not collapsed |
-| Byte-identical `loc` repeat | `urlset-duplicate-loc.xml` | `PROTOCOL_DUPLICATE_LOC` warning |
-| Canonically equal `loc`, differing bytes (`:443` vs default) | in-memory | `PROTOCOL_URL_EQUIVALENT` warning |
+| Byte-identical `loc` repeat | `urlset-duplicate-loc.xml` | `PROTOCOL_DUPLICATE_LOC` info |
+| Canonically equal `loc`, differing bytes (`:443` vs default) | in-memory | `PROTOCOL_URL_EQUIVALENT` info |
 | Fragment in `loc` | `url-fragment.xml` | `PROTOCOL_URL_FRAGMENT` info |
 | Userinfo in `loc` | in-memory | `PROTOCOL_URL_USERINFO` info — `test-protocol-loc.R` ("userinfo produces an info PROTOCOL_URL_USERINFO") |
 | Relative `loc` | `url-relative.xml` | `PROTOCOL_URL_NOT_ABSOLUTE` |
@@ -188,7 +188,7 @@ ENCODING_CONFLICT") — so it is exempt from the §2 one-fixture-per-scenario ru
 | Scenario | Fixture | Expected behavior |
 |---|---|---|
 | Simple index with two children | `index-simple.xml` | Tree depth 1 |
-| Nested index (index in index) | `index-nested.xml` | `SITEMAP_INDEX_NESTED` warning; still expanded |
+| Nested index (index in index) | `index-nested.xml` | `SITEMAP_INDEX_NESTED` error; still expanded |
 | Self-referential index | `index-self-ref.xml` | `INDEX_CYCLE_DETECTED` |
 | A → B → A cycle | `index-cycle-ab.xml` | `INDEX_CYCLE_DETECTED` |
 | Max depth exceeded | `index-deep.xml` | `INDEX_DEPTH_EXCEEDED` |

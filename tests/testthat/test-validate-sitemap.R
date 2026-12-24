@@ -39,24 +39,16 @@ test_that("a duplicate loc yields a PROTOCOL_DUPLICATE_LOC finding", {
   expect_true("PROTOCOL_DUPLICATE_LOC" %in% out$code)
   row <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
   expect_identical(row$layer, "protocol")
-  expect_identical(row$severity, "warning")
+  expect_identical(row$severity, "info")
 })
 
-test_that("a schema-invalid urlset is an error in strict mode", {
-  out <- validate_sitemap(fixture("schema-invalid-urlset.xml"), mode = "strict")
-  schema <- out[out$code == "SCHEMA_INVALID", ]
-  expect_gt(nrow(schema), 0L)
-  expect_true(all(schema$severity == "error"))
-})
-
-test_that("a schema-invalid urlset is downgraded to warning in non-strict", {
-  out <- validate_sitemap(
-    fixture("schema-invalid-urlset.xml"),
-    mode = "non-strict"
-  )
-  schema <- out[out$code == "SCHEMA_INVALID", ]
-  expect_gt(nrow(schema), 0L)
-  expect_true(all(schema$severity == "warning"))
+test_that("a schema-invalid urlset is a warning in both modes", {
+  for (mode in c("strict", "non-strict")) {
+    out <- validate_sitemap(fixture("schema-invalid-urlset.xml"), mode = mode)
+    schema <- out[out$code == "SCHEMA_INVALID", ]
+    expect_gt(nrow(schema), 0L)
+    expect_true(all(schema$severity == "warning"))
+  }
 })
 
 test_that("an unsupported root yields UNSUPPORTED_ROOT", {
@@ -360,7 +352,7 @@ test_that("a local sitemapindex is schema-checked without expansion", {
   expect_false(any(startsWith(out$code, "INDEX_")))
 })
 
-test_that("an index cycle yields an INDEX_CYCLE_DETECTED error finding", {
+test_that("an index cycle yields an INDEX_CYCLE_DETECTED warning", {
   root <- "https://example.com/index-a.xml"
   b <- "https://example.com/index-b.xml"
   map <- list()
@@ -373,7 +365,7 @@ test_that("an index cycle yields an INDEX_CYCLE_DETECTED error finding", {
   expect_true("INDEX_CYCLE_DETECTED" %in% out$code)
   row <- out[out$code == "INDEX_CYCLE_DETECTED", ]
   expect_identical(row$layer, "index-expansion")
-  expect_identical(row$severity, "error")
+  expect_identical(row$severity, "warning")
   expect_identical(row$subject_type, "index-child")
 })
 
@@ -456,7 +448,7 @@ test_that("a cycle between indexes with other event words is a cycle", {
   }
 })
 
-test_that("a nested index warns SITEMAP_INDEX_NESTED and expands leaf rows", {
+test_that("a nested index is an error, and its leaf rows are still read", {
   root <- "https://example.com/index.xml"
   nested <- "https://example.com/nested-index.xml"
   leaf <- "https://example.com/leaf.xml"
@@ -476,7 +468,7 @@ test_that("a nested index warns SITEMAP_INDEX_NESTED and expands leaf rows", {
 
   nested_row <- out[out$code == "SITEMAP_INDEX_NESTED", ]
   expect_gt(nrow(nested_row), 0L)
-  expect_true(all(nested_row$severity == "warning"))
+  expect_true(all(nested_row$severity == "error"))
   # The expanded leaf rows reached the protocol producer.
   expect_true("PROTOCOL_DUPLICATE_LOC" %in% out$code)
 })

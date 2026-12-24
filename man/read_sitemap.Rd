@@ -66,7 +66,9 @@ row per item/entry.
 The result carries a \code{sources} attribute (the per-source fetch-metadata
 records) and a \code{problems} attribute (a tibble of non-fatal issues such as
 skipped archive members, unfetchable index children, entries with no usable
-\verb{<loc>}, or failed members of a submitted vector). \code{read_sitemap()} never
+\verb{<loc>} or with a second one that is not read, or failed members of a
+submitted vector). A \verb{<lastmod>} that leaves out the month, day or time is
+read as the first one, so \code{2024} becomes 2024-01-01. \code{read_sitemap()} never
 returns a validation findings tibble; use \code{validate_sitemap()} for that.
 
 For a sitemap index supplied by URL, \code{read_sitemap()} follows child

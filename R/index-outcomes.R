@@ -189,7 +189,10 @@ message_not_fetched <- function(url, outcome, detail) {
 # fetched child of a kind that is not here has the message of "unparseable".
 index_outcome_messages <- list(
   "nested" = function(url, outcome, detail) {
-    sprintf("Nested sitemap index at %s; expanded with a warning.", url)
+    sprintf(
+      "Nested sitemap index at %s; read here, but not allowed by the protocol.",
+      url
+    )
   },
   "cycle" = function(url, outcome, detail) {
     sprintf("Sitemap index cycle: %s already visited; not followed.", url)

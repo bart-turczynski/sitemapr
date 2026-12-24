@@ -66,18 +66,19 @@ loc_scope_self <- function(sitemap_url) {
   )
 }
 
-# Percent-decoded character length of each URL. utils::URLdecode is per-string
-# and can error on a malformed escape, so decode defensively and fall back to
-# the raw string (the invalid-escape rule reports malformed escapes separately).
+# Percent-decoded character length of each URL. The escapes of one UTF-8
+# character count as one character, and so does any other escaped byte: `%E9` is
+# valid (RFC 3986 §2.1) without being UTF-8. The escapes are counted, never
+# decoded, since a string of such bytes stops nchar() (#94). A malformed escape
+# counts as written; the invalid-escape rule reports it.
 loc_decoded_length <- function(l) {
-  vapply(
-    l,
-    function(x) {
-      nchar(tryCatch(utils::URLdecode(x), error = function(e) x))
-    },
-    integer(1),
-    USE.NAMES = FALSE
+  tail <- "%[89AB][0-9A-F]"
+  character <- paste0(
+    c("%[CD][0-9A-F]", "%E[0-9A-F]", "%F[0-7]", "%[0-9A-F]{2}"),
+    c(tail, sprintf("(%s){%d}", tail, 2:3), ""),
+    collapse = "|"
   )
+  nchar(gsub(character, "?", l, ignore.case = TRUE, perl = TRUE))
 }
 
 # TRUE where an absolute http(s) URL that parsed with no host (`no_host`) has

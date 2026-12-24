@@ -141,6 +141,51 @@ test_that("yandex measures the decoded length, not the raw length", {
   expect_false("PROTOCOL_URL_TOO_LONG" %in% out$code)
 })
 
+test_that("the decoded length counts escapes that are not UTF-8", {
+  url <- "https://ex.com/caf"
+  tails <- c("%E9", "%c3%a9", "%E2%82%AC", "%F0%9F%98%80", "%00", "%C3", "%FF")
+  expect_identical(loc_decoded_length(paste0(url, tails)), rep(19L, 7L))
+  # A lone lead byte takes nothing with it, and a malformed escape stays.
+  expect_identical(loc_decoded_length("%C3a%E2%82b%zz%"), 9L)
+  expect_identical(loc_decoded_length(c("caf\u00e9", "")), c(4L, 0L))
+  expect_identical(loc_decoded_length(character()), integer())
+})
+
+test_that("a loc with an escape that is not UTF-8 stops no ruleset (#94)", {
+  document <- function(root, entry, ...) {
+    path <- withr::local_tempfile(
+      fileext = ".xml",
+      .local_envir = parent.frame(2L)
+    )
+    urls <- paste0("https://ex.com/", c(...))
+    entries <- sprintf("<%s><loc>%s</loc></%s>", entry, urls, entry)
+    ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
+    writeLines(
+      c(sprintf('<%s xmlns="%s">', root, ns), entries, sprintf("</%s>", root)),
+      path
+    )
+    path
+  }
+  escapes <- c("caf%E9", "%FF", "%00", "%C3", "%ED%A0%80", "a?q=%E9")
+  pages <- document("urlset", "url", escapes)
+  index <- document("sitemapindex", "sitemap", escapes)
+  good <- document("urlset", "url", "a")
+  long <- document("urlset", "url", strrep("%E9", 1010L))
+  too_long <- "PROTOCOL_URL_DECODED_TOO_LONG"
+  for (ruleset in sitemap_rulesets()) {
+    for (path in c(pages, index)) {
+      expect_no_warning(alone <- validate_sitemap_ruleset(path, ruleset))
+      expect_false(any(alone$severity %in% c("fatal", "error")))
+      batch <- validate_sitemaps_ruleset(c(path, good), ruleset)
+      expect_identical(batch$code, alone$code)
+    }
+    expect_identical(
+      too_long %in% validate_sitemap_ruleset(long, ruleset)$code,
+      ruleset == "yandex"
+    )
+  }
+})
+
 test_that("the decoded-length rule is yandex-only (not baseline / google)", {
   long <- paste0("https://example.com/", strrep("a", 1100))
   expect_false(
@@ -158,14 +203,14 @@ test_that("the decoded-length rule is yandex-only (not baseline / google)", {
 
 # --- Duplicate / equivalent detection (ADR-005 two-tier) -------------------
 
-test_that("two byte-identical locs produce a warning PROTOCOL_DUPLICATE_LOC", {
+test_that("two byte-identical locs produce an info PROTOCOL_DUPLICATE_LOC", {
   out <- validate_protocol(
     rows_for(c("https://example.com/a", "https://example.com/a")),
     sitemap_url = sm_url
   )
   dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
   expect_identical(nrow(dup), 1L)
-  expect_identical(dup$severity, "warning")
+  expect_identical(dup$severity, "info")
   expect_false("PROTOCOL_URL_EQUIVALENT" %in% out$code)
   expect_match(dup$message, "byte-identical to entry 1")
 })
@@ -177,7 +222,7 @@ test_that("canonically equal locs with differing bytes are equivalent", {
   )
   eq <- out[out$code == "PROTOCOL_URL_EQUIVALENT", ]
   expect_identical(nrow(eq), 1L)
-  expect_identical(eq$severity, "warning")
+  expect_identical(eq$severity, "info")
   expect_false("PROTOCOL_DUPLICATE_LOC" %in% out$code)
   # The message names the canonical resolved URL (default port collapsed).
   expect_match(eq$message, "https://example.com/a", fixed = TRUE)
@@ -262,7 +307,7 @@ test_that("duplicate tiers name the first holder, in input order", {
       )
     )
   )
-  expect_identical(out$severity, rep("warning", 4L))
+  expect_identical(out$severity, rep("info", 4L))
 })
 
 test_that("every later raw repeat names the first entry, not the previous", {

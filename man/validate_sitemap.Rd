@@ -43,8 +43,8 @@ validate_sitemaps(
 \code{.txt}, \code{.gz}, or \code{.tar.gz}).}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
-strict-only findings are dropped and schema violations are downgraded to
-\code{warning}; in \code{strict}, the documented info-to-warning codes are elevated.}
+strict-only findings are dropped; in \code{strict}, the documented
+info-to-warning codes are elevated.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
@@ -148,12 +148,12 @@ source, these failures raise classed conditions.
 When \code{check_robots = TRUE}, each sitemap-advertised URL is additionally
 tested against its governing robots.txt (via the optional \code{robotstxtr}
 engine), emitting \code{robots}-layer findings for URLs that are disallowed
-(\code{ROBOTS_DISALLOWED}, \code{warning}) or that cannot be decided because robots.txt
+(\code{ROBOTS_DISALLOWED}, \code{error}) or that cannot be decided because robots.txt
 would not fetch (\code{ROBOTS_INDETERMINATE}, \code{info}). Each distinct origin's
 robots.txt is fetched once under the SSRF-guarded fetch policy; matching is
 offline, so every advertised URL is checked with no sampling. The sitemap
 document's own URL is tested too: a sitemap published at a path its own
-robots.txt disallows yields \code{ROBOTS_SITEMAP_DISALLOWED} (\code{warning}, scoped to
+robots.txt disallows yields \code{ROBOTS_SITEMAP_DISALLOWED} (\code{error}, scoped to
 the source). When \code{robotstxtr} is not installed, a classed warning naming the
 install command is signaled and the check is skipped; every other layer is
 unaffected.

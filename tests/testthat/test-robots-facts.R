@@ -418,7 +418,7 @@ test_that("findings derived from facts equal the pre-refactor findings", {
       layer = "robots",
       subject_type = "page-url",
       code = "ROBOTS_DISALLOWED",
-      severity = "warning",
+      severity = "error",
       subject_ref = page_url_subject_ref(base, row$url),
       message = sprintf(
         "Sitemap-listed URL %s is disallowed by robots.txt (matched %s '%s').",

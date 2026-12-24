@@ -37,7 +37,7 @@ xml/empty-urlset.xml	SCHEMA_INVALID
 xml/hreflang-escaped-ampersand.xml	HREFLANG_XDEFAULT_MISSING
 xml/html-as-sitemap.html	UNSUPPORTED_HTML_MASQUERADE
 xml/image-duplicate-locs.xml	PROTOCOL_DUPLICATE_LOC
-xml/image-missing-loc.xml	SCHEMA_INVALID
+xml/image-missing-loc.xml	PROTOCOL_IMAGE_FIELD_INVALID SCHEMA_INVALID
 xml/index-empty.xml	SCHEMA_INVALID
 xml/index-invalid-child-urls.xml	PROTOCOL_URL_NOT_ABSOLUTE SCHEMA_INVALID
 xml/index-mixed-valid-invalid.xml	PROTOCOL_DUPLICATE_LOC PROTOCOL_LASTMOD_INVALID SCHEMA_INVALID
@@ -58,8 +58,8 @@ xml/namespace-prefix-variations.xml	<none>
 xml/namespace-uri-typo.xml	SCHEMA_UNKNOWN_NAMESPACE
 xml/namespace-version-wrong.xml	SCHEMA_UNKNOWN_NAMESPACE
 xml/news-invalid-lastmod.xml	PROTOCOL_LASTMOD_INVALID SCHEMA_INVALID
-xml/news-missing-publication.xml	SCHEMA_INVALID
-xml/news-missing-title.xml	SCHEMA_INVALID
+xml/news-missing-publication.xml	PROTOCOL_NEWS_FIELD_INVALID SCHEMA_INVALID
+xml/news-missing-title.xml	PROTOCOL_NEWS_FIELD_INVALID SCHEMA_INVALID
 xml/priority-out-of-range.xml	PROTOCOL_PRIORITY_OUT_OF_RANGE SCHEMA_INVALID
 xml/schema-fail-valid-protocol.xml	SCHEMA_INVALID
 xml/single-url.xml	<none>
@@ -73,8 +73,8 @@ xml/valid-mixed.xml	HREFLANG_XDEFAULT_MISSING
 xml/valid-news.xml	<none>
 xml/valid-schema-bad-protocol.xml	PROTOCOL_CHANGEFREQ_INVALID PROTOCOL_LASTMOD_INVALID PROTOCOL_PRIORITY_OUT_OF_RANGE SCHEMA_INVALID
 xml/valid-video.xml	<none>
-xml/video-missing-description.xml	SCHEMA_INVALID
-xml/video-missing-required.xml	SCHEMA_INVALID
+xml/video-missing-description.xml	PROTOCOL_VIDEO_FIELD_INVALID SCHEMA_INVALID
+xml/video-missing-required.xml	PROTOCOL_VIDEO_FIELD_INVALID SCHEMA_INVALID
 xml/video-no-player-or-content-loc.xml	PROTOCOL_VIDEO_FIELD_INVALID
 xml/whitespace-heavy.xml	PROTOCOL_LASTMOD_DATE_ONLY
 xml/xsi-schemalocation.xml	<none>

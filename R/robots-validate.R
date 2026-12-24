@@ -226,9 +226,8 @@ robots_view_required <- function() {
 # The checks above test the URLs a sitemap ADVERTISES. This one tests the
 # sitemap DOCUMENT's own URL: a sitemap published at a path its own robots.txt
 # `Disallow`-es is a self-contradiction — the site both advertises the document
-# and forbids crawlers from fetching it. Webmaster tools warn on it; the exact
-# fetch mechanics vary by engine (a submitted sitemap may still be read), so it
-# is framed as a consistency diagnostic (`warning`), never a hard failure.
+# and forbids crawlers from fetching it. Google and Yandex obey robots.txt when
+# they fetch a sitemap, so nothing it lists is used: an `error`.
 #
 # Scope: the sitemap URL as REQUESTED (the advertised/submitted address), not
 # the post-redirect final URL — the requested address is what a crawler matches
@@ -253,7 +252,7 @@ robots_sitemap_disallowed_finding <- function(base, url, res_row) {
   build_findings(
     layer = "robots",
     code = "ROBOTS_SITEMAP_DISALLOWED",
-    severity = "warning",
+    severity = "error",
     subject_type = "source",
     subject_ref = base,
     message = sprintf(
@@ -278,7 +277,7 @@ robots_sitemap_disallowed_finding <- function(base, url, res_row) {
 #' Sitemap-document robots finding-producer (§0.6, E.5 sibling)
 #'
 #' Tests the sitemap document's own URL against the governing robots.txt and
-#' returns a `ROBOTS_SITEMAP_DISALLOWED` (`warning`) row when the document is
+#' returns a `ROBOTS_SITEMAP_DISALLOWED` (`error`) row when the document is
 #' disallowed for the matcher user-agent. An allowed or undecidable document
 #' produces no row, as does a non-http(s) source (a local file has no robots.txt
 #' to contradict).
@@ -338,7 +337,7 @@ robots_sitemap_findings_from_facts <- function(facts, base = NA_character_) {
 #'
 #' Tests each sitemap-advertised URL against the governing robots.txt via the
 #' sibling `robotstxtr` package and returns robots-layer findings for the URLs
-#' that are disallowed (`ROBOTS_DISALLOWED`, `warning`) or that could not be
+#' that are disallowed (`ROBOTS_DISALLOWED`, `error`) or that could not be
 #' decided because robots.txt would not fetch (`ROBOTS_INDETERMINATE`, `info`).
 #' An allowed URL (including the allow-all a 404/410 robots.txt implies)
 #' produces no row.
@@ -411,7 +410,7 @@ robots_findings_from_facts <- function(facts, base = NA_character_) {
   build_findings(
     layer = "robots",
     code = ifelse(is_dis, "ROBOTS_DISALLOWED", "ROBOTS_INDETERMINATE"),
-    severity = ifelse(is_dis, "warning", "info"),
+    severity = ifelse(is_dis, "error", "info"),
     subject_type = "page-url",
     subject_ref = page_url_subject_ref(base, loc),
     message = ifelse(

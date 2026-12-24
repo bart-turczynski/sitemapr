@@ -219,9 +219,9 @@ test_that("findings carry the contract columns and types, minus Layer F bits", {
     out$evidence[[1]],
     c("excerpt", "line", "column")
   )
-  # Schema findings fire in both modes (not strict-only) at error severity.
+  # Schema findings fire in both modes (not strict-only) as a warning.
   expect_false(out$is_strict_only)
-  expect_true(all(out$severity %in% c("error", "fatal")))
+  expect_identical(out$severity, "warning")
 })
 
 test_that("empty_findings has the full schema, zero rows", {

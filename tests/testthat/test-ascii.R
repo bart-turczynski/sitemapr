@@ -39,3 +39,18 @@ test_that("protocol comparisons survive a Turkish locale", {
   expect_true(page_content_is_html(html))
   expect_true(hreflang_case_ok(c("hi", "IN"), c("lang", "region")))
 })
+
+test_that("trim_space() gives what trimws() does, in linear time", {
+  x <- c(NA, "", " ", "a", " a b ", "\t\r\na\n b\n\n", "\u00a0a\u00a0", "a\n ")
+  expect_identical(trim_space(x), trimws(x))
+  expect_identical(trim_space(character()), character())
+  # trimws() needs minutes for this one.
+  long <- paste0("a", strrep(" ", 5e5), "b")
+  expect_lt(system.time(out <- trim_space(long))[["elapsed"]], 5)
+  expect_identical(out, long)
+})
+
+test_that("shown_value() cuts only a long value", {
+  expect_identical(shown_value(c("a", NA, "abcd"), 3L), c("a", NA, "abc..."))
+  expect_identical(shown_value("abc", 3L), "abc")
+})

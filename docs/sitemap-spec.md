@@ -52,7 +52,9 @@ domain rules they assume.
 **RSS 2.0 / Atom** are accepted *formats* at the sitemaps.org and Bing level
 (Bing accepts XML, RSS 2.0, Atom 0.3 and 1.0, Text). They ARE parsed: a feed
 (RSS 2.0 / Atom 0.3 / Atom 1.0) is read into the faithful row schema, one row
-per item/entry, both as a top-level source and as a sitemap-index child. Only an
+per item/entry, both as a top-level source and as a sitemap-index child. An RSS
+`<pubDate>` is checked as an RFC 822 date (with a two- or four-digit year), an
+Atom date as a W3C date. Only an
 UNRECOGNIZED feed dialect (a `<feed>` in a non-Atom namespace) is recorded as
 `UNSUPPORTED_FEED`, not parsed.
 
@@ -190,7 +192,7 @@ pair — and only that pair — elevates to `warning` in strict mode
 Conflict resolution is a separate question from CONFORMANCE. Whatever the
 signals resolve to, the protocol requires the file itself to be UTF-8 (§12.5
 baseline, from §2/§4/§7), so the first signal in that same priority order that
-names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`error`) — and a leading
+names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`warning`) — and a leading
 mark of any kind emits `ENCODING_BOM_DETECTED` (`info`), which is a fact rather
 than a fault: a UTF-8 BOM is tolerated (§12.5). A UTF-16 document declared as
 `encoding="UTF-16"` is thus fully self-consistent (no conflict) and still
@@ -211,13 +213,20 @@ Required vs optional (sitemaps.org):
 
 | Field | Rule | Invalid → |
 |---|---|---|
-| `<loc>` | Absolute `http`/`https`, host present, < 2,048 chars, RFC-3986/3987, entity-escaped (`& ' " < >`). Same host + same-or-lower directory as the sitemap's own URL (scope). | `PROTOCOL_LOC_MISSING`, `PROTOCOL_URL_NOT_ABSOLUTE`, `PROTOCOL_URL_NO_HOST`, `PROTOCOL_URL_BAD_PORT`, `PROTOCOL_URL_OUT_OF_SCOPE`, `PROTOCOL_URL_INVALID_ESCAPE`, `PROTOCOL_URL_TOO_LONG` |
-| `<lastmod>` | W3C Datetime (ISO 8601 profile): full `2004-12-23T18:00:15+00:00` or date-only `YYYY-MM-DD`. | `PROTOCOL_LASTMOD_INVALID` (`error`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
-| `<changefreq>` | Enum: `always hourly daily weekly monthly yearly never`. | `PROTOCOL_CHANGEFREQ_INVALID` (`error`) |
-| `<priority>` | Decimal in **[0.0, 1.0]** inclusive; default 0.5. | `PROTOCOL_PRIORITY_OUT_OF_RANGE` (`error`) |
+| `<loc>` | Absolute `http`/`https`, host present, < 2,048 chars, RFC-3986/3987, entity-escaped (`& ' " < >`). Same host + same-or-lower directory as the sitemap's own URL (scope). | `PROTOCOL_LOC_MISSING`, `PROTOCOL_LOC_MULTIPLE`, `PROTOCOL_URL_NOT_ABSOLUTE`, `PROTOCOL_URL_NO_HOST`, `PROTOCOL_URL_BAD_PORT`, `PROTOCOL_URL_OUT_OF_SCOPE`, `PROTOCOL_URL_INVALID_ESCAPE`, `PROTOCOL_URL_TOO_LONG` |
+| `<lastmod>` | One of the six [W3C forms](https://www.w3.org/TR/NOTE-datetime), and no other: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or a full date with `Thh:mm`, `Thh:mm:ss` or `Thh:mm:ss.s` and a zone (`Z` or `+hh:mm`). | `PROTOCOL_LASTMOD_INVALID` (`warning`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
+| `<changefreq>` | Enum: `always hourly daily weekly monthly yearly never`. | `PROTOCOL_CHANGEFREQ_INVALID` (`info`) |
+| `<priority>` | Decimal in **[0.0, 1.0]** inclusive; default 0.5. | `PROTOCOL_PRIORITY_OUT_OF_RANGE` (`info`; `warning` under `yandex`) |
 
 `read_sitemap()` exposes `lastmod` as real **POSIXct** so callers filter with
-dplyr rather than bespoke args (`architecture.md` §7; PRD §4).
+dplyr rather than bespoke args (`architecture.md` §7; PRD §4). A part a date
+leaves out is read as the first one: `2024` is 2024-01-01 at midnight UTC.
+
+The official XSD is narrower than the W3C note: it refuses `YYYY`, `YYYY-MM` and
+a time without seconds. Such a date is read and gets no
+`PROTOCOL_LASTMOD_INVALID`, but does get `SCHEMA_INVALID`, which reports what the
+schema says. A year or a month alone is also `PROTOCOL_LASTMOD_DATE_ONLY` in
+strict mode.
 
 ### 4.1 `lastmod` quality heuristics (Bing-driven) — corpus-level findings
 
@@ -263,7 +272,8 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 **not** relax child order *inside* an extension block — see §5.1.
 
 ### 5.1 Image
-- `<url>` → `<image:image>` (≤ 1,000 per `<url>`) → required `<image:loc>`.
+- `<url>` → `<image:image>` (≤ 1,000 per `<url>`) → required `<image:loc>`, an
+  absolute `http`/`https` URL (`PROTOCOL_IMAGE_FIELD_INVALID`).
 - `<image:loc>` may be a different host (must be Search-Console-verified +
   robots-crawlable — not something the library can check; informational).
 - **Child order is significant.** Google's canonical image XSD models
@@ -285,8 +295,9 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 - `<url>` → `<news:news>` (≤ 1,000 per file) with required:
   - `<news:publication>` → `<news:name>` + `<news:language>` (ISO 639 2–3 letter;
     exceptions `zh-cn`, `zh-tw`).
-  - `<news:publication_date>` (W3C date; date or datetime+TZ forms).
+  - `<news:publication_date>` (W3C date, the same six forms as `<lastmod>`).
   - `<news:title>` (headline only).
+- A missing or blank required child is `PROTOCOL_NEWS_FIELD_INVALID`.
 - **Recency window: articles from the last 2 days only** — older entries should
   be dropped. (Time-relative; surface as `info`/`warning`, not a hard error.)
 - **Accept-but-ignore** deprecated elements (`news:access`, `news:genres`,
@@ -295,7 +306,8 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 ### 5.3 Video
 - `<url>` → `<video:video>` (multiple allowed). Required children:
   `<video:thumbnail_loc>`, `<video:title>`, `<video:description>` (≤ 2,048 chars),
-  and **at least one of** `<video:content_loc>` / `<video:player_loc>`.
+  and **at least one of** `<video:content_loc>` / `<video:player_loc>`. A missing
+  or blank one is `PROTOCOL_VIDEO_FIELD_INVALID`.
 - Bounded optionals: `<video:duration>` integer **1–28800** s; `<video:rating>`
   float **0.0–5.0**; `<video:tag>` ≤ **32** per video; enum-like
   `family_friendly`/`requires_subscription`/`live` ∈ {`yes`,`no`};
@@ -362,9 +374,9 @@ sorted_namespace_set)`, and the XXE-off mandate are specified in
 `architecture.md` §6 (and ADR-001 for the no-XSD-1.1 decision). Required initial
 assets: core sitemap, sitemap index, image, news, video, hreflang (all six).
 
-`strict` (default) runs XSD and fails on violation, then runs protocol;
-`non-strict` parses best-effort, still reports schema violations (downgraded
-severity), still runs protocol where safe.
+Both modes run XSD and then the protocol rules, and report a schema violation at
+the same level: `warning`, or `info` for a bad `changefreq` or `priority` value
+(`findings-contract.md` "Severity levels").
 
 ---
 
@@ -376,7 +388,7 @@ Rules XSD 1.0 cannot express (SPEC §19):
    > 50 MB, `<loc>` length, per-extension caps.
 2. **Duplicate / equivalent `<loc>`** — a **sitemapr lint**, not a protocol
    rule (sitemaps.org is silent on duplicates and on URL comparison; ADR-005).
-   Two tiers by confidence, both `warning`: byte-identical repeats →
+   Two tiers by confidence, both `info`: byte-identical repeats →
    `PROTOCOL_DUPLICATE_LOC`; non-identical raw forms that share the
    same URL key → `PROTOCOL_URL_EQUIVALENT` (names the resolved URL).
    `<loc>` identity follows the WHATWG URL standard with RFC 3986
@@ -417,9 +429,9 @@ preserve parent→child provenance.
 - **Cycle detection** catches self-reference, repeated child in one index, and
   cross-index loops (A→B→A) → `INDEX_CYCLE_DETECTED`.
 - **Index nesting** (`sitemapindex` child of a `sitemapindex`) is **forbidden by
-  sitemaps.org** (Google silent). On encountering it: emit `SITEMAP_INDEX_NESTED`
-  (`warning`) on the child, **still expand** it and enforce caps, and record the
-  nesting in provenance. (May become `error` post-v1.)
+  sitemaps.org**, and Google says it doesn't support it. On encountering it: emit
+  `SITEMAP_INDEX_NESTED` (`error`) on the child, **still expand** it and enforce
+  caps, and record the nesting in provenance.
 - Findings on a parent index vs its children stay distinguishable via
   `subject_ref` (`findings-contract.md`).
 
@@ -470,7 +482,7 @@ amendment alongside the ADR-003 update):
 | `PROTOCOL_SIZE_EXCEEDED` | protocol | error | 50 MB uncompressed had no code; the soft half of the two-limit split |
 | `FETCH_BODY_CEILING_EXCEEDED` | fetch | fatal | 500 MB safety ceiling; first `FETCH_*` code (none existed) |
 | `PROTOCOL_NEWS_COUNT_EXCEEDED` | protocol | error | 1,000 `<news:news>`/file cap |
-| `PROTOCOL_URL_TOO_LONG` | protocol | error | 2,048-char `<loc>` in XML (text variant already exists) |
+| `PROTOCOL_URL_TOO_LONG` | protocol | warning | 2,048-char `<loc>` in XML (text variant already exists) |
 | `PROTOCOL_LASTMOD_ALL_IDENTICAL` | protocol | warning | Bing lastmod-honesty heuristic (corpus-level) |
 | `PROTOCOL_LASTMOD_LOOKS_GENERATED` | protocol | info | Bing lastmod-honesty heuristic (corpus-level); not checked by sitemapr since 2026-12-24 (§4.1) |
 | `HREFLANG_XDEFAULT_INVALID`, `HREFLANG_LINK_ATTR_INVALID` | protocol | error | added to the canonical hreflang set (§5.4); `HREFLANG_SCHEMA_INVALID` dropped |
@@ -807,7 +819,9 @@ announcement is no longer on its page (§12.9).
 ### 12.7 Metadata semantics by ruleset
 
 Syntax validation stays **separate** from engine use (§4); advisory metadata is
-**never** turned into a validity failure. Per-field states:
+**never** turned into a validity failure: no bad value here is an `error`. A bad
+`lastmod` is a `warning`, a bad `changefreq` is `info`, and a bad `priority` is
+`info`, or a `warning` under `yandex`, the one engine that uses it. Per-field states:
 `validated_and_used` | `accepted_advisory` | `accepted_but_ignored` |
 `behavior_undocumented`.
 
@@ -831,8 +845,8 @@ Provenance (each cell maps to one of the four states):
 (`PROTOCOL_LASTMOD_INVALID`, `documented`) and says that `lastmod` is useful only
 "in a supported date format". For `changefreq` and `priority` it has only the
 general error "Invalid tag value", which names neither tag, so those two codes
-stay `inherited_protocol`. This is about W3C dates in XML: the same code also
-fires on correct RSS `<pubDate>` values, which is a bug (#87).
+stay `inherited_protocol`. An RSS `<pubDate>` is checked as an RFC 822 date, the
+format RSS 2.0 asks for, and an invalid one gets the same code.
 
 **Yandex** lists an invalid `lastmod` and an invalid `priority` as warnings in its
 error dictionary (`documented`). It has no entry for `changefreq`: we saw that
@@ -841,8 +855,10 @@ warning only in its sitemap checker (2026-07-16), so
 the URL as a valid link; the dictionary does not say so (`advisory`). Unknown
 tags are ignored ("The robot ignores unsupported elements", `documented`).
 A per-tag byte guard also fires on over-long tags ("Data limit exceeded" or "Too much data in tag"). The
-limit of **100 bytes** for `lastmod`/`changefreq`/`priority` is `documented`; the
-**~1,200–1,500 raw bytes** for `<loc>` (§12.5) are tool-observed. One code,
+limit of **100 bytes** for `lastmod`/`changefreq`/`priority` is `documented` as
+the largest allowed size, so it fires above 100; the
+**~1,200–1,500 raw bytes** for `<loc>` (§12.5) are tool-observed, and it fires
+from 1,500. One code,
 `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, reports both, so it keeps the weaker tag,
 `advisory`. Index `lastmod` refers to the child sitemap
 **file**, not its pages (baseline; §4/§8; `inherited_protocol`). Sources: sitemaps.org

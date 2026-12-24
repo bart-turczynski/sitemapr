@@ -73,7 +73,7 @@ test_that("priority outside [0,1] produces PROTOCOL_PRIORITY_OUT_OF_RANGE", {
   )
   pri <- out[out$code == "PROTOCOL_PRIORITY_OUT_OF_RANGE", ]
   expect_identical(nrow(pri), 2L)
-  expect_identical(unique(pri$severity), "error")
+  expect_identical(unique(pri$severity), "info")
   expect_identical(pri$subject_ref, paste0(base, c("#entry:1", "#entry:2")))
 })
 
@@ -99,7 +99,7 @@ test_that("an unparseable priority also produces the code (SITE-prnqukft)", {
   )
   pri <- out[out$code == "PROTOCOL_PRIORITY_OUT_OF_RANGE", ]
   expect_identical(nrow(pri), 1L)
-  expect_identical(pri$severity, "error")
+  expect_identical(pri$severity, "info")
   expect_identical(pri$subject_ref, paste0(base, "#entry:1"))
   expect_identical(
     pri$message,
@@ -179,7 +179,7 @@ test_that("an out-of-enum changefreq produces PROTOCOL_CHANGEFREQ_INVALID", {
   )
   cf <- out[out$code == "PROTOCOL_CHANGEFREQ_INVALID", ]
   expect_identical(nrow(cf), 1L)
-  expect_identical(cf$severity, "error")
+  expect_identical(cf$severity, "info")
 })
 
 test_that("changefreq is case-sensitive (Daily is invalid)", {
@@ -219,7 +219,7 @@ test_that("a malformed lastmod produces PROTOCOL_LASTMOD_INVALID", {
   )
   lm <- out[out$code == "PROTOCOL_LASTMOD_INVALID", ]
   expect_identical(nrow(lm), 1L)
-  expect_identical(lm$severity, "error")
+  expect_identical(lm$severity, "warning")
   expect_identical(lm$subject_ref, paste0(base, "#entry:2"))
 })
 
@@ -282,6 +282,29 @@ test_that("uniformly identical lastmods produce ALL_IDENTICAL (warning)", {
   expect_identical(ai$subject_type, "document")
 })
 
+test_that("a year, a month and a day are not one identical lastmod", {
+  codes <- function(lastmod) {
+    loc <- sprintf("https://example.com/%d", seq_along(lastmod))
+    validate_protocol(
+      sitemap_rows(loc = loc, lastmod = lastmod),
+      sitemap_url = sm_url
+    )$code
+  }
+  code <- "PROTOCOL_LASTMOD_ALL_IDENTICAL"
+  expect_false(code %in% codes(c("2024", "2024-01", "2024-01-01")))
+  expect_true(code %in% codes(c("2024", " 2024 ", "2024")))
+})
+
+test_that("a message shows only the start of a long invalid value", {
+  out <- validate_protocol(
+    sitemap_rows(loc = "https://example.com/a", lastmod = strrep("x", 5000L)),
+    sitemap_url = sm_url
+  )
+  message <- out$message[out$code == "PROTOCOL_LASTMOD_INVALID"]
+  expect_match(message, "x...' is not a valid", fixed = TRUE)
+  expect_lt(nchar(message), 300L)
+})
+
 test_that("varied lastmods do not trip ALL_IDENTICAL", {
   out <- validate_protocol(
     sitemap_rows(
@@ -314,6 +337,31 @@ test_that("an over-long lastmod warns under yandex", {
   d <- out[out$code == "PROTOCOL_TAG_DATA_LIMIT_EXCEEDED", ]
   expect_identical(nrow(d), 1L)
   expect_identical(d$severity, "warning")
+})
+
+test_that("the yandex tag limits start where Yandex says (#88)", {
+  flagged <- function(loc = "https://example.com/a", ...) {
+    out <- validate_tag_data_limits(
+      sitemap_rows(loc = loc, ...),
+      base = sm_url,
+      ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    )
+    nrow(out) == 1L
+  }
+  for (tag in c("lastmod", "changefreq", "priority")) {
+    at <- function(n) {
+      do.call(flagged, stats::setNames(list(strrep("1", n)), tag))
+    }
+    expect_false(at(100L))
+    expect_true(at(101L))
+  }
+  # Bytes, not characters.
+  expect_true(flagged(lastmod = strrep("\u00e9", 51L)))
+  expect_false(flagged(lastmod = strrep("\u00e9", 50L)))
+
+  loc <- function(n) paste0("https://ex.com/", strrep("a", n - 15L))
+  expect_false(flagged(loc(1499L)))
+  expect_true(flagged(loc(1500L)))
 })
 
 test_that("an over-long loc warns without tripping PROTOCOL_URL_TOO_LONG", {

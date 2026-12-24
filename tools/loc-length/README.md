@@ -32,7 +32,7 @@ schema's SHA-256 before invoking the adapter.
 |---|---:|---|---|
 | below | 2,047 | valid | no finding |
 | at | 2,048 | valid | URL too long (warning) |
-| above | 2,049 | invalid (error) | URL too long (warning) |
+| above | 2,049 | invalid (warning) | URL too long (warning) |
 
 ## Adapter contract
 

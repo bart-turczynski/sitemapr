@@ -23,11 +23,11 @@ def adapter(mode):
         sys.exit("wrong inputs")
 
     warning = {"code": "PROTOCOL_URL_TOO_LONG", "severity": "warning"}
-    error = {"code": "SCHEMA_INVALID", "severity": "error"}
+    schema = {"code": "SCHEMA_INVALID", "severity": "warning"}
     rows = [
         {"id": "below", "schema": [], "protocol": []},
         {"id": "at", "schema": [], "protocol": [warning]},
-        {"id": "above", "schema": [error], "protocol": [warning]},
+        {"id": "above", "schema": [schema], "protocol": [warning]},
     ]
     if mode == "protocol-off-by-one":
         rows[1]["protocol"] = []

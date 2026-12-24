@@ -22,6 +22,7 @@ service) stays out of scope.
 | Sitemap Protocol 0.9 (`sitemaps.org`) | Core XML/text/index rules |
 | W3C XML 1.0, XML Namespaces, XML Schema 1.0 | XML/schema/date behavior |
 | W3C Date-Time profile | `lastmod` values |
+| RFC 822 | `pubDate` values in RSS feeds |
 | RFC 3986 / RFC 3987 | URI/IRI parsing, normalization, IRI→URI mapping |
 | Google image/video/news/hreflang docs | Extension semantics |
 
@@ -134,7 +135,7 @@ replacement** for the user's URL: `read_sitemap()` and every finding's
 reports the *delta* between raw and canonical — it does not rewrite the sitemap
 (ADR-005). That delta drives two checks: `<loc>` equivalence (a sitemapr lint —
 byte-identical → `PROTOCOL_DUPLICATE_LOC`; canonical-equal but raw differs →
-`PROTOCOL_URL_EQUIVALENT`; both `warning`) and URL encoding conformance
+`PROTOCOL_URL_EQUIVALENT`; both `info`) and URL encoding conformance
 (`PROTOCOL_URL_NOT_ESCAPED`, per RFC-3986/3987).
 
 **`rurl` is invoked only where it can change the answer** (ADR-005). A raw

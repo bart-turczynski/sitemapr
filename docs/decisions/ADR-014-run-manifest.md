@@ -34,7 +34,8 @@ report gave the first one's total, and the result depended on source order.
    ruleset, `sitemaps.org` being the baseline. Layers, page coverage, unread
    documents and unread archive members describe the documents, so all rulesets
    share them. Totals are also kept for the whole table, one per row: a row can
-   fall under several rulesets, so their totals do not add up to it. A run has
+   fall under several rulesets, so their totals do not add up to it. The whole
+   table's are kept per severity too, since one code can have several. A run has
    one ruleset today; #83 adds more without changing the shape. With several,
    `source_checks` gets a leading `ruleset` column.
 5. **Joining.** The manifests of all sources are joined, those without findings

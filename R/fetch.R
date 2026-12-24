@@ -935,7 +935,7 @@ fetch_media_type <- function(value) {
   if (is.na(value)) {
     return(NA_character_)
   }
-  type <- trimws(strsplit(value, ";", fixed = TRUE)[[1L]][1L])
+  type <- trim_space(strsplit(value, ";", fixed = TRUE)[[1L]][1L])
   if (is.na(type) || !nzchar(type)) NA_character_ else type
 }
 

@@ -332,6 +332,24 @@ test_that("very many entries with no loc give a bounded report", {
   expect_identical(nrow(problems(read_sitemap(path))), 5000L)
 })
 
+test_that("the two loc problems are counted and capped apart", {
+  withr::local_options(sitemapr.max_findings_per_code = 2L)
+  twice <- "<url><loc>https://e.com/%d</loc><loc>https://e.com/x%d</loc></url>"
+  path <- ml_file(ml_urlset(
+    strrep("<url/>", 5L),
+    paste(sprintf(twice, 1:4, 1:4), collapse = "")
+  ))
+  message <- problems(read_sitemap(path))$message
+  expect_length(message, 6L)
+  expect_setequal(
+    message[5:6],
+    c(
+      "3 more <url> entries have no usable <loc>.",
+      "2 more <url> entries have more than one <loc>."
+    )
+  )
+})
+
 test_that("the check passes only when every sitemap was read for it", {
   clean <- ml_file(ml_urlset(ml_url("https://e.com/a")))
   bad <- ml_file(ml_urlset("<url/>"))
@@ -380,7 +398,7 @@ test_that("a check left open is named in the report", {
   ))
   expect_match(
     section,
-    "Not proven for every XML sitemap in this run \\(1\\): PROTOCOL_LOC_MISSING"
+    "Not proven for every XML sitemap in this run \\(2\\): PROTOCOL_LOC_MISSING"
   )
 })
 
