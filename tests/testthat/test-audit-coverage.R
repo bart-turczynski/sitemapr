@@ -130,8 +130,9 @@ test_that("source counts ignore timing and order, including repeated URLs", {
     for (nm in names(x)) {
       x[[nm]] <- x[[nm]][rev(seq_len(nrow(x[[nm]]))), , drop = FALSE]
     }
-    checks <- attr(x$findings, "source_checks")
-    attr(x$findings, "source_checks") <- checks[rev(seq_len(nrow(checks))), ]
+    checks <- findings_source_checks(x$findings)
+    checks <- checks[rev(seq_len(nrow(checks))), ]
+    x$findings <- edit_manifest(x$findings, "checks", checks)
     x$sources$timing <- x$sources$timing + 100
     x
   }
@@ -175,15 +176,15 @@ test_that("missing evidence on either side cannot establish absence", {
   old <- coverage_capture()
   new <- coverage_capture(b = "both")
   legacy <- function(x) {
-    attr(x$findings, "source_checks") <- NULL
+    x$findings <- edit_manifest(x$findings, "checks", NULL)
     x
   }
   expect_unobserved(old, legacy(new), "unknown")
   expect_unobserved(legacy(old), legacy(new), "unknown")
   expect_unobserved(legacy(old), new, "complete")
   partial <- new
-  checks <- attr(new$findings, "source_checks")
-  attr(partial$findings, "source_checks") <- checks[-1L, ]
+  checks <- findings_source_checks(new$findings)[-1L, ]
+  partial$findings <- edit_manifest(new$findings, "checks", checks)
   expect_unobserved(old, partial, "unknown")
   partial <- old
   partial$urls <- old$urls[-1L, ]

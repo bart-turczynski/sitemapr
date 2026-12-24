@@ -1,0 +1,245 @@
+# The run manifest: what one call checked on each source, and what it missed
+# (ADR-014).
+#
+# The findings tibble says what fired. It cannot say whether a check that did
+# not fire ran at all: `check_robots = TRUE` leaves no row when every URL is
+# allowed, and an inflated gzip document's root is gone from the result. The RUN
+# knows these facts and the RESULT forgets them, so the code that runs a check
+# records it here, and the report reads it back.
+#
+# One attribute, `run_manifest`, holds all of it. It is an attribute and never a
+# column because the ten columns are the public contract (schema v1).
+# `layers_run`, `page_coverage`, `ruleset_run` and `source_checks` are the
+# documented views: run_manifest_stamp() writes them from the manifest, and
+# nothing in this package reads them back.
+#
+# This file owns the shape (run_manifest()), the joining across sources
+# (run_manifest_combine()), the attribute (run_manifest_stamp()), and the
+# readers (findings_*()). What each fact means is with its producer:
+# R/source-checks.R, R/missing-loc.R and R/page-findings.R.
+
+# ---- recording ---------------------------------------------------------------
+
+# A source-scoped collector. It rides on the resolved source
+# (`src$layer_sink`), as `robots_ua` and `page_sink` do, so recording costs no
+# new function argument. stamp_source_manifest() turns it into that source's
+# manifest.
+#
+# `layers` names only what the result cannot prove by itself: `schema`,
+# `robots`, and `discovery`, which audit_sitemap(from = "root") records. The
+# ARCHIVE path is not a gap: validate_archive_parts() reaches no
+# validate_schema() call, so a `.tar.gz` genuinely has no schema check.
+layer_sink_new <- function() {
+  sink <- new.env(parent = emptyenv())
+  sink$layers <- character(0)
+  sink$checks <- list()
+  sink
+}
+
+# Record `layer` as exercised. NULL-safe, so an internal producer called
+# directly (or from a test) with no sink is a no-op rather than an error.
+layer_sink_record <- function(sink, layer) {
+  if (is.null(sink)) {
+    return(invisible(NULL))
+  }
+  if (!layer %in% sink$layers) {
+    sink$layers <- c(sink$layers, layer)
+  }
+  invisible(NULL)
+}
+
+# ---- shape -------------------------------------------------------------------
+
+# One manifest. What depends on the rules a run applied is kept per ruleset, so
+# a run can hold several (#83); the rest describes the documents and is shared.
+#
+#   rulesets          named by ruleset, `sitemaps.org` for the baseline. Each
+#                     entry has `checks`, the source_check_rows() of every
+#                     source, or NULL when none were recorded, and `totals`,
+#                     the real count of each capped code under that ruleset
+#                     (named integer).
+#   totals            the real count of each capped code in the whole table, one
+#                     per row. A row can fall under several rulesets (#83), so
+#                     this is not the sum of theirs, and cannot be worked out
+#                     from them once rows are gone.
+#   layers            layers that ran and may have left no trace.
+#   page_coverage     page_coverage_attr() of the call, NULL without page
+#                     inspection.
+#   loc_check         TRUE, FALSE, NA or NULL: see record_loc_check().
+#   archive_encoding  TRUE, FALSE, NA or NULL: see record_archive_encoding().
+#
+# `ruleset` is a name or the spec of findings_ruleset_spec(), whose NULL is the
+# baseline.
+run_manifest <- function(
+  ruleset = NULL,
+  checks = NULL,
+  layers = character(0),
+  page_coverage = NULL,
+  loc_check = NULL,
+  archive_encoding = NULL
+) {
+  entry <- list(checks = checks, totals = no_capped_codes())
+  list(
+    rulesets = stats::setNames(list(entry), run_manifest_ruleset_name(ruleset)),
+    totals = no_capped_codes(),
+    layers = layers,
+    page_coverage = page_coverage,
+    loc_check = loc_check,
+    archive_encoding = archive_encoding
+  )
+}
+
+run_manifest_baseline <- "sitemaps.org"
+
+run_manifest_ruleset_name <- function(ruleset) {
+  if (is.null(ruleset)) {
+    return(run_manifest_baseline)
+  }
+  if (is.list(ruleset)) ruleset$ruleset else ruleset
+}
+
+no_capped_codes <- function() {
+  stats::setNames(integer(0), character(0))
+}
+
+# ---- joining -----------------------------------------------------------------
+
+# Join the manifests of one call's parts, in order; a NULL part has nothing to
+# add. A layer one source exercised was exercised by the call. Checks stay
+# apart by ruleset, so a source checked under one says nothing about another.
+#
+# All `totals` are dropped: they cannot be added up, since findings of two
+# sources may be duplicates. findings_cap_per_code() sets them once, last, on
+# the joined findings.
+run_manifest_combine <- function(manifests) {
+  manifests <- Filter(Negate(is.null), manifests)
+  field <- function(name) lapply(manifests, `[[`, name)
+  by_ruleset <- field("rulesets")
+  rulesets <- unique(unlist(lapply(by_ruleset, names)))
+  entries <- lapply(rulesets, function(ruleset) {
+    checks <- lapply(by_ruleset, function(x) x[[ruleset]]$checks)
+    list(checks = do.call(rbind, checks), totals = no_capped_codes())
+  })
+  # Page inspection runs once per call, over every source's pages together.
+  coverage <- Filter(Negate(is.null), field("page_coverage"))
+  stopifnot(length(coverage) <= 1L)
+  loc_checks <- unlist(field("loc_check"))
+  list(
+    rulesets = stats::setNames(entries, rulesets),
+    totals = no_capped_codes(),
+    layers = as.character(unique(unlist(field("layers")))),
+    page_coverage = if (length(coverage) > 0L) coverage[[1L]],
+    loc_check = if (!is.null(loc_checks)) loc_check_union(loc_checks),
+    archive_encoding = archive_encoding_union(field("archive_encoding"))
+  )
+}
+
+# Set the capped totals: `totals` of the whole table, and `by_ruleset`, a list
+# of each ruleset's own, by name. A hand-built findings table has no manifest,
+# so it gets one here.
+run_manifest_set_totals <- function(manifest, totals, by_ruleset) {
+  if (is.null(manifest)) {
+    manifest <- run_manifest(names(by_ruleset)[[1L]])
+  }
+  manifest$totals <- totals
+  for (name in names(by_ruleset)) {
+    manifest$rulesets[[name]]$totals <- by_ruleset[[name]]
+  }
+  manifest
+}
+
+# ---- the attribute -----------------------------------------------------------
+
+# Put `manifest` on a findings tibble and write the documented attributes from
+# it. An empty fact leaves its attribute off, so an absent one never claims
+# anything. This REPLACES what the tibble carried: `[`, rbind() and
+# tibble::new_tibble() keep the attributes of their first input, so a joined
+# table starts out with the first source's manifest.
+run_manifest_stamp <- function(findings, manifest) {
+  overlays <- setdiff(names(manifest$rulesets), run_manifest_baseline)
+  attr(findings, "run_manifest") <- manifest
+  attr(findings, "layers_run") <- if (length(manifest$layers) > 0L) {
+    manifest$layers
+  }
+  attr(findings, "page_coverage") <- manifest$page_coverage
+  attr(findings, "ruleset_run") <- if (length(overlays) > 0L) overlays
+  attr(findings, "source_checks") <- run_manifest_checks(manifest)
+  findings
+}
+
+# Every ruleset's checks as one table. A `ruleset` column tells them apart, but
+# only where a run has several: one ruleset keeps the documented columns.
+run_manifest_checks <- function(manifest) {
+  checks <- lapply(manifest$rulesets, `[[`, "checks")
+  if (length(checks) > 1L) {
+    checks <- Map(run_manifest_label_checks, checks, names(checks))
+  }
+  do.call(rbind, unname(checks))
+}
+
+run_manifest_label_checks <- function(checks, ruleset) {
+  if (is.null(checks)) {
+    return(NULL)
+  }
+  cbind(ruleset = rep(ruleset, nrow(checks)), checks)
+}
+
+# ---- readers -----------------------------------------------------------------
+#
+# The only way the package reads a manifest. A table without one, hand-built or
+# from an older version, answers with the empty value of each fact.
+
+findings_manifest <- function(findings) {
+  attr(findings, "run_manifest", exact = TRUE)
+}
+
+# One ruleset's part. `ruleset` may be left out where the run has just one.
+findings_manifest_ruleset <- function(findings, ruleset = NULL) {
+  rulesets <- findings_manifest(findings)$rulesets
+  if (!is.null(ruleset)) {
+    return(rulesets[[ruleset]])
+  }
+  stopifnot(length(rulesets) <= 1L)
+  if (length(rulesets) > 0L) rulesets[[1L]]
+}
+
+# The layers a run recorded.
+findings_layers_run <- function(findings) {
+  as.character(findings_manifest(findings)$layers)
+}
+
+# The engine rulesets a run applied: none for a baseline run. The additive
+# `ruleset` column has the name too, but per ROW, so a clean run has no value
+# there just when the report needs it (SITE-lbhbltzf).
+findings_ruleset_run <- function(findings) {
+  names <- names(findings_manifest(findings)$rulesets)
+  setdiff(as.character(names), run_manifest_baseline)
+}
+
+findings_page_coverage <- function(findings) {
+  findings_manifest(findings)$page_coverage
+}
+
+findings_loc_check <- function(findings) {
+  findings_manifest(findings)$loc_check
+}
+
+findings_archive_encoding <- function(findings) {
+  findings_manifest(findings)$archive_encoding
+}
+
+findings_source_checks <- function(findings, ruleset = NULL) {
+  findings_manifest_ruleset(findings, ruleset)$checks
+}
+
+# The real count of every capped code, in the whole table or under one ruleset.
+# For any other code the rows are the count.
+findings_precap_totals <- function(findings, ruleset = NULL) {
+  part <- if (is.null(ruleset)) {
+    findings_manifest(findings)
+  } else {
+    findings_manifest_ruleset(findings, ruleset)
+  }
+  totals <- part$totals
+  if (is.null(totals)) no_capped_codes() else totals
+}

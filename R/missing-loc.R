@@ -176,8 +176,8 @@ expanded_missing_loc_problems <- function(x, base, reported) {
 #
 # Whether a run looked for missing locs in every sitemap that can have one.
 # TRUE: in each. FALSE: some sitemap was not read. NA: only text sitemaps or
-# feeds were. Carried as the `loc_check` attribute, since a clean document
-# leaves no finding, and another document's rows do not prove this one's.
+# feeds were. Kept in the run manifest, since a clean document leaves no
+# finding, and another document's rows do not prove this one's.
 
 record_loc_check <- function(sink, covered) {
   if (!is.null(sink)) {
@@ -229,8 +229,4 @@ source_loc_check <- function(src) {
     return(loc_check_union(covered))
   }
   if (identical(src$format, "text")) NA else FALSE
-}
-
-findings_loc_check <- function(findings) {
-  attr(findings, "loc_check", exact = TRUE)
 }

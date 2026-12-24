@@ -45,7 +45,7 @@ test_that("a local single-file run proves only what it exercised", {
   expect_false(ran[["fetch"]]) # no HTTP status and no error class
   expect_false(ran[["decompression"]]) # nothing was inflated
   expect_false(ran[["index-expansion"]]) # not an index
-  expect_false(ran[["page"]]) # no page_coverage attribute
+  expect_false(ran[["page"]]) # no page coverage recorded
   expect_false(ran[["robots"]]) # leaves no trace when clean
 })
 
@@ -94,12 +94,12 @@ test_that("a sitemapindex root proves index expansion", {
   expect_true(ran[["schema"]])
 })
 
-test_that("the page_coverage attribute is what proves page inspection ran", {
+test_that("recorded page coverage is what proves page inspection ran", {
   urls <- report_urls_fixture("https://ex.com/a")
   findings <- no_findings()
   expect_false(layer_ran(urls, NULL, findings)[["page"]])
 
-  attr(findings, "page_coverage") <- list(schema_version = "1", selected = 1L)
+  findings <- with_manifest(findings, page_coverage = list(selected = 1L))
   expect_true(layer_ran(urls, NULL, findings)[["page"]])
 })
 
@@ -120,7 +120,7 @@ test_that("the run manifest proves a clean robots run ran (SITE-ysoqjxpm)", {
   findings <- no_findings()
   expect_false(layer_ran(urls, NULL, findings)[["robots"]])
 
-  attr(findings, "layers_run") <- "robots"
+  findings <- with_manifest(findings, layers = "robots")
   expect_true(layer_ran(urls, NULL, findings)[["robots"]])
 })
 
@@ -136,14 +136,14 @@ test_that("the manifest proves schema for a source whose format hides it", {
   findings <- no_findings()
   expect_false(layer_ran(urls, sources, findings)[["schema"]])
 
-  attr(findings, "layers_run") <- "schema"
+  findings <- with_manifest(findings, layers = "schema")
   expect_true(layer_ran(urls, sources, findings)[["schema"]])
 })
 
 test_that("the manifest only adds evidence and never widens the table", {
   urls <- report_urls_fixture("https://ex.com/a")
   findings <- no_findings()
-  attr(findings, "layers_run") <- c("robots", "not-a-layer")
+  findings <- with_manifest(findings, layers = c("robots", "not-a-layer"))
   ran <- layer_ran(urls, NULL, findings)
 
   expect_named(ran, report_layer_order)
@@ -162,7 +162,7 @@ test_that("a clean robots run reports its checks as passed, not not-run", {
   robots_before <- before$state[before$layer == "robots"]
   expect_true(all(robots_before == "not-run"))
 
-  attr(findings, "layers_run") <- "robots"
+  findings <- with_manifest(findings, layers = "robots")
   after <- report_check_states(urls, sources, findings)
   robots_after <- after$state[after$layer == "robots"]
   expect_gt(length(robots_after), 0L)
@@ -373,7 +373,7 @@ test_that("a run that exercises every layer has no not-exercised note", {
     c("robots", "page")
   )
   # Discovery is proven only by the run manifest a root audit stamps.
-  attr(findings, "layers_run") <- "discovery"
+  findings <- with_manifest(findings, layers = "discovery")
   html <- render_string("full", urls = urls, findings = findings)
 
   expect_match(html, "checks passed", fixed = TRUE)

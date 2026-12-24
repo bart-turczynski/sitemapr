@@ -682,6 +682,31 @@ by itself correct a consumer that never reads it. A non-`baseline` code is
 reported as having run only when the run selected a ruleset that can reach it:
 its own engine, or any engine for the `overlay` tier.
 
+#### The run manifest
+
+What a call checked on each source, and what it missed, is kept in one
+attribute on the findings tibble, the run manifest (`attr(x, "run_manifest")`,
+ADR-014). Its content is internal. Four documented attributes are written from
+it, and sitemapr never reads them back, so changing one by hand changes no
+report:
+
+| Attribute | Content |
+|---|---|
+| `layers_run` | Layers that ran and may have left no finding: `robots`, `schema`, `discovery` |
+| `page_coverage` | What page inspection covered, only with `inspect_pages = TRUE` |
+| `ruleset_run` | The engine ruleset the call selected, only under an overlay |
+| `source_checks` | Page scope and lastmod checks per source, see below |
+
+The manifest also holds what only the report needs: whether every sitemap was
+read for entries without a `<loc>`, whether the encoding checks covered every
+archive member, and the real total of each code the report cap cut short. When a
+call has several sources, their manifests are joined, a clean source's included.
+Checks and totals are kept per ruleset, so one run can hold several, and totals
+also for the whole table, one per row.
+
+A findings tibble without a manifest, built by hand or by an older version,
+proves nothing beyond its own rows.
+
 #### The run stamp: `attr(x, "ruleset_run")`
 
 Which ruleset a call selected is recorded as an attribute on the findings
@@ -697,10 +722,9 @@ The alternative considered was reading the engine off the column and reporting
 the gated codes `not-run` whenever it held no value. It was rejected: it makes a
 check's reported state depend on whether an *unrelated* check happened to fire,
 so a cleaner sitemap would vouch for fewer checks than a dirtier one. Only a
-selected overlay is stamped; a baseline call leaves the tibble's attributes
-exactly as they were before the stamp existed, and an absent stamp reads as "no
-overlay proven" — correct for a baseline run, an older result, and a hand-built
-tibble alike.
+selected overlay is stamped; a baseline call has no `ruleset_run`, and its
+absence reads as "no overlay proven" — correct for a baseline run, an older
+result, and a hand-built tibble alike.
 
 #### Source evidence for page scope and lastmod
 
@@ -720,10 +744,11 @@ when their findings tables have zero rows. The report uses these states.
 
 The last two states are incomplete. A run-wide pass needs a checked pass
 and complete coverage across sources. A fired code takes precedence.
-Without the attribute, a layer stamp alone cannot establish these passes.
+Without these records in the run manifest, a recorded layer alone cannot
+establish these passes.
 Other checks retain their layer and ruleset gates. For an archive, the
 `ENCODING_*` checks also need every sitemap member to have been checked, which
-the optional `archive_encoding` attribute records. A member or an archive that
+the run manifest records. A member or an archive that
 could not be read leaves them not run.
 
 Rejected children and unread archive members retain their own references.

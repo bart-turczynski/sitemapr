@@ -290,9 +290,10 @@ page_coverage_attr <- function(coverage) {
 
 # Drive one batch-wide page-inspection pass over the advertised locs a validate
 # call gathered (`sink`), fold the transport findings into the assembled base
-# result, and stamp the coverage attribute. Called only when inspect_pages is
-# on; the base result and the page findings are assembled + combined under the
-# same `ruleset` so the column set (baseline ten / engine fourteen) matches.
+# result, and record the coverage in the run manifest. Called only when
+# inspect_pages is on; the base result and the page findings are assembled +
+# combined under the same `ruleset` so the column set (baseline ten / engine
+# fourteen) matches.
 page_inspection_finalize <- function(
   base,
   sink,
@@ -338,8 +339,9 @@ page_inspection_finalize <- function(
       page_noindex_engine(ruleset)
     )
   )
-  page <- assemble_findings(parts, mode, ruleset)
-  result <- combine_findings_contracts(list(base, page), ruleset)
-  attr(result, "page_coverage") <- page_coverage_attr(run$coverage)
-  result
+  page <- run_manifest_stamp(
+    assemble_findings(parts, mode, ruleset),
+    run_manifest(ruleset, page_coverage = page_coverage_attr(run$coverage))
+  )
+  combine_findings_contracts(list(base, page), ruleset)
 }

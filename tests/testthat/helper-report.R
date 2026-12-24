@@ -18,6 +18,23 @@ render_string <- function(...) {
   as.character(report_sitemap(...))
 }
 
+# Put a run manifest on a findings table, as a validate or audit call does.
+with_manifest <- function(findings, ...) {
+  run_manifest_stamp(findings, run_manifest(...))
+}
+
+# Change one fact of the manifest a findings table carries, by name: a
+# ruleset's `checks`, or one of the shared ones. NULL removes it.
+edit_manifest <- function(findings, name, value) {
+  manifest <- findings_manifest(findings)
+  if (identical(name, "checks")) {
+    manifest$rulesets[[1L]][["checks"]] <- value
+  } else {
+    manifest[[name]] <- value
+  }
+  run_manifest_stamp(findings, manifest)
+}
+
 report_urls_fixture <- function(loc, source_sitemap = loc, lastmod = NA) {
   lastmod <- if (length(lastmod) == 0L) {
     as.POSIXct(character(), tz = "UTC")

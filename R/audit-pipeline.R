@@ -418,8 +418,8 @@ audit_read_document <- function(artifact) {
 # expand_index() result instead of re-fetching/re-parsing.
 audit_findings_projection <- function(artifact, mode) {
   # The run manifest rides the artifact here exactly as it rides `src` on the
-  # validate path (R/layers-run.R). audit_sitemap() has no `check_robots` and no
-  # `inspect_pages`, so `schema` is the only layer this branch can record.
+  # validate path (R/run-manifest.R). audit_sitemap() has no `check_robots` and
+  # no `inspect_pages`, so `schema` is the only layer this branch can record.
   layer_sink <- layer_sink_new()
   artifact$layer_sink <- layer_sink
   if (identical(artifact$kind, "malformed-gzip")) {
@@ -451,8 +451,7 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base
     )
   }
-  out <- layer_sink_stamp(assemble_findings(parts, mode), layer_sink)
-  stamp_source_checks(out, artifact, mode)
+  stamp_source_manifest(assemble_findings(parts, mode), artifact, mode)
 }
 
 audit_findings_document <- function(artifact) {

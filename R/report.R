@@ -796,8 +796,8 @@ report_findings_section <- function(findings) {
   )
   present_layers <- report_layer_order[report_layer_order %in% findings$layer]
 
-  # Read the cap's pre-cap tally once, here, and thread it down: the per-layer
-  # `[` subsetting below drops the attribute it lives on.
+  # Read the cap's pre-cap tally once, here, and thread it down with the
+  # per-layer subsets of the table.
   totals <- findings_precap_totals(findings)
   layer_blocks <- lapply(
     present_layers,

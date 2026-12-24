@@ -310,7 +310,7 @@ archive_member_format_findings <- function(nwf, base) {
 # per-member facts. This blocks no source check itself: a text line has no
 # dates, and an archive has no origin to check page scope against. An archive
 # with no rows at all still gets the blocked fallback of
-# `stamp_source_checks()`. Returns a (possibly empty) findings tibble.
+# `source_checks_table()`. Returns a (possibly empty) findings tibble.
 archive_member_encoding_findings <- function(encodings, base) {
   bind_findings(lapply(encodings, function(x) {
     ref <- paste0("#archive-member:", ref_encode_payload(x$member))
@@ -1138,10 +1138,9 @@ validate_sitemap_source <- function(
   # locs into it via append_robots_part (NULL = page inspection off).
   src$robots_ctx <- robots_ctx
   src$page_sink <- page_sink
-  # The run manifest rides along the same way (R/layers-run.R): the branches
-  # record the layers they exercise, and the stamp is attached to this source's
-  # contract below. Always created — recording is cheap and the stamp is omitted
-  # when nothing was recorded.
+  # The run manifest rides along the same way (R/run-manifest.R): the
+  # branches record what they check, and stamp_source_manifest() puts it on this
+  # source's contract below.
   layer_sink <- layer_sink_new()
   src$layer_sink <- layer_sink
 
@@ -1219,8 +1218,8 @@ validate_sitemap_source <- function(
     layer_sink_record(layer_sink, "robots")
   }
 
-  out <- layer_sink_stamp(assemble_findings(parts, mode, ruleset), layer_sink)
-  stamp_source_checks(out, src, mode)
+  findings <- assemble_findings(parts, mode, ruleset)
+  stamp_source_manifest(findings, src, mode, ruleset)
 }
 
 # Append the encoding-conflict part for a resolved source. Only a "document"
@@ -1275,31 +1274,22 @@ prefer_submitted_feed_format <- function(findings, ruleset) {
 # Row-bind already assembled findings contracts from per-source validation. The
 # per-source contracts are already stamped with the additive columns when an
 # engine `ruleset` is active, so the column set widens to match; the baseline
-# (`ruleset = NULL`) path keeps the pinned ten columns unchanged.
+# (`ruleset = NULL`) path keeps the pinned ten columns unchanged. The manifests
+# are joined from ALL the parts: a source that ran cleanly has no rows, and is
+# just what the manifest is for. The empty one keeps the call's ruleset when no
+# part has a manifest.
 combine_findings_contracts <- function(parts, ruleset = NULL) {
-  checks <- do.call(rbind, lapply(parts, findings_source_checks))
-  out <- combine_findings_rows(parts, ruleset)
-  attr(out, "source_checks") <- checks
-  attr(out, "archive_encoding") <- archive_encoding_union(parts)
-  covered <- unlist(lapply(parts, findings_loc_check))
-  if (!is.null(covered)) {
-    attr(out, "loc_check") <- loc_check_union(covered)
-  }
-  out
+  manifests <- c(list(run_manifest(ruleset)), lapply(parts, findings_manifest))
+  run_manifest_stamp(
+    combine_findings_rows(parts, ruleset),
+    run_manifest_combine(manifests)
+  )
 }
 
 combine_findings_rows <- function(parts, ruleset) {
-  # Unioned from the UNFILTERED parts, and before the re-impose below: the
-  # zero-row drop that follows would discard the stamp of a source that ran a
-  # layer cleanly, which is precisely the run this manifest exists to describe.
-  # A layer one source exercised was exercised by the call as a whole.
-  layers_run <- findings_layers_run_union(parts)
   parts <- parts[vapply(parts, nrow, integer(1L)) > 0L]
   if (length(parts) == 0L) {
-    return(findings_stamp_layers(
-      findings_stamp_ruleset(empty_findings_contract(), ruleset),
-      layers_run
-    ))
+    return(findings_stamp_ruleset(empty_findings_contract(), ruleset))
   }
   findings <- do.call(rbind, parts)
   if (!is.null(ruleset)) {
@@ -1312,10 +1302,7 @@ combine_findings_rows <- function(parts, ruleset) {
     cols <- c(cols, findings_additive_cols())
   }
   findings <- findings[, cols, drop = FALSE]
-  out <- tibble::new_tibble(findings, nrow = nrow(findings))
-  # `[` and new_tibble() drop both stamps; the engine half is re-read from the
-  # argument rather than unioned, because every part of one call shares it.
-  findings_stamp_layers(findings_stamp_ruleset_run(out, ruleset), layers_run)
+  tibble::new_tibble(findings, nrow = nrow(findings))
 }
 
 # Validate multiple normalized source records, converting source-level failures
@@ -1544,12 +1531,13 @@ validate_sitemap_core <- function(
 #'   never misread as clean; it is absent when `inspect_pages = FALSE`. The
 #'   tibble may also carry a `layers_run` attribute (`attr(x, "layers_run")`) —
 #'   a character vector naming validation layers this run exercised whose
-#'   execution the result cannot otherwise evidence, so that
-#'   [report_sitemap()] can tell "ran and found nothing" from "never ran". It
-#'   records `"robots"` for `check_robots = TRUE` (a clean robots run emits no
-#'   findings) and `"schema"` when XSD validation ran on the parsed document. It
-#'   is a run manifest and not part of the row contract: treat it as advisory,
-#'   present only when there was something to record.
+#'   execution the result cannot otherwise evidence, to tell "ran and found
+#'   nothing" from "never ran". It records `"robots"` for `check_robots = TRUE`
+#'   (a clean robots run emits no findings) and `"schema"` when XSD validation
+#'   ran on the parsed document. It is not part of the row contract: treat it as
+#'   advisory, present only when there was something to record.
+#'   [report_sitemap()] uses its own record of the run, so setting this
+#'   attribute by hand changes no report.
 #' @export
 #' @examples
 #' xml <- paste0(
@@ -1740,11 +1728,11 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   after the ten pinned columns. The same source, mode, ruleset, and context
 #'   yield a row-for-row identical tibble across calls. An engine overlay also
 #'   stamps a `ruleset_run` attribute (`attr(x, "ruleset_run")`) naming the
-#'   selected ruleset, so [report_sitemap()] can tell an engine-gated check that
-#'   ran and passed from one this call could never reach — the `ruleset` column
-#'   answers that per row, and a clean run has no rows. Like `layers_run` it is
-#'   a run manifest and not part of the row contract; the baseline path stamps
-#'   nothing. Supplying `robots_context` appends one further list-column,
+#'   selected ruleset, to tell an engine-gated check that ran and passed from
+#'   one this call could never reach — the `ruleset` column answers that per
+#'   row, and a clean run has no rows. Like `layers_run` it is a read-only view
+#'   and not part of the row contract; the baseline path stamps nothing.
+#'   Supplying `robots_context` appends one further list-column,
 #'   `robots_context`, last — after the additive ruleset columns when both axes
 #'   are selected. Because each axis governs its own columns, a baseline call
 #'   carrying a robots context returns exactly [validate_sitemap_robots()]'s

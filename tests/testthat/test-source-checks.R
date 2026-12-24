@@ -91,7 +91,7 @@ test_that("scope is observed for eligible pages under the fetched origin", {
   html <- render_string(a, audit = audit)
   expect_match(html, "Checked and passed")
   expect_match(html, "Reported an issue")
-  attr(f, "source_checks") <- NULL
+  f <- edit_manifest(f, "checks", NULL)
   states <- report_check_states(audit_urls(audit), audit_sources(audit), f)
   expect_identical(
     states$state[states$code == "PROTOCOL_LASTMOD_INVALID"],

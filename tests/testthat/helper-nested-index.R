@@ -9,6 +9,7 @@ nested_loc_rows <- function(f, schema_only = TRUE) {
   }
   rows <- as.data.frame(f[hit, ])
   attr(rows, "source_checks") <- NULL
+  attr(rows, "run_manifest") <- NULL
   rows
 }
 

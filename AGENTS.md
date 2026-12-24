@@ -33,6 +33,10 @@ with a sibling validator; a gate fails on drift.
 
 **Layer** — a pipeline stage A–F. Code, docs and issues share that axis.
 
+**Run manifest** — the record of what a run checked on each source and what it
+missed (`R/run-manifest.R`, ADR-014), kept in one attribute on the findings
+table.
+
 **Corpus** — `tests/testthat/fixtures/corpus/`: byte-sensitive fixtures with
 BOMs, CRLF and UTF-16. The whitespace and line-ending hooks exclude it; leave
 those bytes alone.

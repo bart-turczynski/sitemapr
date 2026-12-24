@@ -504,10 +504,10 @@ test_that("encoding checks pass only when every member was checked (#56)", {
     expect_setequal(encoding_states(bare, covered), "not-run")
   )
 
-  # Without the stamp an archive source proves nothing.
+  # Without the record an archive source proves nothing.
   audit <- audit_sitemap(covered)
   findings <- audit_findings(audit)
-  attr(findings, "archive_encoding") <- NULL
+  findings <- edit_manifest(findings, "archive_encoding", NULL)
   states <- report_check_states(
     audit_urls(audit),
     audit_sources(audit),

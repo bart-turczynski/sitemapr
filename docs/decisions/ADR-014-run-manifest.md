@@ -1,0 +1,60 @@
+# ADR-014: The run manifest
+
+- Status: Accepted (2026-12-23)
+- Date: 2026-12-24
+- Deciders: Bart Turczyński (design agreed 2026-12-23, several rulesets added
+  2026-12-24)
+- Related: #63, #83, #84, `docs/findings-contract.md` ("The run manifest"),
+  `docs/verification-traps.md` §6, ADR-009, ADR-012 §7
+
+---
+
+## Context
+
+A findings table says what fired. It does not say whether a check that stayed
+silent ran. The report needs that to tell "passed" from "never ran", and it read
+it from seven separate attributes on the table: `layers_run`, `page_coverage`,
+`ruleset_run`, `source_checks`, `loc_check`, `archive_encoding` and
+`precap_totals`. Each had its own stamp, its own rule for several sources, or no
+such rule at all. `precap_totals` had none, so with two sources over the cap the
+report gave the first one's total, and the result depended on source order.
+
+## Decision
+
+1. **One owner.** `R/run-manifest.R` holds what a run checked on each source and
+   what it missed: its shape, how sources are joined, the attribute, and the
+   readers. The producers keep the meaning of what they record.
+2. **One attribute.** `attr(x, "run_manifest")` holds everything. `layers_run`,
+   `page_coverage`, `ruleset_run` and `source_checks` stay as documented views,
+   written from it and never read back. `loc_check`, `archive_encoding` and
+   `precap_totals`, which were never documented for users, are gone.
+3. **An attribute, not columns.** The ten columns are the public contract, and a
+   clean run has no row to hold a value.
+4. **Per ruleset where rules differ.** Check outcomes and totals are kept per
+   ruleset, `sitemaps.org` being the baseline. Layers, page coverage, unread
+   documents and unread archive members describe the documents, so all rulesets
+   share them. Totals are also kept for the whole table, one per row: a row can
+   fall under several rulesets, so their totals do not add up to it. A run has
+   one ruleset today; #83 adds more without changing the shape. With several,
+   `source_checks` gets a leading `ruleset` column.
+5. **Joining.** The manifests of all sources are joined, those without findings
+   included. An unread source outweighs any number of read ones. Per-code totals
+   are never added up, because two sources can report the same finding: they are
+   set once, by the cap, on the joined and de-duplicated findings.
+6. **Only recorded facts.** Silence proves nothing. A findings table without a
+   manifest answers every question with "no evidence".
+
+## Consequences
+
+- A new fact needs a field in `run_manifest()` and a joining rule in
+  `run_manifest_combine()`, and no new attribute.
+- `layers_run` keeps its documented meaning, and ADR-012 §7 still holds. The
+  discovery layer is now recorded through the manifest.
+- Reports do not change with this step. Two later merges of #63 do: every stage
+  records what it checked, and then the manifest gives the verdict for each
+  code, with "partly checked" and "not applicable". Until then the report still
+  infers some layers from the result (`report_layer_ran()`).
+- Results saved by an earlier development version have no manifest, so a report
+  built from one shows fewer checks as passed.
+- Option not taken: a new column or a second table in the result. Either would
+  change the contract for facts only the report reads.

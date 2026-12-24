@@ -19,16 +19,15 @@
 #
 # Outside the source checks and layer stamps, evidence is assembled from
 # what the result objects do expose: the per-source fetch/classification
-# records, the presence of URL rows, the `page_coverage` attribute page
-# inspection stamps, and the findings themselves (a fired code proves its own
-# layer ran).
+# records, the presence of URL rows, the page coverage in the run manifest, and
+# the findings themselves (a fired code proves its own layer ran).
 
 # Per-layer run evidence: a named logical over `report_layer_order`, TRUE only
 # where the run demonstrably exercised that layer.
 #
 # Three independent sources of positive evidence, unioned: the inference below,
-# the run manifest a validate/audit call stamps on the findings tibble
-# (`attr(x, "layers_run")`, R/layers-run.R), and the fired findings. The
+# the layers in the run manifest a validate/audit call puts on the findings
+# tibble (findings_layers_run(), R/run-manifest.R), and the fired findings. The
 # inference alone cannot prove two cases, which is why the manifest exists:
 #   * `robots` — `check_robots = TRUE` leaves NO trace when every URL is
 #     allowed, so a clean robots run is indistinguishable from a skipped one.
@@ -69,9 +68,9 @@ report_layer_ran <- function(urls, sources, findings) {
     protocol = nrow(urls) > 0L,
     # The expander engages under a sitemapindex root and nowhere else.
     `index-expansion` = any(fmt == "xml-sitemapindex"),
-    # Page inspection stamps its batch-wide coverage; the attribute is absent
+    # Page inspection records its batch-wide coverage, which is absent
     # exactly when `inspect_pages = FALSE` (validate_sitemap() Value).
-    page = !is.null(attr(findings, "page_coverage")),
+    page = !is.null(findings_page_coverage(findings)),
     # Nothing in the result proves this one; it comes from the run manifest (or
     # from a fired robots finding) below.
     robots = FALSE,
