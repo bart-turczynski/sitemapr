@@ -1,5 +1,5 @@
-# as.POSIXct() stops on a string of more than 1,000 characters, so one such
-# date used to end the whole read or validation (#91).
+# One date of more than 1,000 characters used to end the whole read or
+# validation (#91).
 
 long_date <- paste0("2024-01-01", strrep("x", 1100L))
 
@@ -23,7 +23,7 @@ expect_long_like_short <- function(before, after, ...) {
   expect_identical(long, short)
 }
 
-test_that("parse_lastmod() gives NA for any over-long value", {
+test_that("parse_lastmod() takes a value of any length", {
   x <- c(
     long_date,
     paste0("2024-01-01", strrep("\u00e9", 1100L)),
@@ -31,7 +31,8 @@ test_that("parse_lastmod() gives NA for any over-long value", {
     strrep("9", 1e5),
     "2024-01-01T00:00:00Z"
   )
-  expect_identical(is.na(parse_lastmod(x)), c(TRUE, TRUE, TRUE, TRUE, FALSE))
+  # A fraction of a second may have any number of digits (W3C NOTE-datetime).
+  expect_identical(is.na(parse_lastmod(x)), c(TRUE, TRUE, FALSE, TRUE, FALSE))
 })
 
 test_that("a urlset with an over-long lastmod is read and reported", {

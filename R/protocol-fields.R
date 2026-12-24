@@ -39,9 +39,9 @@ row_date_tag <- function(feed = NULL) {
 # Classify each ORIGINAL `<lastmod>` string into "absent", "invalid",
 # "date-only", or "datetime". Reuses parse_lastmod() (R/parse-xml.R) for the
 # valid/invalid split so the parser and this validator can never diverge: a
-# value the parser turns into NA is exactly an invalid value here, and the
-# date-only form is the one the parser accepts as a bare `YYYY-MM-DD`. `feed` is
-# as in parse_row_dates(); an RFC 822 date always has a time.
+# value the parser turns into NA is exactly an invalid value here, and a
+# date-only one is a W3C date without a time: a day, a month or a year. `feed`
+# is as in parse_row_dates(); an RFC 822 date always has a time.
 classify_lastmod <- function(raw, feed = NULL) {
   raw <- as.character(raw)
   trimmed <- trimws(raw)
@@ -51,7 +51,7 @@ classify_lastmod <- function(raw, feed = NULL) {
     return(out)
   }
   parsed <- parse_row_dates(raw[present], feed)
-  is_date <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", trimmed[present])
+  is_date <- grepl("^[0-9-]+$", trimmed[present])
   cls <- rep("datetime", length(parsed))
   cls[is.na(parsed)] <- "invalid"
   cls[!is.na(parsed) & is_date] <- "date-only"

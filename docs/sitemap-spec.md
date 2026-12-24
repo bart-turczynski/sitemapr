@@ -214,12 +214,17 @@ Required vs optional (sitemaps.org):
 | Field | Rule | Invalid → |
 |---|---|---|
 | `<loc>` | Absolute `http`/`https`, host present, < 2,048 chars, RFC-3986/3987, entity-escaped (`& ' " < >`). Same host + same-or-lower directory as the sitemap's own URL (scope). | `PROTOCOL_LOC_MISSING`, `PROTOCOL_LOC_MULTIPLE`, `PROTOCOL_URL_NOT_ABSOLUTE`, `PROTOCOL_URL_NO_HOST`, `PROTOCOL_URL_BAD_PORT`, `PROTOCOL_URL_OUT_OF_SCOPE`, `PROTOCOL_URL_INVALID_ESCAPE`, `PROTOCOL_URL_TOO_LONG` |
-| `<lastmod>` | W3C Datetime (ISO 8601 profile): full `2004-12-23T18:00:15+00:00` or date-only `YYYY-MM-DD`. | `PROTOCOL_LASTMOD_INVALID` (`error`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
+| `<lastmod>` | One of the six [W3C forms](https://www.w3.org/TR/NOTE-datetime), and no other: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or a full date with `Thh:mm`, `Thh:mm:ss` or `Thh:mm:ss.s` and a zone (`Z` or `+hh:mm`). | `PROTOCOL_LASTMOD_INVALID` (`error`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
 | `<changefreq>` | Enum: `always hourly daily weekly monthly yearly never`. | `PROTOCOL_CHANGEFREQ_INVALID` (`error`) |
 | `<priority>` | Decimal in **[0.0, 1.0]** inclusive; default 0.5. | `PROTOCOL_PRIORITY_OUT_OF_RANGE` (`error`) |
 
 `read_sitemap()` exposes `lastmod` as real **POSIXct** so callers filter with
-dplyr rather than bespoke args (`architecture.md` §7; PRD §4).
+dplyr rather than bespoke args (`architecture.md` §7; PRD §4). A part a date
+leaves out is read as the first one: `2024` is 2024-01-01 at midnight UTC.
+
+The official XSD is narrower than the W3C note: it refuses `YYYY`, `YYYY-MM` and
+a time without seconds. Such a date is read and gets no protocol finding, but
+does get `SCHEMA_INVALID`, which reports what the schema says.
 
 ### 4.1 `lastmod` quality heuristics (Bing-driven) — corpus-level findings
 
@@ -288,7 +293,7 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 - `<url>` → `<news:news>` (≤ 1,000 per file) with required:
   - `<news:publication>` → `<news:name>` + `<news:language>` (ISO 639 2–3 letter;
     exceptions `zh-cn`, `zh-tw`).
-  - `<news:publication_date>` (W3C date; date or datetime+TZ forms).
+  - `<news:publication_date>` (W3C date, the same six forms as `<lastmod>`).
   - `<news:title>` (headline only).
 - A missing or blank required child is `PROTOCOL_NEWS_FIELD_INVALID`.
 - **Recency window: articles from the last 2 days only** — older entries should

@@ -68,44 +68,59 @@ core_child_text <- function(nodes, name) {
   ))
 }
 
-# Parse W3C Datetime / ISO 8601 sitemap `lastmod` values to POSIXct (UTC).
-# Accepts a date (`YYYY-MM-DD`, taken as midnight UTC) or a datetime with a
-# `Z` or `+hh:mm` offset, with optional fractional seconds. Unparseable or
-# empty values become `NA` (a malformed `lastmod` is a Layer D finding, not a
-# parse error). Vectorized over `x`.
-#
-# as.POSIXct() stops on a string of more than 1,000 characters, counted in the
-# native encoding, so one such value would lose the whole document (#91). No
-# date has non-ASCII characters, so those values never reach it either.
+# The six forms of the W3C note on date and time formats, and no other
+# (https://www.w3.org/TR/NOTE-datetime): YYYY, YYYY-MM, YYYY-MM-DD, and a full
+# date with a time to the minute, second or fraction of a second. A time needs a
+# zone, `Z` or an offset with a colon. `T` and `Z` are uppercase.
+w3c_date_pattern <- paste0(
+  "^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01])",
+  "(T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?",
+  "(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?)?)?$"
+)
+
+# Parse W3C dates, such as `<lastmod>` values, to POSIXct (UTC). A part that is
+# left out is the first one: "2024" is 2024-01-01 at midnight UTC. Anything else
+# is NA (a malformed `lastmod` is a Layer D finding, not a parse error), as is a
+# day the month does not have. Vectorized over `x`.
 parse_lastmod <- function(x) {
   out <- as.POSIXct(rep(NA_real_, length(x)), tz = "UTC")
   x <- trimws(as.character(x))
-  ok <- !is.na(x) & nzchar(x)
-
-  date_only <- ok & grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", x)
-  if (any(date_only)) {
-    out[date_only] <- as.POSIXct(
-      paste0(x[date_only], "T00:00:00+0000"),
-      format = "%Y-%m-%dT%H:%M:%S%z",
-      tz = "UTC"
-    )
-  }
-
-  dt <- ok & !date_only
-  if (any(dt)) {
-    norm <- sub("[Zz]$", "+0000", x[dt])
-    norm <- sub("([+-][0-9]{2}):([0-9]{2})$", "\\1\\2", norm)
-    fits <- nchar(norm, type = "bytes") <= 1000L &
-      !grepl("[^ -~]", norm, perl = TRUE, useBytes = TRUE)
-    norm[!fits] <- NA_character_
-    out[dt] <- as.POSIXct(
-      norm,
-      format = "%Y-%m-%dT%H:%M:%OS%z",
-      tz = "UTC"
-    )
-  }
-
+  hit <- grep(w3c_date_pattern, x, perl = TRUE, useBytes = TRUE)
+  x <- x[hit]
+  size <- nchar(x, type = "bytes")
+  timed <- size > 10L
+  day <- substr(x, 1L, 10L)
+  day[size == 4L] <- paste0(day[size == 4L], "-01-01")
+  day[size == 7L] <- paste0(day[size == 7L], "-01")
+  seconds <- as.numeric(as.Date(day, format = "%Y-%m-%d")) * 86400
+  seconds[timed] <- seconds[timed] + w3c_clock(x[timed], size[timed])
+  out[hit] <- as.POSIXct(seconds, origin = "1970-01-01", tz = "UTC")
   out
+}
+
+# Seconds from midnight UTC of its date to each date with a time, of `size`
+# characters.
+w3c_clock <- function(x, size) {
+  zone_at <- size - ifelse(endsWith(x, "Z"), 0L, 5L)
+  clock <- clock_seconds(substr(x, 12L, 13L), substr(x, 15L, 16L))
+  # More digits than a number holds would make as.numeric() give NaN.
+  exact <- which(zone_at > 17L)
+  clock[exact] <- clock[exact] +
+    as.numeric(substr(x[exact], 18L, pmin(zone_at[exact] - 1L, 40L)))
+  zone <- sub(":", "", substr(x, zone_at, size), fixed = TRUE)
+  numeric <- which(zone != "Z")
+  clock[numeric] <- clock[numeric] - numeric_offset(zone[numeric])
+  clock
+}
+
+clock_seconds <- function(hours, minutes) {
+  as.numeric(hours) * 3600 + as.numeric(minutes) * 60
+}
+
+# The seconds in a zone offset such as "+0130".
+numeric_offset <- function(zone) {
+  sign <- ifelse(startsWith(zone, "-"), -1, 1)
+  sign * clock_seconds(substr(zone, 2L, 3L), substr(zone, 4L, 5L))
 }
 
 # Parse `priority` text to numeric in [0, 1]; NA when absent or unparseable.

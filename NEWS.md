@@ -44,6 +44,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
 * `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
+* Sitemap, news and Atom dates are now read and accepted in exactly the six W3C forms, so `2024`, `2024-05` and a time without seconds are valid (W3C NOTE-datetime, #92).
 * A correct `<pubDate>` in an RSS feed no longer gives `PROTOCOL_LASTMOD_INVALID` (RFC 822 §5, #87).
 * An index URL containing "cycle" is no longer reported as `INDEX_CYCLE_DETECTED` (#62).
 * Yandex validation now flags RSS and Atom feeds listed in sitemap indexes as unsupported (#35).

@@ -117,10 +117,7 @@ parse_rfc822 <- function(x) {
 
   seconds <- parts[, 7L]
   seconds[!nzchar(seconds)] <- "0"
-  clock <- as.numeric(parts[, 5L]) *
-    3600 +
-    as.numeric(parts[, 6L]) * 60 +
-    as.numeric(seconds)
+  clock <- clock_seconds(parts[, 5L], parts[, 6L]) + as.numeric(seconds)
   out[hit] <- as.POSIXct(
     days * 86400 + clock - rfc822_offset(parts[, 8L]),
     origin = "1970-01-01",
@@ -146,10 +143,7 @@ rfc822_days <- function(day, month, year) {
 rfc822_offset <- function(zone) {
   out <- unname(rfc822_zones[zone]) * 3600
   num <- grep("^[+-]", zone)
-  sign <- ifelse(startsWith(zone[num], "-"), -1, 1)
-  hours <- as.numeric(substr(zone[num], 2L, 3L))
-  minutes <- as.numeric(substr(zone[num], 4L, 5L))
-  out[num] <- sign * (hours * 3600 + minutes * 60)
+  out[num] <- numeric_offset(zone[num])
   out
 }
 
