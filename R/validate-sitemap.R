@@ -379,6 +379,7 @@ validate_feed_parts <- function(
       validate_protocol(
         parsed$rows,
         sitemap_url = src$final_url,
+        feed = parsed$variant,
         layer_sink = src$layer_sink,
         subject_ref = src$base,
         byte_size = src$byte_size,
@@ -541,7 +542,8 @@ validate_index_parts <- function(
         src$robots_ctx,
         ruleset,
         src$page_sink,
-        src$layer_sink
+        src$layer_sink,
+        ex$feeds
       )
     )
   }
@@ -579,7 +581,8 @@ index_protocol_parts <- function(
   robots_ctx = NULL,
   ruleset = NULL,
   page_sink = NULL,
-  layer_sink = NULL
+  layer_sink = NULL,
+  feeds = NULL
 ) {
   if (is.null(rows) || nrow(rows) == 0L) {
     return(list())
@@ -607,6 +610,7 @@ index_protocol_parts <- function(
   }
 
   groups <- split(which(known), sitemap_url[known], drop = TRUE)
+  variants <- feed_variants_at(feeds, names(groups))
   parts <- list()
   for (i in seq_along(groups)) {
     child_url <- names(groups)[[i]]
@@ -617,6 +621,7 @@ index_protocol_parts <- function(
       child_rows,
       sitemap_url = child_url,
       subject_ref = child_base,
+      feed = variants[[i]],
       layer_sink = layer_sink,
       byte_size = index_source_byte_size(child_source),
       source_meta = NULL,

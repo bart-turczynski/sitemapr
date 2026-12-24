@@ -32,6 +32,13 @@ feed_xml_ns <- c(
   "atom0.3" = "http://purl.org/atom/ns#"
 )
 
+# The element each dialect dates an entry with, as named in a finding.
+feed_date_tags <- c(
+  "rss2.0" = "pubDate",
+  "atom1.0" = "updated",
+  "atom0.3" = "modified"
+)
+
 # Classify the feed variant from the root element's local name plus (for Atom)
 # its namespace URI: `<rss>` -> "rss2.0"; `<feed>` in the 2005 namespace ->
 # "atom1.0"; in the purl.org/atom/ns# namespace -> "atom0.3". Any other root or
@@ -59,6 +66,91 @@ feed_variant <- function(root) {
     class = "sitemapr_unsupported_feed",
     root = name
   )
+}
+
+# The feed variant index expansion read at each of `urls`, from its `feeds`
+# records: a list, with NULL for a child that is no feed.
+feed_variants_at <- function(feeds, urls) {
+  known <- vapply(feeds, `[[`, character(1L), "url")
+  at <- match(urls, known)
+  lapply(at, function(i) if (is.na(i)) NULL else feeds[[i]]$variant)
+}
+
+# RFC 822 §5.1 zones as UTC offsets in hours. §5.1 gives the military letters
+# the wrong sign (RFC 1123 §5.2.14), so only "Z" has a known offset; the others
+# are read as UTC, as RFC 5322 §4.3 asks.
+rfc822_zones <- c(
+  c(ut = 0, gmt = 0, est = -5, edt = -4, cst = -6, cdt = -5),
+  c(mst = -7, mdt = -6, pst = -8, pdt = -7),
+  stats::setNames(rep(0, 25L), setdiff(letters, "j"))
+)
+
+rfc822_pattern <- paste0(
+  "^(?:(mon|tue|wed|thu|fri|sat|sun)\\s*,\\s*)?",
+  "([0-9]{1,2})\\s+",
+  "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\s+",
+  "([0-9]{4}|[0-9]{2})\\s+",
+  "([01][0-9]|2[0-3]):([0-5][0-9])(?::([0-5][0-9]))?\\s*",
+  "([+-][0-9]{2}[0-5][0-9]|[a-z]{1,3})$"
+)
+
+# Parse RSS 2.0 `<pubDate>` values to POSIXct (UTC). RSS asks for an RFC 822
+# date-time, with a year of two or four digits. The weekday is optional, but
+# must be the right one (RFC 822 §5.2). Anything else is NA. Names are matched
+# in English in any locale. Vectorized over `x`.
+parse_rfc822 <- function(x) {
+  out <- as.POSIXct(rep(NA_real_, length(x)), tz = "UTC")
+  # Comments in parentheses may follow the zone (RFC 822 §3.4.3).
+  x <- trimws(gsub("\\([^()]*\\)", " ", as.character(x)))
+  x <- ascii_lower(x)
+  hit <- grep(rfc822_pattern, x, perl = TRUE)
+  if (length(hit) == 0L) {
+    return(out)
+  }
+  parts <- regmatches(x[hit], regexec(rfc822_pattern, x[hit], perl = TRUE))
+  parts <- do.call(rbind, parts)[, -1L, drop = FALSE]
+
+  days <- rfc822_days(parts[, 2L], parts[, 3L], parts[, 4L])
+  # 1970-01-01 was a Thursday.
+  weekday <- c("thu", "fri", "sat", "sun", "mon", "tue", "wed")[days %% 7 + 1]
+  days[nzchar(parts[, 1L]) & parts[, 1L] != weekday] <- NA
+
+  seconds <- parts[, 7L]
+  seconds[!nzchar(seconds)] <- "0"
+  clock <- as.numeric(parts[, 5L]) *
+    3600 +
+    as.numeric(parts[, 6L]) * 60 +
+    as.numeric(seconds)
+  out[hit] <- as.POSIXct(
+    days * 86400 + clock - rfc822_offset(parts[, 8L]),
+    origin = "1970-01-01",
+    tz = "UTC"
+  )
+  out
+}
+
+# Days since 1970-01-01, NA for a day the month does not have. A two-digit year
+# is in 1950 to 2049 (RFC 5322 §4.3).
+rfc822_days <- function(day, month, year) {
+  short <- nchar(year) == 2L
+  year <- as.integer(year)
+  year <- year + short * (1900L + 100L * (year < 50L))
+  month <- match(month, ascii_lower(month.abb))
+  as.numeric(as.Date(
+    sprintf("%04d-%02d-%02d", year, month, as.integer(day)),
+    format = "%Y-%m-%d"
+  ))
+}
+
+# A zone's offset from UTC in seconds, NA for a name RFC 822 does not have.
+rfc822_offset <- function(zone) {
+  out <- unname(rfc822_zones[zone]) * 3600
+  num <- grep("^[+-]", zone)
+  sign <- ifelse(startsWith(zone[num], "-"), -1, 1)
+  hours <- as.numeric(substr(zone[num], 2L, 3L))
+  minutes <- as.numeric(substr(zone[num], 4L, 5L))
+  out[num] <- sign * (hours * 3600 + minutes * 60)
+  out
 }
 
 # Parse an RSS 2.0 `<rss>` root into faithful rows: one row per `<item>`. The
@@ -130,8 +222,7 @@ parse_feed <- function(x, source_sitemap = NA_character_) {
   rows <- switch(
     variant,
     "rss2.0" = parse_feed_rss(root, source_sitemap),
-    "atom1.0" = parse_feed_atom(root, source_sitemap, "updated"),
-    "atom0.3" = parse_feed_atom(root, source_sitemap, "modified")
+    parse_feed_atom(root, source_sitemap, feed_date_tags[[variant]])
   )
   list(
     kind = "feed",

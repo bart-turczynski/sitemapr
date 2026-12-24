@@ -280,7 +280,7 @@ audit_index_sink <- function(strm) {
   sst <- new.env(parent = emptyenv())
   sst$parts <- list()
   sst$layer_sink <- layer_sink_new()
-  sst$sink <- function(rows, source) {
+  sst$sink <- function(rows, source, feeds) {
     if (!is.null(strm$on_urls)) {
       stream_emit_leaf(strm$on_urls, rows, source)
     }
@@ -288,7 +288,13 @@ audit_index_sink <- function(strm) {
     base <- sitemap_subject_ref(stream_leaf_ref(source))
     sst$parts <- c(
       sst$parts,
-      index_protocol_parts(rows, source, base, layer_sink = sst$layer_sink)
+      index_protocol_parts(
+        rows,
+        source,
+        base,
+        layer_sink = sst$layer_sink,
+        feeds = feeds
+      )
     )
   }
   sst
@@ -496,6 +502,7 @@ audit_validate_feed_parts <- function(artifact) {
   list(validate_protocol(
     parsed$rows,
     sitemap_url = artifact$final_url,
+    feed = parsed$variant,
     layer_sink = artifact$layer_sink,
     subject_ref = artifact$base,
     byte_size = artifact$byte_size,
@@ -557,7 +564,8 @@ audit_validate_xml_parts <- function(artifact) {
         ex$rows,
         ex$sources,
         artifact$base,
-        layer_sink = artifact$layer_sink
+        layer_sink = artifact$layer_sink,
+        feeds = ex$feeds
       )
     )
   }

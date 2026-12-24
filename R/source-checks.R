@@ -7,6 +7,9 @@ source_check_codes <- c(
   "PROTOCOL_LASTMOD_ALL_IDENTICAL"
 )
 
+# Why an index has no page checks.
+source_check_index_reason <- "Index lists sitemaps, not pages"
+
 source_check_rows <- function(source, state, reason, complete = TRUE) {
   data.frame(
     source = source,
@@ -37,7 +40,7 @@ record_source_checks <- function(sink, base, rows, codes, scope) {
   )
   index <- is.null(scope)
   if (index) {
-    checks$reason[c(1L, 4L)] <- "Index lists sitemaps, not pages"
+    checks$reason[c(1L, 4L)] <- source_check_index_reason
   }
   eligible <- c(
     isTRUE(scope$eligible),
@@ -133,7 +136,7 @@ record_index_checks <- function(sink, ex, base) {
     }
     checks <- source_check_rows(url, "not-applicable", "No page rows")
     if (url %in% nested) {
-      checks$reason <- "Index lists sitemaps, not pages"
+      checks$reason <- source_check_index_reason
       checks[2:3, c("state", "reason", "complete")] <- list(
         "blocked",
         "Nested index dates were not validated",

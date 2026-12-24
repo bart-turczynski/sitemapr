@@ -38,7 +38,6 @@ test_that("engine format checks use each parsed child once", {
       dialects <- vapply(fmt$evidence, `[[`, character(1L), "excerpt")
       expect_identical(dialects[fmt$subject_ref == rss], "rss2.0")
       expect_identical(dialects[fmt$subject_ref == atom], "atom0.3")
-      expect_true("PROTOCOL_LASTMOD_INVALID" %in% out$code)
     } else {
       expect_identical(nrow(fmt), 0L)
     }

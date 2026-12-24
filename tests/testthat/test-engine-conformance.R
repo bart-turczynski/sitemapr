@@ -253,10 +253,12 @@ test_that("yandex extracts feed rows yet rejects the feed format", {
     expect_identical(fmt$ruleset, "yandex")
     expect_identical(fmt$ruleset_revision, conf_revision)
   }
-  # The extracted RSS rows still reach the protocol layer under yandex: the
-  # fixture's RFC-822 pubDate surfaces as a lastmod finding next to the
-  # rejection.
-  rss <- validate_sitemap_ruleset(conf_fixture("feed-rss2.xml"), "yandex")
+  # The extracted RSS rows still reach the protocol layer under yandex: a bad
+  # pubDate surfaces as a lastmod finding next to the rejection.
+  xml <- readLines(conf_fixture("feed-rss2.xml"), encoding = "UTF-8")
+  path <- withr::local_tempfile(fileext = ".xml")
+  writeLines(sub("06 Sep 2010", "31 Sep 2010", xml), path)
+  rss <- validate_sitemap_ruleset(path, "yandex")
   expect_true("PROTOCOL_LASTMOD_INVALID" %in% rss$code)
 })
 

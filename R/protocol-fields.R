@@ -21,12 +21,28 @@ protocol_changefreq_values <- c(
   "never"
 )
 
+# The dates of one document's rows as POSIXct. `feed` is the variant of the feed
+# they come from (feed_variant()), NULL for an XML sitemap: an RSS date is
+# RFC 822, every other one is W3C (#87).
+parse_row_dates <- function(raw, feed = NULL) {
+  if (identical(feed, "rss2.0")) {
+    return(parse_rfc822(raw))
+  }
+  parse_lastmod(raw)
+}
+
+# The element the `lastmod` column was read from, as a finding names it.
+row_date_tag <- function(feed = NULL) {
+  if (is.null(feed)) "lastmod" else feed_date_tags[[feed]]
+}
+
 # Classify each ORIGINAL `<lastmod>` string into "absent", "invalid",
 # "date-only", or "datetime". Reuses parse_lastmod() (R/parse-xml.R) for the
 # valid/invalid split so the parser and this validator can never diverge: a
 # value the parser turns into NA is exactly an invalid value here, and the
-# date-only form is the one the parser accepts as a bare `YYYY-MM-DD`.
-classify_lastmod <- function(raw) {
+# date-only form is the one the parser accepts as a bare `YYYY-MM-DD`. `feed` is
+# as in parse_row_dates(); an RFC 822 date always has a time.
+classify_lastmod <- function(raw, feed = NULL) {
   raw <- as.character(raw)
   trimmed <- trimws(raw)
   out <- rep("absent", length(raw))
@@ -34,7 +50,7 @@ classify_lastmod <- function(raw) {
   if (!any(present)) {
     return(out)
   }
-  parsed <- parse_lastmod(raw[present])
+  parsed <- parse_row_dates(raw[present], feed)
   is_date <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", trimmed[present])
   cls <- rep("datetime", length(parsed))
   cls[is.na(parsed)] <- "invalid"
@@ -142,9 +158,11 @@ validate_changefreq_values <- function(rows, base) {
   )
 }
 
-validate_lastmod_values <- function(rows, base) {
+validate_lastmod_values <- function(rows, base, feed = NULL) {
   lm <- as.character(rows$lastmod)
-  cls <- classify_lastmod(lm)
+  cls <- classify_lastmod(lm, feed)
+  tag <- row_date_tag(feed)
+  format <- if (identical(feed, "rss2.0")) "RFC 822" else "W3C"
   invalid <- which(cls == "invalid")
   date_only <- which(cls == "date-only")
   bind_findings(list(
@@ -155,8 +173,10 @@ validate_lastmod_values <- function(rows, base) {
       invalid,
       lm[invalid],
       sprintf(
-        "<lastmod> '%s' is not a valid W3C Date-Time value.",
-        trimws(lm[invalid])
+        "<%s> '%s' is not a valid %s Date-Time value.",
+        tag,
+        trimws(lm[invalid]),
+        format
       )
     ),
     entry_findings(
@@ -166,7 +186,8 @@ validate_lastmod_values <- function(rows, base) {
       date_only,
       lm[date_only],
       sprintf(
-        "<lastmod> '%s' is date-only; including a time is recommended.",
+        "<%s> '%s' is date-only; including a time is recommended.",
+        tag,
         trimws(lm[date_only])
       ),
       is_strict_only = TRUE
@@ -215,11 +236,11 @@ validate_tag_data_limits <- function(rows, base, ruleset = NULL) {
 # format. Reads the FAITHFUL row tibble (ADR-004): `lastmod` and `priority` are
 # the raw `<lastmod>`/`<priority>` strings. Returns a (possibly empty)
 # protocol-findings tibble.
-validate_field_values <- function(rows, base) {
+validate_field_values <- function(rows, base, feed = NULL) {
   bind_findings(list(
     validate_priority_values(rows, base),
     validate_changefreq_values(rows, base),
-    validate_lastmod_values(rows, base)
+    validate_lastmod_values(rows, base, feed)
   ))
 }
 
@@ -227,8 +248,8 @@ validate_field_values <- function(rows, base) {
 # dated entries of one sitemap, so it is document-level, not per-entry. The raw
 # `lastmod` column is parsed to POSIXct once here (parse-once, use-late;
 # ADR-004).
-validate_lastmod_corpus <- function(rows, base, limits) {
-  lastmod <- parse_lastmod(rows$lastmod)
+validate_lastmod_corpus <- function(rows, base, limits, feed = NULL) {
+  lastmod <- parse_row_dates(rows$lastmod, feed)
   dated <- lastmod[!is.na(lastmod)]
   if (length(dated) < 2L) {
     return(empty_findings())
@@ -243,11 +264,12 @@ validate_lastmod_corpus <- function(rows, base, limits) {
     base,
     sprintf(
       paste0(
-        "%d of %d dated entries share one <lastmod> value; engines may ",
+        "%d of %d dated entries share one <%s> value; engines may ",
         "distrust uniformly identical dates."
       ),
       max(counts),
-      length(dated)
+      length(dated),
+      row_date_tag(feed)
     )
   )
 }

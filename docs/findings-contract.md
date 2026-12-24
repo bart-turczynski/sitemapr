@@ -242,7 +242,9 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   percent-triplet normalization (ADR-005 amendment, 2026-12-16).
 - `PROTOCOL_PRIORITY_OUT_OF_RANGE` — `priority` outside `[0.0, 1.0]`
 - `PROTOCOL_CHANGEFREQ_INVALID` — `changefreq` not in the enum
-- `PROTOCOL_LASTMOD_INVALID` — `lastmod` not a valid W3C Date-Time value
+- `PROTOCOL_LASTMOD_INVALID` — `lastmod` not a valid W3C Date-Time value, or an
+  RSS `pubDate` not a valid RFC 822 one. For a feed the message names the feed's
+  own element (`pubDate`, `updated`, `modified`)
 - `PROTOCOL_LASTMOD_DATE_ONLY` — date-only `lastmod`; strict-only `info`
 - `PROTOCOL_LASTMOD_ALL_IDENTICAL` — all/most `lastmod` values identical;
   `warning`. Corpus-level (`subject_type = "document"`): engines may distrust and

@@ -52,7 +52,9 @@ domain rules they assume.
 **RSS 2.0 / Atom** are accepted *formats* at the sitemaps.org and Bing level
 (Bing accepts XML, RSS 2.0, Atom 0.3 and 1.0, Text). They ARE parsed: a feed
 (RSS 2.0 / Atom 0.3 / Atom 1.0) is read into the faithful row schema, one row
-per item/entry, both as a top-level source and as a sitemap-index child. Only an
+per item/entry, both as a top-level source and as a sitemap-index child. An RSS
+`<pubDate>` is checked as an RFC 822 date (with a two- or four-digit year), an
+Atom date as a W3C date. Only an
 UNRECOGNIZED feed dialect (a `<feed>` in a non-Atom namespace) is recorded as
 `UNSUPPORTED_FEED`, not parsed.
 
@@ -831,8 +833,8 @@ Provenance (each cell maps to one of the four states):
 (`PROTOCOL_LASTMOD_INVALID`, `documented`) and says that `lastmod` is useful only
 "in a supported date format". For `changefreq` and `priority` it has only the
 general error "Invalid tag value", which names neither tag, so those two codes
-stay `inherited_protocol`. This is about W3C dates in XML: the same code also
-fires on correct RSS `<pubDate>` values, which is a bug (#87).
+stay `inherited_protocol`. An RSS `<pubDate>` is checked as an RFC 822 date, the
+format RSS 2.0 asks for, and an invalid one gets the same code.
 
 **Yandex** lists an invalid `lastmod` and an invalid `priority` as warnings in its
 error dictionary (`documented`). It has no entry for `changefreq`: we saw that
