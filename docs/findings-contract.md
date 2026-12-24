@@ -165,10 +165,9 @@ these rules derive the mode-specific value:
   is downgraded to `warning` in `non-strict`. This keys on the layer; the only
   base-`error` schema code it affects is `SCHEMA_INVALID`
   (`SCHEMA_UNKNOWN_NAMESPACE` is base `warning`, advisory in both modes).
-- **Strict elevation `info → warning`:** exactly two codes are emitted at `info`
-  but elevated to `warning` in strict mode (they still appear as `info` in
-  non-strict): `ENCODING_BOM_DECLARATION_CONFLICT` and
-  `PROTOCOL_LASTMOD_LOOKS_GENERATED`.
+- **Strict elevation `info → warning`:** exactly one code is emitted at `info`
+  but elevated to `warning` in strict mode (it still appears as `info` in
+  non-strict): `ENCODING_BOM_DECLARATION_CONFLICT`.
 - **Content-driven severity (not mode-driven):** `PROTOCOL_URL_NOT_ESCAPED` is
   `warning` when the raw `loc` contains a character illegal in both a URI and an
   IRI, and `info` when the raw `loc` is a valid IRI whose URI form is what
@@ -248,8 +247,9 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 - `PROTOCOL_LASTMOD_ALL_IDENTICAL` — all/most `lastmod` values identical;
   `warning`. Corpus-level (`subject_type = "document"`): engines may distrust and
   disregard such dates (Bing).
-- `PROTOCOL_LASTMOD_LOOKS_GENERATED` — `lastmod` ≈ sitemap fetch/generation time
-  across URLs; `info` (→ `warning` in strict). Corpus-level.
+- `PROTOCOL_LASTMOD_LOOKS_GENERATED` — not checked by sitemapr; the row is
+  `validator-only`. It compares `lastmod` with the time the sitemap was fetched,
+  so the same source would give different results from one run to the next.
 - `PROTOCOL_URL_INVALID_ESCAPE` — malformed percent-encoding in a URL field
   (e.g. `%zz`); a genuine RFC-3986 violation (`error`)
 - `PROTOCOL_URL_NOT_ESCAPED` — `loc` is not written in escaped RFC-3986 form
@@ -705,7 +705,7 @@ tibble alike.
 
 The optional `source_checks` attribute on findings records the document
 reference (`source`), registry `code`, `state`, `reason` and `complete` flag
-for page scope and the four lastmod checks. It adds no finding columns.
+for page scope and the three lastmod checks. It adds no finding columns.
 The validation and audit paths retain evidence from clean sources even
 when their findings tables have zero rows. The report uses these states.
 
@@ -713,8 +713,8 @@ when their findings tables have zero rows. The report uses these states.
   report cap. An issue may be informational.
 * `not-applicable` means the input or mode excludes the check. For example,
   an index lists child files, so its dates are checked but page scope does
-  not apply. Lastmod heuristics need at least two valid page dates.
-* `missing-context` means the check needed a sitemap origin or a fetch time.
+  not apply. The lastmod heuristic needs at least two valid page dates.
+* `missing-context` means the check needed a sitemap origin.
 * `blocked` records a source failure or a gap in index traversal.
 
 The last two states are incomplete. A run-wide pass needs a checked pass
@@ -729,7 +729,7 @@ Rejected children and unread archive members retain their own references.
 Traversal caps use a separate budget reference. Nested indexes have no
 page checks and their own dates are unobserved. When several children
 redirect to one final URL, the report combines entry outcomes at that URL
-and marks the two corpus checks incomplete. Collected and streamed audits
+and marks the corpus check incomplete. Collected and streamed audits
 group those visits differently in the raw findings.
 
 The report pairs a retained invalid date with a schema failure on the same
@@ -784,7 +784,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-16` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-24` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-07-16` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
@@ -925,15 +925,15 @@ Two asymmetries are known and deliberate:
 
 Two values occur in the registry today, across 96 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**81 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today (**80 codes**). Some fire
   only under an opt-in: the three `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one
   `ruleset = overlay` code needs *any* engine overlay selected. "Active"
   means an emitter exists and is reachable, not that a default call produces it.
 - `validator-only` — exists in `sitemap-validator` with no sitemapr equivalent
-  yet (**15 codes**); carried so the contract is complete and to guide future
-  adoption.
+  yet (**16 codes**); carried so the contract is complete and to guide future
+  adoption. One was retired on purpose: `PROTOCOL_LASTMOD_LOOKS_GENERATED`.
 
 `status` has **two consumers**, which is why a row's value is load-bearing
 rather than documentation:

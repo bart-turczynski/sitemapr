@@ -20,8 +20,7 @@ expect_nested_checks <- function(f, submitted, dated = FALSE) {
         "PROTOCOL_URL_OUT_OF_SCOPE",
         "PROTOCOL_LASTMOD_INVALID",
         "PROTOCOL_LASTMOD_DATE_ONLY",
-        "PROTOCOL_LASTMOD_ALL_IDENTICAL",
-        "PROTOCOL_LASTMOD_LOOKS_GENERATED"
+        "PROTOCOL_LASTMOD_ALL_IDENTICAL"
       ),
       state = state,
       reason = reason,
@@ -33,7 +32,7 @@ expect_nested_checks <- function(f, submitted, dated = FALSE) {
   root <- checks(
     "https://ex.com/index.xml",
     "not-applicable",
-    c(index, absent, index, index)
+    c(index, absent, index)
   )
   nested <- "https://ex.com/nested.xml"
   direct <- root
@@ -50,15 +49,14 @@ expect_nested_checks <- function(f, submitted, dated = FALSE) {
       "not-applicable",
       "blocked",
       "blocked",
-      "not-applicable",
       "not-applicable"
     ),
-    c(index, blocked, blocked, index, index)
+    c(index, blocked, blocked, index)
   )
   leaf <- checks(
     "https://ex.com/ok.xml",
-    c("passed", rep("not-applicable", 4L)),
-    c(NA_character_, absent, rep("Fewer than two valid dates", 2L))
+    c("passed", rep("not-applicable", 3L)),
+    c(NA_character_, absent, "Fewer than two valid dates")
   )
   missing <- checks(NA_character_, "blocked", "unfetchable")
   traversal <- rbind(root, via_root, leaf, missing)

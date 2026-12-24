@@ -109,15 +109,6 @@ test_that("strict elevates info->warning codes; non-strict keeps info", {
       message = "bom",
       evidence = list(finding_evidence()),
       is_strict_only = FALSE
-    ),
-    protocol_findings(
-      code = "PROTOCOL_LASTMOD_LOOKS_GENERATED",
-      severity = "info",
-      subject_type = "document",
-      subject_ref = "https://e.com/s.xml",
-      message = "gen",
-      evidence = list(finding_evidence()),
-      is_strict_only = FALSE
     )
   )
 

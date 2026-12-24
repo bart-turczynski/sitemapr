@@ -54,13 +54,13 @@ contract_versions <- function() {
 # is obliged to maintain, which is worse than publishing nothing. Keep it a
 # literal string: the host gate reads the base's value from the parse tree.
 findings_registry_revision <- function() {
-  "2026-12-23"
+  "2026-12-24"
 }
 
 # md5 of the registry bytes the revision above describes. Paired with it, never
 # read on its own; see `findings_registry_revision()` for why it exists.
 findings_registry_digest <- function() {
-  "bcba2c41fb78e45e80f65f26671e8699"
+  "3b0fe85aa6fad9aeb82e357d993f6998"
 }
 
 # TRUE where `revision` has the published form: a real ISO date, optionally

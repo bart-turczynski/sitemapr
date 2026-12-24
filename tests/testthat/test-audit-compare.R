@@ -28,7 +28,7 @@ make_finding <- function(code, subject_ref, severity = "warning") {
 test_that("an audit compared with itself yields an empty diff", {
   audit <- sitemap_audit(
     urls = make_urls(c("https://example.com/", "https://example.com/a")),
-    findings = make_finding("PROTOCOL_LASTMOD_LOOKS_GENERATED", "https://e/"),
+    findings = make_finding("PROTOCOL_LASTMOD_ALL_IDENTICAL", "https://e/"),
     sources = source_metadata(requested_url = "https://example.com/sitemap.xml")
   )
 
@@ -129,7 +129,7 @@ test_that("a same-loc content change is reported as changed, not add/remove", {
 })
 
 test_that("added and removed findings are detected", {
-  finding <- make_finding("PROTOCOL_LASTMOD_LOOKS_GENERATED", "https://e/p")
+  finding <- make_finding("PROTOCOL_LASTMOD_ALL_IDENTICAL", "https://e/p")
   none <- sitemap_audit()
   one <- sitemap_audit(findings = finding)
 

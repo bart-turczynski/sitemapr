@@ -1,11 +1,10 @@
-# Evidence for the five page-scope and lastmod checks only. Keep it separate
+# Evidence for the four page-scope and lastmod checks only. Keep it separate
 # from the layer union: a clean sibling cannot speak for an unread child.
 source_check_codes <- c(
   "PROTOCOL_URL_OUT_OF_SCOPE",
   "PROTOCOL_LASTMOD_INVALID",
   "PROTOCOL_LASTMOD_DATE_ONLY",
-  "PROTOCOL_LASTMOD_ALL_IDENTICAL",
-  "PROTOCOL_LASTMOD_LOOKS_GENERATED"
+  "PROTOCOL_LASTMOD_ALL_IDENTICAL"
 )
 
 source_check_rows <- function(source, state, reason, complete = TRUE) {
@@ -20,7 +19,7 @@ source_check_rows <- function(source, state, reason, complete = TRUE) {
 
 # Use faithful values and producer rows BEFORE mode filtering and capping.
 # Every present date that failed to parse has one invalid row at this point.
-record_source_checks <- function(sink, base, rows, codes, scope, fetched_at) {
+record_source_checks <- function(sink, base, rows, codes, scope) {
   if (is.null(sink)) {
     return(invisible(NULL))
   }
@@ -33,19 +32,17 @@ record_source_checks <- function(sink, base, rows, codes, scope, fetched_at) {
       "No eligible page URLs",
       "No lastmod values",
       "No valid dates",
-      "Fewer than two valid dates",
       "Fewer than two valid dates"
     )
   )
   index <- is.null(scope)
   if (index) {
-    checks$reason[c(1L, 4L, 5L)] <- "Index lists sitemaps, not pages"
+    checks$reason[c(1L, 4L)] <- "Index lists sitemaps, not pages"
   }
   eligible <- c(
     isTRUE(scope$eligible),
     present > 0L,
     dated > 0L,
-    !index && dated >= 2L,
     !index && dated >= 2L
   )
   checks$state[eligible] <- "passed"
@@ -54,13 +51,6 @@ record_source_checks <- function(sink, base, rows, codes, scope, fetched_at) {
     checks[1L, c("state", "reason", "complete")] <- list(
       "missing-context",
       "No sitemap origin",
-      FALSE
-    )
-  }
-  if (eligible[5L] && is.na(fetched_at)) {
-    checks[5L, c("state", "reason", "complete")] <- list(
-      "missing-context",
-      "No fetch time",
       FALSE
     )
   }
@@ -76,8 +66,7 @@ checked_index_lastmod <- function(children, src) {
     src$base,
     children,
     dates$code,
-    NULL,
-    NA
+    NULL
   )
   dates
 }
@@ -109,7 +98,7 @@ combine_redirect_checks <- function(sink, observed, leaves) {
       take <- visit$state == "fired" | checks$state == "not-applicable"
       checks[take, ] <- visit[take, ]
     }
-    checks[4:5, c("state", "reason", "complete")] <- list(
+    checks[4L, c("state", "reason", "complete")] <- list(
       "blocked",
       "Multiple visits share this final URL",
       FALSE

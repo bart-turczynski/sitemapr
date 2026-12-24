@@ -180,8 +180,7 @@ audit_artifact_archive <- function(source, target, bytes_raw, base) {
     path = target,
     base = base,
     final_url = NA_character_,
-    byte_size = as.numeric(length(bytes_raw)),
-    fetched_at = NA
+    byte_size = as.numeric(length(bytes_raw))
   )
 }
 
@@ -217,7 +216,6 @@ audit_artifact_document <- function(
     bytes = doc_bytes,
     format = doc_fmt,
     byte_size = as.numeric(length(doc_bytes)),
-    fetched_at = NA,
     xml = NULL,
     ex = NULL,
     stream = NULL
@@ -495,7 +493,6 @@ audit_validate_feed_parts <- function(artifact) {
     layer_sink = artifact$layer_sink,
     subject_ref = artifact$base,
     byte_size = artifact$byte_size,
-    fetched_at = artifact$fetched_at,
     source_meta = NULL
   ))
 }

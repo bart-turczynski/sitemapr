@@ -304,45 +304,6 @@ test_that("a single dated entry is too small a corpus to flag", {
   expect_false("PROTOCOL_LASTMOD_ALL_IDENTICAL" %in% out$code)
 })
 
-test_that("lastmods clustered at fetch time produce LOOKS_GENERATED (info)", {
-  fetched <- as.POSIXct("2024-01-01T12:00:00", tz = "UTC")
-  out <- validate_protocol(
-    sitemap_rows(
-      loc = c("https://example.com/a", "https://example.com/b"),
-      lastmod = c("2024-01-01T11:59:00Z", "2024-01-01T11:58:00Z")
-    ),
-    sitemap_url = sm_url,
-    fetched_at = fetched
-  )
-  lg <- out[out$code == "PROTOCOL_LASTMOD_LOOKS_GENERATED", ]
-  expect_identical(nrow(lg), 1L)
-  expect_identical(lg$severity, "info")
-})
-
-test_that("LOOKS_GENERATED is skipped without a fetch time", {
-  out <- validate_protocol(
-    sitemap_rows(
-      loc = c("https://example.com/a", "https://example.com/b"),
-      lastmod = c("2024-01-01T11:59:00Z", "2024-01-01T11:58:00Z")
-    ),
-    sitemap_url = sm_url
-  )
-  expect_false("PROTOCOL_LASTMOD_LOOKS_GENERATED" %in% out$code)
-})
-
-test_that("lastmods far from fetch time do not look generated", {
-  fetched <- as.POSIXct("2024-06-01T12:00:00", tz = "UTC")
-  out <- validate_protocol(
-    sitemap_rows(
-      loc = c("https://example.com/a", "https://example.com/b"),
-      lastmod = c("2020-01-01", "2021-01-01")
-    ),
-    sitemap_url = sm_url,
-    fetched_at = fetched
-  )
-  expect_false("PROTOCOL_LASTMOD_LOOKS_GENERATED" %in% out$code)
-})
-
 # --- Yandex per-tag data limit (§12.5/§12.7) ---
 
 test_that("an over-long lastmod warns under yandex", {

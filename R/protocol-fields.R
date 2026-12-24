@@ -5,10 +5,9 @@
 # deliberately passes out-of-range values through); `changefreq` against its
 # enum on the character column. `lastmod` format is classified directly from the
 # raw column (`classify_lastmod()`), distinguishing malformed and date-only
-# values that a POSIXct coercion would have collapsed; the corpus heuristics
-# parse the raw column to POSIXct once internally. The uncompressed `byte_size`
-# and the `fetched_at` time are external to the rows and gate
-# `PROTOCOL_SIZE_EXCEEDED` and `PROTOCOL_LASTMOD_LOOKS_GENERATED` respectively.
+# values that a POSIXct coercion would have collapsed; the corpus heuristic
+# parses the raw column to POSIXct once internally. The uncompressed `byte_size`
+# is external to the rows and gates `PROTOCOL_SIZE_EXCEEDED`.
 
 # The `<changefreq>` enumeration (sitemaps.org Protocol 0.9). Case-sensitive,
 # matching the XSD enumeration; a wrong-case value (`Daily`) is invalid.
@@ -250,15 +249,19 @@ validate_field_values <- function(rows, base) {
   do.call(rbind, out)
 }
 
-# Corpus-level lastmod-honesty heuristics (sitemap-spec.md §4.1). These scan
-# ALL dated entries of one sitemap, so they are document-level, not per-entry.
-# `fetched_at` is the sitemap's fetch/generation time (NA skips the
-# looks-generated heuristic). The raw `lastmod` column is parsed to POSIXct once
-# here (parse-once, use-late; ADR-004).
-lastmod_identical_finding <- function(counts, dated, base, limits) {
-  modal_ratio <- max(counts) / length(dated)
-  if (modal_ratio < limits$lastmod_identical_ratio) {
-    return(NULL)
+# Corpus-level lastmod-honesty heuristic (sitemap-spec.md §4.1). It scans ALL
+# dated entries of one sitemap, so it is document-level, not per-entry. The raw
+# `lastmod` column is parsed to POSIXct once here (parse-once, use-late;
+# ADR-004).
+validate_lastmod_corpus <- function(rows, base, limits) {
+  lastmod <- parse_lastmod(rows$lastmod)
+  dated <- lastmod[!is.na(lastmod)]
+  if (length(dated) < 2L) {
+    return(empty_protocol_findings())
+  }
+  counts <- table(as.numeric(dated))
+  if (max(counts) / length(dated) < limits$lastmod_identical_ratio) {
+    return(empty_protocol_findings())
   }
   protocol_document_finding(
     "PROTOCOL_LASTMOD_ALL_IDENTICAL",
@@ -273,52 +276,4 @@ lastmod_identical_finding <- function(counts, dated, base, limits) {
       length(dated)
     )
   )
-}
-
-lastmod_generated_finding <- function(dated, base, fetched_at, limits) {
-  if (is.na(fetched_at)) {
-    return(NULL)
-  }
-  near <- abs(as.numeric(dated) - as.numeric(fetched_at)) <=
-    limits$lastmod_generated_tolerance
-  if (mean(near) < limits$lastmod_identical_ratio) {
-    return(NULL)
-  }
-  protocol_document_finding(
-    "PROTOCOL_LASTMOD_LOOKS_GENERATED",
-    "info",
-    base,
-    sprintf(
-      paste0(
-        "%d of %d dated entries fall within %.0fs of the sitemap's ",
-        "fetch time; <lastmod> looks auto-generated, not content-derived."
-      ),
-      sum(near),
-      length(dated),
-      limits$lastmod_generated_tolerance
-    )
-  )
-}
-
-validate_lastmod_corpus <- function(rows, base, fetched_at, limits) {
-  lastmod <- parse_lastmod(rows$lastmod)
-  dated <- lastmod[!is.na(lastmod)]
-  out <- list()
-  if (length(dated) < 2L) {
-    return(empty_protocol_findings())
-  }
-
-  counts <- table(as.numeric(dated))
-  out <- Filter(
-    Negate(is.null),
-    list(
-      lastmod_identical_finding(counts, dated, base, limits),
-      lastmod_generated_finding(dated, base, fetched_at, limits)
-    )
-  )
-
-  if (length(out) == 0L) {
-    return(empty_protocol_findings())
-  }
-  do.call(rbind, out)
 }

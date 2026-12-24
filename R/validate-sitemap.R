@@ -32,9 +32,7 @@
 # A resolved source: the (possibly decompressed) bytes, the sniffed format of
 # those bytes, the uncompressed byte count, the document-level subject_ref base,
 # and the final URL (NA for a local file, so the protocol scope check is
-# skipped). `fetched_at` is NA: source_metadata() carries no fetch timestamp, so
-# the PROTOCOL_LASTMOD_LOOKS_GENERATED corpus heuristic is skipped (the protocol
-# producer treats NA `fetched_at` as "skip").
+# skipped).
 validation_target <- function(x) {
   if (is.data.frame(x) || is.list(x)) {
     return(list(
@@ -98,8 +96,7 @@ validation_archive_source <- function(target, bytes, final_url, base) {
     path = target,
     byte_size = as.numeric(length(bytes)),
     final_url = final_url,
-    base = base,
-    fetched_at = NA
+    base = base
   )
 }
 
@@ -117,8 +114,7 @@ validation_document_source <- function(
     byte_size = as.numeric(length(bytes)),
     final_url = final_url,
     base = base,
-    charset = charset,
-    fetched_at = NA # source_metadata() carries no fetch timestamp
+    charset = charset
   )
 }
 
@@ -272,7 +268,6 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       layer_sink = src$layer_sink,
       subject_ref = src$base,
       byte_size = src$byte_size,
-      fetched_at = src$fetched_at,
       source_meta = NULL,
       ruleset = ruleset
     )
@@ -697,7 +692,6 @@ validate_feed_parts <- function(
         layer_sink = src$layer_sink,
         subject_ref = src$base,
         byte_size = src$byte_size,
-        fetched_at = src$fetched_at,
         source_meta = NULL,
         ruleset = ruleset
       )
@@ -737,7 +731,6 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
       layer_sink = src$layer_sink,
       subject_ref = src$base,
       byte_size = src$byte_size,
-      fetched_at = src$fetched_at,
       source_meta = NULL,
       ruleset = ruleset
     )
@@ -936,7 +929,6 @@ index_protocol_parts <- function(
         subject_ref = fallback_base,
         layer_sink = layer_sink,
         byte_size = NA_real_,
-        fetched_at = NA,
         source_meta = NULL,
         ruleset = ruleset
       )),
@@ -961,7 +953,6 @@ index_protocol_parts <- function(
       subject_ref = child_base,
       layer_sink = layer_sink,
       byte_size = index_source_byte_size(child_source),
-      fetched_at = NA,
       source_meta = NULL,
       ruleset = ruleset
     )
