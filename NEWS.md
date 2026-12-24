@@ -130,6 +130,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Reporting
 
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
+* The report's **Checks** table lists checks in the same order in every locale (#95).
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.
 * Validation and reports no longer list `PROTOCOL_LASTMOD_LOOKS_GENERATED`, a check that never ran (#71).
 * `report_sitemap()` now renders each finding's remediation hint, context, ruleset and provenance, with diagnostic provenance visually distinct (ADR-009).

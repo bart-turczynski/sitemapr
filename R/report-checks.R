@@ -185,7 +185,9 @@ report_check_states <- function(urls, sources, findings) {
   codes$reason[unproven] <- if (no_xml) "not-applicable" else "document"
   codes$reason[state != "not-run"] <- NA_character_
 
-  codes[order(factor(codes$layer, levels = report_layer_order), codes$code), ]
+  # Radix sorts the codes the same way in every locale.
+  layer <- factor(codes$layer, levels = report_layer_order)
+  codes[order(layer, codes$code, method = "radix"), ]
 }
 
 # The one-line tally above the table. Names the denominator (the registry's

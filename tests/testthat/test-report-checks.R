@@ -275,6 +275,23 @@ test_that("another engine's codes stay not-run under a selected overlay", {
   expect_equal(overlay, "passed")
 })
 
+test_that("the checks come in one order in every locale (#95)", {
+  # "_" sorts after the letters in the C locale and before them in the others.
+  order_in <- function(locale) {
+    suppressWarnings(withr::local_locale(c(LC_COLLATE = locale)))
+    report_check_states(
+      report_urls_fixture("https://ex.com/a"),
+      report_sources_fixture("a.xml", "a.xml", "xml-urlset"),
+      empty_findings()
+    )$code
+  }
+  expected <- order_in("C")
+  expect_identical(order_in("en_US.UTF-8"), expected)
+  expect_identical(order_in("tr_TR.UTF-8"), expected)
+  pair <- c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_URL_NO_HOST")
+  expect_identical(intersect(expected, pair), pair)
+})
+
 test_that("a fired code outranks the ruleset gate", {
   # Belt and braces: a findings tibble carrying an engine-gated code but no run
   # stamp must still report it "fired" rather than contradicting itself.
