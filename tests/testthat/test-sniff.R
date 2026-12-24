@@ -37,8 +37,8 @@ test_that("NULL is empty", {
   expect_identical(sniff(NULL), "empty")
 })
 
-test_that("whitespace-only content is text, not empty", {
-  expect_identical(sniff(charToRaw("   \n\t  \r\n")), "text")
+test_that("whitespace-only content is empty (#64)", {
+  expect_identical(sniff(charToRaw("   \n\t  \r\n")), "empty")
 })
 
 # ---- gzip --------------------------------------------------------------------
@@ -273,11 +273,11 @@ test_that("input shorter than a magic sequence is not misread", {
 # ---- XML prologue stripping edge cases ---------------------------------------
 
 test_that("an unterminated comment strands no usable root", {
-  expect_identical(sniff(charToRaw("<!-- never closed")), "text")
+  expect_identical(sniff(charToRaw("<!-- never closed")), "xml")
 })
 
 test_that("an unterminated processing instruction strands no usable root", {
-  expect_identical(sniff(charToRaw('<?xml version="1.0"')), "text")
+  expect_identical(sniff(charToRaw('<?xml version="1.0"')), "xml")
 })
 
 test_that("a DOCTYPE with no closing '>' strands no usable root", {
@@ -287,11 +287,11 @@ test_that("a DOCTYPE with no closing '>' strands no usable root", {
 })
 
 test_that("a DOCTYPE internal subset with no closing ']' strands no root", {
-  expect_identical(sniff(charToRaw("<!DOCTYPE a [ b >")), "text")
+  expect_identical(sniff(charToRaw("<!DOCTYPE a [ b >")), "xml")
 })
 
 test_that("a closed internal subset with no trailing '>' strands no root", {
-  expect_identical(sniff(charToRaw("<!DOCTYPE a [ x > ]")), "text")
+  expect_identical(sniff(charToRaw("<!DOCTYPE a [ x > ]")), "xml")
 })
 
 # ---- helper-level defensive branches -----------------------------------------

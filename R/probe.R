@@ -138,14 +138,14 @@ probe_prepare_bytes <- function(body) {
     }
     return(list(
       bytes = inner,
-      fmt = sniff_format(inner),
+      fmt = xml_root_format(inner),
       compressed = TRUE,
       decomp_ok = TRUE
     ))
   }
   list(
     bytes = body,
-    fmt = fmt,
+    fmt = xml_root_format(body, fmt),
     compressed = identical(fmt, "tar"),
     decomp_ok = TRUE
   )

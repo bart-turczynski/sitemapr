@@ -162,7 +162,7 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
   # charset rather than re-deriving the rule.
   validation_document_source(
     bytes,
-    fmt,
+    xml_root_format(bytes, fmt),
     final_url,
     base,
     charset_for_document(source$charset, source$content_type, was_gzip)
@@ -1213,6 +1213,8 @@ validate_sitemap_source <- function(
       ),
       src$base
     )
+  } else if (!src$format %in% xml_sitemap_formats) {
+    xml_parts_or_format_finding(refuse_format(src$bytes, src$format), src$base)
   } else {
     xml_parts_or_format_finding(
       validate_xml_parts(

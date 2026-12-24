@@ -16,15 +16,17 @@
 # tests/testthat/test-sniff.R pins "xml-urlset" and "gzip" as
 # non-negotiable; the remaining names follow docs/architecture.md / docs/PRD.md.
 #
-# Detection order (first match wins):
-#   1. empty   — zero bytes (whitespace-only is NOT empty; it is text).
+# Kinds, in detection order (gzip and tar are tested before emptiness):
+#   1. empty   — zero bytes, or nothing but a BOM and whitespace.
 #   2. gzip    — leading magic 1f 8b. A .tar.gz is gzip-wrapped, so it correctly
 #                sniffs as "gzip" (outer layer); only an uncompressed tar is
 #                "tar".
 #   3. tar     — ASCII "ustar" at byte offset 257 (POSIX tar header).
 #   4. xml/html — skip BOM + whitespace + XML decl/comments/PIs/DOCTYPE, then
 #                read the first element name; sitemap roots are checked BEFORE
-#                the generic HTML markers because both start with "<".
+#                the generic HTML markers because both start with "<". Content
+#                that starts with "<" and shows no root is "xml", never text or
+#                binary.
 #   5. text vs binary — printable-ratio heuristic (see sniff_is_text()).
 
 # ---- helpers: low-level byte access ------------------------------------------
@@ -38,19 +40,56 @@ sniff_starts_with <- function(bytes, magic) {
   all(as.integer(bytes[seq_len(n)]) == magic)
 }
 
-# Number of leading bytes that make up a byte-order mark, or 0L if none.
-# Recognizes UTF-8 (EF BB BF) and UTF-16 BE/LE (FE FF / FF FE).
-sniff_bom_length <- function(bytes) {
+# Where the content starts: past a byte-order mark and any leading XML
+# whitespace, in UTF-8 or UTF-16. However long that whitespace is, it never
+# uses up the preview (#64). Returns `at`, the position of the first byte that
+# is neither (one past the end when there is none), and `markup`, whether the
+# character there is "<".
+sniff_content_start <- function(bytes) {
+  unit <- sniff_code_unit(bytes)
+  n <- length(bytes)
+  at <- unit$from
+  while (at + unit$width - 1L <= n) {
+    starts <- seq(at, min(n - unit$width + 1L, at + 4095L), by = unit$width)
+    low <- as.integer(bytes[starts + unit$low])
+    if (unit$width == 2L) {
+      high <- as.integer(bytes[starts + 1L - unit$low])
+      low[high != 0L] <- -1L
+    }
+    other <- which(!low %in% sniff_xml_space)
+    if (length(other) > 0L) {
+      first <- other[[1L]]
+      return(list(at = starts[[first]], markup = low[[first]] == 0x3CL))
+    }
+    at <- starts[[length(starts)]] + unit$width
+  }
+  list(at = at, markup = FALSE)
+}
+
+# The whitespace XML allows before markup: tab, line feed, return, space.
+sniff_xml_space <- c(0x09L, 0x0AL, 0x0DL, 0x20L)
+
+# How the leading bytes encode characters: `from`, the first byte past a
+# byte-order mark, `width`, the bytes per character, and `low`, the offset of a
+# character's low byte. Without a mark, UTF-16 is told by a NUL beside a first
+# character that can open a document (whitespace or "<"); anything else reads
+# byte by byte.
+sniff_code_unit <- function(bytes) {
   if (sniff_starts_with(bytes, c(0xEF, 0xBB, 0xBF))) {
-    return(3L)
+    return(list(from = 4L, width = 1L, low = 0L))
   }
-  if (
-    sniff_starts_with(bytes, c(0xFE, 0xFF)) ||
-      sniff_starts_with(bytes, c(0xFF, 0xFE))
-  ) {
-    return(2L)
+  if (sniff_starts_with(bytes, c(0xFF, 0xFE))) {
+    return(list(from = 3L, width = 2L, low = 0L))
   }
-  0L
+  if (sniff_starts_with(bytes, c(0xFE, 0xFF))) {
+    return(list(from = 3L, width = 2L, low = 1L))
+  }
+  first <- as.integer(utils::head(bytes, 2L))
+  opens <- first %in% c(sniff_xml_space, 0x3CL)
+  if (length(first) == 2L && sum(opens) == 1L && any(first == 0L)) {
+    return(list(from = 1L, width = 2L, low = which(opens) - 1L))
+  }
+  list(from = 1L, width = 1L, low = 0L)
 }
 
 # ---- helpers: tar ------------------------------------------------------------
@@ -201,9 +240,9 @@ sniff_strip_prologue <- function(s) {
 # or NA_character_ when nothing matches. Order matters: sitemap roots win over
 # feed roots, which win over the HTML / generic-XML catch-alls. An optional
 # namespace prefix like "ns:urlset" is allowed, plus attributes/namespaces after
-# the element name.
+# the element name. The preview drops non-ASCII bytes, so a prefix may be empty.
 sniff_classify_root <- function(root) {
-  ns <- "([a-z0-9_.-]+:)?"
+  ns <- "([a-z0-9_.-]*:)?"
   tail <- "([[:space:]>/]|$)"
   # Ordered dispatch: the first matching pattern wins. Sitemap roots are listed
   # before feed roots so a urlset / sitemapindex always wins; the generic-XML
@@ -235,15 +274,15 @@ sniff_classify_root <- function(root) {
 
 # Detect a markup format from raw bytes — an XML sitemap root, a feed, HTML, or
 # generic XML — or NA_character_ when the bytes are not recognizable markup.
-# Strips a leading BOM, builds a lowercase ASCII preview, drops the XML
-# prologue, then classifies the root element. A bare `<!doctype html ...>` with
-# no separate root (one the prologue stripping would have eaten) is also HTML.
-sniff_classify_markup <- function(bytes) {
-  bom <- sniff_bom_length(bytes)
-  if (bom > 0L) {
-    bytes <- bytes[-seq_len(bom)]
-  }
-  preview <- sniff_markup_preview(bytes)
+# Builds a lowercase ASCII preview of the content from `start`
+# (sniff_content_start()), drops the XML prologue, then classifies the root
+# element. A bare `<!doctype html ...>` with no separate root (one the prologue
+# stripping would have eaten) is also HTML. Content that opens with "<" but
+# shows no root in the preview (a long comment, a truncated document) is "xml":
+# the XML parser decides what it is (#64).
+sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
+  end <- min(length(bytes), start$at + 4095)
+  preview <- sniff_markup_preview(bytes[seq.int(start$at, end)])
   trimmed <- sub("^[[:space:]]+", "", preview)
   if (startsWith(trimmed, "<")) {
     fmt <- sniff_classify_root(sniff_strip_prologue(trimmed))
@@ -254,7 +293,7 @@ sniff_classify_markup <- function(bytes) {
   if (startsWith(trimmed, "<!doctype html")) {
     return("html")
   }
-  NA_character_
+  if (start$markup) "xml" else NA_character_
 }
 
 # ---- main entry point --------------------------------------------------------
@@ -262,14 +301,8 @@ sniff_classify_markup <- function(bytes) {
 # Classify raw bytes into exactly one format string from the closed set above.
 # `bytes` is a raw vector. NULL or a length-0 raw vector classifies as "empty".
 sniff_format <- function(bytes) {
-  if (is.null(bytes)) {
-    return("empty")
-  }
   if (!is.raw(bytes)) {
     bytes <- as.raw(bytes)
-  }
-  if (length(bytes) == 0L) {
-    return("empty")
   }
 
   # 2. gzip (covers .gz and .tar.gz — the outer layer).
@@ -282,8 +315,14 @@ sniff_format <- function(bytes) {
     return("tar")
   }
 
+  # 1. nothing, or nothing but a byte-order mark and whitespace.
+  start <- sniff_content_start(bytes)
+  if (start$at > length(bytes)) {
+    return("empty")
+  }
+
   # 4. XML vs HTML.
-  markup <- sniff_classify_markup(bytes)
+  markup <- sniff_classify_markup(bytes, start)
   if (!is.na(markup)) {
     return(markup)
   }
@@ -293,4 +332,26 @@ sniff_format <- function(bytes) {
     return("text")
   }
   "binary"
+}
+
+# The format of content sniffed as generic "xml", read from its parsed root:
+# the preview may have ended before it (#64). Any other format, and content
+# that is not well-formed, is returned as sniffed.
+xml_root_format <- function(bytes, fmt = sniff_format(bytes)) {
+  if (!identical(fmt, "xml")) {
+    return(fmt)
+  }
+  root <- tryCatch(
+    # The real parse that follows raises the parser's warnings.
+    suppressWarnings(xml2::xml_name(xml2::xml_root(read_sitemap_xml(bytes)))),
+    sitemapr_xml_parse_error = function(cnd) ""
+  )
+  switch(
+    root,
+    "urlset" = "xml-urlset",
+    "sitemapindex" = "xml-sitemapindex",
+    "rss" = ,
+    "feed" = "feed",
+    fmt
+  )
 }

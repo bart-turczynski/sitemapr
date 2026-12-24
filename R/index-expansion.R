@@ -554,15 +554,10 @@ child_parse_failure <- function(
   )
 }
 
-# A body parse_dispatch() refuses by its sniffed format. HTML is
-# UNSUPPORTED_HTML_MASQUERADE, as a submitted source; any other format (an
-# empty or binary body, a tar over the network) reaches the XML parser as a
-# submitted source (validate_sitemap_source(), validate_xml_parts()), and the
-# same parse is run here for it: a body that is not well-formed is
-# UNSUPPORTED_FORMAT with the parser's message, and one that parses is checked
-# for its root as the source is, so another root is UNSUPPORTED_ROOT. A body
-# that parses to a supported root (one the sniffer took for binary) gets no
-# classification finding as a source, so none here either: NA.
+# A body parse_dispatch() refuses by its sniffed format, coded as the same body
+# submitted alone: HTML is UNSUPPORTED_HTML_MASQUERADE, and any other format (an
+# empty or binary body, a tar over the network) is UNSUPPORTED_FORMAT with
+# refuse_format()'s reason. A child is never skipped without a finding (#64).
 child_format_failure <- function(cnd, bytes) {
   if (identical(cnd$format, "html")) {
     return(child_parse_failure("UNSUPPORTED_HTML_MASQUERADE"))
@@ -570,18 +565,12 @@ child_format_failure <- function(cnd, bytes) {
   if (identical(sniff_format(bytes), "gzip")) {
     bytes <- gzip_decompress(bytes)
   }
-  doc <- tryCatch(
-    read_sitemap_xml(bytes),
-    sitemapr_xml_parse_error = function(e) e
+  tryCatch(
+    refuse_format(bytes, cnd$format),
+    sitemapr_xml_parse_error = function(e) {
+      child_parse_failure("UNSUPPORTED_FORMAT", xml_parse_detail(e))
+    }
   )
-  if (inherits(doc, "condition")) {
-    return(child_parse_failure("UNSUPPORTED_FORMAT", xml_parse_detail(doc)))
-  }
-  root <- xml2::xml_name(xml2::xml_root(doc))
-  if (is.na(schema_root_kind(root))) {
-    return(child_parse_failure("UNSUPPORTED_ROOT", root))
-  }
-  child_parse_failure(NA_character_)
 }
 
 # A child sniffed as a feed but rejected by `parse_feed()` as an unsupported

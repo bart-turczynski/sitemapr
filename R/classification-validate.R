@@ -237,6 +237,18 @@ xml_parts_or_format_finding <- function(expr, base) {
   )
 }
 
+# Refuse content whose sniffed format is not one a sitemap can have, with the
+# XML parser's reason where it has one. It always aborts: `read_sitemap()`
+# refuses such content by its format, so a body libxml2 happens to accept is not
+# read by validation either (#64).
+refuse_format <- function(bytes, fmt) {
+  read_sitemap_xml(bytes)
+  rlang::abort(
+    sprintf("Unsupported sitemap content (sniffed format: %s).", fmt),
+    class = "sitemapr_xml_parse_error"
+  )
+}
+
 # The parser's own diagnostic, on one line: libxml2's message from the parent
 # condition, falling back to the wrapper's message.
 xml_parse_detail <- function(cnd) {

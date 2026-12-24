@@ -456,7 +456,7 @@ archive_open_member <- function(content, name, limits = archive_limits()) {
   list(
     content = content,
     ext = ascii_lower(tools::file_ext(display_name)),
-    format = sniff_format(content)
+    format = xml_root_format(content)
   )
 }
 
