@@ -408,9 +408,10 @@ finding.
   `UNSUPPORTED_FORMAT` on its listed URL, just as in an audit or batched
   validation of that URL. A child read as binary that parses to a
   supported root gets no parse finding. A `.tar.gz` member that fails XML
-  parsing or text decoding gets one on that member alone
+  parsing or text decoding, or a sparse sitemap member that cannot be put
+  back together, gets one on that member alone
   (`subject_ref` `<base>#archive-member:<path>`, the path percent-encoded; its
-  excerpt the parser's error), and the archive's other members are still read
+  excerpt the error), and the archive's other members are still read
   and validated. `error`, matching
   `sitemap-validator`, which emits the same code for a fatal XML parse error
 - `UNSUPPORTED_FEED` — sitemap index child points at a feed in an unrecognized

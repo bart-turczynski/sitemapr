@@ -16,6 +16,7 @@
 #   - an entry whose name contains a path-traversal (`..`) component, is
 #     absolute, or carries a drive letter is REJECTED (recorded as a warning
 #     problem, never parsed);
+#   - a sparse file is put back together first (R/tar-sparse.R);
 #   - a regular file is sniffed and parsed: an inner `.gz` member is
 #     decompressed first; a urlset (XML) or text sitemap contributes rows;
 #     anything else is SKIPPED with an info problem;
@@ -138,7 +139,8 @@ tar_body <- function(tar_bytes, pos, size) {
 # A longer name comes in an extended header, an entry of its own ahead of the
 # member it describes: GNU 'L' (0x4c) holds the bare name, PAX 'x' (0x78, 'X' on
 # old Solaris) holds `<length> <key>=<value>\n` records. A PAX 'g' (0x67) holds
-# the same records for every later member. Only `path` and `size` matter here.
+# the same records for every later member. Only `path`, `size` and the
+# `GNU.sparse.` keys (R/tar-sparse.R) matter here.
 
 tar_is_pax <- function(typeflag) typeflag %in% c(0x78L, 0x58L)
 tar_is_pax_global <- function(typeflag) typeflag == 0x67L
@@ -183,46 +185,69 @@ tar_pax_size <- function(value) {
   size
 }
 
+# The length of the PAX record after 0-based `pos`, whose digits end at its
+# `space`-th byte (NA when none is near).
+tar_pax_length <- function(body, pos, space) {
+  len <- if (!is.na(space)) tar_decimal(body[pos + seq_len(space - 1L)]) else NA
+  # The shortest record after the space is a key byte, "=" and the newline.
+  if (
+    is.na(len) ||
+      len < space + 3 ||
+      pos + len > length(body) ||
+      body[pos + len] != as.raw(0x0aL)
+  ) {
+    archive_abort_malformed("a PAX header record is invalid")
+  }
+  len
+}
+
+# The record of a PAX header after 0-based `pos`: list(key, value, len), with
+# `key` and `value` raw. NULL when only NUL padding is left. A record that does
+# not fit its own length makes the archive malformed: guessing would read the
+# member under a wrong name.
+tar_pax_record <- function(body, pos) {
+  n <- length(body)
+  if (body[pos + 1] == as.raw(0L) && all(body[(pos + 1):n] == as.raw(0L))) {
+    return(NULL)
+  }
+  space <- which(body[(pos + 1):min(n, pos + 20)] == as.raw(0x20L))[1L]
+  len <- tar_pax_length(body, pos, space)
+  record <- body[(pos + space + 1):(pos + len - 1)]
+  equals <- which(record == as.raw(0x3dL))[1L]
+  if (is.na(equals) || equals == 1L) {
+    archive_abort_malformed("a PAX header record is invalid")
+  }
+  list(
+    key = record[seq_len(equals - 1L)],
+    value = record[-seq_len(equals)],
+    len = len
+  )
+}
+
 # The last `path` (raw) and `size` (a double) of a PAX header, and `sparse`
-# when it describes a sparse file. The size is parsed here, once per header: a
-# global one is used by every later entry, however many digits it has. A record
-# that does not fit its own length makes the archive malformed: guessing would
-# read the member under a wrong name.
+# (tar_pax_sparse()) when it describes a sparse file. The size is parsed here,
+# once per header: a global one is used by every later entry, however many
+# digits it has.
 tar_pax_records <- function(body) {
   records <- list()
-  n <- length(body)
+  sparse <- list()
   pos <- 0
-  while (pos < n) {
-    # NUL padding inside the declared size ends the records.
-    if (body[pos + 1] == as.raw(0L) && all(body[(pos + 1):n] == as.raw(0L))) {
+  while (pos < length(body)) {
+    record <- tar_pax_record(body, pos)
+    if (is.null(record)) {
       break
     }
-    window <- body[(pos + 1):min(n, pos + 20)]
-    space <- which(window == as.raw(0x20L))[1L]
-    len <- if (is.na(space)) NA else tar_decimal(window[seq_len(space - 1L)])
-    # The shortest record after the space is a key byte, "=" and the newline.
-    if (
-      is.na(len) ||
-        len < space + 3 ||
-        pos + len > n ||
-        body[pos + len] != as.raw(0x0aL)
-    ) {
-      archive_abort_malformed("a PAX header record is invalid")
+    if (identical(record$key, charToRaw("path"))) {
+      records$path <- record$value
+    } else if (identical(record$key, charToRaw("size"))) {
+      records$size <- tar_pax_size(record$value)
+    } else if (sniff_starts_with(record$key, charToRaw("GNU.sparse."))) {
+      sparse[[length(sparse) + 1L]] <- record
     }
-    record <- body[(pos + space + 1):(pos + len - 1)]
-    equals <- which(record == as.raw(0x3dL))[1L]
-    if (is.na(equals) || equals == 1L) {
-      archive_abort_malformed("a PAX header record is invalid")
-    }
-    key <- record[seq_len(equals - 1L)]
-    if (identical(key, charToRaw("path"))) {
-      records$path <- record[-seq_len(equals)]
-    } else if (identical(key, charToRaw("size"))) {
-      records$size <- tar_pax_size(record[-seq_len(equals)])
-    } else if (sniff_starts_with(key, charToRaw("GNU.sparse."))) {
-      records$sparse <- TRUE
-    }
-    pos <- pos + len
+    pos <- pos + record$len
+  }
+  if (length(sparse) > 0L) {
+    records$sparse <- tar_pax_sparse(sparse)
   }
   records
 }
@@ -258,11 +283,14 @@ tar_header_name <- function(header) {
   if (nzchar(prefix)) file.path(prefix, name) else name
 }
 
-# The name of a regular file: from its own PAX header first, then its GNU long
-# name, a global PAX header and the plain header. An empty PAX path cancels a
-# global one.
+# The name of a regular file: from its own PAX header first (the real name of a
+# sparse file before its placeholder path), then its GNU long name, a global PAX
+# header and the plain header. An empty PAX path cancels a global one.
 tar_member_name <- function(header, pending) {
-  path <- pending$pax$path
+  path <- pending$pax$sparse$name
+  if (length(path) == 0L) {
+    path <- pending$pax$path
+  }
   if (length(path) == 0L && length(pending$long) > 0L) {
     path <- pending$long
   } else if (is.null(path)) {
@@ -291,9 +319,10 @@ tar_member_size <- function(header, pending) {
 
 # Read all entries of an (already decompressed) tar stream into a list of
 # records: list(name, typeflag, content, sparse). Only a regular file has a
-# name, as nothing else is read; others have NA. Extended headers are applied to
-# the entries they describe and are not entries themselves; one with no member
-# after it is ignored. Stops at the end-of-archive marker (a zero block).
+# name, as nothing else is read; others have NA. `sparse` describes the map of a
+# sparse file, whose `content` is still as stored. Extended headers are applied
+# to the entries they describe and are not entries themselves; one with no
+# member after it is ignored. Stops at the end-of-archive marker (a zero block).
 # Structural inconsistencies raise sitemapr_malformed_archive.
 tar_read_entries <- function(tar_bytes) {
   n <- length(tar_bytes)
@@ -330,12 +359,14 @@ tar_read_entries <- function(tar_bytes) {
       pending <- tar_extend(pending, typeflag, body)
     } else {
       size <- tar_member_size(header, pending)
+      map <- tar_sparse_map(tar_bytes, header, pos, pending)
+      pos <- map$pos
       regular <- tar_is_regular_file(typeflag)
       entries[[length(entries) + 1L]] <- list(
         name = if (regular) tar_member_name(header, pending) else NA,
         typeflag = typeflag,
         content = tar_body(tar_bytes, pos, size),
-        sparse = regular && isTRUE(pending$pax$sparse)
+        sparse = map$sparse
       )
       pending$long <- NULL
       pending$pax <- list()
@@ -348,10 +379,10 @@ tar_read_entries <- function(tar_bytes) {
 }
 
 # typeflag classification. '0' (0x30) and the historic NUL (0x00) are regular
-# files; '5' (0x35) is a directory; everything else (links/devices) is
-# a special entry we skip.
+# files, and so is 'S' (0x53), a sparse one; '5' (0x35) is a directory;
+# everything else (links/devices) is a special entry we skip.
 tar_is_regular_file <- function(typeflag) {
-  typeflag == 0x30L || typeflag == 0x00L
+  typeflag == 0x30L || typeflag == 0x00L || tar_is_gnu_sparse(typeflag)
 }
 tar_is_directory <- function(typeflag) {
   typeflag == 0x35L
@@ -372,6 +403,8 @@ tar_is_unsafe_name <- function(name) {
 
 # ---- per-member content dispatch ---------------------------------------------
 
+archive_candidate_exts <- c("xml", "txt")
+
 # Decide whether a member with the given (peeled) extension and sniffed format
 # is a parseable sitemap. Returns NULL when the member should be parsed, else a
 # human-readable skip reason. Eligibility is decided by FILE EXTENSION first:
@@ -380,7 +413,7 @@ tar_is_unsafe_name <- function(name) {
 # candidates; anything else is skipped. The sniffed format then catches a
 # mismatch (e.g. an `.xml` member that is actually HTML or a sitemap index).
 member_skip_reason <- function(ext, fmt) {
-  if (!ext %in% c("xml", "txt")) {
+  if (!ext %in% archive_candidate_exts) {
     label <- if (nzchar(ext)) sprintf(".%s file", ext) else "extensionless file"
     return(sprintf("non-sitemap %s", label))
   }
@@ -398,6 +431,11 @@ member_skip_reason <- function(ext, fmt) {
     return("non-text content in .txt member")
   }
   NULL
+}
+
+# A member's extension in lower case, the one before `.gz` if it has that.
+archive_name_ext <- function(name) {
+  ascii_lower(tools::file_ext(sub("\\.gz$", "", name, ignore.case = TRUE)))
 }
 
 # Classify one regular-file member. An inner `.gz` member is decompressed once
@@ -492,9 +530,9 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   member, readable or not), `undecodable_names` and `unsafe_names`
 #'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
 #'   `missing_locs` (one `list(member, entries)` of entries with no usable
-#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is an
-#'   XML sitemap the extractor does not read) and `sparse` (whether a member
-#'   is a sparse file, whose content is not decoded).
+#'   `<loc>` per XML member read), `unread_sitemap` (whether a member is, or
+#'   may be, an XML sitemap the extractor does not read) and `sparse` (whether a
+#'   sitemap candidate is a sparse file that could not be put back together).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -625,7 +663,61 @@ archive_undecodable_result <- function(source_ref, name) {
   )
 }
 
-archive_member_result <- function(entry, source_ref, limits) {
+# A sparse candidate that cannot be put back together.
+archive_sparse_failure <- function(source_ref, name, detail) {
+  message <- sprintf(
+    "Sparse member %s could not be read: %s; skipped.",
+    archive_display_name(name),
+    detail
+  )
+  ref <- sprintf(
+    "%s#archive-member:%s",
+    source_ref,
+    ref_encode_payload(name)
+  )
+  c(archive_parse_error_result(ref, name, detail, message), sparse = TRUE)
+}
+
+# A sparse member skipped for its name, as a plain one of that name would be.
+# Its content is not looked at, so it may be an XML sitemap all the same.
+archive_sparse_skip <- function(source_ref, name, ext) {
+  ref <- sprintf(
+    "%s#archive-member:%s",
+    source_ref,
+    ref_encode_payload(name)
+  )
+  list(
+    problem = archive_skip_problem(ref, name, member_skip_reason(ext, NA)),
+    unread_sitemap = TRUE
+  )
+}
+
+archive_skip_problem <- function(ref, name, reason) {
+  parse_problems(
+    severity = "info",
+    category = "classification",
+    subject_ref = ref,
+    message = sprintf("Skipped %s: %s.", archive_display_name(name), reason)
+  )
+}
+
+# The content of a sparse member, or list(result = <what to report>) when it is
+# not put back together.
+archive_sparse_content <- function(entry, name, source_ref, budget) {
+  ext <- archive_name_ext(name)
+  if (!ext %in% archive_candidate_exts) {
+    return(list(result = archive_sparse_skip(source_ref, name, ext)))
+  }
+  tryCatch(
+    list(content = tar_sparse_expand(entry$sparse, entry$content, budget)),
+    sitemapr_sparse_error = function(cnd) {
+      detail <- rlang::cnd_message(cnd)
+      list(result = archive_sparse_failure(source_ref, name, detail))
+    }
+  )
+}
+
+archive_member_result <- function(entry, source_ref, limits, budget) {
   if (!validUTF8(entry$name)) {
     return(archive_undecodable_result(source_ref, entry$name))
   }
@@ -639,6 +731,13 @@ archive_member_result <- function(entry, source_ref, limits) {
 
   name <- entry$name
   Encoding(name) <- "UTF-8"
+  if (!is.null(entry$sparse)) {
+    whole <- archive_sparse_content(entry, name, source_ref, budget)
+    if (!is.null(whole$result)) {
+      return(whole$result)
+    }
+    entry$content <- whole$content
+  }
   doc <- archive_open_member(entry$content, entry$name, limits)
   result <- archive_read_member(doc, entry, name, member_ref, source_ref)
   # Read off the bytes, so it holds whether or not the member parsed.
@@ -684,16 +783,7 @@ archive_read_member <- function(doc, entry, name, member_ref, source_ref) {
   }
   if (is.null(member$rows)) {
     return(list(
-      problem = parse_problems(
-        severity = "info",
-        category = "classification",
-        subject_ref = problem_ref,
-        message = sprintf(
-          "Skipped %s: %s.",
-          archive_display_name(entry$name),
-          member$reason
-        )
-      )
+      problem = archive_skip_problem(problem_ref, entry$name, member$reason)
     ))
   }
 
@@ -745,7 +835,9 @@ parse_sitemap_archive <- function(
   unsafe <- character(0)
   no_loc <- list()
   unread <- FALSE
+  sparse <- FALSE
   file_count <- 0L
+  budget <- archive_sparse_budget(tar_bytes, limits)
 
   for (e in entries) {
     if (tar_is_directory(e$typeflag) || !tar_is_regular_file(e$typeflag)) {
@@ -755,7 +847,7 @@ parse_sitemap_archive <- function(
     file_count <- file_count + 1L
     archive_check_file_count(file_count, limits)
 
-    result <- archive_member_result(e, source_ref, limits)
+    result <- archive_member_result(e, source_ref, limits, budget)
     # A member can add both rows and problems. Assigning NULL adds nothing.
     rows_parts[[length(rows_parts) + 1L]] <- result$rows
     problem_parts[[length(problem_parts) + 1L]] <- result$problem
@@ -765,6 +857,7 @@ parse_sitemap_archive <- function(
     unsafe <- c(unsafe, result$unsafe_name)
     no_loc[[length(no_loc) + 1L]] <- result$missing_locs
     unread <- unread || isTRUE(result$unread_sitemap)
+    sparse <- sparse || isTRUE(result$sparse)
   }
 
   if (file_count == 0L) {
@@ -783,6 +876,6 @@ parse_sitemap_archive <- function(
     unsafe_names = unsafe,
     missing_locs = no_loc,
     unread_sitemap = unread,
-    sparse = any(vapply(entries, `[[`, NA, "sparse"))
+    sparse = sparse
   )
 }

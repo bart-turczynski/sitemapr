@@ -11,6 +11,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validation and audits now report encoding problems in XML sitemaps and byte-order marks inside a `.tar.gz` archive (#56).
 * Sitemaps with a path over 100 characters in a GNU or PAX `.tar.gz` archive are now read (#57).
 * Sitemaps in GNU incremental `.tar.gz` archives no longer get a timestamp in front of their path (#59).
+* Sparse sitemaps (`tar --sparse`) inside a `.tar.gz` archive are now read, or reported when their map is invalid (#58).
 * Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
 * Sitemaps with many image, video, news or hreflang entries no longer take quadratic time to read (#61).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).

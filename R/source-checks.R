@@ -222,7 +222,7 @@ record_archive_encoding <- function(sink, covered) {
 }
 
 # The same answer for an extracted archive. A rejected member was never opened,
-# and a sparse one holds a map before its content, so it may be passed over.
+# and a sparse one that was not put back together was never read.
 archive_encoding_covered <- function(res) {
   rejected <- length(res$unsafe_names) + length(res$undecodable_names)
   if (rejected > 0L || res$sparse) {

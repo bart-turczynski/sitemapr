@@ -1141,6 +1141,385 @@ test_that("extended headers stay within the archive bounds (#57)", {
   expect_error(parse_sitemap_archive(path), class = "sitemapr_empty_archive")
 })
 
+# ---- sparse members (#58) ----------------------------------------------------
+
+# The stored segments of `bytes` at `offset`, each `size` long, as one vector.
+sparse_data <- function(bytes, offset, size) {
+  bytes[unlist(Map(function(o, s) o + seq_len(s), offset, size))]
+}
+
+# A sparse member in each PAX version, as entries for write_tar_gz().
+pax_sparse <- function(version, name, offset, size, data, real_size) {
+  pairs <- as.vector(rbind(offset, size))
+  records <- c(GNU.sparse.size = real_size, GNU.sparse.numblocks = length(size))
+  if (version == "0.0") {
+    keys <- c("GNU.sparse.offset", "GNU.sparse.numbytes")
+    names(pairs) <- rep_len(keys, length(pairs))
+    header <- c(records, pairs)
+  } else if (version == "0.1") {
+    map <- paste(pairs, collapse = ",")
+    header <- c(records, GNU.sparse.map = map, GNU.sparse.name = name)
+  } else {
+    header <- c(
+      GNU.sparse.major = 1,
+      GNU.sparse.minor = 0,
+      GNU.sparse.name = name,
+      GNU.sparse.realsize = real_size
+    )
+    map <- paste0(c(length(size), pairs), "\n", collapse = "")
+    data <- c(pad_block(charToRaw(map)), data)
+  }
+  placeholder <- if (version == "0.0") name else "GNUSparseFile.1/x"
+  list(
+    pax_header(vapply(header, as.character, "")),
+    list(name = placeholder, content = data)
+  )
+}
+
+# 11 octal digits. sprintf("%o") stops at 2 GiB.
+octal_field <- function(x) {
+  vapply(x, function(n) paste(n %/% 8^(10:0) %% 8, collapse = ""), "")
+}
+
+# The same as an old GNU `S` member: 4 segments in the header, then 21 in each
+# block after it. Returns the bytes of the whole entry.
+gnu_sparse <- function(name, offset, size, data, real_size) {
+  fields <- paste0(octal_field(rbind(offset, size)), " ")
+  segments <- charToRaw(paste(fields, collapse = ""))
+  h <- as_old_gnu(tar_header(name, length(data), "S"))
+  h[484:494] <- charToRaw(octal_field(real_size))
+  first <- utils::head(segments, 96L)
+  h[386L + seq_along(first)] <- first
+  rest <- segments[-seq_along(first)]
+  blocks <- raw(0L)
+  if (length(rest) > 0L) {
+    h[483L] <- as.raw(1L)
+    parts <- split(rest, ceiling(seq_along(rest) / 504))
+    blocks <- unlist(lapply(seq_along(parts), function(i) {
+      more <- as.raw(i < length(parts))
+      c(parts[[i]], raw(504L - length(parts[[i]])), more, raw(7L))
+    }))
+  }
+  c(h, blocks, pad_block(data))
+}
+
+# An archive of raw entries and entries for write_tar_gz().
+sparse_archive <- function(..., env = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".tar.gz", .local_envir = env)
+  bytes <- lapply(list(...), function(e) {
+    if (is.raw(e)) {
+      return(e)
+    }
+    file <- withr::local_tempfile()
+    write_tar_gz(if (is.null(e$name)) e else list(e), file)
+    utils::head(gzip_decompress(readBin(file, "raw", file.size(file))), -1024L)
+  })
+  con <- gzfile(path, "wb")
+  writeBin(c(unlist(bytes), raw(1024L)), con)
+  close(con)
+  path
+}
+
+sparse_formats <- c("gnu", "0.0", "0.1", "1.0")
+sparse_member <- function(format, ...) {
+  if (format == "gnu") gnu_sparse(...) else pax_sparse(format, ...)
+}
+
+# The content of the only member, put back together.
+sparse_content <- function(path, limits = archive_limits()) {
+  tar_bytes <- read_archive_bytes(path, limits)
+  entry <- tar_read_entries(tar_bytes)[[1L]]
+  budget <- archive_sparse_budget(tar_bytes, limits)
+  tar_sparse_expand(entry$sparse, entry$content, budget)
+}
+
+test_that("a sparse sitemap is read under its real name (#58)", {
+  xml <- charToRaw(urlset_xml("https://a/1", "https://a/2"))
+  gz <- gz_bytes(xml)
+  after <- list(name = "z.xml", content = urlset_xml("https://z/"))
+  for (format in sparse_formats) {
+    for (content in list(xml, gz)) {
+      name <- if (identical(content, gz)) "dir/s.xml.gz" else "dir/s.xml"
+      n <- length(content)
+      # GNU tar ends a map with an empty segment at the end of the file.
+      offset <- c(0, 50, n)
+      size <- c(50, n - 50, 0)
+      member <- sparse_member(format, name, offset, size, content, n)
+      res <- parse_sitemap_archive(sparse_archive(member, after), "a")
+      expect_identical(
+        res$rows$loc,
+        c("https://a/1", "https://a/2", "https://z/"),
+        label = format
+      )
+      expect_identical(
+        unique(res$rows$source_sitemap),
+        paste0("a#archive-member:", c(name, "z.xml"))
+      )
+      expect_identical(nrow(res$problems), 0L)
+      expect_false(res$sparse)
+    }
+  }
+})
+
+test_that("the holes of a sparse member are filled with zero bytes (#58)", {
+  # 60 segments: 4 in a GNU header and 21 in each of three blocks after it.
+  n <- 60 * 1024 + 700
+  full <- as.raw(rep_len(1:251, n))
+  offset <- (seq_len(60) - 1) * 1024 + 512
+  size <- rep(512, 60)
+  data <- sparse_data(full, offset, size)
+  expected <- raw(n)
+  kept <- unlist(lapply(offset, function(o) o + 1:512))
+  expected[kept] <- full[kept]
+  for (format in sparse_formats) {
+    member <- sparse_member(format, "s.xml", offset, size, data, n)
+    expect_identical(
+      sparse_content(sparse_archive(member)),
+      expected,
+      label = format
+    )
+    hole <- sparse_member(format, "s.xml", 5000, 0, raw(0L), 5000)
+    expect_identical(sparse_content(sparse_archive(hole)), raw(5000L))
+  }
+})
+
+test_that("a segment longer than one copied chunk is whole (#58)", {
+  data <- as.raw(rep_len(1:251, 2.5 * tar_sparse_chunk))
+  n <- length(data)
+  sparse <- list(
+    size = charToRaw(as.character(n + 9)),
+    pairs = c(7, n),
+    pair_keys = c("offset", "numbytes")
+  )
+  budget <- archive_sparse_budget(raw(0L), archive_limits())
+  whole <- tar_sparse_expand(sparse, data, budget)
+  expect_true(identical(whole, c(raw(7L), data, raw(2L))))
+})
+
+test_that("a sparse map cannot get past the decompressed limit (#58)", {
+  xml <- charToRaw(urlset_xml("https://a/"))
+  n <- length(xml)
+  good <- list(name = "z.xml", content = urlset_xml("https://z/"))
+  read <- function(..., bytes = 20000) {
+    limits <- archive_limits(max_decompressed_bytes = bytes)
+    parse_sitemap_archive(sparse_archive(..., good), "a", limits = limits)
+  }
+  too_big <- "its real size exceeds the decompressed limit"
+  for (format in sparse_formats) {
+    member <- function(real_size, name = "s.xml") {
+      sparse_member(format, name, 0, n, xml, real_size)
+    }
+    # Refused by its size alone: 8 GiB is never allocated.
+    for (real_size in c(20000, 8 * 1024^3 - 1)) {
+      res <- read(member(real_size))
+      expect_identical(res$rows$loc, "https://z/")
+      expect_match(res$problems$message, too_big, fixed = TRUE)
+      expect_true(res$sparse)
+    }
+    # The members share the limit: two fit, the third does not.
+    res <- read(
+      member(10000),
+      member(10000),
+      member(10000, "last.xml"),
+      bytes = 30000
+    )
+    refused <- grepl(too_big, res$problems$message, fixed = TRUE)
+    expect_identical(
+      res$problems$subject_ref[refused],
+      "a#archive-member:last.xml"
+    )
+    # A member skipped for its name is not expanded, so it costs nothing. What
+    # it holds is not known, so the missing-loc check may not claim it.
+    for (name in c("disk.img", "disk.img.gz")) {
+      res <- read(member(8 * 1024^3 - 1, name))
+      expect_identical(res$rows$loc, "https://z/")
+      expect_identical(
+        res$problems$message,
+        sprintf("Skipped %s: non-sitemap .img file.", name)
+      )
+      expect_false(archive_loc_covered(res))
+      expect_true(archive_encoding_covered(res)) # for .xml and .txt only
+    }
+  }
+
+  # A size without end is invalid even when there is no limit.
+  endless <- pax_sparse("0.1", "s.xml", 0, n, xml, strrep("9", 400))
+  res <- read(endless, bytes = Inf)
+  expect_identical(res$rows$loc, "https://z/")
+  expect_match(res$problems$message, "real size is missing or invalid")
+})
+
+test_that("the octal fields of a sparse map parse as the plain ones (#58)", {
+  field <- function(...) c(..., raw(12L))[1:12]
+  expect_identical(
+    tar_octal_fields(c(
+      charToRaw("00000000017 "),
+      field(charToRaw("  17")),
+      field(charToRaw("17 7")), # digits after the end
+      field(charToRaw("18")),
+      field(as.raw(0L), charToRaw("17")),
+      raw(12L),
+      as.raw(c(0x80, rep(0, 11))) # base 256
+    )),
+    c(15, 15, NA, NA, NA, NA, NA)
+  )
+})
+
+test_that("a sparse map that is wrong fails only its member (#58)", {
+  xml <- charToRaw(urlset_xml("https://a/"))
+  n <- length(xml)
+  good <- list(name = "z.xml", content = urlset_xml("https://z/"))
+  expect_unread <- function(member, detail) {
+    res <- parse_sitemap_archive(sparse_archive(member, good), "a")
+    expect_identical(res$rows$loc, "https://z/")
+    expect_match(res$problems$message, detail, fixed = TRUE)
+    expect_identical(res$problems$subject_ref, "a#archive-member:s.xml")
+    expect_identical(res$not_well_formed$member, "s.xml")
+    expect_true(res$sparse)
+  }
+  wrong <- "its sparse map does not match its content"
+  for (format in sparse_formats) {
+    try_map <- function(offset, size, real_size = 2 * n) {
+      member <- sparse_member(format, "s.xml", offset, size, xml, real_size)
+      expect_unread(member, wrong)
+    }
+    try_map(0, n - 1) # too little of the stored data
+    try_map(0, n + 1) # too much
+    try_map(n + 1, n) # past the end
+    try_map(c(50, 0), c(n - 50, 50)) # out of order
+    try_map(c(0, 49), c(50, n - 50)) # overlapping
+    try_map(0, n, n - 1) # larger than the file
+  }
+
+  pax <- function(..., content = xml) {
+    list(
+      pax_header(path = "s.xml", ...),
+      list(name = "p", content = content)
+    )
+  }
+  size <- as.character(n)
+  invalid <- "its sparse map is invalid"
+  expect_unread(pax(GNU.sparse.map = paste0("0,", n)), "real size is missing")
+  expect_unread(pax(GNU.sparse.size = "x", GNU.sparse.map = "0"), "real size")
+  expect_unread(pax(GNU.sparse.size = size), "format is not supported")
+  for (map in c("0", "0,x", "-1,5", "0,,5", "0,1e2")) {
+    expect_unread(pax(GNU.sparse.size = size, GNU.sparse.map = map), "map")
+  }
+  expect_unread(
+    pax(
+      GNU.sparse.size = size,
+      GNU.sparse.numbytes = size,
+      GNU.sparse.offset = "0"
+    ),
+    invalid
+  )
+  v1 <- function(content, major = "1", minor = "0") {
+    pax(
+      GNU.sparse.major = major,
+      GNU.sparse.minor = minor,
+      GNU.sparse.realsize = size,
+      content = content
+    )
+  }
+  expect_unread(v1(xml, major = "2"), "format is not supported")
+  expect_unread(v1(xml, minor = "1"), "format is not supported")
+  for (map in c("", "x\n", "1\n0\n", "99999999999999999999\n0\n", "\n0\n")) {
+    expect_unread(v1(map), invalid)
+  }
+  expect_unread(v1("1\n0\n5\n"), "its sparse map is truncated")
+
+  # The last of several records counts, as for `path`.
+  twice <- pax(GNU.sparse.size = size, GNU.sparse.map = "0,1")
+  last <- pax_record("GNU.sparse.map", paste0("0,", n))
+  twice[[1L]]$content <- c(twice[[1L]]$content, last)
+  expect_identical(sparse_content(sparse_archive(twice)), xml)
+
+  # GNU: an invalid octal field, and a header of another tar's layout.
+  bytes <- gnu_sparse("s.xml", 0, n, xml, n)
+  bad <- bytes
+  bad[388L] <- as.raw(0xffL)
+  expect_unread(bad, wrong)
+  bad <- bytes
+  bad[485L] <- charToRaw("9")
+  expect_unread(bad, "real size")
+  bad <- bytes
+  bad[258:265] <- c(charToRaw("ustar"), as.raw(0L), charToRaw("00"))
+  expect_unread(bad, "real size")
+})
+
+test_that("sparse maps stay within the bounds for extended headers (#58)", {
+  # Both kinds of map outside a PAX header share one ceiling.
+  budget <- archive_sparse_budget(raw(0L), archive_limits())
+  expect_identical(budget$map_bytes, tar_max_extended_bytes)
+  budget$map_bytes <- 1000
+  lines <- charToRaw("1\n0\n5\n")
+  content <- c(pad_block(lines), charToRaw("https"))
+  sparse <- list(
+    major = charToRaw("1"),
+    minor = charToRaw("0"),
+    realsize = charToRaw("5")
+  )
+  expect_identical(
+    tar_sparse_expand(sparse, content, budget),
+    charToRaw("https")
+  )
+  expect_identical(budget$map_bytes, 1000 - length(lines))
+  gnu <- list(gnu = raw(96L), gnu_realsize = charToRaw("00000000000 "))
+  tar_sparse_expand(gnu, NULL, budget)
+  expect_identical(budget$map_bytes, 1000 - length(lines) - 96)
+  budget$map_bytes <- 5
+  for (x in list(sparse, gnu)) {
+    expect_error(
+      tar_sparse_expand(x, content, budget),
+      "too large",
+      class = "sitemapr_sparse_error"
+    )
+  }
+
+  # A longer chain of map blocks is passed over, not kept.
+  chain <- 2 * tar_max_extended_bytes / 512 + 10
+  block <- raw(512L)
+  block[505L] <- as.raw(1L)
+  h <- gnu_sparse("s.xml", 0, 5, charToRaw("https"), 5)[1:512]
+  h[483L] <- as.raw(1L)
+  entry <- tar_read_entries(
+    c(h, rep(block, chain), raw(512L), pad_block(charToRaw("https")))
+  )[[1L]]
+  expect_identical(entry$content, charToRaw("https"))
+  expect_lt(length(entry$sparse$gnu), 2 * tar_max_extended_bytes)
+  expect_error(
+    tar_sparse_expand(
+      entry$sparse,
+      entry$content,
+      archive_sparse_budget(raw(0L), archive_limits())
+    ),
+    "too large",
+    class = "sitemapr_sparse_error"
+  )
+
+  # A map block that is announced but missing: the entries after it are lost.
+  expect_error(
+    tar_read_entries(h),
+    "sparse map is truncated",
+    class = "sitemapr_malformed_archive"
+  )
+})
+
+test_that("validation reports a sparse member it could not read (#58)", {
+  xml <- charToRaw(urlset_xml("https://b/"))
+  good <- list(name = "good.xml", content = urlset_xml("https://a/"))
+  read <- pax_sparse("1.0", "s.xml", 0, length(xml), xml, length(xml))
+  expect_setequal(encoding_states(sparse_archive(good, read)), "passed")
+
+  bad <- pax_sparse("1.0", "s.xml", 0, 1, xml, length(xml))
+  path <- sparse_archive(good, bad)
+  expect_setequal(encoding_states(path), "not-run")
+  findings <- validate_sitemap(path)
+  finding <- findings[findings$code == "UNSUPPORTED_FORMAT", ]
+  expect_match(finding$subject_ref, "#archive-member:s.xml", fixed = TRUE)
+  expect_match(finding$message, "Sparse member s.xml could not be read")
+})
+
 # ---- per-member content dispatch ---------------------------------------------
 
 test_that("an empty member is skipped", {
