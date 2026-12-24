@@ -318,7 +318,9 @@ read_sitemap_batch <- function(
 #' The result carries a `sources` attribute (the per-source fetch-metadata
 #' records) and a `problems` attribute (a tibble of non-fatal issues such as
 #' skipped archive members, unfetchable index children, entries with no usable
-#' `<loc>`, or failed members of a submitted vector). `read_sitemap()` never
+#' `<loc>` or with a second one that is not read, or failed members of a
+#' submitted vector). A `<lastmod>` that leaves out the month, day or time is
+#' read as the first one, so `2024` becomes 2024-01-01. `read_sitemap()` never
 #' returns a validation findings tibble; use `validate_sitemap()` for that.
 #'
 #' For a sitemap index supplied by URL, `read_sitemap()` follows child

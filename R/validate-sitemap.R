@@ -1239,12 +1239,12 @@ validate_sitemap_core <- function(
 #' When `check_robots = TRUE`, each sitemap-advertised URL is additionally
 #' tested against its governing robots.txt (via the optional `robotstxtr`
 #' engine), emitting `robots`-layer findings for URLs that are disallowed
-#' (`ROBOTS_DISALLOWED`, `warning`) or that cannot be decided because robots.txt
+#' (`ROBOTS_DISALLOWED`, `error`) or that cannot be decided because robots.txt
 #' would not fetch (`ROBOTS_INDETERMINATE`, `info`). Each distinct origin's
 #' robots.txt is fetched once under the SSRF-guarded fetch policy; matching is
 #' offline, so every advertised URL is checked with no sampling. The sitemap
 #' document's own URL is tested too: a sitemap published at a path its own
-#' robots.txt disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`warning`, scoped to
+#' robots.txt disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to
 #' the source). When `robotstxtr` is not installed, a classed warning naming the
 #' install command is signaled and the check is skipped; every other layer is
 #' unaffected.

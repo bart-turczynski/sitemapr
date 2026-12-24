@@ -184,7 +184,8 @@ A level says what is lost, not how bad the mistake looks (#80):
   parser's error starts, since its text is all R gets: a value error quotes the
   value or names a facet right after the element name. The message then begins
   "The value of element". A tag in the wrong order or given twice is structure,
-  so a `warning`.
+  so a `warning`. It also stays a `warning` where a protocol finding on the same
+  entry is an `error`, as for `<loc>abc</loc>`: that finding shows the loss.
 - **`PROTOCOL_VIDEO_FIELD_INVALID`** is an `error` for a required field and a
   `warning` for an optional one, where only a hint is lost.
 - **`PROTOCOL_URL_NOT_ESCAPED`** is `info` for a valid IRI (see below).
@@ -340,7 +341,9 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
   for all its entries with an empty or missing `<loc>`.
 - `PROTOCOL_LOC_MULTIPLE` — a core `<url>` or `<sitemap>` has a second `<loc>`
   with another address (`error`). Only the first is read, so the other page or
-  sitemap is lost. The excerpt is the first lost address. Reported wherever
+  sitemap is lost. A second spelling of the first URL, by the key of
+  `PROTOCOL_URL_EQUIVALENT`, loses nothing and gives no finding; only plain
+  ASCII URLs of up to 512 characters are compared that way. The excerpt is the first lost address. Reported wherever
   `PROTOCOL_LOC_MISSING` is, with the same refs, and as a problem by the same
   calls. An entry whose first `<loc>` is blank gets `PROTOCOL_LOC_MISSING`
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
@@ -410,7 +413,8 @@ hreflang-prefixed one (see `docs/sitemap-spec.md` §5.4).
 - `HREFLANG_HREF_RELATIVE` — `href` is relative; strict-only `warning`
 
 The three codes below are **whole-sitemap / cross-URL** checks
-(`subject_type = "document"`, `warning`). They read the alternate graph the
+(`subject_type = "document"`; `HREFLANG_NON_RECIPROCAL` is an `error`, the other
+two a `warning`). They read the alternate graph the
 sitemap *declares* (offline, from the sitemap bytes alone; the live per-page
 return-link check is the Layer E `PAGE_HREFLANG_MISMATCH`). Each
 individual `<xhtml:link>` may be syntactically valid yet a search engine can
@@ -1069,7 +1073,7 @@ status to sit in:
 
 Every registry row reconciles or is documented below, except these:
 
-- **Severity levels** (`reconcile = open` on 13 rows). sitemapr defined its
+- **Severity levels** (`reconcile = open` on 14 rows). sitemapr defined its
   levels by what is lost and moved these codes (#80); the sibling validator still
   has the old ones. sitemapr is the reference if that project is picked up again.
   Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
@@ -1078,6 +1082,8 @@ Every registry row reconciles or is documented below, except these:
   `INDEX_CYCLE_DETECTED`, `ENCODING_NOT_UTF8`. Now `info`, there `error`:
   `PROTOCOL_PRIORITY_OUT_OF_RANGE`, `PROTOCOL_CHANGEFREQ_INVALID`. Now `info`,
   there `warning`: `PROTOCOL_DUPLICATE_LOC`, `PROTOCOL_URL_EQUIVALENT`.
+  `PROTOCOL_VIDEO_FIELD_INVALID` is now a `warning` for an optional field; there
+  it is always an `error`.
 - **`PROTOCOL_IMAGE_FIELD_INVALID`, `PROTOCOL_LOC_MULTIPLE`**
   (`reconcile = open`): new in sitemapr (#78); the validator has no such code.
 
@@ -1102,11 +1108,12 @@ Every registry row reconciles or is documented below, except these:
   aliases there, so their `validator-only` rows are dropped from the registry.
   As here, the specific cause is carried in `evidence.excerpt` (the validator
   records its raw robots outcome; PR #27) rather than in the code or the message
-  text. `ROBOTS_DISALLOWED` reconciles cleanly (both ports share the name).
+  text. Both ports share the name `ROBOTS_DISALLOWED`; only its level differs
+  since #80.
 - **`ROBOTS_SITEMAP_DISALLOWED`** — minted by sitemapr (SITE-zfggbgsj) and since
   adopted by the validator under the same spelling (PR #26, SMV-jphseemf), which
-  had no document-level robots check at all before. `validator_code` now matches
-  and the row reconciles. Both ports now also agree on evidence: the validator
+  had no document-level robots check at all before. `validator_code` now matches,
+  and only the level differs since #80. Both ports also agree on evidence: the validator
   surfaces `RobotsMatcher::matching_line()` through its native binding and emits
   the same `type: value` excerpt and one-based line on this code and on
   `ROBOTS_DISALLOWED` (PR #28, SMV-syrxvtho).

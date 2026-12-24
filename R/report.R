@@ -123,11 +123,12 @@ report_count_parts <- function(counts) {
 # "No errors" rather than "Valid": what is left may still break a rule, so the
 # label says how much there is.
 report_status <- function(findings) {
-  if (any(findings$severity %in% c("fatal", "error"))) {
+  counts <- report_severity_counts(findings)
+  if (sum(counts[c("fatal", "error")]) > 0L) {
     return(list(icon = "\u26a0\ufe0f", label = "Issues found"))
   }
   count <- function(severity, noun) {
-    n <- sum(findings$severity == severity)
+    n <- counts[[severity]]
     paste(format(n, big.mark = ","), if (n == 1L) noun else paste0(noun, "s"))
   }
   list(
@@ -491,12 +492,40 @@ report_url_tree <- function(urls) {
 
 # ---- section: severity dashboard ---------------------------------------------
 
-report_severity_dashboard <- function(findings) {
-  counts <- vapply(
+# How often each code and severity in `findings` really occurred: its rows, or
+# the cap's pre-cap tally while the rows the cap kept are all there. The one
+# place the report takes a count from, so the headline, the dashboard and the
+# findings section agree. `[` keeps the attribute with the tally, so a filtered
+# table still has one that no longer fits it.
+report_level_counts <- function(findings, levels) {
+  keys <- findings_level_key(findings)
+  first <- !duplicated(keys)
+  key <- keys[first]
+  shown <- tabulate(match(keys, key), length(key))
+  at <- match(key, levels$level)
+  count <- shown
+  whole <- which(shown == levels$kept[at])
+  count[whole] <- levels$total[at[whole]]
+  data.frame(
+    key = key,
+    severity = findings$severity[first],
+    shown = shown,
+    count = count
+  )
+}
+
+# Findings per severity. They add up to the total of the findings section.
+report_severity_counts <- function(findings) {
+  counts <- report_level_counts(findings, findings_precap_levels(findings))
+  vapply(
     report_severity_levels,
-    function(s) sum(findings$severity == s),
+    function(s) sum(counts$count[counts$severity == s]),
     integer(1)
   )
+}
+
+report_severity_dashboard <- function(findings) {
+  counts <- report_severity_counts(findings)
   tiles <- lapply(report_severity_levels, function(s) {
     htmltools::tags$div(
       class = paste0("smr-sev smr-sev-", s),
@@ -540,7 +569,9 @@ report_evidence_block <- function(ev) {
   )
 }
 
-# One example row per code, with the code's REAL occurrence count.
+# One example row per code and severity, with the REAL occurrence count. A code
+# can have two levels, such as an invalid video field that is required or
+# optional, and one row under the first level would hide the other.
 #
 # `count` is the pre-cap total, NOT the number of rows present: since the
 # per-code cap (SITE-wlmodqza) the row set is capped at
@@ -554,19 +585,15 @@ report_evidence_block <- function(ev) {
 # FLATTEN it: every capped code ties at `cap`, so 50,000 and 101 become
 # indistinguishable and their relative order is lost. Ranking on the real total
 # restores it.
-# `totals` is REQUIRED, deliberately: it must be read from the whole findings
-# tibble and threaded down, because the per-layer `[` subsetting drops the
-# attribute it rides on. A default that re-read it from `sub` would quietly
-# yield an empty tally and understate every capped code again.
-report_finding_samples <- function(sub, sev_rank, totals) {
-  codes <- unique(sub$code)
-  samples <- lapply(codes, function(cd) {
-    rows <- sub[sub$code == cd, , drop = FALSE]
-    shown <- nrow(rows)
+# `levels` is findings_precap_levels() of the whole findings tibble.
+report_finding_samples <- function(sub, sev_rank, levels) {
+  counts <- report_level_counts(sub, levels)
+  at <- match(counts$key, findings_level_key(sub))
+  samples <- lapply(seq_along(at), function(i) {
     list(
-      row = rows[1, , drop = FALSE],
-      count = report_real_count(cd, shown, totals),
-      shown = shown
+      row = sub[at[i], , drop = FALSE],
+      count = counts$count[i],
+      shown = counts$shown[i]
     )
   })
   ord <- order(
@@ -576,23 +603,10 @@ report_finding_samples <- function(sub, sev_rank, totals) {
   samples[ord]
 }
 
-# A code's real occurrence count: the cap's pre-cap tally when it was capped,
-# otherwise the row count (which for an uncapped code IS the total).
-report_real_count <- function(code, shown, totals) {
-  if (length(totals) == 0L || !code %in% names(totals)) {
-    return(as.integer(shown))
-  }
-  as.integer(totals[[code]])
-}
-
-# The real total across a set of findings rows: row count, plus the rows the cap
-# omitted for whichever capped codes are present here.
-report_real_total <- function(sub, totals) {
-  extra <- 0L
-  for (cd in intersect(unique(sub$code), names(totals))) {
-    extra <- extra + totals[[cd]] - sum(sub$code == cd)
-  }
-  nrow(sub) + as.integer(extra)
+# The real total across a set of findings rows, the ones the cap left out
+# included.
+report_real_total <- function(sub, levels) {
+  sum(report_level_counts(sub, levels)$count)
 }
 
 # One optional cell of a single-row findings tibble. The four ADR-009 additive
@@ -762,9 +776,9 @@ report_finding_row <- function(sample) {
   )
 }
 
-report_layer_block <- function(layer, findings, sev_rank, totals) {
+report_layer_block <- function(layer, findings, sev_rank, levels) {
   sub <- findings[findings$layer == layer, , drop = FALSE]
-  samples <- report_finding_samples(sub, sev_rank, totals)
+  samples <- report_finding_samples(sub, sev_rank, levels)
   body_rows <- lapply(samples, report_finding_row)
   codes <- unique(sub$code)
 
@@ -775,7 +789,7 @@ report_layer_block <- function(layer, findings, sev_rank, totals) {
       layer,
       length(codes),
       if (length(codes) != 1L) "s" else "",
-      report_real_total(sub, totals)
+      report_real_total(sub, levels)
     )),
     htmltools::tags$div(
       class = "smr-tablewrap",
@@ -808,15 +822,13 @@ report_findings_section <- function(findings) {
   )
   present_layers <- report_layer_order[report_layer_order %in% findings$layer]
 
-  # Read the cap's pre-cap tally once, here, and thread it down with the
-  # per-layer subsets of the table.
-  totals <- findings_precap_totals(findings)
+  levels <- findings_precap_levels(findings)
   layer_blocks <- lapply(
     present_layers,
     report_layer_block,
     findings = findings,
     sev_rank = sev_rank,
-    totals = totals
+    levels = levels
   )
 
   n_unique <- length(unique(findings$code))
@@ -826,7 +838,7 @@ report_findings_section <- function(findings) {
       "Findings (%d issue%s, %d total)",
       n_unique,
       if (n_unique != 1L) "s" else "",
-      report_real_total(findings, totals)
+      report_real_total(findings, levels)
     )),
     layer_blocks
   )
@@ -1377,9 +1389,10 @@ report_return <- function(html, output) {
 #' counts), a per-source sitemap table (format, HTTP status, URL count, and
 #' `lastmod`/`priority`/`changefreq` presence), `lastmod` coverage cards with a
 #' by-month histogram, a collapsible URL folder tree grouped by path segment, a
-#' severity dashboard, the findings grouped by validation layer (deduplicated by
-#' code, with evidence excerpts), the checks that ran and passed, prescriptive
-#' recommendations, and a searchable, sortable, CSV-exportable URL table.
+#' severity dashboard, the findings grouped by validation layer (one example per
+#' code and severity, with evidence excerpts), the checks that ran and passed,
+#' prescriptive recommendations, and a searchable, sortable, CSV-exportable URL
+#' table.
 #'
 #' Two sections read the run rather than the findings. The **Checks** section is
 #' driven by the finding-code registry: it enumerates the checks this package

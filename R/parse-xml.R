@@ -63,7 +63,7 @@ xpath_child_core <- function(name) {
 # namespace declaration in the document and registers them all again for each
 # node, which is quadratic when each entry declares its own (`<url xmlns="">`).
 core_child_text <- function(nodes, name) {
-  trimws(xml2::xml_text(
+  trim_space(xml2::xml_text(
     xml2::xml_find_first(nodes, xpath_child_core(name), ns = character())
   ))
 }
@@ -84,7 +84,7 @@ w3c_date_pattern <- paste0(
 # day the month does not have. Vectorized over `x`.
 parse_lastmod <- function(x) {
   out <- as.POSIXct(rep(NA_real_, length(x)), tz = "UTC")
-  x <- trimws(as.character(x))
+  x <- trim_space(as.character(x))
   hit <- grep(w3c_date_pattern, x, perl = TRUE, useBytes = TRUE)
   x <- x[hit]
   size <- nchar(x, type = "bytes")
@@ -126,7 +126,7 @@ numeric_offset <- function(zone) {
 # Parse `priority` text to numeric in [0, 1]; NA when absent or unparseable.
 # Out-of-range values pass through unchanged (Layer D flags them).
 parse_priority <- function(x) {
-  suppressWarnings(as.numeric(trimws(x)))
+  suppressWarnings(as.numeric(trim_space(x)))
 }
 
 # XXE-safe parse of raw bytes or a character string into an xml2 document.

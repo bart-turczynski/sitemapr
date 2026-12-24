@@ -131,7 +131,7 @@ hreflang_has_bad_separator <- function(trimmed) {
 
 classify_hreflang_token <- function(raw) {
   raw <- as.character(raw)
-  trimmed <- trimws(raw)
+  trimmed <- trim_space(raw)
   xdefault <- hreflang_xdefault_code(raw, trimmed)
   if (!is.null(xdefault)) {
     return(xdefault)
@@ -205,7 +205,7 @@ hreflang_attr_findings <- function(links, base) {
     ifelse(rel_absent[k], "; rel is absent", ""),
     ifelse(
       rel_wrong[k],
-      sprintf("; rel='%s' is not 'alternate'", links$rel[k]),
+      sprintf("; rel='%s' is not 'alternate'", shown_value(links$rel[k])),
       ""
     ),
     ifelse(no_hreflang[k], "; hreflang is absent", ""),
@@ -229,7 +229,7 @@ hreflang_attr_findings <- function(links, base) {
 }
 
 hreflang_has_href <- function(href) {
-  !is.na(href) & nzchar(trimws(href))
+  !is.na(href) & nzchar(trim_space(href))
 }
 
 # The relative-href check.
@@ -247,7 +247,7 @@ hreflang_href_findings <- function(links, base) {
       links$href[k],
       sprintf(
         "hreflang href '%s' is relative; an absolute URL is required.",
-        links$href[k]
+        shown_value(links$href[k])
       ),
       is_strict_only = TRUE
     )
@@ -263,7 +263,7 @@ hreflang_classify_tokens <- function(raw) {
   tokens <- unique(raw[!is.na(raw)])
   code <- vapply(tokens, classify_hreflang_token, character(1L))
   at <- match(raw, tokens)
-  norm <- ascii_lower(trimws(tokens))
+  norm <- ascii_lower(trim_space(tokens))
   is_xdefault <- gsub("_", "-", norm, fixed = TRUE) == "x-default"
   norm[is_xdefault | !nzchar(norm)] <- NA_character_
   list(
@@ -307,7 +307,7 @@ hreflang_duplicate_findings <- function(links, tokens, base) {
       tokens$norm[k],
       sprintf(
         "hreflang '%s' duplicates link %d in this <url>.",
-        tokens$norm[k],
+        shown_value(tokens$norm[k]),
         links$link[first[k]]
       )
     )
@@ -401,5 +401,5 @@ hreflang_token_message <- function(code, raw) {
       "'x-default'."
     )
   )
-  sprintf(template[code], raw)
+  sprintf(template[code], shown_value(raw))
 }

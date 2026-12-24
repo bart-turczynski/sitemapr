@@ -38,13 +38,13 @@ row_date_tag <- function(feed = NULL) {
 
 # Classify each ORIGINAL `<lastmod>` string into "absent", "invalid",
 # "date-only", or "datetime". Reuses parse_lastmod() (R/parse-xml.R) for the
-# valid/invalid split so the parser and this validator can never diverge: a
-# value the parser turns into NA is exactly an invalid value here, and a
-# date-only one is a W3C date without a time: a day, a month or a year. `feed`
-# is as in parse_row_dates(); an RFC 822 date always has a time.
+# valid/invalid split so that, RSS dates aside (#93), the parser and this
+# validator agree: a value the parser turns into NA is an invalid value here,
+# and a date-only one is a W3C date without a time: a day, a month or a year.
+# `feed` is as in parse_row_dates(); an RFC 822 date always has a time.
 classify_lastmod <- function(raw, feed = NULL) {
   raw <- as.character(raw)
-  trimmed <- trimws(raw)
+  trimmed <- trim_space(raw)
   out <- rep("absent", length(raw))
   present <- !is.na(trimmed) & nzchar(trimmed)
   if (!any(present)) {
@@ -130,14 +130,14 @@ validate_priority_values <- function(rows, base) {
   raw <- as.character(rows$priority)
   pri <- suppressWarnings(as.numeric(raw))
   bad <- which(!is.na(raw) & (is.na(pri) | pri < 0 | pri > 1))
-  shown <- trimws(raw[bad])
+  shown <- trim_space(raw[bad])
   entry_findings(
     "PROTOCOL_PRIORITY_OUT_OF_RANGE",
     "info",
     base,
     bad,
     shown,
-    priority_message(shown, pri[bad])
+    priority_message(shown_value(shown), pri[bad])
   )
 }
 
@@ -152,7 +152,7 @@ validate_changefreq_values <- function(rows, base) {
     cf[bad],
     sprintf(
       "<changefreq> '%s' is not one of: %s.",
-      cf[bad],
+      shown_value(cf[bad]),
       toString(protocol_changefreq_values)
     )
   )
@@ -175,7 +175,7 @@ validate_lastmod_values <- function(rows, base, feed = NULL) {
       sprintf(
         "<%s> '%s' is not a valid %s Date-Time value.",
         tag,
-        trimws(lm[invalid]),
+        shown_value(trim_space(lm[invalid])),
         format
       )
     ),
@@ -188,7 +188,7 @@ validate_lastmod_values <- function(rows, base, feed = NULL) {
       sprintf(
         "<%s> '%s' is date-only; including a time is recommended.",
         tag,
-        trimws(lm[date_only])
+        trim_space(lm[date_only])
       ),
       is_strict_only = TRUE
     )
@@ -257,7 +257,9 @@ validate_lastmod_corpus <- function(rows, base, limits, feed = NULL) {
   if (length(dated) < 2L) {
     return(empty_findings())
   }
-  counts <- table(as.numeric(dated))
+  # A year or a month reads as its first day, but is not the same value.
+  size <- nchar(trim_space(as.character(rows$lastmod[!is.na(lastmod)])))
+  counts <- table(paste(as.numeric(dated), pmin(size, 10L)))
   if (max(counts) / length(dated) < limits$lastmod_identical_ratio) {
     return(empty_findings())
   }

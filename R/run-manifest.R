@@ -62,6 +62,9 @@ layer_sink_record <- function(sink, layer) {
 #                     per row. A row can fall under several rulesets (#83), so
 #                     this is not the sum of theirs, and cannot be worked out
 #                     from them once rows are gone.
+#   levels            the same count per severity of each capped code: a data
+#                     frame of the findings_level_key(), its `total` and the
+#                     rows the cap `kept`. NULL when nothing was capped.
 #   layers            layers that ran and may have left no trace.
 #   page_coverage     page_coverage_attr() of the call, NULL without page
 #                     inspection.
@@ -82,6 +85,7 @@ run_manifest <- function(
   list(
     rulesets = stats::setNames(list(entry), run_manifest_ruleset_name(ruleset)),
     totals = no_capped_codes(),
+    levels = NULL,
     layers = layers,
     page_coverage = page_coverage,
     loc_check = loc_check,
@@ -108,9 +112,9 @@ no_capped_codes <- function() {
 # add. A layer one source exercised was exercised by the call. Checks stay
 # apart by ruleset, so a source checked under one says nothing about another.
 #
-# All `totals` are dropped: they cannot be added up, since findings of two
-# sources may be duplicates. findings_cap_per_code() sets them once, last, on
-# the joined findings.
+# All `totals` and `levels` are dropped: they cannot be added up, since findings
+# of two sources may be duplicates. findings_cap_per_code() sets them once,
+# last, on the joined findings.
 run_manifest_combine <- function(manifests) {
   manifests <- Filter(Negate(is.null), manifests)
   field <- function(name) lapply(manifests, `[[`, name)
@@ -127,6 +131,7 @@ run_manifest_combine <- function(manifests) {
   list(
     rulesets = stats::setNames(entries, rulesets),
     totals = no_capped_codes(),
+    levels = NULL,
     layers = as.character(unique(unlist(field("layers")))),
     page_coverage = if (length(coverage) > 0L) coverage[[1L]],
     loc_check = if (!is.null(loc_checks)) loc_check_union(loc_checks),
@@ -134,14 +139,20 @@ run_manifest_combine <- function(manifests) {
   )
 }
 
-# Set the capped totals: `totals` of the whole table, and `by_ruleset`, a list
-# of each ruleset's own, by name. A hand-built findings table has no manifest,
-# so it gets one here.
-run_manifest_set_totals <- function(manifest, totals, by_ruleset) {
+# Set the capped totals: `totals` of the whole table, `by_ruleset`, a list of
+# each ruleset's own, by name, and `levels` as in run_manifest(). A hand-built
+# findings table has no manifest, so it gets one here.
+run_manifest_set_totals <- function(
+  manifest,
+  totals,
+  by_ruleset,
+  levels = NULL
+) {
   if (is.null(manifest)) {
     manifest <- run_manifest(names(by_ruleset)[[1L]])
   }
   manifest$totals <- totals
+  manifest$levels <- levels
   for (name in names(by_ruleset)) {
     manifest$rulesets[[name]]$totals <- by_ruleset[[name]]
   }
@@ -242,4 +253,11 @@ findings_precap_totals <- function(findings, ruleset = NULL) {
   }
   totals <- part$totals
   if (is.null(totals)) no_capped_codes() else totals
+}
+
+# The same per code and severity, as in run_manifest(). A table that no longer
+# has the rows `kept` says was filtered or joined since the cap, so its rows are
+# all that can be counted.
+findings_precap_levels <- function(findings) {
+  findings_manifest(findings)$levels
 }

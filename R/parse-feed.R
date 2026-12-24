@@ -100,9 +100,7 @@ rfc822_pattern <- paste0(
 # in English in any locale. Vectorized over `x`.
 parse_rfc822 <- function(x) {
   out <- as.POSIXct(rep(NA_real_, length(x)), tz = "UTC")
-  # Comments in parentheses may follow the zone (RFC 822 §3.4.3).
-  x <- trimws(gsub("\\([^()]*\\)", " ", as.character(x)))
-  x <- ascii_lower(x)
+  x <- ascii_lower(trim_space(drop_rfc822_comments(as.character(x))))
   hit <- grep(rfc822_pattern, x, perl = TRUE)
   if (length(hit) == 0L) {
     return(out)
@@ -124,6 +122,20 @@ parse_rfc822 <- function(x) {
     tz = "UTC"
   )
   out
+}
+
+# Comments in parentheses may stand anywhere, nest and hold escaped characters
+# (RFC 822 §3.4.3). Each pass drops the innermost ones; a date nested deeper
+# than the passes keeps a parenthesis, so it is invalid.
+drop_rfc822_comments <- function(x, passes = 5L) {
+  x <- gsub("\\\\.", "?", x)
+  for (i in seq_len(passes)) {
+    if (!any(grepl("(", x, fixed = TRUE))) {
+      break
+    }
+    x <- gsub("\\([^()]*\\)", " ", x)
+  }
+  x
 }
 
 # Days since 1970-01-01, NA for a day the month does not have. A two-digit year
@@ -157,10 +169,10 @@ parse_feed_rss <- function(root, source_sitemap) {
     return(empty_sitemap_rows())
   }
   # No prefix to resolve, so skip the default `ns` (see core_child_text()).
-  loc <- trimws(xml2::xml_text(
+  loc <- trim_space(xml2::xml_text(
     xml2::xml_find_first(items, "./link[not(@href)]", ns = character())
   ))
-  lastmod <- trimws(xml2::xml_text(
+  lastmod <- trim_space(xml2::xml_text(
     xml2::xml_find_first(items, "./pubDate", ns = character())
   ))
   lastmod[!nzchar(lastmod)] <- NA_character_
@@ -184,8 +196,8 @@ parse_feed_atom <- function(root, source_sitemap, date_local) {
     ns = ns
   )
   # Without ns, xml_attr() can return an extension's prefixed href.
-  loc <- trimws(xml2::xml_attr(links, "href", ns = ns))
-  lastmod <- trimws(xml2::xml_text(
+  loc <- trim_space(xml2::xml_attr(links, "href", ns = ns))
+  lastmod <- trim_space(xml2::xml_text(
     xml2::xml_find_first(entries, paste0("./atom:", date_local), ns = ns)
   ))
   lastmod[!nzchar(lastmod)] <- NA_character_

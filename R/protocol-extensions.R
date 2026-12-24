@@ -27,11 +27,10 @@ protocol_news_lang_exceptions <- c("zh-cn", "zh-tw")
 
 # Read the trimmed text of an extension element's first `name` child, or `NA`
 # when the child is absent or empty. Children of an `as_list()` element are
-# named list members (namespace prefix stripped). A leaf's text sits in `[[1]]`,
-# or after it where as_list() put its stand-in for an XML comment.
+# named list members (namespace prefix stripped).
 ext_child_text <- function(el, name) {
   text <- ext_child_raw(el, name)
-  if (is.na(text)) text else trimws(text)
+  if (is.na(text)) text else trim_space(text)
 }
 
 # The same text, not trimmed: trimws() on one string at a time is slow, so a
@@ -44,14 +43,34 @@ ext_child_raw <- function(el, name) {
   ext_leaf_text(el[[idx[1]]])
 }
 
+# The whole text of a leaf. as_list() gives one unnamed piece per text node or
+# CDATA section, a nested list for an entity, and a stand-in for a comment, a
+# processing instruction or an empty entity. Named members are child elements,
+# not text.
+ext_stand_ins <- c("[ comment ]", "[ pi ]", "[ entity_decl ]")
+
 ext_leaf_text <- function(child) {
-  if (length(child) > 1L) {
-    child <- child[!vapply(child, identical, logical(1L), "[ comment ]")]
+  if (!is.null(names(child))) {
+    child <- child[!nzchar(names(child))]
   }
-  if (length(child) == 0L || !is.character(child[[1]])) {
+  if (length(child) != 1L || is.list(child[[1L]])) {
+    child <- lapply(child, ext_piece_text)
+  }
+  text <- unlist(child, use.names = FALSE)
+  text <- text[!text %in% ext_stand_ins]
+  if (length(text) == 0L || !is.character(text)) {
     return(NA_character_)
   }
-  child[[1]]
+  paste(text, collapse = "")
+}
+
+# An entity's list holds the pieces of its own value first, then those of every
+# entity declared after it.
+ext_piece_text <- function(piece) {
+  if (is.list(piece) && length(piece) > 0L) {
+    piece <- unlist(piece[[1L]], use.names = FALSE)
+  }
+  piece
 }
 
 # The `children` the element does not have, or whose first one is blank.
@@ -156,7 +175,7 @@ news_publication_msgs <- function(pub) {
       msgs,
       sprintf(
         "<news:language> '%s' is not a valid ISO 639 language code.",
-        lang
+        shown_value(lang)
       )
     )
   }
@@ -170,7 +189,7 @@ news_date_msgs <- function(n) {
   }
   sprintf(
     "<news:publication_date> '%s' is not a valid W3C date-time value.",
-    pdate
+    shown_value(pdate)
   )
 }
 
@@ -189,7 +208,7 @@ video_duration_msgs <- function(v) {
   if (is.na(d) || d != round(d) || d < rng[1] || d > rng[2]) {
     return(sprintf(
       "<video:duration> '%s' must be an integer between %d and %d seconds.",
-      dur,
+      shown_value(dur),
       rng[1],
       rng[2]
     ))
@@ -208,7 +227,7 @@ video_rating_msgs <- function(v) {
   if (is.na(r) || r < rng[1] || r > rng[2]) {
     return(sprintf(
       "<video:rating> '%s' must be a number between %.1f and %.1f.",
-      rat,
+      shown_value(rat),
       rng[1],
       rng[2]
     ))
@@ -250,7 +269,11 @@ video_enum_msgs <- function(v) {
     if (!is.na(val) && !val %in% protocol_video_bool_values) {
       msgs <- c(
         msgs,
-        sprintf("<video:%s> '%s' must be 'yes' or 'no'.", enum, val)
+        sprintf(
+          "<video:%s> '%s' must be 'yes' or 'no'.",
+          enum,
+          shown_value(val)
+        )
       )
     }
   }
@@ -325,7 +348,7 @@ image_loc_problems <- function(loc) {
   relative <- !blank & loc_absoluteness(loc) != "http(s)"
   out[relative] <- sprintf(
     "<image:loc> '%s' is not an absolute http/https URL.",
-    loc[relative]
+    shown_value(loc[relative])
   )
   plain <- "^https?://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]+([/?#]|$)"
   parse <- which(!blank & !relative & !grepl(plain, loc, ignore.case = TRUE))
@@ -334,7 +357,7 @@ image_loc_problems <- function(loc) {
     parse <- parse[is.na(host) | !nzchar(host)]
     out[parse] <- sprintf(
       "<image:loc> '%s' has no valid host and port.",
-      loc[parse]
+      shown_value(loc[parse])
     )
   }
   out
@@ -346,7 +369,7 @@ extension_image_loc_findings <- function(images, base) {
   sizes <- lengths(images)
   members <- do.call(c, unname(as.list(images[sizes > 0L])))
   loc <- vapply(members, ext_child_raw, character(1L), name = "loc")
-  problems <- image_loc_problems(trimws(loc))
+  problems <- image_loc_problems(trim_space(loc))
   bad <- which(nzchar(problems))
   at <- rep(seq_along(sizes), sizes)[bad]
   findings_at(

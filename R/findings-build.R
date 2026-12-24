@@ -9,8 +9,8 @@
 # (`code, severity, layer, subject_type, subject_ref, message, evidence,
 # is_strict_only`), then the optional ones a producer passes: `context` and
 # `provenance` ride the schema-v2 additive surface, and a producer or a
-# decorator (R/page-robots-trap.R) may add `remediation_hint`. Layer F adds the rest
-# (R/findings-assemble.R).
+# decorator (R/page-robots-trap.R) may add `remediation_hint`. Layer F adds the
+# rest (R/findings-assemble.R).
 
 # One finding per element of the arguments. Each has one value per finding or a
 # single value for all of them; an argument of length zero means no findings.

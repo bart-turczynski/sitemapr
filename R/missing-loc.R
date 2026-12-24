@@ -8,8 +8,8 @@
 #     `<url>` stays a row without a URL, a `<sitemap>` has no child to fetch;
 #   - a direct `<url>` or `<sitemap>` child outside the root's namespace and
 #     the 0.9 one. It is no core entry, so it gives no row at all;
-#   - a core entry with a second, different `<loc>`. Only the first is read, so
-#     the other address is lost (#78).
+#   - a core entry with a second `<loc>` for another URL. Only the first is
+#     read, so the other address is lost (#78).
 # Feeds and text sitemaps have no `<loc>`, so they never appear here.
 #
 # Columns, one row per such entry in document order:
@@ -39,8 +39,8 @@ missing_loc_rows <- function(
   )
 }
 
-# For each core entry, the first address in it that differs from its `loc`, the
-# one that is read; NA where there is none or `loc` is missing itself.
+# For each core entry, the first address in it for another URL than its `loc`,
+# the one that is read; NA where there is none or `loc` is missing itself.
 lost_locs <- function(root, tag, loc) {
   out <- rep(NA_character_, length(loc))
   entries <- xpath_child_core(tag)
@@ -55,13 +55,46 @@ lost_locs <- function(root, tag, loc) {
     sprintf("count(%s)", xpath_child_core("loc")),
     ns = character()
   )
-  text <- trimws(xml2::xml_text(xml2::xml_find_all(root, locs)))
+  text <- trim_space(xml2::xml_text(xml2::xml_find_all(root, locs)))
   owner <- rep(seq_along(loc), counts)
   read <- loc[owner]
   other <- which(nzchar(read) & nzchar(text) & text != read)
+  other <- other[!same_loc(read[other], text[other])]
   other <- other[!duplicated(owner[other])]
   out[owner[other]] <- text[other]
   out
+}
+
+# TRUE where `a` and `b` are two spellings of one absolute URL, by the key that
+# PROTOCOL_URL_EQUIVALENT uses. A pair with a URL of over 512 characters, or
+# with white space, a non-ASCII character, a dot segment or two `@` in it, is
+# never parsed and counts as two: rurl's time grows with the square of those,
+# and this runs whenever a sitemap is read.
+same_loc <- function(a, b) {
+  same <- logical(length(a))
+  slow <- "[^\\x21-\\x7e]|@.*@|[/\\\\](\\.|%2e){1,2}([/\\\\?#]|$)"
+  plain <- function(x) {
+    nchar(x) <= 512L &
+      loc_absoluteness(x) == "http(s)" &
+      !grepl(slow, x, ignore.case = TRUE, perl = TRUE)
+  }
+  absolute <- which(plain(a) & plain(b))
+  if (length(absolute) == 0L) {
+    return(same)
+  }
+  parsed <- parse_url_adapter(
+    c(a[absolute], b[absolute]),
+    compare_passwords = TRUE
+  )
+  key <- build_loc_key(parsed)
+  key[is.na(parsed$host) | !nzchar(as.character(parsed$host))] <- NA
+  first <- seq_along(absolute)
+  second <- first + length(absolute)
+  group <- parsed$password_group
+  same[absolute] <- !is.na(key[first]) &
+    key[first] == key[second] &
+    group[first] == group[second]
+  same & !is.na(same)
 }
 
 # `loc` holds the trimmed core loc of every core entry, in document order.
@@ -116,7 +149,7 @@ missing_loc_message <- function(x) {
     "%s %d has more than one <loc>; only the first is read, not '%s'.",
     name[twice],
     x$entry[twice],
-    x$lost[twice]
+    shown_value(x$lost[twice], 2048L)
   )
   out
 }
@@ -178,37 +211,36 @@ archive_missing_loc_parts <- function(members, base) {
   })
 }
 
-# The same entries as parse problems, one row each. A document lists as many as
-# a report does rows of one code (`findings_per_code_cap()`), then one row
-# counts the rest.
+# The same entries as parse problems, one row each. A document lists as many of
+# each kind as a report does rows of one code (`findings_per_code_cap()`), then
+# one row per kind counts the rest.
 missing_loc_problems <- function(x, base) {
   n <- NROW(x)
   if (n == 0L) {
     return(empty_problems())
   }
-  shown <- x[seq_len(min(n, findings_per_code_cap())), , drop = FALSE]
+  kind <- ifelse(is.na(x$lost), "no usable <loc>", "more than one <loc>")
+  keep <- findings_code_rank(kind) <= findings_per_code_cap()
+  shown <- x[keep, , drop = FALSE]
   listed <- parse_problems(
     severity = rep("warning", nrow(shown)),
     category = rep("protocol", nrow(shown)),
     subject_ref = missing_loc_refs(shown, base),
     message = missing_loc_message(shown)
   )
-  if (nrow(shown) == n) {
+  if (all(keep)) {
     return(listed)
   }
+  more <- table(kind[!keep])
   rest <- parse_problems(
-    severity = "warning",
-    category = "protocol",
-    subject_ref = base,
+    severity = rep("warning", length(more)),
+    category = rep("protocol", length(more)),
+    subject_ref = rep(base, length(more)),
     message = sprintf(
       "%d more <%s> entries have %s.",
-      n - nrow(shown),
+      as.integer(more),
       x$tag[1L],
-      if (all(is.na(x$lost))) {
-        "no usable <loc>"
-      } else {
-        "no usable <loc>, or more than one"
-      }
+      names(more)
     )
   )
   rbind(listed, rest)

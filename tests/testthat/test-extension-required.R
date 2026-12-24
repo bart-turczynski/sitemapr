@@ -234,10 +234,78 @@ test_that("a second address in an entry is reported where it is lost", {
 })
 
 test_that("a repeated or blank second loc loses no address", {
-  for (loc in c("<loc>https://example.com/a</loc>", "<loc> </loc>", "<loc/>")) {
+  same <- c("https://example.com/a", "HTTPS://Example.com:443/a", " ", "")
+  for (loc in er_tag("loc", same)) {
     path <- er_file(er_doc(loc))
     expect_identical(nrow(er_found(path)), 0L)
     expect_identical(nrow(problems(read_sitemap(path))), 0L)
+  }
+})
+
+test_that("two addresses that cannot be compared are two addresses", {
+  other <- c("https://example.com/A", "/a", "https://u:p@example.com/a")
+  for (loc in other) {
+    expect_identical(nrow(er_found(er_file(er_doc(er_tag("loc", loc))))), 1L)
+  }
+})
+
+test_that("comparing two addresses stays quick on hostile ones", {
+  start <- "https://example.com/"
+  end <- c(
+    strrep(" ", 1e5),
+    strrep("../", 5e4),
+    strrep(" ", 490L),
+    strrep("../", 160L),
+    strrep("%2e%2E/", 70L),
+    strrep("\u00e9", 480L),
+    strrep("@", 480L)
+  )
+  a <- rep(paste0(start, end, "a"), each = 200L)
+  b <- rep(paste0(start, end, "b"), each = 200L)
+  expect_lt(system.time(same <- same_loc(a, b))[["elapsed"]], 5)
+  expect_false(any(same))
+  host <- c("https://example.com/", "https://EXAMPLE.com/")
+  known <- paste0(host, ".well-known/x")
+  expect_true(same_loc(known[1L], known[2L]))
+})
+
+test_that("a field is read whole, whatever nodes its text is in", {
+  text <- c(
+    "https://example.com/<![CDATA[i]]>.jpg",
+    "https://example.com/<!-- c -->i.jpg",
+    "<?p i?>https://example.com/i.jpg",
+    "https://example.com/&i;.jpg"
+  )
+  # as_list() gives an entity the values of those declared after it too.
+  dtd <- '<!DOCTYPE urlset [<!ENTITY i "i"><!ENTITY n "60"><!ENTITY o "o">]>'
+  for (loc in text) {
+    xml <- paste0(dtd, er_doc(er_image(er_tag("image:loc", loc))))
+    expect_identical(nrow(er_found(er_file(xml))), 0L, info = loc)
+  }
+  # An entity's own value can have several nodes, or none.
+  value <- "<!-- c -->a<![CDATA[b]]>"
+  dtd <- '<!DOCTYPE urlset [<!ENTITY i "%s"><!ENTITY e "">]>'
+  dtd <- sprintf(dtd, value)
+  loc <- er_tag("image:loc", "https://example.com/&i;.jpg")
+  images <- er_doc(er_image(loc), er_image(er_tag("image:loc", "&e;")))
+  images <- er_found(er_file(paste0(dtd, images)))
+  expect_match(images$subject_ref, "image:2$")
+  expect_identical(
+    ext_leaf_text(list("x", list(list("[ comment ]", "a", "b"), list("z")))),
+    "xab"
+  )
+  dtd <- '<!DOCTYPE urlset [<!ENTITY n "60"><!ENTITY o "o">]>'
+  video <- er_video(c(er_video_fields, duration = "&n;"))
+  expect_identical(nrow(er_found(er_file(paste0(dtd, er_doc(video))))), 0L)
+  expect_required(
+    er_image(er_tag("image:loc", "/<![CDATA[a]]><!-- c -->b")),
+    "image",
+    "PROTOCOL_IMAGE_FIELD_INVALID",
+    "'/ab' is not an absolute"
+  )
+  for (loc in c("<!-- c -->", "<?p i?>", "<![CDATA[ ]]>")) {
+    path <- er_file(er_doc(er_image(er_tag("image:loc", loc))))
+    expect_identical(er_found(path)$code, er_codes[1L], info = loc)
   }
 })
 

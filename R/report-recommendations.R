@@ -108,7 +108,7 @@ report_rec_lastmod_absent <- function(urls) {
         "consistently accurate, and Bing treats it as a key recrawl signal,",
         "so leaving it out discards the strongest freshness hint a sitemap",
         "has. Emit the real last-modification time, with a time component,",
-        "in ISO 8601."
+        "in ISO 8601. In an RSS feed, use <pubDate> with an RFC 822 date."
       ),
       format(n_total, big.mark = ",")
     ),

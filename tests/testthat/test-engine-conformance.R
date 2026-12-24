@@ -257,7 +257,7 @@ test_that("yandex extracts feed rows yet rejects the feed format", {
   # pubDate surfaces as a lastmod finding next to the rejection.
   xml <- readLines(conf_fixture("feed-rss2.xml"), encoding = "UTF-8")
   path <- withr::local_tempfile(fileext = ".xml")
-  writeLines(sub("06 Sep 2010", "31 Sep 2010", xml), path)
+  writeLines(sub("06 Sep 2010", "31 Sep 2010", xml, fixed = TRUE), path)
   rss <- validate_sitemap_ruleset(path, "yandex")
   expect_true("PROTOCOL_LASTMOD_INVALID" %in% rss$code)
 })

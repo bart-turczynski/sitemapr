@@ -196,7 +196,7 @@ validate_text_lines <- function(
   limits = protocol_limits()
 ) {
   # Undecodable lines are parse problems, neither blank lines nor URLs.
-  trimmed <- trimws(lines)
+  trimmed <- trim_space(lines)
   blank <- !nzchar(trimmed, keepNA = TRUE)
 
   out <- text_blank_findings(blank, subject_ref)

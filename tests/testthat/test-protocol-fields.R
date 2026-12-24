@@ -282,6 +282,29 @@ test_that("uniformly identical lastmods produce ALL_IDENTICAL (warning)", {
   expect_identical(ai$subject_type, "document")
 })
 
+test_that("a year, a month and a day are not one identical lastmod", {
+  codes <- function(lastmod) {
+    loc <- sprintf("https://example.com/%d", seq_along(lastmod))
+    validate_protocol(
+      sitemap_rows(loc = loc, lastmod = lastmod),
+      sitemap_url = sm_url
+    )$code
+  }
+  code <- "PROTOCOL_LASTMOD_ALL_IDENTICAL"
+  expect_false(code %in% codes(c("2024", "2024-01", "2024-01-01")))
+  expect_true(code %in% codes(c("2024", " 2024 ", "2024")))
+})
+
+test_that("a message shows only the start of a long invalid value", {
+  out <- validate_protocol(
+    sitemap_rows(loc = "https://example.com/a", lastmod = strrep("x", 5000L)),
+    sitemap_url = sm_url
+  )
+  message <- out$message[out$code == "PROTOCOL_LASTMOD_INVALID"]
+  expect_match(message, "x...' is not a valid", fixed = TRUE)
+  expect_lt(nchar(message), 300L)
+})
+
 test_that("varied lastmods do not trip ALL_IDENTICAL", {
   out <- validate_protocol(
     sitemap_rows(

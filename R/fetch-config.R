@@ -106,7 +106,7 @@ default_user_agent <- function() {
   # the issue tracker. The fleet standard puts the documentation site first in
   # `URL:`, so the repository is picked by host, not by position; the first
   # entry is the fallback.
-  urls <- if (is.null(url) || is.na(url)) character() else trimws(url)
+  urls <- if (is.null(url) || is.na(url)) character() else trim_space(url)
   urls <- unlist(strsplit(urls, "[,[:space:]]+"))
   urls <- urls[nzchar(urls)]
   if (!length(urls)) {

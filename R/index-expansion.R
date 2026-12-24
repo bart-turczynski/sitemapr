@@ -206,7 +206,7 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   hostless <- is.na(keys)
   if (any(hostless)) {
     text <- locs[hostless]
-    text[!nzchar(trimws(text))] <- NA_character_
+    text[!nzchar(trim_space(text))] <- NA_character_
     keep[hostless] <- !duplicated(text)
   }
   locs <- locs[keep]
@@ -477,7 +477,7 @@ prefetch_index_children <- function(
       next
     }
     # A blank or NA loc has no URL to fetch; the commit loop reports it.
-    if (is.na(locs[[i]]) || !nzchar(trimws(locs[[i]]))) {
+    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
       next
     }
     dispatch <- c(dispatch, locs[[i]])
@@ -764,7 +764,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
     # the cycle and depth gates, so its key never enters `acc$visited` (every
     # such loc keys alike, and a second one would read as a cycle), and it never
     # reaches the fetch-cache lookup, which cannot take an empty name.
-    if (is.na(locs[[i]]) || !nzchar(trimws(locs[[i]]))) {
+    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
       index_missing_loc_child(parent_url, child_depth, acc)
       next
     }

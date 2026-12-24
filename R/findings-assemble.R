@@ -411,6 +411,9 @@ findings_truncation_row <- function(template, omitted, cap, ruleset) {
 # longer answer "how often did this fire", and a reader who only counts them
 # understates a capped code by up to three orders of magnitude. Only CAPPED
 # codes are recorded: for every other code the row count IS the total.
+#
+# It also gets the same tally per code and severity, for the report, which
+# counts by severity.
 findings_cap_per_code <- function(
   findings,
   ruleset = NULL,
@@ -419,7 +422,10 @@ findings_cap_per_code <- function(
   if (!is.finite(cap) || nrow(findings) == 0L) {
     return(findings)
   }
-  keep <- findings_code_rank(findings$code) <= cap
+  if (all(findings_code_rank(findings$code) <= cap)) {
+    return(findings)
+  }
+  keep <- findings_cap_keep(findings, cap)
   if (all(keep)) {
     return(findings)
   }
@@ -433,8 +439,37 @@ findings_cap_per_code <- function(
     list(totals),
     run_manifest_ruleset_name(ruleset)
   )
-  manifest <- findings_manifest(findings)
-  run_manifest_stamp(out, run_manifest_set_totals(manifest, totals, by_ruleset))
+  cut <- findings$code %in% names(omitted)
+  keys <- findings_level_key(findings)
+  level <- unique(keys[cut])
+  levels <- data.frame(
+    level = level,
+    total = tabulate(match(keys, level), length(level)),
+    kept = tabulate(match(keys[keep], level), length(level))
+  )
+  manifest <- run_manifest_set_totals(
+    findings_manifest(findings),
+    totals,
+    by_ruleset,
+    levels
+  )
+  run_manifest_stamp(out, manifest)
+}
+
+# The rows the cap keeps: the first `cap` of each code, but always one of each
+# severity a code fired at, or the report could not show that it did. Those
+# count toward the cap, and go over it only where it is smaller than their
+# number.
+findings_cap_keep <- function(findings, cap) {
+  repeated <- duplicated(findings_level_key(findings))
+  ord <- order(repeated)
+  keep <- !repeated
+  keep[ord] <- keep[ord] | findings_code_rank(findings$code[ord]) <= cap
+  keep
+}
+
+findings_level_key <- function(findings) {
+  paste(findings$code, findings$severity)
 }
 
 #' Assemble producer finding tibbles into the final contract tibble (Layer F)

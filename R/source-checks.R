@@ -26,7 +26,7 @@ record_source_checks <- function(sink, base, rows, codes, scope) {
   if (is.null(sink)) {
     return(invisible(NULL))
   }
-  present <- sum(!is.na(rows$lastmod) & nzchar(trimws(rows$lastmod)))
+  present <- sum(!is.na(rows$lastmod) & nzchar(trim_space(rows$lastmod)))
   dated <- present - sum(codes == "PROTOCOL_LASTMOD_INVALID")
   checks <- source_check_rows(
     base,

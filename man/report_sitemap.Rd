@@ -76,9 +76,10 @@ The report contains a hero banner (source, overall status, URL/index/sitemap
 counts), a per-source sitemap table (format, HTTP status, URL count, and
 \code{lastmod}/\code{priority}/\code{changefreq} presence), \code{lastmod} coverage cards with a
 by-month histogram, a collapsible URL folder tree grouped by path segment, a
-severity dashboard, the findings grouped by validation layer (deduplicated by
-code, with evidence excerpts), the checks that ran and passed, prescriptive
-recommendations, and a searchable, sortable, CSV-exportable URL table.
+severity dashboard, the findings grouped by validation layer (one example per
+code and severity, with evidence excerpts), the checks that ran and passed,
+prescriptive recommendations, and a searchable, sortable, CSV-exportable URL
+table.
 
 Two sections read the run rather than the findings. The \strong{Checks} section is
 driven by the finding-code registry: it enumerates the checks this package

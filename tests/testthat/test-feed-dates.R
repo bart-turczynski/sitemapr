@@ -30,9 +30,10 @@ test_that("parse_rfc822() reads the RFC 822 forms", {
       "06 Sep 2010 12:45:00 EDT",
       "06 Sep 2010 22:15:00 +0530",
       "06 Sep 2010 16:45:00 +0000 (UTC)",
+      "06 Sep (a (b) \\) c) 2010 16:45:00 GMT",
       " 06  Sep 2010 16:45:00Z "
     )),
-    rep("2010-09-06T16:45:00Z", 7L)
+    rep("2010-09-06T16:45:00Z", 8L)
   )
   expect_identical(rfc822_iso("29 Feb 96 00:00 GMT"), "1996-02-29T00:00:00Z")
   expect_identical(rfc822_iso("31 Dec 2010 23:00 PST"), "2011-01-01T07:00:00Z")
@@ -54,6 +55,7 @@ test_that("parse_rfc822() gives NA for anything else", {
     "06 Sep 2010 16:45:00 J",
     "06 Wrz 2010 16:45:00 GMT",
     "06 Sep 2010 16:45:00 GMT extra",
+    "06 Sep 2010 16:45:00 GMT (a",
     strrep("(", 1e5)
   )
   expect_true(all(is.na(parse_rfc822(bad))))

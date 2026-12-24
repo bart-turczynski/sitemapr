@@ -8,7 +8,7 @@
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
 
-test_that("a disallowed URL yields a ROBOTS_DISALLOWED warning with evidence", {
+test_that("a disallowed URL yields a ROBOTS_DISALLOWED error with evidence", {
   skip_if_not_installed("robotstxtr")
   f <- with_robots(validate_robots(
     "https://disallow.example/private/page",

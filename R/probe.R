@@ -86,7 +86,7 @@ probe_text_excerpt <- function(bytes, max_chars = 500L) {
   if (length(ints) == 0L) {
     return(NA_character_)
   }
-  s <- trimws(gsub("[[:space:]]+", " ", rawToChar(as.raw(ints))))
+  s <- trim_space(gsub("[[:space:]]+", " ", rawToChar(as.raw(ints))))
   if (nchar(s) > max_chars) {
     s <- paste0(substr(s, 1L, max_chars), "...")
   }
@@ -406,7 +406,8 @@ probe_check_url <- function(url) {
 #' A fetch or parse failure is represented in the returned record
 #' (`detected_type` becomes `"fetch_error"`, `"not_found"`, or `"parse_error"`,
 #' with an explanatory `problems` row), not thrown — `probe_url()` is
-#' diagnostic. `problems` also lists sitemap entries with no usable `<loc>`.
+#' diagnostic. `problems` also lists sitemap entries with no usable `<loc>`, or
+#' with a second one that is not read.
 #' `child_count` counts one with an empty or missing `<loc>`, but not one
 #' outside the sitemap's namespace. Only invalid input (a non-string `url`)
 #' raises an error.

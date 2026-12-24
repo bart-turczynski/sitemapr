@@ -35,7 +35,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Validation
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
-* Severity now says what is lost: an `error` is something listed that won't be used, and 14 codes changed level (#80).
+* Severity now says what is lost: an `error` is something listed that won't be used, and 15 codes changed level (#80).
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
 * Schema validation now reports unknown namespace URIs containing apostrophes (#48).
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
@@ -66,7 +66,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * An entry with no usable `<loc>` now reports `PROTOCOL_LOC_MISSING`, and a problem when read, audited or probed (sitemaps.org protocol, #49).
 * An image without a usable absolute address now reports `PROTOCOL_IMAGE_FIELD_INVALID` (#78).
 * A video or news entry without a required field now reports `PROTOCOL_VIDEO_FIELD_INVALID` or `PROTOCOL_NEWS_FIELD_INVALID` (#78).
-* An entry with a second `<loc>` now reports `PROTOCOL_LOC_MULTIPLE`, since only the first address is read (#78).
+* An entry with a second `<loc>` now reports `PROTOCOL_LOC_MULTIPLE`, since only the first address is read (sitemaps.org protocol, #78).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.
@@ -100,7 +100,6 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Resource bounds
 
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
-* The HTML report says "No errors", with the number of warnings and infos, instead of "Valid" (#80).
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * A capped finding code's total now counts every source of the call, in any order (#63).
 * `sitemapr.max_findings_per_code` below 1 is now refused, since the report then showed failed checks as passed (#89).
@@ -130,6 +129,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.
 * Validation and reports no longer list `PROTOCOL_LASTMOD_LOOKS_GENERATED`, a check that never ran (#71).
 * `report_sitemap()` now renders each finding's remediation hint, context, ruleset and provenance, with diagnostic provenance visually distinct (ADR-009).

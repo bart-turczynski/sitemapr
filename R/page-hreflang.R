@@ -46,7 +46,7 @@ page_hreflang_severity <- function(code) {
 page_hreflang_norm_set <- function(links, base) {
   keys <- character(0)
   for (link in links) {
-    tag <- ascii_lower(trimws(as.character(link$tag)))
+    tag <- ascii_lower(trim_space(as.character(link$tag)))
     resolved <- page_canonical_resolve(link$href, base)
     if (!nzchar(tag) || is.na(resolved)) {
       next
@@ -178,7 +178,7 @@ page_hreflang_declared_set <- function(alt, loc) {
     if (is.null(a$href) || is.null(a$hreflang)) {
       next
     }
-    rel <- if (is.null(a$rel)) NA_character_ else ascii_lower(trimws(a$rel))
+    rel <- if (is.null(a$rel)) NA_character_ else ascii_lower(trim_space(a$rel))
     if (!is.na(rel) && rel != "alternate") {
       next
     }

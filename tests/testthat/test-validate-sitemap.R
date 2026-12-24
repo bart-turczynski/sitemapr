@@ -352,7 +352,7 @@ test_that("a local sitemapindex is schema-checked without expansion", {
   expect_false(any(startsWith(out$code, "INDEX_")))
 })
 
-test_that("an index cycle yields an INDEX_CYCLE_DETECTED error finding", {
+test_that("an index cycle yields an INDEX_CYCLE_DETECTED warning", {
   root <- "https://example.com/index-a.xml"
   b <- "https://example.com/index-b.xml"
   map <- list()

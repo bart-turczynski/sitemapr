@@ -31,7 +31,7 @@
 # whole vector, including otherwise valid URLs.
 hreflang_trim_url <- function(urls) {
   urls[!validEnc(urls) | Encoding(urls) == "bytes"] <- NA_character_
-  trimmed <- trimws(urls)
+  trimmed <- trim_space(urls)
   trimmed[!nzchar(trimmed)] <- NA_character_
   trimmed
 }
@@ -85,7 +85,7 @@ hreflang_graph_links <- function(rows) {
     target_raw = target,
     source_key = keys[match(source, urls)],
     target_key = keys[match(target, urls)],
-    hreflang = trimws(links$hreflang[usable])
+    hreflang = trim_space(links$hreflang[usable])
   )
 }
 

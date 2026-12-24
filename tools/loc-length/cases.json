@@ -25,7 +25,7 @@
     {
       "id": "above",
       "length": 2049,
-      "schema": [{"code": "SCHEMA_INVALID", "severity": "error"}],
+      "schema": [{"code": "SCHEMA_INVALID", "severity": "warning"}],
       "protocol": [{"code": "PROTOCOL_URL_TOO_LONG", "severity": "warning"}]
     }
   ]

@@ -22,6 +22,7 @@ service) stays out of scope.
 | Sitemap Protocol 0.9 (`sitemaps.org`) | Core XML/text/index rules |
 | W3C XML 1.0, XML Namespaces, XML Schema 1.0 | XML/schema/date behavior |
 | W3C Date-Time profile | `lastmod` values |
+| RFC 822 | `pubDate` values in RSS feeds |
 | RFC 3986 / RFC 3987 | URI/IRI parsing, normalization, IRI→URI mapping |
 | Google image/video/news/hreflang docs | Extension semantics |
 

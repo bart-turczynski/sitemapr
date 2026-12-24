@@ -223,8 +223,10 @@ dplyr rather than bespoke args (`architecture.md` §7; PRD §4). A part a date
 leaves out is read as the first one: `2024` is 2024-01-01 at midnight UTC.
 
 The official XSD is narrower than the W3C note: it refuses `YYYY`, `YYYY-MM` and
-a time without seconds. Such a date is read and gets no protocol finding, but
-does get `SCHEMA_INVALID`, which reports what the schema says.
+a time without seconds. Such a date is read and gets no
+`PROTOCOL_LASTMOD_INVALID`, but does get `SCHEMA_INVALID`, which reports what the
+schema says. A year or a month alone is also `PROTOCOL_LASTMOD_DATE_ONLY` in
+strict mode.
 
 ### 4.1 `lastmod` quality heuristics (Bing-driven) — corpus-level findings
 
@@ -480,7 +482,7 @@ amendment alongside the ADR-003 update):
 | `PROTOCOL_SIZE_EXCEEDED` | protocol | error | 50 MB uncompressed had no code; the soft half of the two-limit split |
 | `FETCH_BODY_CEILING_EXCEEDED` | fetch | fatal | 500 MB safety ceiling; first `FETCH_*` code (none existed) |
 | `PROTOCOL_NEWS_COUNT_EXCEEDED` | protocol | error | 1,000 `<news:news>`/file cap |
-| `PROTOCOL_URL_TOO_LONG` | protocol | error | 2,048-char `<loc>` in XML (text variant already exists) |
+| `PROTOCOL_URL_TOO_LONG` | protocol | warning | 2,048-char `<loc>` in XML (text variant already exists) |
 | `PROTOCOL_LASTMOD_ALL_IDENTICAL` | protocol | warning | Bing lastmod-honesty heuristic (corpus-level) |
 | `PROTOCOL_LASTMOD_LOOKS_GENERATED` | protocol | info | Bing lastmod-honesty heuristic (corpus-level); not checked by sitemapr since 2026-12-24 (§4.1) |
 | `HREFLANG_XDEFAULT_INVALID`, `HREFLANG_LINK_ATTR_INVALID` | protocol | error | added to the canonical hreflang set (§5.4); `HREFLANG_SCHEMA_INVALID` dropped |

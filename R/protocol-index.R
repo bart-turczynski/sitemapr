@@ -25,7 +25,7 @@ validate_index_lastmod <- function(children, base) {
       lm[invalid],
       sprintf(
         "Child sitemap <lastmod> '%s' is not a valid W3C Date-Time value.",
-        trimws(lm[invalid])
+        shown_value(trim_space(lm[invalid]))
       )
     ),
     index_lastmod_findings(
@@ -37,7 +37,7 @@ validate_index_lastmod <- function(children, base) {
       lm[date_only],
       sprintf(
         "Child sitemap <lastmod> '%s' is date-only; including a time is %s",
-        trimws(lm[date_only]),
+        trim_space(lm[date_only]),
         "recommended."
       ),
       is_strict_only = TRUE

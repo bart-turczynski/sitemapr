@@ -912,8 +912,8 @@ test_that("a capped code's total does not depend on the source order", {
     # The rows alone: `source_checks` lists the sources as submitted.
     expect_true(all(mapply(identical, first[[i]], last[[i]])))
     expect_identical(
-      report_real_total(first[[i]], findings_precap_totals(first[[i]])),
-      report_real_total(last[[i]], findings_precap_totals(last[[i]]))
+      report_real_total(first[[i]], findings_precap_levels(first[[i]])),
+      report_real_total(last[[i]], findings_precap_levels(last[[i]]))
     )
   }
 })
