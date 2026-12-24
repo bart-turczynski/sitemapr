@@ -8,7 +8,7 @@
 # producers (that is F.2). The producers each emit the same 8-column shape
 # (`code, severity, layer, subject_type, subject_ref, message, evidence,
 # is_strict_only`); this function row-binds them, stamps the `mode` column,
-# applies the strict/non-strict severity model (findings-contract.md
+# applies the strict/non-strict model (findings-contract.md
 # "Strict-vs-non-strict"; sitemap-spec.md §6), adds the `remediation_hint`
 # column, de-duplicates, and sorts into the contract's stable order.
 
@@ -56,15 +56,11 @@ empty_findings_contract <- function() {
   )
 }
 
-# Apply the strict/non-strict severity model to the row-bound, mode-stamped
-# findings (findings-contract.md "Strict-vs-non-strict"; sitemap-spec.md §6).
+# Apply the strict/non-strict model to the row-bound, mode-stamped findings
+# (findings-contract.md "Strict-vs-non-strict"; sitemap-spec.md §6).
 findings_apply_mode <- function(findings, mode) {
   if (identical(mode, "non-strict")) {
-    findings <- findings[!findings$is_strict_only, , drop = FALSE]
-    schema_violation <- findings$layer == "schema" &
-      findings$severity %in% c("fatal", "error")
-    findings$severity[schema_violation] <- "warning"
-    return(findings)
+    return(findings[!findings$is_strict_only, , drop = FALSE])
   }
   elevate <- findings$code %in%
     findings_strict_elevations &
@@ -184,29 +180,34 @@ findings_provenance_overrides <- function() {
   )
 }
 
-# Per-(ruleset, code) severity relabels for the spec-12.7 metadata-acceptance
-# rules. A finding keeps its emitted severity unless an entry here overrides it
-# under the given ruleset. Under yandex an invalid lastmod / changefreq /
-# priority is surfaced as a warning with the URL still valid (accepted_advisory,
-# spec 12.7) rather than the baseline error -- never a hard failure. Later
-# slices may extend this map.
+# Levels of an engine whose known behavior differs from the general one
+# (findings-contract.md "Severity levels", rule 3). A finding keeps its emitted
+# severity unless an entry here overrides it under the given ruleset. Google and
+# Bing ignore `priority`; Yandex uses it to order its crawl (spec 12.7), so
+# there a bad one loses a hint. The schema finding on that tag goes with it
+# (rule 4), so one bad value never has two levels.
 findings_severity_overrides <- function() {
   list(
     yandex = c(
-      PROTOCOL_LASTMOD_INVALID = "warning",
-      PROTOCOL_CHANGEFREQ_INVALID = "warning",
-      PROTOCOL_PRIORITY_OUT_OF_RANGE = "warning"
+      PROTOCOL_PRIORITY_OUT_OF_RANGE = "warning",
+      "SCHEMA_INVALID#field:priority" = "warning"
     )
   )
 }
 
 # Resolve the per-finding severity vector for a code vector under a ruleset,
 # applying findings_severity_overrides() over each finding's emitted severity.
-findings_severity_for <- function(code, ruleset, severity) {
+# A schema finding is looked up by its code and the field in its `subject_ref`.
+findings_severity_for <- function(code, ruleset, severity, subject_ref) {
   ov <- findings_severity_overrides()[[ruleset]]
   if (is.null(ov)) {
     return(severity)
   }
+  schema <- code == "SCHEMA_INVALID"
+  code[schema] <- paste0(
+    code[schema],
+    sub("^.*(#field:)", "\\1", subject_ref[schema])
+  )
   hit <- match(code, names(ov))
   matched <- !is.na(hit)
   severity[matched] <- unname(ov[hit[matched]])
@@ -297,7 +298,8 @@ findings_stamp_ruleset <- function(
   findings$severity <- findings_severity_for(
     findings$code,
     ruleset$ruleset,
-    findings$severity
+    findings$severity,
+    findings$subject_ref
   )
   findings <- findings_sort(findings)
   tibble::new_tibble(findings, nrow = n)
@@ -439,7 +441,7 @@ findings_cap_per_code <- function(
 #'
 #' The deterministic, side-effect-free assembler core. Row-binds the
 #' per-producer finding tibbles, stamps `mode`, applies the strict/non-strict
-#' severity model, adds `remediation_hint`, de-duplicates, and sorts into the
+#' model, adds `remediation_hint`, de-duplicates, and sorts into the
 #' contract's stable order. Pure assembly only — it does not read sources,
 #' parse, or call the producers (that is F.2). It never caps: the call does,
 #' once, on everything it assembled (`findings_cap_per_code()`).
@@ -448,9 +450,8 @@ findings_cap_per_code <- function(
 #'   (`code, severity, layer, subject_type, subject_ref, message, evidence,
 #'   is_strict_only`); some may be zero-row, and the list itself may be empty.
 #' @param mode `"strict"` or `"non-strict"`. In `non-strict`, rows with
-#'   `is_strict_only == TRUE` are dropped and schema violations are downgraded
-#'   to `warning`; in `strict`, the one documented info->warning code is
-#'   elevated.
+#'   `is_strict_only == TRUE` are dropped; in `strict`, the one documented
+#'   info->warning code is elevated.
 #' @param ruleset A ruleset spec (a list of `ruleset`, `ruleset_revision`,
 #'   `context`) for the engine-aware surface, or `NULL` (the default, baseline
 #'   path). When `NULL` the ten-column contract is emitted UNCHANGED; when

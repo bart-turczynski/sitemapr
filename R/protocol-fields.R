@@ -133,7 +133,7 @@ validate_priority_values <- function(rows, base) {
   shown <- trimws(raw[bad])
   entry_findings(
     "PROTOCOL_PRIORITY_OUT_OF_RANGE",
-    "error",
+    "info",
     base,
     bad,
     shown,
@@ -146,7 +146,7 @@ validate_changefreq_values <- function(rows, base) {
   bad <- which(!is.na(cf) & !(cf %in% protocol_changefreq_values))
   entry_findings(
     "PROTOCOL_CHANGEFREQ_INVALID",
-    "error",
+    "info",
     base,
     bad,
     cf[bad],
@@ -168,7 +168,7 @@ validate_lastmod_values <- function(rows, base, feed = NULL) {
   bind_findings(list(
     entry_findings(
       "PROTOCOL_LASTMOD_INVALID",
-      "error",
+      "warning",
       base,
       invalid,
       lm[invalid],

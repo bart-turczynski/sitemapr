@@ -88,7 +88,7 @@ plain testthat files named here assert the same outcomes.
 | A→B→A cycle detected | `index-cycle-ab.xml` | SITE-mzbuuyfy |
 | Max depth 3 enforced | `index-deep.xml` | SITE-mzbuuyfy |
 | Child count cap enforced | `index-over-cap.xml` | SITE-mzbuuyfy |
-| Nested sitemapindex: warning + expanded | `index-nested.xml` | SITE-mzbuuyfy |
+| Nested sitemapindex: reported + expanded | `index-nested.xml` | SITE-mzbuuyfy |
 | Parent-child chain in tree | `index-simple.xml` | SITE-mzbuuyfy |
 
 ---
@@ -124,8 +124,7 @@ plain testthat files named here assert the same outcomes.
 | mode column reflects call mode | `schema-invalid-urlset.xml` | SITE-tqtmfqlv |
 | is_strict_only TRUE for strict-only rules | `lastmod-date-only.xml` | SITE-tqtmfqlv |
 | remediation_hint NA when absent | any finding without hint | SITE-tqtmfqlv |
-| Strict fails on schema violations | `schema-invalid-urlset.xml` | SITE-tqtmfqlv |
-| Non-strict reports but downgrades severity | `schema-invalid-urlset.xml` | SITE-tqtmfqlv |
+| Non-strict still reports schema violations | `schema-invalid-urlset.xml` | SITE-tqtmfqlv |
 | Strict-only rules absent in non-strict | `lastmod-date-only.xml` | SITE-tqtmfqlv |
 | Codes stable across calls | `url-duplicate-loc.xml` | SITE-tqtmfqlv |
 | Determinism across repeated runs | any fixture | SITE-tqtmfqlv |

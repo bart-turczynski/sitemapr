@@ -123,13 +123,14 @@ findings[, c("code", "severity", "layer")]
 #> # A tibble: 3 × 3
 #>   code                           severity layer   
 #>   <chr>                          <chr>    <chr>   
-#> 1 SCHEMA_INVALID                 error    schema  
-#> 2 PROTOCOL_PRIORITY_OUT_OF_RANGE error    protocol
-#> 3 PROTOCOL_URL_NOT_ABSOLUTE      error    protocol
+#> 1 SCHEMA_INVALID                 info     schema  
+#> 2 PROTOCOL_URL_NOT_ABSOLUTE      error    protocol
+#> 3 PROTOCOL_PRIORITY_OUT_OF_RANGE info     protocol
 ```
 
-Pass `mode = "non-strict"` to downgrade schema violations to warnings
-and drop strict-only findings.
+An `error` means that something listed won’t be used, a `warning` that a
+rule is broken or a hint is lost. Pass `mode = "non-strict"` to drop
+strict-only findings.
 
 ### Discover a site’s sitemaps
 

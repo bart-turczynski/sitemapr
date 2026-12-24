@@ -18,7 +18,7 @@ test_that("a disallowed URL yields a ROBOTS_DISALLOWED warning with evidence", {
 
   expect_identical(nrow(f), 1L)
   expect_identical(f$code, "ROBOTS_DISALLOWED")
-  expect_identical(f$severity, "warning")
+  expect_identical(f$severity, "error")
   expect_identical(f$layer, "robots")
   expect_identical(f$subject_type, "page-url")
   expect_identical(
@@ -306,7 +306,7 @@ test_that("a disallowed sitemap document yields ROBOTS_SITEMAP_DISALLOWED", {
 
   expect_identical(nrow(f), 1L)
   expect_identical(f$code, "ROBOTS_SITEMAP_DISALLOWED")
-  expect_identical(f$severity, "warning")
+  expect_identical(f$severity, "error")
   expect_identical(f$layer, "robots")
   # Source-scoped: the document itself, so the ref carries no fragment.
   expect_identical(f$subject_type, "source")

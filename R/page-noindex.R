@@ -26,16 +26,11 @@
 # other time-scoped directives are out of scope for v0.2, and canonical / HTTP
 # status / robots access are reported by their own checks.
 
-# Registry-conformant severity for a noindex code (findings-registry.csv). The
-# producer emits the CODE and looks the severity up here so it can never
-# diverge from the registry; pinned as literals because the CSV is not in the
-# installed package tree. A registry severity change is a coordinated migration.
-page_noindex_severity <- function(code) {
-  sev <- c(
-    PAGE_META_ROBOTS_NOINDEX = "warning",
-    PAGE_XROBOTSTAG_NOINDEX = "warning"
-  )
-  unname(sev[[code]])
+# Severity of both noindex codes: an "error", because the engine drops the page
+# (findings-registry.csv). Where the engine lets an explicit index override the
+# noindex, the page stays indexable and the contradiction is only a "warning".
+page_noindex_severity <- function(fold) {
+  if (isFALSE(fold$effective_noindex)) "warning" else "error"
 }
 
 # The directive tokens that suppress indexing, and the ones that explicitly
@@ -349,7 +344,7 @@ page_noindex_channel_finding <- function(
   }
   page_finding(
     code,
-    page_noindex_severity(code),
+    page_noindex_severity(fold),
     base,
     loc,
     page_noindex_message(channel, loc, fold, engine),

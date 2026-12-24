@@ -27,7 +27,7 @@ test_that("an invalid index-entry lastmod produces LASTMOD_INVALID", {
   )
   expect_identical(nrow(out), 1L)
   expect_identical(out$code, "PROTOCOL_LASTMOD_INVALID")
-  expect_identical(out$severity, "error")
+  expect_identical(out$severity, "warning")
   expect_identical(out$layer, "protocol")
   # Named by child AND by position: the ref says WHICH sitemap is wrong and
   # where it sits, so a repeated child is still addressable. The URL payload is
@@ -129,7 +129,7 @@ test_that("a duplicate index child is reported, not silently deduped", {
     base
   )
   expect_identical(out$code, "PROTOCOL_DUPLICATE_LOC")
-  expect_identical(out$severity, "warning")
+  expect_identical(out$severity, "info")
   # The ordinal is what makes this addressable at all: both occurrences carry
   # the same child URL, so a URL-only ref could not say which one is the repeat.
   # This finding is about the SECOND occurrence.

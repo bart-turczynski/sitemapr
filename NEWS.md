@@ -35,6 +35,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Validation
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
+* Severity now says what is lost: an `error` is something listed that won't be used, and 14 codes changed level (#80).
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
 * Schema validation now reports unknown namespace URIs containing apostrophes (#48).
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
@@ -42,7 +43,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validating a large sitemap with a finding on most entries, such as date-only `<lastmod>` values, is much faster (#75).
 * Validating a large sitemap with hreflang links is much faster (#76).
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
-* `mode = "non-strict"` downgrades schema violations to warnings and drops strict-only findings.
+* `mode = "non-strict"` drops strict-only findings.
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
 * Sitemap, news and Atom dates are now read and accepted in exactly the six W3C forms, so `2024`, `2024-05` and a time without seconds are valid (W3C NOTE-datetime, #92).
 * A correct `<pubDate>` in an RSS feed no longer gives `PROTOCOL_LASTMOD_INVALID` (RFC 822 §5, #87).
@@ -99,6 +100,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Resource bounds
 
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
+* The HTML report says "No errors", with the number of warnings and infos, instead of "Valid" (#80).
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * A capped finding code's total now counts every source of the call, in any order (#63).
 * `sitemapr.max_findings_per_code` below 1 is now refused, since the report then showed failed checks as passed (#89).

@@ -18,7 +18,7 @@ validate_index_lastmod <- function(children, base) {
   bind_findings(list(
     index_lastmod_findings(
       "PROTOCOL_LASTMOD_INVALID",
-      "error",
+      "warning",
       base,
       invalid,
       children$loc[invalid],

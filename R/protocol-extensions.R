@@ -95,14 +95,22 @@ ext_child_attr <- function(el, name, attrname) {
 
 # Findings on members of entries, one per element of `i` (ref
 # `…#entry:i:kind:m`, e.g. `…#entry:3:video:1`).
-extension_member_findings <- function(code, base, i, kind, m, message) {
+extension_member_findings <- function(
+  code,
+  base,
+  i,
+  kind,
+  m,
+  message,
+  severity = "error"
+) {
   if (length(i) == 0L) {
     return(empty_findings())
   }
   build_findings(
     layer = "protocol",
     code = code,
-    severity = "error",
+    severity = severity,
     subject_type = "entry",
     subject_ref = protocol_ref_fragment(
       base,
@@ -289,16 +297,20 @@ video_required_msgs <- function(v) {
   )
 }
 
+# Every message on one video, named by its severity: a bad required field loses
+# the video, a bad optional one only a hint.
 validate_video_element <- function(v, max_tags) {
-  c(
-    video_required_msgs(v),
+  required <- c(video_required_msgs(v), video_description_msgs(v))
+  optional <- c(
     video_duration_msgs(v),
     video_rating_msgs(v),
     video_tag_count_msgs(v, max_tags),
-    video_description_msgs(v),
     video_enum_msgs(v),
     video_relationship_msgs(v)
   )
+  names(required) <- rep("error", length(required))
+  names(optional) <- rep("warning", length(optional))
+  c(required, optional)
 }
 
 # What is wrong with each image address, "" where it is usable: an absolute
@@ -367,16 +379,30 @@ extension_image_findings <- function(images, base, i, limits) {
 }
 
 # One finding per message `check` returns for a member of the entries' `kind`
-# lists. `at` is the entry of each finding, for `bind_findings_at()`.
+# lists. A message may have its severity as its name. `at` is the entry of each
+# finding, for `bind_findings_at()`.
 extension_field_findings <- function(members, code, base, kind, check) {
   sizes <- lengths(members)
   msgs <- lapply(do.call(c, unname(as.list(members[sizes > 0L]))), check)
   hits <- lengths(msgs)
   at <- rep(rep(seq_along(sizes), sizes), hits)
   m <- rep(sequence(sizes), hits)
+  msgs <- unlist(msgs)
+  severity <- names(msgs)
+  if (is.null(severity)) {
+    severity <- "error"
+  }
   findings_at(
     at,
-    extension_member_findings(code, base, at, kind, m, unlist(msgs))
+    extension_member_findings(
+      code,
+      base,
+      at,
+      kind,
+      m,
+      unname(msgs),
+      severity
+    )
   )
 }
 

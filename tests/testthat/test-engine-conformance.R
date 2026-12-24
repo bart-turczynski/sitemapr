@@ -22,7 +22,7 @@
 
 conf_fixture <- function(name) test_path("fixtures", name)
 
-conf_revision <- "2026-07-16"
+conf_revision <- "2026-12-24"
 
 # Evidence: docs/references.md rows. URLs split to keep 80 columns.
 ev_protocol <- "https://www.sitemaps.org/protocol.html"

@@ -1,6 +1,7 @@
 # ADR-005: `<loc>` equivalence is a sitemapr lint; URL encoding conformance follows RFC-3986/3987
 
-- Status: Accepted, amended 2026-12-16 and 2026-12-22 (see amendments below)
+- Status: Accepted, amended 2026-12-16, 2026-12-22 and 2026-12-24 (see
+  amendments below)
 - Date: 2026-06-29
 - Deciders: Bart Turczyński
 - Related: `docs/architecture.md` (§5 URL-stack contract); `docs/sitemap-spec.md`
@@ -276,3 +277,9 @@ input verbatim or in recoverable form. This comparison provides no redaction.
 The group stays local to the lint. Traversal, discovery and page sampling
 still use the shared string and can collapse entries that the lint distinguishes.
 Scope checks, fetch policy and text sitemap duplicate checks are unchanged.
+
+## Amendment (2026-12-24, #80)
+
+Decision 1 made both equivalence tiers a `warning`. Severity now says what is
+lost (`docs/findings-contract.md` "Severity levels", #80), and Google counts a
+duplicate once, so nothing is. Both tiers are `info`. The detection is unchanged.

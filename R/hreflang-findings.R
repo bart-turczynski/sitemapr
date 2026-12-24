@@ -11,8 +11,9 @@
 # strictly on the sitemap-declared graph so the two never overlap.
 #
 # All three are `layer = "protocol"`, `subject_type = "document"` (whole-sitemap
-# / cross-URL) warnings: every individual link may be syntactically valid yet a
-# search engine can still ignore an incomplete cluster.
+# / cross-URL): every individual link may be syntactically valid yet a search
+# engine can still ignore an incomplete cluster. A missing return link is an
+# error, because Google ignores such a link; the other two are warnings.
 #
 #   * HREFLANG_MISSING_SELF_REFERENCE — a URL declares alternate-language links
 #     but none of them points back at its own URL. Google requires every page
@@ -95,7 +96,7 @@ hreflang_reciprocity_findings <- function(graph, base) {
   b <- hreflang_node_raw(nodes, pairs$t[!returned])
   document_findings(
     "HREFLANG_NON_RECIPROCAL",
-    "warning",
+    "error",
     base,
     sprintf(
       paste0(

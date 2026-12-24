@@ -159,7 +159,7 @@ text_absolute_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
 
 # Byte-identical repeat detection over the absolute, host-bearing text lines,
 # the text-format counterpart of `loc_duplicate_findings()`'s plain-duplicate
-# tier: same code, same `warning` severity, each repeat flagged against its own
+# tier: same code, same `info` severity, each repeat flagged against its own
 # line. Only that tier is ported — the canonical-equivalence tier
 # (`PROTOCOL_URL_EQUIVALENT`) has no text counterpart in the sibling port, so
 # adding one here would put the two ports' text goldens out of joint.
@@ -170,7 +170,7 @@ text_duplicate_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
   i <- url_idx[abs_k[m]]
   text_line_findings(
     "PROTOCOL_DUPLICATE_LOC",
-    "warning",
+    "info",
     subject_ref,
     i,
     lines[m],

@@ -89,8 +89,11 @@ it, and a `remediation_hint`, among other columns documented in the findings
 contract. Two modes tune the strictness:
 
 - `mode = "strict"` (the default) elevates the documented info-to-warning codes.
-- `mode = "non-strict"` drops strict-only findings and downgrades schema
-  violations to warnings.
+- `mode = "non-strict"` drops strict-only findings.
+
+The severity says what is lost: `fatal` means the source could not be read,
+`error` that something listed won't be used, `warning` that a rule is broken or a
+hint is lost, and `info` that nothing is lost.
 
 A malformed source never crashes the call for a conformance reason: an HTML
 page served where a sitemap was expected becomes an `UNSUPPORTED_HTML_MASQUERADE`

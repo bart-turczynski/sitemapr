@@ -1250,8 +1250,8 @@ validate_sitemap_core <- function(
 #' unaffected.
 #'
 #' @param mode `"strict"` (the default) or `"non-strict"`. In `non-strict`,
-#'   strict-only findings are dropped and schema violations are downgraded to
-#'   `warning`; in `strict`, the documented info-to-warning codes are elevated.
+#'   strict-only findings are dropped; in `strict`, the documented
+#'   info-to-warning codes are elevated.
 #' @param check_robots Logical; when `TRUE`, run the robots.txt allow/disallow
 #'   check over the advertised URLs and the sitemap document itself (requires
 #'   the optional `robotstxtr` package). Defaults to `FALSE`.

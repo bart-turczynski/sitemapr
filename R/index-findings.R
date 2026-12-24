@@ -19,16 +19,17 @@ outcome_rule <- function(kind, code, severity = NA_character_, about = NA) {
 # The one table from kind to finding. A test holds it and index_outcome_kinds to
 # the same kinds, and the rows built below to its codes and severities.
 #
-# Nesting is a warning (the child is still expanded), and a cycle, the depth cap
-# and the child-count cap are errors (sitemap-spec.md §8). The two budgets are
+# A cycle is a warning (the looped index was already read). Nesting, the depth
+# cap and the child-count cap are errors: engines do not support nested indexes,
+# and a child past a cap is not read (sitemap-spec.md §8). The two budgets are
 # caller-configured and off by default, and stop the whole traversal: that is
 # operational truncation, not a defect of the document, so they are `info` and
 # about the run, like the other truncation codes (REPORT_TRUNCATED,
 # INSPECTION_*_CAP_HIT).
 index_outcome_rules <- rbind(
   outcome_rule("accepted", NA_character_),
-  outcome_rule("nested", "SITEMAP_INDEX_NESTED", "warning", "index-child"),
-  outcome_rule("cycle", "INDEX_CYCLE_DETECTED", "error", "index-child"),
+  outcome_rule("nested", "SITEMAP_INDEX_NESTED", "error", "index-child"),
+  outcome_rule("cycle", "INDEX_CYCLE_DETECTED", "warning", "index-child"),
   outcome_rule(
     "depth-exceeded",
     "INDEX_DEPTH_EXCEEDED",
@@ -48,7 +49,7 @@ index_outcome_rules <- rbind(
     "report"
   ),
   outcome_rule("url-budget", "INDEX_TOTAL_URLS_EXCEEDED", "info", "report"),
-  outcome_rule("missing-loc", "SCHEMA_INVALID", "error", "index"),
+  outcome_rule("missing-loc", "SCHEMA_INVALID", "warning", "index"),
   outcome_rule("refused", "FETCH_SSRF_BLOCKED", "fatal", "source"),
   outcome_rule("timeout", "FETCH_TIMEOUT", "fatal", "source"),
   outcome_rule("too-large", "FETCH_BODY_CEILING_EXCEEDED", "fatal", "source"),

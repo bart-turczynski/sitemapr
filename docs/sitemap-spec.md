@@ -192,7 +192,7 @@ pair — and only that pair — elevates to `warning` in strict mode
 Conflict resolution is a separate question from CONFORMANCE. Whatever the
 signals resolve to, the protocol requires the file itself to be UTF-8 (§12.5
 baseline, from §2/§4/§7), so the first signal in that same priority order that
-names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`error`) — and a leading
+names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`warning`) — and a leading
 mark of any kind emits `ENCODING_BOM_DETECTED` (`info`), which is a fact rather
 than a fault: a UTF-8 BOM is tolerated (§12.5). A UTF-16 document declared as
 `encoding="UTF-16"` is thus fully self-consistent (no conflict) and still
@@ -214,9 +214,9 @@ Required vs optional (sitemaps.org):
 | Field | Rule | Invalid → |
 |---|---|---|
 | `<loc>` | Absolute `http`/`https`, host present, < 2,048 chars, RFC-3986/3987, entity-escaped (`& ' " < >`). Same host + same-or-lower directory as the sitemap's own URL (scope). | `PROTOCOL_LOC_MISSING`, `PROTOCOL_LOC_MULTIPLE`, `PROTOCOL_URL_NOT_ABSOLUTE`, `PROTOCOL_URL_NO_HOST`, `PROTOCOL_URL_BAD_PORT`, `PROTOCOL_URL_OUT_OF_SCOPE`, `PROTOCOL_URL_INVALID_ESCAPE`, `PROTOCOL_URL_TOO_LONG` |
-| `<lastmod>` | One of the six [W3C forms](https://www.w3.org/TR/NOTE-datetime), and no other: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or a full date with `Thh:mm`, `Thh:mm:ss` or `Thh:mm:ss.s` and a zone (`Z` or `+hh:mm`). | `PROTOCOL_LASTMOD_INVALID` (`error`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
-| `<changefreq>` | Enum: `always hourly daily weekly monthly yearly never`. | `PROTOCOL_CHANGEFREQ_INVALID` (`error`) |
-| `<priority>` | Decimal in **[0.0, 1.0]** inclusive; default 0.5. | `PROTOCOL_PRIORITY_OUT_OF_RANGE` (`error`) |
+| `<lastmod>` | One of the six [W3C forms](https://www.w3.org/TR/NOTE-datetime), and no other: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or a full date with `Thh:mm`, `Thh:mm:ss` or `Thh:mm:ss.s` and a zone (`Z` or `+hh:mm`). | `PROTOCOL_LASTMOD_INVALID` (`warning`); date-only → `PROTOCOL_LASTMOD_DATE_ONLY` (strict-only `info`) |
+| `<changefreq>` | Enum: `always hourly daily weekly monthly yearly never`. | `PROTOCOL_CHANGEFREQ_INVALID` (`info`) |
+| `<priority>` | Decimal in **[0.0, 1.0]** inclusive; default 0.5. | `PROTOCOL_PRIORITY_OUT_OF_RANGE` (`info`; `warning` under `yandex`) |
 
 `read_sitemap()` exposes `lastmod` as real **POSIXct** so callers filter with
 dplyr rather than bespoke args (`architecture.md` §7; PRD §4). A part a date
@@ -372,9 +372,9 @@ sorted_namespace_set)`, and the XXE-off mandate are specified in
 `architecture.md` §6 (and ADR-001 for the no-XSD-1.1 decision). Required initial
 assets: core sitemap, sitemap index, image, news, video, hreflang (all six).
 
-`strict` (default) runs XSD and fails on violation, then runs protocol;
-`non-strict` parses best-effort, still reports schema violations (downgraded
-severity), still runs protocol where safe.
+Both modes run XSD and then the protocol rules, and report a schema violation at
+the same level: `warning`, or `info` for a bad `changefreq` or `priority` value
+(`findings-contract.md` "Severity levels").
 
 ---
 
@@ -386,7 +386,7 @@ Rules XSD 1.0 cannot express (SPEC §19):
    > 50 MB, `<loc>` length, per-extension caps.
 2. **Duplicate / equivalent `<loc>`** — a **sitemapr lint**, not a protocol
    rule (sitemaps.org is silent on duplicates and on URL comparison; ADR-005).
-   Two tiers by confidence, both `warning`: byte-identical repeats →
+   Two tiers by confidence, both `info`: byte-identical repeats →
    `PROTOCOL_DUPLICATE_LOC`; non-identical raw forms that share the
    same URL key → `PROTOCOL_URL_EQUIVALENT` (names the resolved URL).
    `<loc>` identity follows the WHATWG URL standard with RFC 3986
@@ -427,9 +427,9 @@ preserve parent→child provenance.
 - **Cycle detection** catches self-reference, repeated child in one index, and
   cross-index loops (A→B→A) → `INDEX_CYCLE_DETECTED`.
 - **Index nesting** (`sitemapindex` child of a `sitemapindex`) is **forbidden by
-  sitemaps.org** (Google silent). On encountering it: emit `SITEMAP_INDEX_NESTED`
-  (`warning`) on the child, **still expand** it and enforce caps, and record the
-  nesting in provenance. (May become `error` post-v1.)
+  sitemaps.org**, and Google says it doesn't support it. On encountering it: emit
+  `SITEMAP_INDEX_NESTED` (`error`) on the child, **still expand** it and enforce
+  caps, and record the nesting in provenance.
 - Findings on a parent index vs its children stay distinguishable via
   `subject_ref` (`findings-contract.md`).
 
@@ -817,7 +817,9 @@ announcement is no longer on its page (§12.9).
 ### 12.7 Metadata semantics by ruleset
 
 Syntax validation stays **separate** from engine use (§4); advisory metadata is
-**never** turned into a validity failure. Per-field states:
+**never** turned into a validity failure: no bad value here is an `error`. A bad
+`lastmod` is a `warning`, a bad `changefreq` is `info`, and a bad `priority` is
+`info`, or a `warning` under `yandex`, the one engine that uses it. Per-field states:
 `validated_and_used` | `accepted_advisory` | `accepted_but_ignored` |
 `behavior_undocumented`.
 

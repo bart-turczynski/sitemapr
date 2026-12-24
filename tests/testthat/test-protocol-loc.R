@@ -203,14 +203,14 @@ test_that("the decoded-length rule is yandex-only (not baseline / google)", {
 
 # --- Duplicate / equivalent detection (ADR-005 two-tier) -------------------
 
-test_that("two byte-identical locs produce a warning PROTOCOL_DUPLICATE_LOC", {
+test_that("two byte-identical locs produce an info PROTOCOL_DUPLICATE_LOC", {
   out <- validate_protocol(
     rows_for(c("https://example.com/a", "https://example.com/a")),
     sitemap_url = sm_url
   )
   dup <- out[out$code == "PROTOCOL_DUPLICATE_LOC", ]
   expect_identical(nrow(dup), 1L)
-  expect_identical(dup$severity, "warning")
+  expect_identical(dup$severity, "info")
   expect_false("PROTOCOL_URL_EQUIVALENT" %in% out$code)
   expect_match(dup$message, "byte-identical to entry 1")
 })
@@ -222,7 +222,7 @@ test_that("canonically equal locs with differing bytes are equivalent", {
   )
   eq <- out[out$code == "PROTOCOL_URL_EQUIVALENT", ]
   expect_identical(nrow(eq), 1L)
-  expect_identical(eq$severity, "warning")
+  expect_identical(eq$severity, "info")
   expect_false("PROTOCOL_DUPLICATE_LOC" %in% out$code)
   # The message names the canonical resolved URL (default port collapsed).
   expect_match(eq$message, "https://example.com/a", fixed = TRUE)
@@ -307,7 +307,7 @@ test_that("duplicate tiers name the first holder, in input order", {
       )
     )
   )
-  expect_identical(out$severity, rep("warning", 4L))
+  expect_identical(out$severity, rep("info", 4L))
 })
 
 test_that("every later raw repeat names the first entry, not the previous", {

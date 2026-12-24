@@ -73,7 +73,7 @@ test_that("priority outside [0,1] produces PROTOCOL_PRIORITY_OUT_OF_RANGE", {
   )
   pri <- out[out$code == "PROTOCOL_PRIORITY_OUT_OF_RANGE", ]
   expect_identical(nrow(pri), 2L)
-  expect_identical(unique(pri$severity), "error")
+  expect_identical(unique(pri$severity), "info")
   expect_identical(pri$subject_ref, paste0(base, c("#entry:1", "#entry:2")))
 })
 
@@ -99,7 +99,7 @@ test_that("an unparseable priority also produces the code (SITE-prnqukft)", {
   )
   pri <- out[out$code == "PROTOCOL_PRIORITY_OUT_OF_RANGE", ]
   expect_identical(nrow(pri), 1L)
-  expect_identical(pri$severity, "error")
+  expect_identical(pri$severity, "info")
   expect_identical(pri$subject_ref, paste0(base, "#entry:1"))
   expect_identical(
     pri$message,
@@ -179,7 +179,7 @@ test_that("an out-of-enum changefreq produces PROTOCOL_CHANGEFREQ_INVALID", {
   )
   cf <- out[out$code == "PROTOCOL_CHANGEFREQ_INVALID", ]
   expect_identical(nrow(cf), 1L)
-  expect_identical(cf$severity, "error")
+  expect_identical(cf$severity, "info")
 })
 
 test_that("changefreq is case-sensitive (Daily is invalid)", {
@@ -219,7 +219,7 @@ test_that("a malformed lastmod produces PROTOCOL_LASTMOD_INVALID", {
   )
   lm <- out[out$code == "PROTOCOL_LASTMOD_INVALID", ]
   expect_identical(nrow(lm), 1L)
-  expect_identical(lm$severity, "error")
+  expect_identical(lm$severity, "warning")
   expect_identical(lm$subject_ref, paste0(base, "#entry:2"))
 })
 

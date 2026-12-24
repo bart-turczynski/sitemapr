@@ -46,8 +46,8 @@ always applied. Carried into the \code{robots_context} list-column of the
 result.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
-strict-only findings are dropped and schema violations are downgraded to
-\code{warning}; in \code{strict}, the documented info-to-warning codes are elevated.}
+strict-only findings are dropped; in \code{strict}, the documented
+info-to-warning codes are elevated.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}

@@ -131,13 +131,19 @@ loc_url_rules <- function() {
           l,
           sitemap_url
         )
-      }
+      },
+      hint = paste(
+        "This may be fine for Google if the sitemap is submitted through",
+        "Search Console for a verified site, or, for another site, if that",
+        "site's robots.txt names the sitemap. Otherwise move the sitemap to",
+        "the site's root folder."
+      )
     )
   )
 }
 
-loc_url_rule <- function(code, severity, message) {
-  list(code = code, severity = severity, message = message)
+loc_url_rule <- function(code, severity, message, hint = NULL) {
+  list(code = code, severity = severity, message = message, hint = hint)
 }
 
 # Compare the shared key within each private password group. Keep positions
@@ -154,7 +160,7 @@ loc_first_equivalent <- function(keys, group, eligible) {
 }
 
 # Equivalence detection over the absolute, host-bearing entries only, split into
-# two confidence tiers (ADR-005 decision 1; both `warning`). A repeat whose RAW
+# two confidence tiers (ADR-005 decision 1; both `info`). A repeat whose RAW
 # `<loc>` bytes are identical to an earlier entry is a plain duplicate
 # (`PROTOCOL_DUPLICATE_LOC`, "identical to entry N"); a repeat whose raw bytes
 # differ but whose canonical key and private password group match an
@@ -187,7 +193,7 @@ loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
   same <- raw_repeat[k]
   entry_findings(
     ifelse(same, "PROTOCOL_DUPLICATE_LOC", "PROTOCOL_URL_EQUIVALENT"),
-    "warning",
+    "info",
     base,
     absolute[k],
     raw[k],
@@ -262,17 +268,16 @@ loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   parts <- lapply(names(hits), function(name) {
     k <- hits[[name]]
     rule <- rules[[name]]
-    findings_at(
-      k,
-      entry_findings(
-        rule$code,
-        rule$severity,
-        base,
-        absolute[k],
-        l[k],
-        rule$message(l[k], canonical = keys[k], sitemap_url = sitemap_url)
-      )
+    found <- entry_findings(
+      rule$code,
+      rule$severity,
+      base,
+      absolute[k],
+      l[k],
+      rule$message(l[k], canonical = keys[k], sitemap_url = sitemap_url)
     )
+    found$remediation_hint <- rule$hint
+    findings_at(k, found)
   })
   bind_findings_at(parts)
 }

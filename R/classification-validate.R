@@ -481,7 +481,8 @@ validate_encoding <- function(meta, base) {
         "Sitemap file is not UTF-8 encoded: %s. The protocol requires UTF-8.",
         not_utf8
       ),
-      excerpt = resolution
+      excerpt = resolution,
+      severity = "warning"
     )
   }
 

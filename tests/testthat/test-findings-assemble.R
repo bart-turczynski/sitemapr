@@ -84,21 +84,24 @@ test_that("non-strict drops is_strict_only rows; strict keeps them", {
   expect_identical(nrow(non_strict), 0L)
 })
 
-test_that("non-strict downgrades schema error to warning; strict leaves it", {
+test_that("neither mode changes the level of a schema finding", {
   parts <- list(
     build_findings(
       layer = "schema",
       code = "SCHEMA_INVALID",
-      severity = "error",
-      subject_type = "document",
-      subject_ref = "https://e.com/s.xml",
-      message = "bad",
-      is_strict_only = FALSE
+      severity = c("warning", "info"),
+      subject_type = "field",
+      subject_ref = "https://e.com/s.xml#field:priority",
+      message = c("structure", "value")
     )
   )
 
-  expect_identical(assemble_findings(parts, "strict")$severity, "error")
-  expect_identical(assemble_findings(parts, "non-strict")$severity, "warning")
+  for (mode in c("strict", "non-strict")) {
+    expect_identical(
+      assemble_findings(parts, mode)$severity,
+      c("warning", "info")
+    )
+  }
 })
 
 test_that("strict elevates info->warning codes; non-strict keeps info", {
@@ -361,17 +364,38 @@ test_that("yandex raw-IRI <loc> is an inherited_protocol record", {
   )
 })
 
-# --- Yandex metadata-acceptance relabels (§12.7) ---------------------------
+# --- Engine levels (findings-contract.md "Severity levels", rule 3) ---------
 
-test_that("§12.7 yandex metadata severities relabel error->warning", {
+test_that("only yandex has levels of its own, for a bad priority", {
+  base <- "https://e.com/s#field:priority/x.xml"
+  code <- c(
+    "PROTOCOL_LASTMOD_INVALID",
+    "PROTOCOL_CHANGEFREQ_INVALID",
+    "PROTOCOL_PRIORITY_OUT_OF_RANGE",
+    "SCHEMA_INVALID",
+    "SCHEMA_INVALID",
+    "SCHEMA_INVALID"
+  )
+  ref <- paste0(
+    base,
+    c(rep("#entry:1", 3), "#field:priority", "#field:changefreq", "")
+  )
+  level <- function(ruleset) {
+    findings_severity_for(code, ruleset, rep("info", 6), ref)
+  }
+  expect_named(findings_severity_overrides(), "yandex")
+  expect_identical(level("google"), rep("info", 6))
+  expect_identical(
+    level("yandex"),
+    c("info", "info", "warning", "warning", "info", "info")
+  )
+})
+
+test_that("§12.7 yandex documents two of the three metadata codes", {
   codes <- c(
     "PROTOCOL_LASTMOD_INVALID",
     "PROTOCOL_CHANGEFREQ_INVALID",
     "PROTOCOL_PRIORITY_OUT_OF_RANGE"
-  )
-  expect_identical(
-    findings_severity_for(codes, "yandex", rep("error", 3)),
-    rep("warning", 3)
   )
   # Yandex's error dictionary lists lastmod and priority, not changefreq (#79).
   expect_identical(
@@ -417,17 +441,6 @@ test_that("§12.7 metadata provenance reaches the validation result", {
   expect_identical(tag("yandex", "PROTOCOL_CHANGEFREQ_INVALID"), "advisory")
 })
 
-test_that("§12.7 metadata severities stay error where no override applies", {
-  expect_identical(
-    findings_severity_for("PROTOCOL_LASTMOD_INVALID", "google", "error"),
-    "error"
-  )
-  expect_identical(
-    findings_severity_for("PROTOCOL_LASTMOD_INVALID", "bing", "error"),
-    "error"
-  )
-})
-
 # --- NULL-ruleset byte-identical guard --------------------------------------
 
 test_that("NULL ruleset leaves the baseline path byte-identical", {
@@ -462,15 +475,15 @@ test_that("findings_stamp_ruleset returns input unchanged for NULL", {
   expect_identical(findings_stamp_ruleset(small, NULL), small)
 })
 
-test_that("yandex overlay relabels metadata error to warning end-to-end", {
+test_that("yandex overlay raises a bad priority to warning end-to-end", {
   parts <- list(
     build_findings(
       layer = "protocol",
-      code = "PROTOCOL_LASTMOD_INVALID",
-      severity = "error",
+      code = "PROTOCOL_PRIORITY_OUT_OF_RANGE",
+      severity = "info",
       subject_type = "entry",
       subject_ref = "https://e.com/s.xml#entry:1",
-      message = "bad lastmod",
+      message = "bad priority",
       is_strict_only = FALSE
     )
   )
@@ -479,7 +492,7 @@ test_that("yandex overlay relabels metadata error to warning end-to-end", {
     "strict",
     ruleset = findings_ruleset_spec("yandex", ruleset_context())
   )
-  row <- out[out$code == "PROTOCOL_LASTMOD_INVALID", , drop = FALSE]
+  row <- out[out$code == "PROTOCOL_PRIORITY_OUT_OF_RANGE", , drop = FALSE]
   expect_identical(row$severity, "warning")
   expect_identical(row$provenance, "documented")
 })

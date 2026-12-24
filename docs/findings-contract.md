@@ -31,7 +31,7 @@ the `inst/` one** or the check fails.
 | Column | Type | Description |
 |---|---|---|
 | `code` | `character` | Machine-readable finding code (see `findings-registry.csv`). Stable across releases; changes are breaking. |
-| `severity` | `character` | `"fatal"` / `"error"` / `"warning"` / `"info"` |
+| `severity` | `character` | `"fatal"` / `"error"` / `"warning"` / `"info"` (see [Severity levels](#severity-levels)) |
 | `layer` | `character` | Which processing layer produced this finding (see layer vocabulary). |
 | `subject_type` | `character` | What the finding refers to (`"document"`, `"entry"`, `"field"`, `"index-child"`, `"archive-member"`, `"page-url"`, `"source"`, `"report"`). |
 | `subject_ref` | `character` | Stable reference within the subject (e.g. `"https://example.com/sitemap.xml"`, `"https://…#entry:42"`, `"https://…#field:loc"`). Never a raw integer offset; always anchored to a stable identifier. |
@@ -148,12 +148,67 @@ rather than a URL it lists and therefore takes the `source` subject.
 
 ---
 
+## Severity levels
+
+A level says what is lost, not how bad the mistake looks (#80):
+
+| Level | Meaning |
+|---|---|
+| `fatal` | We couldn't read the source at all |
+| `error` | Something listed won't be used: a page, a child sitemap, an image, video or news entry, or a language link |
+| `warning` | Everything listed is still used, but a rule is broken or a hint is lost |
+| `info` | Worth knowing, nothing is lost |
+
+1. Behavior outranks labels: first what we observed, then what an engine says it
+   does. What it calls the problem doesn't count. No evidence of loss means
+   `warning`.
+2. Each code has one general level, based on what most engines with known
+   behavior do. On a tie the more serious level wins.
+3. An engine gets its own level only when its known behavior differs. An engine
+   that says nothing takes the general level. If none says anything, the level is
+   `warning`.
+4. A schema error about a bad `lastmod`, `changefreq` or `priority` value takes
+   that tag's level.
+
+`findings-registry.csv` records the general level. The exceptions are:
+
+- **Yandex and `priority`.** Google and Bing ignore the tag, so
+  `PROTOCOL_PRIORITY_OUT_OF_RANGE` is `info`. Yandex orders its crawl by it, so
+  there it is a `warning`, and so is a schema finding on that tag.
+- **Yandex and `noindex`.** Yandex lets an explicit `index` or `all` override a
+  `noindex`. Where that keeps the page indexable, the two `PAGE_*_NOINDEX` codes
+  are a `warning` instead of an `error`.
+- **`SCHEMA_INVALID`** is a `warning`: it shows a broken rule, and a loss is
+  possible, but this finding alone does not show one. A bad `changefreq` or
+  `priority` value is `info` (rule 4). The two are told apart by how the
+  parser's error starts, since its text is all R gets: a value error quotes the
+  value or names a facet right after the element name. The message then begins
+  "The value of element". A tag in the wrong order or given twice is structure,
+  so a `warning`.
+- **`PROTOCOL_VIDEO_FIELD_INVALID`** is an `error` for a required field and a
+  `warning` for an optional one, where only a hint is lost.
+- **`PROTOCOL_URL_NOT_ESCAPED`** is `info` for a valid IRI (see below).
+
+Four levels rest on judgment rather than on a stated loss:
+
+- `PROTOCOL_URL_INVALID_ESCAPE` is an `error`. Google queues only URLs that
+  "could be parsed without errors", and Yandex lists an incorrect address as an
+  error.
+- `HREFLANG_NON_RECIPROCAL` is an `error` under every engine, Yandex included,
+  whose pages contradict each other.
+- `PROTOCOL_URL_OUT_OF_SCOPE` is a `warning`. The standard drops such URLs, but
+  Google lifts the limits for sitemaps submitted through Search Console, which
+  sitemapr can't see. Its `remediation_hint` says when the URL may be fine.
+- The 50,000 URL and 50 MB limits are errors. No engine says what happens to the
+  excess, but they publish them as hard limits.
+
+The evidence for the engine rules is in `sitemap-spec.md` §12.9.
+
+---
+
 ## Strict-vs-non-strict behavior
 
-`mode` and `is_strict_only` together encode the SPEC's failure-behavior model.
-These transforms are **systematic** (rule-based, not per-code), which is why
-`findings-registry.csv` records each code's *base* emitted severity and lets
-these rules derive the mode-specific value:
+`mode` and `is_strict_only` together say which findings a mode adds or raises:
 
 - **`mode`** records the mode the call was made in (`"strict"` or
   `"non-strict"`), not whether the rule *is* strict-only.
@@ -161,10 +216,6 @@ these rules derive the mode-specific value:
   `non-strict`, no row is emitted for this code at all. Exactly three codes:
   `PROTOCOL_LASTMOD_DATE_ONLY`, `HREFLANG_HREF_RELATIVE`,
   `PROTOCOL_TEXT_BLANK_LINE`.
-- **Schema-layer downgrade:** any `layer == "schema"` finding at `fatal`/`error`
-  is downgraded to `warning` in `non-strict`. This keys on the layer; the only
-  base-`error` schema code it affects is `SCHEMA_INVALID`
-  (`SCHEMA_UNKNOWN_NAMESPACE` is base `warning`, advisory in both modes).
 - **Strict elevation `info → warning`:** exactly one code is emitted at `info`
   but elevated to `warning` in strict mode (it still appears as `info` in
   non-strict): `ENCODING_BOM_DECLARATION_CONFLICT`.
@@ -237,16 +288,19 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 - `PROTOCOL_SIZE_EXCEEDED` — sitemap exceeds 50 MB uncompressed (the protocol
   size limit). Non-fatal: the body is still read so other findings surface.
 - `PROTOCOL_DUPLICATE_LOC` — two entries share a **byte-identical** `loc`
-  (`warning`). A sitemapr lint: sitemaps.org is silent on duplicates (ADR-005).
+  (`info`: Google counts duplicates once). A sitemapr lint: sitemaps.org is
+  silent on duplicates (ADR-005).
 - `PROTOCOL_URL_EQUIVALENT` — two entries' `loc` values differ in raw bytes
   but share the same URL key. This sitemapr lint reports the resolved URL
-  (`warning`). The key follows the WHATWG URL standard with RFC 3986
+  (`info`). The key follows the WHATWG URL standard with RFC 3986
   percent-triplet normalization (ADR-005 amendment, 2026-12-16).
-- `PROTOCOL_PRIORITY_OUT_OF_RANGE` — `priority` outside `[0.0, 1.0]`
-- `PROTOCOL_CHANGEFREQ_INVALID` — `changefreq` not in the enum
+- `PROTOCOL_PRIORITY_OUT_OF_RANGE` — `priority` outside `[0.0, 1.0]` (`info`;
+  `warning` under `yandex`)
+- `PROTOCOL_CHANGEFREQ_INVALID` — `changefreq` not in the enum (`info`)
 - `PROTOCOL_LASTMOD_INVALID` — `lastmod` not in one of the six W3C date forms
   (sitemap-spec.md §4), or an RSS `pubDate` not a valid RFC 822 one. For a feed
-  the message names the feed's own element (`pubDate`, `updated`, `modified`)
+  the message names the feed's own element (`pubDate`, `updated`, `modified`).
+  `warning`
 - `PROTOCOL_LASTMOD_DATE_ONLY` — `lastmod` without a time (a day, a month or a
   year); strict-only `info`
 - `PROTOCOL_LASTMOD_ALL_IDENTICAL` — all/most `lastmod` values identical;
@@ -476,8 +530,10 @@ Emitted under `layer = "classification"`.
 
 ### Index expansion codes (`INDEX_*`)
 - `SITEMAP_INDEX_NESTED` — a `sitemapindex` appears as a child of another
-  `sitemapindex` (non-conformant; still expanded with a `warning`)
-- `INDEX_CYCLE_DETECTED` — a child URL creates a cycle (self-ref, A→B→A, etc.)
+  `sitemapindex` (`error`: Google says nested indexes "aren't supported").
+  sitemapr still expands it
+- `INDEX_CYCLE_DETECTED` — a child URL creates a cycle (self-ref, A→B→A, etc.;
+  `warning`: the looped index was already read)
 - `INDEX_DEPTH_EXCEEDED` — recursion depth exceeded the configured limit (3)
 - `INDEX_CHILD_COUNT_EXCEEDED` — child count cap reached
 - `INDEX_TOTAL_SITEMAPS_EXCEEDED` — traversal-wide sitemap budget reached
@@ -537,15 +593,16 @@ HTTP `Link` header):
 Indexability directives — the two channels are reported separately, because the
 remediation differs (edit the page vs. edit the server config):
 - `PAGE_META_ROBOTS_NOINDEX` — the effective directive is `noindex` and the
-  `<meta name=robots>` channel carries it (`warning`)
+  `<meta name=robots>` channel carries it (`error`)
 - `PAGE_XROBOTSTAG_NOINDEX` — the effective directive is `noindex` and the
-  `X-Robots-Tag` header channel carries it (`warning`)
+  `X-Robots-Tag` header channel carries it (`error`)
 
 Both are decided by the three-stage fold of spec §13.2 (extract per channel,
 filter to the directives applying to the selected crawler, then apply the
 engine's fold rule), not by a naive "`noindex` anywhere wins". The engines
 diverge on an explicit conflict: Google and Bing fold toward the restrictive
-reading, Yandex toward the permissive one.
+reading, Yandex toward the permissive one. Where Yandex's reading keeps the page
+indexable, the finding is a `warning`.
 
 - `PAGE_HREFLANG_MISMATCH` — the page's declared hreflang alternate set
   disagrees with the set the sitemap declares for the same URL (`warning`).
@@ -566,14 +623,14 @@ and HTTP-status→policy semantics). Each distinct origin's robots.txt is fetche
 once under the SSRF-guarded fetch policy; matching is offline, so all advertised
 URLs are checked with no sampling. An allowed URL produces no row.
 - `ROBOTS_DISALLOWED` — a sitemap-listed URL is disallowed by robots.txt
-  (`warning`). Evidence carries the matched rule: `type: value` in `excerpt`
+  (`error`). Evidence carries the matched rule: `type: value` in `excerpt`
   (e.g. `disallow: /private`) and the one-based robots.txt line in `line`.
   Advertising a URL that robots.txt blocks is a well-known SEO defect.
 - `ROBOTS_INDETERMINATE` — robots.txt could not be fetched or evaluated (a
   5xx/timeout/network/TLS failure or an SSRF block), so the decision is
   undetermined (`info`). A 404/410 robots.txt is allow-all and produces no row.
 - `ROBOTS_SITEMAP_DISALLOWED` — the **sitemap document itself** is disallowed by
-  its own robots.txt (`warning`, `subject_type = "source"`). A site that both
+  its own robots.txt (`error`, `subject_type = "source"`). A site that both
   advertises a sitemap and forbids crawlers from fetching it contradicts itself;
   the remediation (fix robots.txt or move the sitemap) is different from that of
   a blocked listed URL, which is why it is a distinct code. Evidence carries the
@@ -827,8 +884,8 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-24.2` | Revision of `findings-registry.csv` |
-| `ruleset_revisions` | all four at `2026-07-16` | Same values `ruleset_revision()` returns singly |
+| `registry_revision` | `2026-12-24.3` | Revision of `findings-registry.csv` |
+| `ruleset_revisions` | all four at `2026-12-24` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
 Three decisions are embedded in that table and are the contract, not incidental:
@@ -1010,7 +1067,19 @@ status to sit in:
 
 ## Open reconciliation items
 
-Every registry row reconciles or is documented below, except one:
+Every registry row reconciles or is documented below, except these:
+
+- **Severity levels** (`reconcile = open` on 13 rows). sitemapr defined its
+  levels by what is lost and moved these codes (#80); the sibling validator still
+  has the old ones. sitemapr is the reference if that project is picked up again.
+  Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
+  `PAGE_META_ROBOTS_NOINDEX`, `PAGE_XROBOTSTAG_NOINDEX`, `SITEMAP_INDEX_NESTED`.
+  Now `warning`, there `error`: `PROTOCOL_LASTMOD_INVALID`, `SCHEMA_INVALID`,
+  `INDEX_CYCLE_DETECTED`, `ENCODING_NOT_UTF8`. Now `info`, there `error`:
+  `PROTOCOL_PRIORITY_OUT_OF_RANGE`, `PROTOCOL_CHANGEFREQ_INVALID`. Now `info`,
+  there `warning`: `PROTOCOL_DUPLICATE_LOC`, `PROTOCOL_URL_EQUIVALENT`.
+- **`PROTOCOL_IMAGE_FIELD_INVALID`, `PROTOCOL_LOC_MULTIPLE`**
+  (`reconcile = open`): new in sitemapr (#78); the validator has no such code.
 
 - **`FETCH_SSRF_BLOCKED`** (`reconcile = open`; sitemapr `fatal` vs validator
   `error`). sitemapr activated the code at `fatal` (SITE-oxymkxdw, ADR-013 §3),

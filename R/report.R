@@ -120,11 +120,23 @@ report_count_parts <- function(counts) {
   out
 }
 
+# "No errors" rather than "Valid": what is left may still break a rule, so the
+# label says how much there is.
 report_status <- function(findings) {
-  is_valid <- !any(findings$severity %in% c("fatal", "error"))
+  if (any(findings$severity %in% c("fatal", "error"))) {
+    return(list(icon = "\u26a0\ufe0f", label = "Issues found"))
+  }
+  count <- function(severity, noun) {
+    n <- sum(findings$severity == severity)
+    paste(format(n, big.mark = ","), if (n == 1L) noun else paste0(noun, "s"))
+  }
   list(
-    icon = if (is_valid) "\u2705" else "\u26a0\ufe0f",
-    label = if (is_valid) "Valid" else "Issues found"
+    icon = "\u2705",
+    label = sprintf(
+      "No errors (%s, %s)",
+      count("warning", "warning"),
+      count("info", "info")
+    )
   )
 }
 
