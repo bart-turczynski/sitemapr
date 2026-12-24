@@ -699,7 +699,9 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
     child,
     crec$final_url,
     page_count = n,
-    gzip = gzip
+    gzip = gzip,
+    document = cparsed$kind,
+    lines_lost = identical(cparsed$kind, "text") && NROW(cparsed$problems) > 0L
   )
 }
 
@@ -790,8 +792,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 # identity key seeds the visited set, so a child pointing back at the root is a
 # cycle.
 #
-# Returns `list(rows, sources, problems, tree, outcomes, feeds, missing_locs,
-# no_loc_indexes)`:
+# Returns `list(rows, sources, problems, tree, outcomes, limits, feeds,
+# missing_locs, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -802,6 +804,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 #   outcomes    what happened to each child, in order (R/index-outcomes.R).
 #               `problems`, `tree` and `no_loc_indexes` are derived from it, and
 #               so are the findings (index_outcome_findings()).
+#   limits      the limits the expansion ran under.
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
@@ -888,6 +891,7 @@ index_expansion_result <- function(acc) {
     ),
     tree = index_outcome_tree(acc$outcomes),
     outcomes = acc$outcomes,
+    limits = acc$limits,
     feeds = acc$feeds,
     missing_locs = acc$missing_locs,
     no_loc_indexes = no_loc_indexes

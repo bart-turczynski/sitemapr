@@ -198,6 +198,7 @@ stamp_source_manifest <- function(findings, src, mode, ruleset = NULL) {
     run_manifest(
       ruleset,
       checks = source_checks_table(findings, src, mode),
+      evidence = sink_evidence(src$layer_sink, mode),
       layers = src$layer_sink$layers,
       loc_check = source_loc_check(src),
       archive_encoding = src$layer_sink$archive_encoding
@@ -248,6 +249,14 @@ archive_encoding_union <- function(covered) {
 failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
   part <- validate_failure_finding(source, cnd)
   sink <- layer_sink_new()
+  record_evidence(
+    sink,
+    source$normalized_url[[1L]],
+    failed_source_evidence(
+      source_failure_code(cnd),
+      isTRUE(source$is_local_file[[1L]])
+    )
+  )
   record_unread_archive(sink, source, cnd)
   stamp_source_manifest(
     assemble_findings(list(part), mode, ruleset),

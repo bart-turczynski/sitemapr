@@ -430,6 +430,7 @@ audit_findings_projection <- function(artifact, mode) {
   artifact$layer_sink <- layer_sink
   if (identical(artifact$kind, "malformed-gzip")) {
     record_unread_archive(layer_sink, artifact$source, artifact$cnd)
+    record_end(layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
   }
   parts <- switch(
     artifact$kind,
@@ -457,24 +458,32 @@ audit_findings_projection <- function(artifact, mode) {
       artifact$base
     )
   }
+  artifact$gzip <- identical(artifact$raw_fmt, "gzip")
+  record_opening(artifact, isTRUE(artifact$source$is_local_file[[1L]]))
   stamp_source_manifest(assemble_findings(parts, mode), artifact, mode)
 }
 
 audit_findings_document <- function(artifact) {
   fmt <- artifact$format
   if (identical(fmt, "html")) {
+    record_end(artifact$layer_sink, "UNSUPPORTED_HTML_MASQUERADE")
     return(list(validate_classification(
       source_meta(html_masquerade = TRUE),
       artifact$base
     )))
   }
   if (identical(fmt, "text")) {
-    return(list(validate_text_protocol(artifact$bytes, artifact$base)))
+    return(list(validate_text_protocol(
+      artifact$bytes,
+      artifact$base,
+      layer_sink = artifact$layer_sink
+    )))
   }
   if (identical(fmt, "feed")) {
     return(xml_parts_or_format_finding(
       audit_validate_feed_parts(artifact),
-      artifact$base
+      artifact$base,
+      artifact$layer_sink
     ))
   }
   xml_parts_or_format_finding(
@@ -483,7 +492,8 @@ audit_findings_document <- function(artifact) {
     } else {
       refuse_format(artifact$bytes, fmt)
     },
-    artifact$base
+    artifact$base,
+    artifact$layer_sink
   )
 }
 
@@ -499,6 +509,7 @@ audit_validate_feed_parts <- function(artifact) {
     return(audit_validate_xml_parts(artifact))
   }
   record_loc_check(artifact$layer_sink, NA)
+  record_evidence(artifact$layer_sink, artifact$base, document_evidence("feed"))
   list(validate_protocol(
     parsed$rows,
     sitemap_url = artifact$final_url,
@@ -533,11 +544,12 @@ audit_validate_xml_parts <- function(artifact) {
     parts,
     list(
       checked_index_lastmod(children, artifact),
-      validate_index_locs(children, artifact$base)
+      validate_index_locs(children, artifact$base, sink = artifact$layer_sink)
     )
   )
   if (is.null(artifact$ex)) {
     record_local_index_loc_check(artifact$layer_sink, children)
+    record_index_evidence(artifact$layer_sink, artifact$base, children)
     return(parts)
   }
 
@@ -548,15 +560,13 @@ audit_validate_xml_parts <- function(artifact) {
   )
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
   record_index_loc_check(artifact$layer_sink, ex)
+  record_index_evidence(artifact$layer_sink, artifact$base, children, ex)
   # Streaming derived each leaf's protocol parts incrementally (rows were not
   # retained); the default path derives them from the full `ex$rows`. Both yield
   # the same assembled findings.
   if (!is.null(artifact$stream)) {
     parts <- c(parts, artifact$stream$parts)
-    artifact$layer_sink$checks <- c(
-      artifact$layer_sink$checks,
-      artifact$stream$layer_sink$checks
-    )
+    layer_sink_join(artifact$layer_sink, artifact$stream$layer_sink)
   } else if (nrow(ex$rows) > 0L) {
     parts <- c(
       parts,
@@ -882,7 +892,14 @@ audit_sitemap <- function(
 
   audit <- sitemap_audit(
     urls = urls,
-    findings = findings_cap_per_code(combined$findings),
+    findings = add_call_evidence(
+      findings_cap_per_code(combined$findings),
+      call_evidence(option_evidence(
+        robots = FALSE,
+        pages = FALSE,
+        root = identical(from, "root")
+      ))
+    ),
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree

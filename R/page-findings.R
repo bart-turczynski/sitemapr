@@ -341,7 +341,11 @@ page_inspection_finalize <- function(
   )
   page <- run_manifest_stamp(
     assemble_findings(parts, mode, ruleset),
-    run_manifest(ruleset, page_coverage = page_coverage_attr(run$coverage))
+    run_manifest(
+      ruleset,
+      evidence = page_evidence(run, subjects),
+      page_coverage = page_coverage_attr(run$coverage)
+    )
   )
   combine_findings_contracts(list(base, page), ruleset)
 }

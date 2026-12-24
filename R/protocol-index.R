@@ -91,16 +91,20 @@ index_lastmod_findings <- function(
 #
 # Runs on the PRE-dedup child table, so a child listed twice is reported
 # (PROTOCOL_DUPLICATE_LOC) before `dedup_and_cap_children()` repairs it.
-validate_index_locs <- function(children, base, ruleset = NULL) {
+validate_index_locs <- function(children, base, ruleset = NULL, sink = NULL) {
   if (is.null(children) || nrow(children) == 0L) {
+    record_evidence(sink, base, url_evidence(FALSE, FALSE, FALSE))
     return(empty_findings())
   }
+  seen <- new.env(parent = emptyenv())
   out <- validate_loc_urls(
     children,
     sitemap_url = NA_character_,
     base = base,
-    ruleset = ruleset
+    ruleset = ruleset,
+    scope = seen
   )
+  record_evidence(sink, base, seen$evidence)
   if (nrow(out) == 0L) {
     return(out)
   }

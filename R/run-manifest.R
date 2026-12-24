@@ -16,7 +16,7 @@
 # This file owns the shape (run_manifest()), the joining across sources
 # (run_manifest_combine()), the attribute (run_manifest_stamp()), and the
 # readers (findings_*()). What each fact means is with its producer:
-# R/source-checks.R, R/missing-loc.R and R/page-findings.R.
+# R/check-evidence.R, R/source-checks.R, R/missing-loc.R and R/page-findings.R.
 
 # ---- recording ---------------------------------------------------------------
 
@@ -33,6 +33,8 @@ layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
   sink$checks <- list()
+  sink$evidence <- list()
+  sink$profiles <- list()
   sink
 }
 
@@ -48,6 +50,15 @@ layer_sink_record <- function(sink, layer) {
   invisible(NULL)
 }
 
+# Add what `from`, the sink of a streamed expansion, recorded to `sink`.
+layer_sink_join <- function(sink, from) {
+  sink$checks <- c(sink$checks, from$checks)
+  sink$evidence <- c(sink$evidence, from$evidence)
+  new <- setdiff(names(from$profiles), names(sink$profiles))
+  sink$profiles <- c(sink$profiles, from$profiles[new])
+  invisible(NULL)
+}
+
 # ---- shape -------------------------------------------------------------------
 
 # One manifest. What depends on the rules a run applied is kept per ruleset, so
@@ -55,9 +66,10 @@ layer_sink_record <- function(sink, layer) {
 #
 #   rulesets          named by ruleset, `sitemaps.org` for the baseline. Each
 #                     entry has `checks`, the source_check_rows() of every
-#                     source, or NULL when none were recorded, and `totals`,
-#                     the real count of each capped code under that ruleset
-#                     (named integer).
+#                     source, or NULL when none were recorded, `evidence`, what
+#                     each stage did with each source (R/check-evidence.R), NULL
+#                     when nothing was recorded, and `totals`, the real count
+#                     of each capped code under that ruleset (named integer).
 #   totals            the real count of each capped code in the whole table, one
 #                     per row. A row can fall under several rulesets (#83), so
 #                     this is not the sum of theirs, and cannot be worked out
@@ -76,12 +88,17 @@ layer_sink_record <- function(sink, layer) {
 run_manifest <- function(
   ruleset = NULL,
   checks = NULL,
+  evidence = NULL,
   layers = character(0),
   page_coverage = NULL,
   loc_check = NULL,
   archive_encoding = NULL
 ) {
-  entry <- list(checks = checks, totals = no_capped_codes())
+  entry <- list(
+    checks = checks,
+    evidence = evidence,
+    totals = no_capped_codes()
+  )
   list(
     rulesets = stats::setNames(list(entry), run_manifest_ruleset_name(ruleset)),
     totals = no_capped_codes(),
@@ -122,7 +139,12 @@ run_manifest_combine <- function(manifests) {
   rulesets <- unique(unlist(lapply(by_ruleset, names)))
   entries <- lapply(rulesets, function(ruleset) {
     checks <- lapply(by_ruleset, function(x) x[[ruleset]]$checks)
-    list(checks = do.call(rbind, checks), totals = no_capped_codes())
+    evidence <- lapply(by_ruleset, function(x) x[[ruleset]]$evidence)
+    list(
+      checks = do.call(rbind, checks),
+      evidence = combine_evidence(evidence),
+      totals = no_capped_codes()
+    )
   })
   # Page inspection runs once per call, over every source's pages together.
   coverage <- Filter(Negate(is.null), field("page_coverage"))
@@ -241,6 +263,17 @@ findings_archive_encoding <- function(findings) {
 
 findings_source_checks <- function(findings, ruleset = NULL) {
   findings_manifest_ruleset(findings, ruleset)$checks
+}
+
+# What each stage did with each source, as one row per piece of evidence.
+# NULL where nothing was recorded.
+findings_evidence <- function(findings, ruleset = NULL) {
+  part <- findings_manifest_ruleset(findings, ruleset)
+  if (is.null(part$evidence)) {
+    return(NULL)
+  }
+  rows <- evidence_rows(part$evidence)
+  rbind(rows, source_check_evidence(part$checks, rows))
 }
 
 # The real count of every capped code, in the whole table or under one ruleset.

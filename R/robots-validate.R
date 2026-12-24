@@ -297,13 +297,19 @@ validate_robots_sitemap <- function(
   context,
   base = NA_character_
 ) {
+  robots_sitemap_part(sitemap_url, context, base)$findings
+}
+
+# The findings with the facts they come from, as robots_part() gives them.
+robots_sitemap_part <- function(sitemap_url, context, base = NA_character_) {
   url <- robots_testable_locs(sitemap_url)
   if (length(url) == 0L) {
-    return(empty_findings())
+    return(list(facts = NULL, findings = empty_findings()))
   }
-  robots_sitemap_findings_from_facts(
-    robots_evaluate_facts(url, context = context),
-    base
+  facts <- robots_evaluate_facts(url, context = context)
+  list(
+    facts = facts,
+    findings = robots_sitemap_findings_from_facts(facts, base)
   )
 }
 

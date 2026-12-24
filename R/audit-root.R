@@ -353,12 +353,19 @@ audit_sitemap_root <- function(
     )
   }
   combined <- audit_combine_outputs(outs)
-  robots_read <- !is.null(robots_txt) || any(disc$provenance == "robots")
   combined$findings <- combine_findings_contracts(list(
     combined$findings,
     run_manifest_stamp(
       assemble_findings(Filter(Negate(is.null), own), mode),
-      audit_discovery_manifest(disc, refs, isTRUE(use_robots) && robots_read)
+      audit_discovery_manifest(
+        disc,
+        refs,
+        origin,
+        use_robots = isTRUE(use_robots),
+        supplied = !is.null(robots_txt),
+        full = n >= discovery_bound$max_candidates,
+        read = length(outs)
+      )
     )
   ))
   combined$tree <- audit_combine_trees(list(base, combined$tree))
@@ -366,20 +373,41 @@ audit_sitemap_root <- function(
 }
 
 # What discovery itself checked. The discovery checks ran only if robots.txt was
-# read (`robots_read`): supplied, or fetched and declaring at least one sitemap.
+# read: `supplied`, or fetched and declaring at least one sitemap.
 # A robots.txt that failed to fetch, or `use_robots = FALSE`, leaves them
 # unproven, so the report shows them as not exercised rather than passed
 # (understating, never overstating). A declared sitemap discovery rejected was
 # never read, so its page checks are blocked, and it may hold entries with no
 # loc.
-audit_discovery_manifest <- function(disc, refs, robots_read) {
+audit_discovery_manifest <- function(
+  disc,
+  refs,
+  origin,
+  use_robots,
+  supplied,
+  full,
+  read
+) {
+  declared <- any(disc$provenance == "robots")
+  robots_read <- supplied || declared
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
+  conditions <- attr(disc, "conditions")
   checks <- lapply(rejected, function(i) {
     source_check_rows(refs[i], "blocked", disc$reason[i], FALSE)
   })
   run_manifest(
     checks = do.call(rbind, checks),
-    layers = if (robots_read) "discovery" else character(0),
+    evidence = discovery_evidence(
+      origin,
+      robots = use_robots,
+      read = robots_read,
+      declared = declared,
+      full = full,
+      empty = read == 0L && !declared,
+      rejected = refs[rejected],
+      codes = vapply(conditions[rejected], fetch_failure_code, "")
+    ),
+    layers = if (use_robots && robots_read) "discovery" else character(0),
     loc_check = if (length(rejected) > 0L) FALSE
   )
 }

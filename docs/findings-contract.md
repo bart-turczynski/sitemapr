@@ -782,6 +782,10 @@ call has several sources, their manifests are joined, a clean source's included.
 Checks and totals are kept per ruleset, so one run can hold several, and totals
 also for the whole table, one per row.
 
+It also holds, for each source and each check stage, whether the stage checked
+it, had nothing to check, missed it or was not requested, with a reason.
+`R/check-stages.R` maps every active code to its stage.
+
 A findings tibble without a manifest, built by hand or by an older version,
 proves nothing beyond its own rows.
 

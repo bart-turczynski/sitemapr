@@ -158,11 +158,13 @@ hreflang_inconsistent_findings <- function(graph, base) {
 #   (as consumed by `build_hreflang_graph()`).
 # @param base The document-level subject_ref (the sitemap URL) for each finding.
 #   `NA` yields fragment-less document refs.
+# @param seen Where to note what there was to check (note_evidence()).
 # @return A findings tibble (`layer = "protocol"`, `subject_type = "document"`).
 # @keywords internal
 # @noRd
-validate_hreflang_graph <- function(rows, base = NA_character_) {
+validate_hreflang_graph <- function(rows, base = NA_character_, seen = NULL) {
   graph <- build_hreflang_graph(rows)
+  note_evidence(seen, hreflang_graph_evidence(graph))
   if (nrow(graph$edges) == 0L) {
     return(empty_findings())
   }

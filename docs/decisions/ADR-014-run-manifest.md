@@ -44,6 +44,14 @@ report gave the first one's total, and the result depended on source order.
    set once, by the cap, on the joined and de-duplicated findings.
 6. **Only recorded facts.** Silence proves nothing. A findings table without a
    manifest answers every question with "no evidence".
+7. **Every stage says what it did.** A stage is a group of codes checked
+   together; `R/check-stages.R` maps each active code to one, and a test fails
+   on a code without a stage. For each source a stage records one of five
+   states: checked, excluded (the check had nothing to look at), missed, stopped
+   (this and every later stage missed), or not requested. All but the first
+   carry a reason: the finding code that caused it, or a short phrase.
+   `R/check-evidence.R` holds the rules. The map stays out of
+   `findings-registry.csv`, which is shared with the sibling validator.
 
 ## Consequences
 
@@ -51,10 +59,11 @@ report gave the first one's total, and the result depended on source order.
   `run_manifest_combine()`, and no new attribute.
 - `layers_run` keeps its documented meaning, and ADR-012 §7 still holds. The
   discovery layer is now recorded through the manifest.
-- Reports do not change with this step. Two later merges of #63 do: every stage
-  records what it checked, and then the manifest gives the verdict for each
-  code, with "partly checked" and "not applicable". Until then the report still
-  infers some layers from the result (`report_layer_ran()`).
+- A new check needs a stage in `check_stages`, and its producer has to record
+  that stage on every path, the ones that skip it included.
+- Reports do not change until the last merge of #63 makes the manifest give the
+  verdict for each code, with "partly checked" and "not applicable". Until then
+  the report still infers some layers from the result (`report_layer_ran()`).
 - Results saved by an earlier development version have no manifest, so a report
   built from one shows fewer checks as passed.
 - Option not taken: a new column or a second table in the result. Either would

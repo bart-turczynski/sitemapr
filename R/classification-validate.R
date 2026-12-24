@@ -198,10 +198,11 @@ classification_format_finding <- function(meta, base) {
 # a not-well-formed document into an `UNSUPPORTED_FORMAT` part (SITE-ogrmneaq).
 # The fetch succeeded, so it must not reach the per-source failure handler that
 # reports `FETCH_FAILED`, and the scalar call must not abort on it.
-xml_parts_or_format_finding <- function(expr, base) {
+xml_parts_or_format_finding <- function(expr, base, sink = NULL) {
   tryCatch(
     expr,
     sitemapr_xml_parse_error = function(cnd) {
+      record_end(sink, "UNSUPPORTED_FORMAT")
       list(validate_classification(
         source_meta(not_well_formed = xml_parse_detail(cnd)),
         base

@@ -939,10 +939,14 @@ test_that("the cap keeps what the run recorded about itself", {
   expect_identical(nrow(capped), nrow(whole) - 49L)
   expect_identical(findings_precap_totals(capped)[[1L]], 150L)
   expect_identical(attr(capped, "source_checks"), attr(whole, "source_checks"))
-  expect_identical(
-    run_manifest_combine(list(findings_manifest(capped))),
-    findings_manifest(whole)
-  )
+  # Only the cap itself is a check that one of the two runs did not have.
+  shared <- function(findings) {
+    manifest <- run_manifest_combine(list(findings_manifest(findings)))
+    manifest$rulesets[[1L]]["evidence"] <- list(NULL)
+    rows <- findings_evidence(findings)
+    list(manifest, rows[rows$stage != "report", ])
+  }
+  expect_equal(shared(capped), shared(whole), ignore_attr = TRUE)
 })
 
 test_that("a cap of 1 keeps one row, and the report still says it fired", {

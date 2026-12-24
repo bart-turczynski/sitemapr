@@ -244,6 +244,7 @@ loc_rule_flags <- function(
     scope$eligible <- any(applies & !bad_port)
     scope$origin <- !is.na(self$authority)
   }
+  note_evidence(scope, url_evidence(TRUE, TRUE, any(applies)))
 
   list(
     bad_port = bad_port,
@@ -293,6 +294,7 @@ validate_loc_urls <- function(
   keep <- !is.na(loc) & nzchar(loc)
   idx <- which(keep)
   if (length(idx) == 0L) {
+    note_evidence(scope, url_evidence(FALSE, FALSE, FALSE))
     return(empty_findings())
   }
 
@@ -302,6 +304,7 @@ validate_loc_urls <- function(
 
   absolute <- idx[kind == "http(s)"]
   if (length(absolute) == 0L) {
+    note_evidence(scope, url_evidence(TRUE, FALSE, FALSE))
     return(out)
   }
 
