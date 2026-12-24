@@ -113,7 +113,7 @@ index_loc_key <- function(url, hostless = NA_character_) {
 # logical vector aligned with `child_locs`.
 index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   self <- parse_url_adapter(index_url)
-  self_auth <- loc_authority(self)
+  self_auth <- url_origin(self)
   self_dir <- loc_directory_prefix(self$path)
   parsed <- parse_url_adapter(child_locs)
   host <- as.character(parsed$host)
@@ -121,7 +121,7 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   # The parser can infer a host from a relative path such as "child.xml".
   absolute <- loc_absoluteness(child_locs) != "relative"
   applies <- absolute & !is.na(host) & nzchar(host)
-  same_site <- loc_authority(parsed) == self_auth
+  same_site <- url_origin(parsed) == self_auth
   in_scope <- if (identical(ruleset$ruleset, "google")) {
     same_site & startsWith(path, self_dir)
   } else {

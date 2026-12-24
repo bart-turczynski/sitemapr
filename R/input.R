@@ -95,26 +95,6 @@ assert_local_readable <- function(path) {
   invisible(path)
 }
 
-#' Reduce a parsed URL row to its origin string
-#'
-#' Builds `scheme://host[:port]` with no path, query, or fragment. Used for the
-#' `as = "site"` entrypoint policy, which treats input as a site root.
-#'
-#' @param scheme,host,port Parsed components (scalar per call site is fine; the
-#'   function is vectorized).
-#' @return Character vector of origin strings.
-#' @keywords internal
-#' @noRd
-build_origin <- function(scheme, host, port) {
-  # Drop the scheme's default port, matching `build_loc_key()` canonicalization
-  # so a `:443`/`:80` site root and its bare form share one origin.
-  is_default_port <- (scheme == "http" & port == 80L) |
-    (scheme == "https" & port == 443L)
-  drop_port <- is.na(port) | (!is.na(is_default_port) & is_default_port)
-  port_part <- ifelse(drop_port, "", paste0(":", port))
-  paste0(scheme, "://", host, port_part)
-}
-
 #' Turn user input into normalized source records
 #'
 #' Converts a single URL string, a single local file path, or a character

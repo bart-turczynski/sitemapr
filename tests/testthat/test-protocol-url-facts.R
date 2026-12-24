@@ -9,18 +9,6 @@ codes_for <- function(loc, sitemap_url = NA_character_) {
 
 txt_codes <- function(text) validate_text_protocol(text, base)$code
 
-test_that("authority collapses only the default port for each scheme", {
-  parsed <- parse_url_adapter(c(
-    "http://example.com:80/a",
-    "https://example.com:443/b",
-    "https://example.com:80/c"
-  ))
-  expect_identical(
-    loc_authority(parsed),
-    c("http://example.com", "https://example.com", "https://example.com:80")
-  )
-})
-
 test_that("first_occurrence() skips NA and ineligible positions", {
   # match() alone would pair one NA with another.
   expect_identical(

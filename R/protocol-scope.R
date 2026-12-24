@@ -49,7 +49,7 @@ loc_authority_covers <- function(ruleset, page_authority) {
     if (is.na(scope)) {
       return(rep(FALSE, n))
     }
-    return(page_authority == loc_authority(parse_url_adapter(scope)))
+    return(page_authority == url_origin(parse_url_adapter(scope)))
   }
   rep(TRUE, n)
 }
@@ -67,7 +67,7 @@ loc_out_of_scope <- function(parsed, path, applies, self, ruleset) {
   if (is.na(self$authority)) {
     return(out)
   }
-  auth <- loc_authority(parsed)
+  auth <- url_origin(parsed)
   host_ok <- auth == self$authority
   dir_ok <- startsWith(path, self$directory)
   waive_dir <- identical(loc_scope_engine(ruleset), "google") &&
