@@ -58,8 +58,8 @@ page_hreflang_norm_set <- function(links, base) {
 }
 
 # The page-declared hreflang alternates + the effective base from the fetched
-# HTML head: every <link rel=alternate hreflang=.. href=..> (rel matched
-# case-insensitively), resolved against a <base href> when present, else the
+# HTML head: every <link hreflang=.. href=..> whose rel includes `alternate`
+# (R/page-link-header.R), resolved against a <base href> when present, else the
 # response final_url. A parse failure / non-HTML body yields none.
 page_hreflang_html_links <- function(body, final_url) {
   if (length(body) == 0L) {
@@ -85,8 +85,7 @@ page_hreflang_html_links <- function(body, final_url) {
   if (length(nodes) == 0L) {
     return(list(base = base, links = list()))
   }
-  rel <- ascii_lower(trimws(xml2::xml_attr(nodes, "rel")))
-  keep <- rel == "alternate"
+  keep <- page_nodes_have_rel(nodes, "alternate")
   tags <- xml2::xml_attr(nodes[keep], "hreflang")
   hrefs <- xml2::xml_attr(nodes[keep], "href")
   links <- Map(function(t, h) list(tag = t, href = h), tags, hrefs)

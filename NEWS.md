@@ -71,6 +71,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr` >= 0.3.0.
 * `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.
 * `inspect_pages` opts into budgeted, deterministically sampled page inspection of transport outcome, canonical, `noindex` signals, and hreflang reciprocity, under eleven `page`-layer codes.
+* Page inspection now reads canonical and hreflang tags whose `rel` holds several words (HTML §4.2.4, #74).
 * `page_mode`, `page_sample`, `page_budget`, and `page_user_agent` control page inspection, which always fetches sequentially (ADR-008).
 * Both checks default to `FALSE`, and with them off the result is identical to a call without them.
 * A run with `inspect_pages = TRUE` carries a `page_coverage` attribute reporting what was actually covered and which caps bit.

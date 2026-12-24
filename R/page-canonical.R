@@ -124,9 +124,10 @@ page_link_header_canonicals <- function(headers) {
 }
 
 # Raw canonical targets + the effective base declared in the HTML head:
-# every <link rel=canonical> href (rel matched case-insensitively), resolved
-# against a <base href> when the head declares one, else the response final_url.
-# Malformed / non-HTML bodies parse leniently; a parse failure yields none.
+# every <link> href whose rel includes `canonical` (R/page-link-header.R),
+# resolved against a <base href> when the head declares one, else the response
+# final_url. Malformed / non-HTML bodies parse leniently; a parse failure yields
+# none.
 page_html_canonicals <- function(body, final_url) {
   if (length(body) == 0L) {
     return(list(base = final_url, targets = character(0)))
@@ -154,8 +155,7 @@ page_html_canonicals <- function(body, final_url) {
   if (length(links) == 0L) {
     return(list(base = base, targets = character(0)))
   }
-  rel <- ascii_lower(trimws(xml2::xml_attr(links, "rel")))
-  href <- xml2::xml_attr(links[rel == "canonical"], "href")
+  href <- xml2::xml_attr(links[page_nodes_have_rel(links, "canonical")], "href")
   list(base = base, targets = as.character(href))
 }
 
