@@ -224,14 +224,16 @@ read_local_source <- function(source, policy) {
 
 # The file can go away between the check and here.
 read_local_bytes <- function(path, size) {
-  tryCatch(
+  here <- environment()
+  catch_error(
     readBin(path, what = "raw", n = size),
-    error = function(cnd) {
+    function(cnd) {
       rlang::abort(
         conditionMessage(cnd),
         class = "sitemapr_local_read_error",
         path = path,
-        cause = cnd
+        cause = cnd,
+        call = here
       )
     }
   )

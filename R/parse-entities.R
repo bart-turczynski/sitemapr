@@ -24,7 +24,7 @@ extension_lists <- function(root, els) {
 # bytes. XML has no such limit, so the document is well-formed and cannot be
 # read all the same.
 element_list <- function(el) {
-  tryCatch(xml2::as_list(el), error = function(cnd) {
+  catch_error(xml2::as_list(el), function(cnd) {
     abort_content(conditionMessage(cnd), cnd)
   })
 }

@@ -166,10 +166,5 @@ lacked_files <- function(result) {
 # reached (ADR-008 §5). The caller's time limit is not about the chain, so it is
 # passed on.
 unless_broken <- function(chain, expr) {
-  tryCatch(expr, error = function(cnd) {
-    if (is_time_limit(cnd)) {
-      stop(cnd)
-    }
-    fetch_chain_end(chain, cnd)
-  })
+  catch_error(expr, function(cnd) fetch_chain_end(chain, cnd))
 }

@@ -231,7 +231,7 @@ fetch_provider_endpoint_addresses <- function() {
 # Runs one step of the endpoint check, turning any error it raises (ssrfr's
 # included) into the classed refusal: the check fails closed, never open.
 fetch_endpoint_check <- function(expr) {
-  tryCatch(expr, error = function(e) {
+  catch_error(expr, function(e) {
     if (inherits(e, "sitemapr_invalid_fetch_allow_ranges")) {
       stop(e)
     }

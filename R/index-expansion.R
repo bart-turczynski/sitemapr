@@ -717,9 +717,10 @@ stream_leaf_ref <- function(source) {
 # cleanly and attributably instead of leaking the raw callback error or a
 # half-updated accumulator.
 stream_emit_leaf <- function(on_urls, rows, source) {
-  tryCatch(
+  here <- environment()
+  catch_error(
     on_urls(rows, source),
-    error = function(cnd) {
+    function(cnd) {
       leaf <- stream_leaf_ref(source)
       rlang::abort(
         sprintf(
@@ -729,7 +730,8 @@ stream_emit_leaf <- function(on_urls, rows, source) {
         ),
         class = "sitemapr_stream_callback_error",
         leaf = leaf,
-        parent = cnd
+        parent = cnd,
+        call = here
       )
     }
   )

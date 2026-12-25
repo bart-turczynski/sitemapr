@@ -455,9 +455,9 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
   # finding about the sitemap. Fixed upstream, so a current robotstxtr never
   # trips this — but robotstxtr is Suggests and installed wholesale, so a
   # version pin cannot repair an already-installed build (SITE-wgifofwc).
-  decisions <- tryCatch(
+  decisions <- catch_error(
     robots_decide(testable, context),
-    error = function(cnd) {
+    function(cnd) {
       robots_engine_failed_warn(cnd)
       NULL
     }

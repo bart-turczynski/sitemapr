@@ -38,8 +38,16 @@
 
 # Is `robotstxtr` installed? Wrapped in a named function so tests can stub the
 # optional-dependency guard without touching the real package state.
+# requireNamespace() would take a time limit that runs out while the package
+# loads for a missing package.
 robotstxtr_available <- function() {
-  requireNamespace("robotstxtr", quietly = TRUE)
+  catch_error(
+    {
+      suppressWarnings(suppressMessages(loadNamespace("robotstxtr")))
+      TRUE
+    },
+    function(cnd) FALSE
+  )
 }
 
 # The install command named in the optional-dependency guard message.

@@ -138,19 +138,21 @@ parse_priority <- function(x) {
 # declaration. So a document with a warning is tried for its end (#128).
 read_sitemap_xml <- function(x) {
   heard <- new.env(parent = emptyenv())
+  here <- environment()
   refuse <- function(cnd) {
     rlang::abort(
       "The XML sitemap is not well-formed and could not be parsed.",
       class = "sitemapr_xml_parse_error",
-      parent = cnd
+      parent = cnd,
+      call = here
     )
   }
-  doc <- tryCatch(
+  doc <- catch_error(
     withCallingHandlers(
       xml2::read_xml(x),
       warning = function(cnd) heard$warning <- TRUE
     ),
-    error = refuse
+    refuse
   )
   if (isTRUE(heard$warning) && xml_is_cut(x)) {
     name <- xml2::xml_name(xml2::xml_root(doc))
@@ -171,14 +173,12 @@ xml_is_cut <- function(x) {
   } else {
     c(x, xml_tag_bytes(end, x))
   }
-  said <- tryCatch(
+  said <- catch_error(
     {
       suppressWarnings(xml2::read_xml(x))
       ""
     },
-    error = function(cnd) {
-      if (is_time_limit(cnd)) stop(cnd) else conditionMessage(cnd)
-    }
+    conditionMessage
   )
   grepl(tag, said, fixed = TRUE, useBytes = TRUE)
 }

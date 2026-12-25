@@ -53,6 +53,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
+* A limit set with `setTimeLimit()` now ends the call in every step of sitemapr's; some took it for a fault of the sitemap and went on (#133).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 * In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).
 
@@ -230,7 +231,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * With `inspect_pages = TRUE`, a page carries those credentials only when it shares an origin with the URL passed whose sitemap lists it; every page a local sitemap file lists keeps them.
 * `request_throttle()` now also spaces an index from its first child, and one source of a call from the next, and them from the pages it inspects (#122).
 * The note about held-back headers now also names a site that answered only before a retry or with too large a body, and the first site when a redirect returns to it (#123).
-* A time limit that you set and that runs out at a redirect now ends the call, and `request_retry(backoff_min = 0)` works past 1,024 tries (#124).
+* `request_retry(backoff_min = 0)` works past 1,024 tries (#124).
 
 ## Requirements
 

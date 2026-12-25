@@ -314,14 +314,14 @@ fetch_redirect_target <- function(result, binding, base) {
     return(NA_character_)
   }
   location <- fetch_location_text(location)
-  resolved <- tryCatch(
+  resolved <- catch_error(
     rurl::resolve_url(
       location,
       base,
       url_standard = "whatwg",
       output = "serialized"
     ),
-    error = function(e) if (is_time_limit(e)) stop(e) else NA_character_
+    function(e) NA_character_
   )
   if (length(resolved) != 1L || is.na(resolved)) {
     # Whole, as a "#" in it can be part of a password (hide_login()).
@@ -1043,7 +1043,7 @@ fetch_child_source <- function(
   throttle_state = NULL,
   chain = NULL
 ) {
-  tryCatch(
+  catch_error(
     with_phase(
       "fetch",
       url,
@@ -1059,7 +1059,7 @@ fetch_child_source <- function(
         fetch_terminal_record(fetch_chain_outcome(chain), url)
       }
     ),
-    error = function(cnd) if (is_time_limit(cnd)) stop(cnd) else cnd
+    identity
   )
 }
 

@@ -77,7 +77,7 @@ page_meta_robots_facts <- function(body) {
   if (length(body) == 0L) {
     return(list())
   }
-  doc <- tryCatch(xml2::read_html(body), error = function(e) NULL)
+  doc <- catch_error(xml2::read_html(body), function(e) NULL)
   if (is.null(doc)) {
     return(list())
   }

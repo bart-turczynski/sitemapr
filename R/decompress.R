@@ -157,9 +157,9 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
   blocks <- list()
   total <- 0
   repeat {
-    chunk <- suppressWarnings(tryCatch(
+    chunk <- suppressWarnings(catch_error(
       readBin(con, what = "raw", n = stored_block_max),
-      error = function(cnd) raw()
+      function(cnd) raw()
     ))
     if (length(chunk) == 0L) {
       break
@@ -198,16 +198,18 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
 # `memDecompress(type = "gzip")`, with a failure re-raised as the classed
 # decompression error.
 gzip_mem_decompress <- function(bytes) {
-  tryCatch(
+  here <- environment()
+  catch_error(
     memDecompress(bytes, type = "gzip"),
-    error = function(cnd) {
+    function(cnd) {
       rlang::abort(
         paste(
           "The gzip stream is corrupt or truncated and could not be",
           "decompressed."
         ),
         class = "sitemapr_decompression_error",
-        parent = cnd
+        parent = cnd,
+        call = here
       )
     }
   )

@@ -136,7 +136,7 @@ probe_looks_like_robots <- function(url, bytes) {
 # outer format. `decomp_ok` is FALSE only when a gzip stream fails to inflate,
 # past the ceiling included.
 probe_prepare_bytes <- function(body) {
-  opened <- tryCatch(open_document(body), error = function(e) NULL)
+  opened <- catch_error(open_document(body), function(e) NULL)
   if (is.null(opened) || !is.null(opened$failure)) {
     return(list(
       bytes = body,
@@ -158,7 +158,7 @@ probe_prepare_bytes <- function(body) {
 # <url> entries for a urlset; NA for feed / generic XML. `ok` is FALSE when the
 # body is not well-formed XML.
 probe_xml_details <- function(bytes, fmt) {
-  doc <- tryCatch(read_sitemap_xml(bytes), error = function(e) NULL)
+  doc <- catch_error(read_sitemap_xml(bytes), function(e) NULL)
   if (is.null(doc)) {
     return(list(
       root = NA_character_,

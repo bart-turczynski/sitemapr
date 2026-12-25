@@ -89,9 +89,13 @@ with_phase <- function(phase, source, expr) {
   })
 }
 
-# Whether the caller's setTimeLimit() ran out. R gives that error no class, and
-# R.utils::withTimeout() knows it by its text, so the text has to stay.
+# Whether the caller's setTimeLimit() ran out. R gives that error no class of
+# its own, and R.utils::withTimeout() knows it by its text, so the text has to
+# stay.
 is_time_limit <- function(cnd) {
+  if (!identical(class(cnd), c("simpleError", "error", "condition"))) {
+    return(FALSE)
+  }
   limits <- c(
     "reached elapsed time limit",
     "reached session elapsed time limit",
@@ -99,6 +103,21 @@ is_time_limit <- function(cnd) {
     "reached session CPU time limit"
   )
   conditionMessage(cnd) %in% gettext(limits, domain = "R")
+}
+
+# The value of `expr`, or what `handle` makes of the error that ended it. The
+# one way here to catch every error: the caller's time limit is about the call
+# and not about what `expr` read, so it goes on, as R gave it (#133). A test
+# finds a handler that catches every error without this. A
+# handler that signals a condition gives it the frame of the function it is
+# written in as `call`: rlang would name this one.
+catch_error <- function(expr, handle) {
+  tryCatch(expr, error = function(cnd) {
+    if (is_time_limit(cnd)) {
+      stop(cnd)
+    }
+    handle(cnd)
+  })
 }
 
 abort_internal <- function(cnd, phase, source) {
@@ -206,7 +225,7 @@ hide_unreadable_login <- function(url) {
 # that says so. (An error from the caller's own warning handler never comes by
 # here: R looks for its handlers outside of ours.)
 from_caller <- function(warn) {
-  tryCatch(warn, error = function(cnd) {
+  catch_error(warn, function(cnd) {
     class(cnd) <- c("sitemapr_caller_error", class(cnd))
     stop(cnd)
   })
