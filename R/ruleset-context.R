@@ -54,11 +54,12 @@ check_sitemap_ruleset <- function(ruleset) {
 # One documented constant map is the single source of truth. All four rulesets
 # last changed together, when the severity levels were defined by what is lost
 # (2026-12-24, #80); they share that date-stamped revision until an overlay's
-# own rules change.
+# own rules change, as google's did for cross-site submissions (2026-12-25,
+# #120, #121).
 ruleset_revisions <- function() {
   c(
     "sitemaps.org" = "2026-12-24",
-    "google" = "2026-12-24",
+    "google" = "2026-12-25",
     "bing" = "2026-12-24",
     "yandex" = "2026-12-24"
   )

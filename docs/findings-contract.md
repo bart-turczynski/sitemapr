@@ -589,8 +589,10 @@ Emitted under `layer = "classification"`.
   (sitemap-spec §12.2b): every engine requires the child on the same authority
   as the index, and google additionally requires it in the same-or-lower
   directory. The index-child scope axis is separate from the (a) page-scope
-  axis, and no context suppresses it, although Google waives the same-site part
-  for a cross-site submission (§12.9, #120). One row per out-of-scope child.
+  axis. Under google the same-site part is waived for a child on another site
+  that the context's authority evidence covers, as Google does for a cross-site
+  submission (§12.9, #120). The directory part is not: Google states no waiver
+  of it. One row per out-of-scope child.
 
 ### Page codes (`PAGE_*`)
 Emitted under `layer = "page"` by the opt-in per-URL live page inspection
@@ -744,7 +746,10 @@ table then has the ten columns and one more:
   differently, it has a row of its own. An engine that accepts what the others
   report is missing from the text.
 - `INDEX_CHILD_OUT_OF_SCOPE` names what an engine allows. A row for several
-  engines says "same site", which such a child breaks under each of them.
+  engines says "same site", which such a child breaks under each of them. A
+  child on another site that a cross-site submission covers for Google, but
+  outside the index's folder, has two rows: Google's names the folder, that of
+  the others the site.
 - The cap per code counts these rows, and keeps at least one for each severity
   and set of rulesets. `REPORT_TRUNCATED` names the rulesets of the rows it
   stands for.
@@ -967,7 +972,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
 | `registry_revision` | `2026-12-25.2` | Revision of `findings-registry.csv` |
-| `ruleset_revisions` | all four at `2026-12-24` | Same values `ruleset_revision()` returns singly |
+| `ruleset_revisions` | `google` at `2026-12-25`, the others at `2026-12-24` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
 Three decisions are embedded in that table and are the contract, not incidental:

@@ -671,7 +671,7 @@ forbidden by sitemaps.org, §8):
 | ruleset | rule | provenance |
 |---|---|---|
 | `sitemaps.org` | children must be on the **same site** as the index ("can only specify Sitemaps that are found on the same site"). The protocol states **no** directory restriction on the child *files* — the same-or-lower-directory rule applies to URLs *within* a sitemap, not to index children | `documented` |
-| `google` | same-site retained **and** children must be in the **same-or-lower directory** as the index (Google-specific, from large-sitemaps — not baseline); a cross-site child is allowed only when configured cross-submission establishes it | `documented` |
+| `google` | same-site retained **and** children must be in the **same-or-lower directory** as the index (Google-specific, from large-sitemaps — not baseline); a cross-site child is allowed only when configured cross-submission establishes it (by (c)), and must then still be in that directory, for which Google states no waiver | `documented` |
 | `bing` | inherits the baseline same-site rule; modern cross-site child behavior is not documented (a `documentation_gap`, noted after the table — the *enforced* rule is the inherited same-site one) | `inherited_protocol` |
 | `yandex` | same-site children (its error dictionary lists a mismatch as a warning); no ownership exception documented | `documented` |
 

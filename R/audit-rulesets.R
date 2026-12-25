@@ -164,14 +164,21 @@ verdicts_keep_engines <- function(verdicts, findings) {
 # report is on another site.
 join_message_codes <- "INDEX_CHILD_OUT_OF_SCOPE"
 
+# What makes two rows of several tables one problem. A child on another site
+# that Google accepts there, and reports for its folder alone, is a problem of
+# its own: the other engines report its site.
+join_key <- function(rows) {
+  folder <- rows$code %in%
+    join_message_codes &
+    grepl(sprintf("(%s;", index_scope_folder), rows$message, fixed = TRUE)
+  paste(findings_key(rows, join_message_codes), folder, sep = "\x1f")
+}
+
 # The rows of several findings `tables`, named by their rulesets, as one table
 # with a row per problem and the rulesets it falls under, in the order of the
 # tables. A ruleset that rates it differently has a row of its own. `key_of`
 # gives what makes two rows one problem.
-join_rulesets <- function(
-  tables,
-  key_of = function(rows) findings_key(rows, join_message_codes)
-) {
+join_rulesets <- function(tables, key_of = join_key) {
   cols <- names(empty_findings_contract())
   rows <- do.call(
     rbind,

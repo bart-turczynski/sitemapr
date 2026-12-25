@@ -7,7 +7,8 @@
   meaning; amended 2026-11-19 by ADR-013 — once SITE-oxymkxdw lands, §3's downgrade refusal
   holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only;
   amended 2026-12-25 by #83 — §5: an audit takes engine rules as an argument;
-  amended 2026-12-25 by #118 — §1: an index submitted to Google submits what it lists)
+  amended 2026-12-25 by #118 — §1: an index submitted to Google submits what it lists;
+  amended 2026-12-25 by #120 and #121 — what a cross-site submission covers)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
@@ -119,7 +120,8 @@ that of the index, if the index was submitted.
   rules depends on the context. The one finding whose rule is about a listed feed itself
   (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`, Yandex) still has the context of a child.
 - Where a listed file may be (spec §12.2b) is a rule of its own. Google waives its same-site part for
-  a cross-site submission, which sitemapr does not apply yet (#120).
+  a cross-site submission, so a child on another site that the authority evidence covers needs only
+  to be in the index's directory or below it (amended 2026-12-25, #120).
 
 ### 2. Outcome fields (five independent namespaces; nullability defined)
 
