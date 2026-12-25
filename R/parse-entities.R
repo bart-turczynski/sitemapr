@@ -1,0 +1,125 @@
+# Extension elements as nested lists (Layer C input; R/parse-xml.R).
+#
+# `xml2::as_list()` follows a reference to an entity into the declaration, and
+# from there through every declaration after it. It gives the entity the values
+# of the others too, takes time quadratic in the declarations, and never ends
+# when one entity refers to another (#96). So a document that declares entities
+# goes through expanded_list(), which gives the list that as_list() gives for
+# the same document with each entity written out.
+#
+# Entities that multiply stay bounded. The parser refuses a document whose
+# entities expand to more than a set multiple of its size (`HUGE` is never
+# set), and refuses an entity that contains itself. Here each entity is
+# converted once, whatever refers to it.
+
+extension_lists <- function(root, els) {
+  entities <- document_entities(root)
+  if (is.null(entities)) {
+    return(lapply(els, xml2::as_list))
+  }
+  lapply(els, expanded_list, entities = entities)
+}
+
+# The general entities a document declares, or NULL without any: `decls` and
+# their `names`, and in `pieces` those converted so far. The first declaration
+# of a name counts (XML 1.0 §4.2), and the parser keeps no other.
+document_entities <- function(root) {
+  top <- xml2::xml_contents(xml2::xml_find_first(root, "/"))
+  dtd <- top[xml2::xml_type(top) == "dtd"]
+  if (length(dtd) == 0L) {
+    return(NULL)
+  }
+  decls <- xml2::xml_contents(dtd[[1L]])
+  decls <- decls[xml2::xml_type(decls) == "entity_decl"]
+  # A parameter entity can share the name of a general one.
+  decls <- decls[!grepl("^\\s*<!ENTITY\\s+%", as.character(decls))]
+  if (length(decls) == 0L) {
+    return(NULL)
+  }
+  list(decls = decls, names = xml2::xml_name(decls), pieces = new.env())
+}
+
+# One element as xml2::as_list() gives it, its entities written out.
+expanded_list <- function(node, entities) {
+  pieces <- node_pieces(xml2::xml_contents(node), entities)
+  out <- pieces$value
+  if (any(nzchar(pieces$name))) {
+    names(out) <- pieces$name
+  }
+  attributes(out) <- c(
+    list(names = names(out)),
+    list_attributes(xml2::xml_attrs(node))
+  )
+  out
+}
+
+# XML attributes as as_list() names them: one that R keeps for itself gets a
+# leading dot.
+list_attributes <- function(attrs) {
+  own <- c("class", "comment", "dim", "dimnames", "names", "row.names", "tsp")
+  at <- names(attrs) %in% own
+  names(attrs)[at] <- paste0(".", names(attrs)[at])
+  as.list(attrs)
+}
+
+# The members that `nodes` give a list: a `value` and a `name` each ("" unless
+# an element), and whether it is plain `text`.
+node_pieces <- function(nodes, entities) {
+  type <- xml2::xml_type(nodes)
+  name <- rep("", length(nodes))
+  value <- as.list(sprintf("[ %s ]", type))
+  chars <- type %in% c("text", "cdata")
+  value[chars] <- as.list(xml2::xml_text(nodes[chars]))
+  element <- type == "element"
+  # An element in an entity's value keeps a prefix declared outside of it.
+  name[element] <- sub("^.*:", "", xml2::xml_name(nodes[element]))
+  value[element] <- lapply(nodes[element], expanded_list, entities = entities)
+  pieces <- list(value = value, name = name, text = type == "text")
+  refs <- which(type == "entity_ref")
+  if (length(refs) == 0L) {
+    return(pieces)
+  }
+  parts <- lapply(seq_along(nodes), function(i) lapply(pieces, `[`, i))
+  parts[refs] <- lapply(
+    xml2::xml_name(nodes[refs]),
+    entity_pieces,
+    entities = entities
+  )
+  join_text(list(
+    value = do.call(c, lapply(parts, `[[`, "value")),
+    name = unlist(lapply(parts, `[[`, "name")),
+    text = unlist(lapply(parts, `[[`, "text"))
+  ))
+}
+
+# The pieces of one entity's value. An external or undeclared entity has none.
+entity_pieces <- function(name, entities) {
+  known <- entities$pieces[[name]]
+  if (is.null(known)) {
+    decl <- entities$decls[which(entities$names == name)]
+    known <- node_pieces(xml2::xml_contents(decl), entities)
+    assign(name, known, envir = entities$pieces)
+  }
+  known
+}
+
+# Text next to text is one piece, as in a document without entities, and empty
+# text is none. The parser drops the blanks between elements.
+join_text <- function(pieces) {
+  text <- pieces$text
+  run <- cumsum(!(text & c(FALSE, text[-length(text)])))
+  first <- !duplicated(run)
+  value <- pieces$value[first]
+  long <- which(tabulate(run) > 1L)
+  value[long] <- lapply(
+    split(pieces$value, run)[long],
+    function(x) paste(unlist(x), collapse = "")
+  )
+  name <- pieces$name[first]
+  text <- text[first]
+  chars <- vapply(value[text], identity, character(1L))
+  blank <- !grepl("[^ \t\r\n]", chars)
+  drop <- text
+  drop[text] <- if (any(nzchar(name)) && all(blank)) blank else !nzchar(chars)
+  list(value = value[!drop], name = name[!drop], text = text[!drop])
+}

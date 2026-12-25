@@ -44,17 +44,13 @@ ext_child_raw <- function(el, name) {
 }
 
 # The whole text of a leaf. as_list() gives one unnamed piece per text node or
-# CDATA section, a nested list for an entity, and a stand-in for a comment, a
-# processing instruction or an empty entity. Named members are child elements,
-# not text.
-ext_stand_ins <- c("[ comment ]", "[ pi ]", "[ entity_decl ]")
+# CDATA section, and a stand-in for a comment or a processing instruction.
+# Named members are child elements, not text.
+ext_stand_ins <- c("[ comment ]", "[ pi ]")
 
 ext_leaf_text <- function(child) {
   if (!is.null(names(child))) {
     child <- child[!nzchar(names(child))]
-  }
-  if (length(child) != 1L || is.list(child[[1L]])) {
-    child <- lapply(child, ext_piece_text)
   }
   text <- unlist(child, use.names = FALSE)
   text <- text[!text %in% ext_stand_ins]
@@ -62,15 +58,6 @@ ext_leaf_text <- function(child) {
     return(NA_character_)
   }
   paste(text, collapse = "")
-}
-
-# An entity's list holds the pieces of its own value first, then those of every
-# entity declared after it.
-ext_piece_text <- function(piece) {
-  if (is.list(piece) && length(piece) > 0L) {
-    piece <- unlist(piece[[1L]], use.names = FALSE)
-  }
-  piece
 }
 
 # The `children` the element does not have, or whose first one is blank.

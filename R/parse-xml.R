@@ -27,7 +27,8 @@
 # with one entry per extension element, each entry the faithful nested
 # `xml2::as_list()` conversion of that element. Element attributes (e.g. the
 # `hreflang`/`href` of an `<xhtml:link>`) are preserved as R attributes on the
-# converted entry, and child elements as nested named lists. This keeps the
+# converted entry, and child elements as nested named lists. Entities are
+# written out in it (R/parse-entities.R). This keeps the
 # parser lossless and free of per-field maintenance; downstream Layer D
 # validators read the fields they need from these structures.
 
@@ -177,7 +178,7 @@ collect_extension <- function(root, url_nodes, uri, name) {
     ns = character()
   )
   owned <- which(counts > 0)
-  converted <- lapply(els, xml2::as_list)
+  converted <- extension_lists(root, els)
   out[owned] <- unname(split(converted, rep(seq_along(owned), counts[owned])))
   out
 }
