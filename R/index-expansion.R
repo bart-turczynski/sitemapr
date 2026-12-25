@@ -586,9 +586,11 @@ child_refused_format <- function(decoded) {
   )
 }
 
-# Decode a fetched child: list(decoded, failure), `failure` as child_failure()
-# has it. A child that passes the decompression ceiling, or whose content R
-# cannot hold, is an outcome like any other.
+# Decode a fetched child: list(decoded, failure, encoding), `failure` as
+# child_failure() has it. `encoding` has the findings on its bytes, which are
+# not kept (decode_release()); NULL when nobody asked. A child that passes the
+# decompression ceiling, or whose content R cannot hold, is an outcome like any
+# other.
 decode_index_child <- function(crec, acc) {
   tryCatch(
     with_phase("decode", crec$final_url, {
@@ -596,7 +598,17 @@ decode_index_child <- function(crec, acc) {
       if (decoded$format %in% xml_sitemap_formats) {
         audit_record_locations(acc$evidence, decoded, crec$final_url)
       }
-      list(decoded = decoded, failure = child_failure(decoded))
+      failure <- child_failure(decoded)
+      # What is wrong with the bytes of such a text is that failure already.
+      unread <- identical(failure$kind, "undecodable-text")
+      list(
+        decoded = decoded,
+        failure = failure,
+        encoding = if (acc$wants_encoding && !unread) {
+          base <- sitemap_subject_ref(crec$final_url)
+          encoding_findings(decoded, crec, base)
+        }
+      )
     }),
     sitemapr_body_ceiling = function(e) {
       list(failure = list(kind = "inflated-too-big", cause = e))
@@ -735,6 +747,9 @@ expand_index_child <- function(child, acc) {
     return(invisible(NULL))
   }
   read <- decode_index_child(crec, acc)
+  if (NROW(read$encoding) > 0L) {
+    acc$encoding[[length(acc$encoding) + 1L]] <- read$encoding
+  }
   gzip <- identical(as.character(crec$format), "gzip")
   if (!is.null(read$failure)) {
     record_outcome(
@@ -844,7 +859,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 # cycle.
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
-# feeds, leaves, missing_locs, no_loc_indexes)`:
+# feeds, leaves, missing_locs, encoding, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -864,6 +879,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 #               a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
+#   encoding    the encoding findings of each child that has some, in order.
+#               Collected only when `encoding` is TRUE.
 #   no_loc_indexes the indexes with a problem for a child with no loc.
 #
 # `from_file` says that the root is a file, so what it lists gets all of
@@ -881,6 +898,7 @@ expand_index <- function(
   throttle_state = NULL,
   max_active = policy_max_active(policy),
   evidence = NULL,
+  encoding = FALSE,
   from_file = FALSE
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
@@ -891,6 +909,8 @@ expand_index <- function(
   acc$net_limits <- net_limits
   acc$policy <- policy
   acc$evidence <- evidence
+  acc$wants_encoding <- encoding
+  acc$encoding <- list()
   acc$rows <- list()
   acc$leaves <- list()
   acc$sources <- list()
@@ -962,6 +982,7 @@ index_expansion_result <- function(acc) {
     feeds = acc$feeds,
     leaves = acc$leaves,
     missing_locs = acc$missing_locs,
+    encoding = acc$encoding,
     no_loc_indexes = no_loc_indexes
   )
 }

@@ -224,7 +224,7 @@ test_that("what cannot be read fails with a finding on every route", {
     expect_identical(nrow(problems(read_sitemap(lp_root))), 1L, info = name)
     child <- validate_sitemap(lp_root)
     expect_identical(lp_codes(child), "UNSUPPORTED_FORMAT", info = name)
-    expect_identical(child$subject_ref, lp_child, info = name)
+    expect_identical(unique(child$subject_ref), lp_child, info = name)
   }
 })
 

@@ -264,6 +264,7 @@ expand_document <- function(src, run) {
     policy = src$policy,
     sink = src$leaves$take,
     evidence = run$evidence,
+    encoding = !is.null(run$checks),
     from_file = src$is_local
   )
   src

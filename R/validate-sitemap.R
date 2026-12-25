@@ -50,7 +50,10 @@ checked_findings <- function(src, run) {
   # Neither depends on how the document parsed: the encoding signals come from
   # its bytes, and a sitemap at a path its robots.txt disallows is a defect
   # whatever it holds (§0.6). The second costs one more robots.txt fetch.
-  parts <- append_encoding_part(parts, src)
+  # An archive has no document here: its encoding is a property of each member,
+  # reported by `archive_member_encoding_findings()`.
+  encoding <- encoding_findings(src$decoded, src$meta, src$base)
+  parts[[length(parts) + 1L]] <- encoding
   parts <- append_robots_sitemap_part(
     parts,
     src$source$normalized_url[[1L]],
@@ -256,6 +259,7 @@ validate_index_parts <- function(src, run) {
     list(
       index_outcome_findings(ex$outcomes, src$base),
       index_missing_loc_findings(ex$missing_locs),
+      bind_findings(ex$encoding),
       index_child_size_findings(ex$outcomes)
     )
   )
@@ -582,28 +586,6 @@ append_robots_part <- function(
 
 validate_one_source <- function(source, run) {
   source_findings(resolve_source(source, run), run)
-}
-
-# Append the encoding-conflict part for a resolved source. Only a document that
-# inflated has bytes to read. An archive's encoding is a per-member property,
-# reported by `archive_member_encoding_findings()`.
-append_encoding_part <- function(parts, src) {
-  decoded <- src$decoded
-  if (is.null(decoded$bytes)) {
-    return(parts)
-  }
-  # A local file has no response, and so no HTTP charset.
-  charset <- charset_for_document(
-    src$meta$charset[[1L]],
-    src$meta$content_type[[1L]],
-    decoded$gzip
-  )
-  parts[[length(parts) + 1L]] <- encoding_findings(
-    decoded$bytes,
-    charset,
-    src$base
-  )
-  parts
 }
 
 # Append the document-level robots part for the source's own url, or leave

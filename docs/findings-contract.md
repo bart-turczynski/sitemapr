@@ -536,6 +536,8 @@ Emitted under `layer = "classification"`.
   `info` → `warning` in strict
 - `ENCODING_CONFLICT` — HTTP charset, BOM, and XML declaration are
   inconsistent; `info`
+- A sitemap that an index lists, at any level, gets the encoding findings it
+  gets when it is submitted alone, on its own URL
 - In an archive, each sitemap member gets the encoding findings the same file
   gets alone, on that member (`subject_type = source`, `subject_ref`
   `<base>#archive-member:<path>`, the path percent-encoded). Sitemap members are

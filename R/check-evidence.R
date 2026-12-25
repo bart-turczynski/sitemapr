@@ -245,7 +245,13 @@ evidence_unread_member <- "A sitemap in the archive was not read"
 # The file as a whole, up to knowing what kind of document it is. `end` is the
 # code of the finding that ended the source, NULL for one that was read.
 # `child` marks a sitemap an index lists.
-opening_evidence <- function(is_local, gzip, end = NULL, child = FALSE) {
+opening_evidence <- function(
+  is_local,
+  gzip,
+  end = NULL,
+  child = FALSE,
+  stop = "root"
+) {
   # Only a local file is read as an archive, so a broken one may be one.
   broken <- identical(end, "UNSUPPORTED_MALFORMED_GZIP")
   join_evidence(
@@ -257,15 +263,11 @@ opening_evidence <- function(is_local, gzip, end = NULL, child = FALSE) {
     if (child) {
       stage_evidence("robots-sitemap", "missed", evidence_children)
     },
-    if (broken) {
+    if (broken || stop == "encoding") {
       stage_evidence(if (is_local) "archive" else "encoding", "stopped", end)
     } else {
       join_evidence(
-        if (child) {
-          stage_evidence("encoding", "missed", evidence_children)
-        } else {
-          stage_evidence("encoding", "checked")
-        },
+        stage_evidence("encoding", "checked"),
         kind_evidence(end, child)
       )
     }
@@ -873,7 +875,8 @@ child_evidence <- function(case, limits) {
   if (!startsWith(code, "UNSUPPORTED_")) {
     return(stage_evidence("fetch", "stopped", code))
   }
-  opening_evidence(FALSE, case$gzip, code, child = TRUE)
+  opening <- if (kind == "undecodable-text") "encoding" else "root"
+  opening_evidence(FALSE, case$gzip, code, child = TRUE, stop = opening)
 }
 
 # A child that was read, `code` being that of the budget it did not fit.

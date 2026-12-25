@@ -379,7 +379,7 @@ test_that("each sitemap an index lists has evidence of its own", {
   )
   expect_identical(of("a.xml")[["url-rules"]], "checked")
   expect_identical(of("a.xml")[["schema"]], "missed")
-  expect_identical(of("a.xml")[["encoding"]], "missed")
+  expect_identical(of("a.xml")[["encoding"]], "checked")
   expect_identical(of("a.xml")[["missing-loc"]], "checked")
   expect_identical(of("t.txt")[["schema"]], "excluded")
   expect_identical(of("t.txt")[["text-length"]], "missed")
