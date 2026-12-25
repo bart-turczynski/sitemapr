@@ -128,8 +128,12 @@ sitemap_rows <- function(
 # `lastmod` raw text -> POSIXct (UTC) via parse_lastmod(), `priority` raw text
 # -> numeric via parse_priority(). All other columns pass through unchanged.
 # Handles the zero-row case (the parsers still emit empty character columns).
-project_typed_rows <- function(rows) {
-  rows$lastmod <- parse_lastmod(rows$lastmod)
+# `rss` marks the rows of RSS feeds, whose dates are RFC 822 and nothing else
+# (#93), as parse_row_dates() reads them for validation.
+project_typed_rows <- function(rows, rss = logical(nrow(rows))) {
+  raw <- rows$lastmod
+  rows$lastmod <- parse_lastmod(replace(raw, rss, NA))
+  rows$lastmod[rss] <- parse_rfc822(raw[rss])
   rows$priority <- parse_priority(rows$priority)
   rows
 }

@@ -20,6 +20,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Sitemaps with many image, video, news or hreflang entries no longer take quadratic time to read (#61).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
 * A sitemap whose DTD has an entity that refers to another entity is now read instead of stopping with an error (XML 1.0 §4.4, #96).
+* `read_sitemap()` and `audit_sitemap()` now read the `<pubDate>` of RSS items into `lastmod`, which was empty (RFC 822 §5, #93).
 * `audit_sitemap()` no longer lists the URLs of a file compressed twice, which `read_sitemap()` refuses (#98).
 * One `<lastmod>` or feed date over 1,000 characters no longer stops the whole sitemap from being read or validated (#91).
 * Problem and finding messages now escape control characters in archive member names (#23).

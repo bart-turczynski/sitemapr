@@ -35,13 +35,15 @@ finding_facts <- function(findings) {
 }
 
 # Audit `url` in the three ways and compare them, and with the two single calls.
-# `again` is what is requested more than once. Returns the collected audit.
+# `again` is what is requested more than once, and `rss` the pages that an RSS
+# feed lists. Returns the collected audit.
 expect_parity <- function(
   pages,
   leaves,
   url = op_url("index.xml"),
   ...,
-  again = character(0)
+  again = character(0),
+  rss = character(0)
 ) {
   seen <- op_serve(pages)
   collected <- op_quiet(audit_sitemap(url, ...))
@@ -77,7 +79,7 @@ expect_parity <- function(
   expect_identical(as.character(got$urls), op_url(leaves))
   rows <- do.call(rbind, c(list(empty_sitemap_rows()), got$rows))
   expect_identical(
-    as.data.frame(project_typed_rows(rows)),
+    as.data.frame(project_typed_rows(rows, rows$loc %in% op_url(rss))),
     as.data.frame(audit_urls(collected))
   )
   for (audit in list(dropped, streamed)) {
@@ -271,7 +273,8 @@ test_that("each visit to one URL has the dialect it was read in (#105)", {
     visits$n <- visits$n + 1L
     if (visits$n %% 2L == 1L) feed else op_urlset("x1", lastmod = date)
   }
-  audit <- expect_parity(pages, c("x.xml", "x.xml"), again = "x.xml")
+  leaves <- c("x.xml", "x.xml")
+  audit <- expect_parity(pages, leaves, again = "x.xml", rss = "f1")
   dates <- audit_findings(audit)$code == "PROTOCOL_LASTMOD_INVALID"
   expect_identical(sum(dates), 1L)
 })

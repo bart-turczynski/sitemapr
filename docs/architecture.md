@@ -217,7 +217,7 @@ internal entity within that limit reads as if written out
 
 ### `read_sitemap()` → tidy tibble
 
-Columns: `loc`, `lastmod` (POSIXct), `changefreq`, `priority`,
+Columns: `loc`, `lastmod` (POSIXct; the `pubDate` of an RSS item), `changefreq`, `priority`,
 `images` (list-column), `video` (list-column), `news` (list-column),
 `alternates` (list-column), `source_sitemap`.
 

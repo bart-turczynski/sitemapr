@@ -29,7 +29,7 @@ Layer D field rules must inspect:
 
 | Field | Parser coercion | Information destroyed |
 |---|---|---|
-| `lastmod` | `parse_lastmod()` → `POSIXct` | malformed → `NA` (indistinguishable from absent); date-only `YYYY-MM-DD` → midnight (indistinguishable from a midnight datetime) |
+| `lastmod` | `parse_lastmod()`, `parse_rfc822()` for RSS → `POSIXct` | malformed → `NA` (indistinguishable from absent); date-only `YYYY-MM-DD` → midnight (indistinguishable from a midnight datetime) |
 | `priority` | `parse_priority()` → `numeric` | unparseable text → `NA` (indistinguishable from absent). Latent only: there is no `PROTOCOL_PRIORITY_*` code for "not a number" (XSD `xs:decimal` catches it at Layer C), and out-of-range values *do* survive as numbers, so the range rule still works. |
 | `changefreq` | kept as `character` | nothing — safe by construction |
 

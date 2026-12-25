@@ -94,6 +94,7 @@ audit_rows <- function(src, run) {
     deliver_rows(run$delivery, out$rows, out$sources)
   }
   out$rows <- empty_sitemap_rows()
+  out$rss <- logical()
   out
 }
 
@@ -305,7 +306,7 @@ audit_sources_of <- function(x, run) {
 audit_result <- function(combined, run, root) {
   # In streaming mode the rows were consumed per leaf, so `urls` is the empty
   # schema; the count of rows streamed out is recorded as an attribute.
-  urls <- project_typed_rows(combined$rows)
+  urls <- project_typed_rows(combined$rows, combined$rss)
   if (!is.null(run$delivery)) {
     attr(urls, "streamed_row_count") <- run$delivery$n_rows
   }

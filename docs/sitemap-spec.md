@@ -53,8 +53,8 @@ domain rules they assume.
 (Bing accepts XML, RSS 2.0, Atom 0.3 and 1.0, Text). They ARE parsed: a feed
 (RSS 2.0 / Atom 0.3 / Atom 1.0) is read into the faithful row schema, one row
 per item/entry, both as a top-level source and as a sitemap-index child. An RSS
-`<pubDate>` is checked as an RFC 822 date (with a two- or four-digit year), an
-Atom date as a W3C date. Only an
+`<pubDate>` is read and checked as an RFC 822 date (with a two- or four-digit
+year), an Atom date as a W3C date. Only an
 UNRECOGNIZED feed dialect (a `<feed>` in a non-Atom namespace) is recorded as
 `UNSUPPORTED_FEED`, not parsed.
 

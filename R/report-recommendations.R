@@ -342,10 +342,10 @@ report_rec_invalid_dates <- function(findings) {
   })
 }
 
-# Whether validation saw a date on some page entry, valid or not. The `urls`
-# table can't tell: `read_sitemap()` leaves an invalid date and an RSS
-# `<pubDate>` empty. An index dates its child sitemaps, not pages.
-report_rec_pages_dated <- function(findings) {
+# Whether validation saw an invalid date on some page entry. The `urls` table
+# can't tell, for `read_sitemap()` leaves such a date empty. An index dates its
+# child sitemaps, not pages.
+report_rec_pages_misdated <- function(findings) {
   if (
     any(
       findings$code == "PROTOCOL_LASTMOD_INVALID" &
@@ -358,7 +358,7 @@ report_rec_pages_dated <- function(findings) {
   index <- checks$source[checks$reason %in% source_check_index_reason]
   any(
     checks$code == "PROTOCOL_LASTMOD_INVALID" &
-      checks$state %in% c("passed", "fired") &
+      checks$state == "fired" &
       !checks$source %in% index
   )
 }
@@ -368,7 +368,7 @@ report_rec_pages_dated <- function(findings) {
 report_recommendations <- function(urls, sources, findings = NULL) {
   dates <- report_rec_invalid_dates(findings)
   recs <- list(
-    if (!report_rec_pages_dated(findings)) report_rec_lastmod_absent(urls),
+    if (!report_rec_pages_misdated(findings)) report_rec_lastmod_absent(urls),
     report_rec_lastmod_stale(urls),
     report_rec_advisory_fields(urls),
     report_rec_url_count(urls, sources),

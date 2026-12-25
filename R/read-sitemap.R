@@ -77,16 +77,35 @@ document_rows <- function(src, run) {
   if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
     problems <- rbind(unread_children_problem(src$base), problems)
   }
-  row_output(parsed$rows, src$meta, problems)
+  row_output(
+    parsed$rows,
+    src$meta,
+    problems,
+    rss = rep(identical(parsed$variant, "rss2.0"), nrow(parsed$rows))
+  )
 }
 
 row_output <- function(
   rows = empty_sitemap_rows(),
   sources = NULL,
   problems = empty_problems(),
-  tree = empty_sitemap_tree()
+  tree = empty_sitemap_tree(),
+  rss = logical(nrow(rows))
 ) {
-  list(rows = rows, sources = sources, problems = problems, tree = tree)
+  list(
+    rows = rows,
+    sources = sources,
+    problems = problems,
+    tree = tree,
+    rss = rss
+  )
+}
+
+# Whether each row of an index comes from an RSS feed. `leaves` is as in
+# expand_index().
+rss_leaf_rows <- function(leaves) {
+  rss <- vapply(leaves, function(x) identical(x$variant, "rss2.0"), NA)
+  rep(rss, vapply(leaves, `[[`, 0L, "n"))
 }
 
 # The rows of an index are those of its children. Its own fetch record comes
@@ -104,7 +123,8 @@ index_row_output <- function(src) {
         ex$no_loc_indexes
       )
     ),
-    ex$tree
+    ex$tree,
+    rss_leaf_rows(ex$leaves)
   )
 }
 
@@ -179,7 +199,8 @@ combine_row_outputs <- function(outs) {
     do.call(rbind, c(list(empty_sitemap_rows()), field("rows"))),
     combine_source_metadata(field("sources")),
     combine_problems(field("problems")),
-    audit_combine_trees(field("tree"))
+    audit_combine_trees(field("tree")),
+    as.logical(unlist(field("rss")))
   )
 }
 
@@ -199,8 +220,10 @@ combine_row_outputs <- function(outs) {
 #' skipped archive members, unfetchable index children, entries with no usable
 #' `<loc>` or with a second one that is not read, or failed members of a
 #' submitted vector). A `<lastmod>` that leaves out the month, day or time is
-#' read as the first one, so `2024` becomes 2024-01-01. `read_sitemap()` never
-#' returns a validation findings tibble; use `validate_sitemap()` for that.
+#' read as the first one, so `2024` becomes 2024-01-01. In an RSS feed,
+#' `lastmod` is the `<pubDate>`, read as an RFC 822 date only. `read_sitemap()`
+#' never returns a validation findings tibble; use `validate_sitemap()` for
+#' that.
 #'
 #' For a sitemap index supplied by URL, `read_sitemap()` follows child
 #' sitemaps recursively, detects cycles and applies the depth and count
@@ -290,7 +313,7 @@ read_sitemap <- function(
     } else {
       read_sitemap_batch(sources, run)
     }
-    result <- project_typed_rows(out$rows)
+    result <- project_typed_rows(out$rows, out$rss)
     attr(result, "sources") <- out$sources
     attr(result, "problems") <- out$problems
     result
