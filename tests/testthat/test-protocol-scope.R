@@ -38,7 +38,7 @@ test_that("google + search_console_api waives the directory restriction", {
   out <- validate_protocol(
     rows_for("https://example.com/page"),
     sitemap_url = "https://example.com/deep/sitemap.xml",
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "google",
       ruleset_context(submission_channel = "search_console_api")
     )
@@ -50,7 +50,7 @@ test_that("google + search_console_api keeps the same-host restriction", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "google",
       ruleset_context(submission_channel = "search_console_api")
     )
@@ -62,7 +62,7 @@ test_that("google without the API channel does not waive the directory", {
   out <- validate_protocol(
     rows_for("https://example.com/page"),
     sitemap_url = "https://example.com/deep/sitemap.xml",
-    ruleset = findings_ruleset_spec("google", ruleset_context())
+    rulesets = ruleset_specs("google")
   )
   expect_true("PROTOCOL_URL_OUT_OF_SCOPE" %in% out$code)
 })
@@ -71,7 +71,7 @@ test_that("yandex keeps the baseline same-or-lower directory mechanics", {
   out <- validate_protocol(
     rows_for("https://example.com/page"),
     sitemap_url = "https://example.com/deep/sitemap.xml",
-    ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    rulesets = ruleset_specs("yandex")
   )
   expect_true("PROTOCOL_URL_OUT_OF_SCOPE" %in% out$code)
 })
@@ -82,7 +82,7 @@ test_that("google verified cross-submission suppresses out-of-scope", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "google",
       ruleset_context(
         submission_channel = "search_console_api",
@@ -98,7 +98,7 @@ test_that("a verified property covers only its bound host", {
   out <- validate_protocol(
     rows_for("https://evil.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "google",
       ruleset_context(
         submission_channel = "search_console_api",
@@ -114,7 +114,7 @@ test_that("google target-host robots.txt reference suppresses out-of-scope", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "google",
       ruleset_context(authority_evidence = "target_host_robots_reference")
     )
@@ -126,7 +126,7 @@ test_that("yandex never suppresses a cross-site out-of-scope", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "yandex",
       ruleset_context(
         submission_channel = "search_console_api",
@@ -142,7 +142,7 @@ test_that("bing never suppresses a cross-site out-of-scope", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec(
+    rulesets = ruleset_specs(
       "bing",
       ruleset_context(authority_evidence = "target_host_robots_reference")
     )
@@ -154,7 +154,7 @@ test_that("absent authority under google keeps the out-of-scope finding", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
     sitemap_url = sm_url,
-    ruleset = findings_ruleset_spec("google", ruleset_context())
+    rulesets = ruleset_specs("google")
   )
   expect_true("PROTOCOL_URL_OUT_OF_SCOPE" %in% out$code)
 })

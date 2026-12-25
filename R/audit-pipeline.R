@@ -52,7 +52,8 @@ leaf_consumer <- function(run) {
 # Rows and findings of one source. read_sitemap() and validate_sitemap() differ
 # in what is fatal: an unsupported root is an error for the one and a finding
 # for the other. So each side fails for itself, and what fails is recorded, as a
-# problem or as a finding. `src` is given for a source that is open already.
+# problem or as a finding. `findings` is a list of views (R/ruleset-views.R).
+# `src` is given for a source that is open already.
 audit_one_source <- function(source, run, src = open_source(source, run)) {
   src <- resolve_or_fail(source, run, src)
   out <- catch_source_failure(audit_rows(src, run))
@@ -259,7 +260,7 @@ audit_sitemap <- function(
     index_limits,
     policy,
     rows = TRUE,
-    checks = list(mode = mode),
+    checks = list(mode = mode, rulesets = ruleset_specs()),
     delivery = delivery,
     evidence = evidence,
     offline = offline
@@ -318,14 +319,17 @@ audit_result <- function(combined, run, from) {
   }
 
   root <- !identical(from, "sitemap")
-  findings <- add_held_back_findings(combined$findings, run)
+  findings <- add_held_back_findings(combined$findings[[1L]], run)
   findings <- add_call_evidence(
     findings_cap_per_code(findings),
     call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
   )
   audit <- sitemap_audit(
     urls = urls,
-    findings = run_manifest_set_settings(findings, run_settings(run, from)),
+    findings = run_manifest_set_settings(
+      findings,
+      run_settings(run, from = from)
+    ),
     sources = combined$sources,
     problems = rbind(combined$problems, held_back_problems(run$policy)),
     tree = combined$tree
@@ -342,16 +346,15 @@ audit_result <- function(combined, run, from) {
 # Audit several sources, and join what they give as the batched reads and
 # validations do.
 audit_sitemap_batch <- function(sources, run) {
-  audit_combine_outputs(lapply(seq_len(nrow(sources)), function(i) {
+  outs <- lapply(seq_len(nrow(sources)), function(i) {
     among_several(audit_one_source(sources[i, , drop = FALSE], run))
-  }))
+  })
+  audit_combine_outputs(outs, run$checks$rulesets)
 }
 
 # Shared with root discovery (R/audit-root.R). An empty list gives every empty
 # table.
-audit_combine_outputs <- function(outs) {
-  c(
-    combine_row_outputs(outs),
-    list(findings = combine_findings_contracts(lapply(outs, `[[`, "findings")))
-  )
+audit_combine_outputs <- function(outs, rulesets) {
+  views <- combine_views(lapply(outs, `[[`, "findings"), rulesets)
+  c(combine_row_outputs(outs), list(findings = views))
 }

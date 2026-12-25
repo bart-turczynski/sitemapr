@@ -207,7 +207,7 @@ archive_failure_finding <- function(cnd, base) {
 # could not be read, else on what happened to its members
 # (archive_member_findings()) and on the rows they gave, which feed the protocol
 # checks as the rows of an index do.
-validate_archive_parts <- function(src, ruleset = NULL) {
+validate_archive_parts <- function(src, rulesets = ruleset_specs()) {
   failed <- archive_failure_finding(src$archive$failure, src$base)
   if (!is.null(failed)) {
     record_evidence(
@@ -261,7 +261,7 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       subject_ref = src$base,
       source_meta = NULL,
       unread = unread,
-      ruleset = ruleset
+      rulesets = rulesets
     )
     parts <- append_robots_part(
       parts,

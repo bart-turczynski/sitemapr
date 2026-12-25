@@ -218,7 +218,8 @@ audit_sitemap_root <- function(
     audit_candidate(discovered_candidate(disc, refs, i), run, site)
   })
   joined <- join_candidates(audited)
-  combined <- audit_combine_outputs(joined$outs)
+  rulesets <- run$checks$rulesets
+  combined <- audit_combine_outputs(joined$outs, rulesets)
   manifest <- audit_discovery_manifest(
     disc,
     refs,
@@ -228,11 +229,13 @@ audit_sitemap_root <- function(
     full = found$full,
     read = length(joined$outs)
   )
-  own <- assemble_findings(joined$own, run$checks$mode)
-  combined$findings <- combine_findings_contracts(list(
-    combined$findings,
-    run_manifest_stamp(own, manifest)
-  ))
+  # Discovery's own part is the same under every ruleset.
+  own <- each_ruleset(rulesets, function(ruleset, name) {
+    findings <- assemble_findings(joined$own, run$checks$mode, ruleset)
+    names(manifest$rulesets) <- name
+    run_manifest_stamp(findings, manifest)
+  })
+  combined$findings <- combine_views(list(combined$findings, own), rulesets)
   base <- sitemap_tree_rows(
     depth = 0L,
     parent_sitemap = NA_character_,
@@ -387,7 +390,7 @@ join_candidates <- function(audited) {
   # Attribute once every source is audited, before the outputs are combined
   # and deduplicated: an index audited first lists a child declared later.
   outs <- lapply(field("out"), function(out) {
-    out$findings <- audit_attribute_robots(out$findings, declared)
+    out$findings <- lapply(out$findings, audit_attribute_robots, declared)
     out
   })
   list(outs = outs, own = Filter(Negate(is.null), do.call(c, field("own"))))

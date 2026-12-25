@@ -22,8 +22,7 @@
 
 # A source-scoped collector. It rides on the resolved source
 # (`src$layer_sink`), as `robots_ua` and `page_sink` do, so recording costs no
-# new function argument. stamp_source_manifest() turns it into that source's
-# manifest.
+# new function argument. source_views() turns it into that source's manifest.
 #
 # `layers` names only what the result cannot prove by itself: `schema`,
 # `robots`, and `discovery`, which audit_sitemap(from = "root") records. The
@@ -39,6 +38,9 @@ layer_sink_new <- function() {
   sink$profiles <- list()
   # By source with elements inside an XML entity: may one hold an address?
   sink$hidden <- new.env(parent = emptyenv())
+  # By source: the rulesets under which a page is out of its scope, where that
+  # is not all of them (record_source_checks()).
+  sink$fired_under <- new.env(parent = emptyenv())
   sink
 }
 
@@ -62,6 +64,12 @@ layer_sink_join <- function(sink, from) {
   }
   new <- setdiff(names(from$profiles), names(sink$profiles))
   sink$profiles <- c(sink$profiles, from$profiles[new])
+  for (source in ls(from$fired_under, all.names = TRUE)) {
+    sink$fired_under[[source]] <- union(
+      sink$fired_under[[source]],
+      from$fired_under[[source]]
+    )
+  }
   invisible(NULL)
 }
 
@@ -188,20 +196,24 @@ run_manifest_set_totals <- function(
 # ---- the settings of the call ------------------------------------------------
 
 # The settings that decide which findings a call gives, as text by name: of
-# `run`, a source_run(), and what its entry point passes as `from` and
-# `inspect_pages`. Every call has every name, so one that is missing was not
-# known to the version that recorded it. The request policy is left out, as it
-# holds credentials, and so is the user agent.
-run_settings <- function(run, from = "sitemap", inspect_pages = FALSE) {
+# `run`, a source_run(), under the ruleset `name`, and what its entry point
+# passes as `from` and `inspect_pages`. Every call has every name, so one that
+# is missing was not known to the version that recorded it. The request policy
+# is left out, as it holds credentials, and so is the user agent.
+run_settings <- function(
+  run,
+  name = names(run$checks$rulesets)[[1L]],
+  from = "sitemap",
+  inspect_pages = FALSE
+) {
   checks <- run$checks
-  ruleset <- run_manifest_ruleset_name(checks$ruleset)
   # A preset's name is no setting: its values are.
   robots <- checks$robots_ctx[names(formals(robots_context))]
   settings <- list(
     mode = checks$mode,
-    sitemap_ruleset = ruleset,
-    ruleset_revision = ruleset_revision(ruleset),
-    context = checks$ruleset$context,
+    sitemap_ruleset = name,
+    ruleset_revision = ruleset_revision(name),
+    context = checks$rulesets[[name]]$context,
     check_robots = if (is.null(robots)) FALSE else robots,
     inspect_pages = inspect_pages,
     from = from,

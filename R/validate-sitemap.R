@@ -27,9 +27,10 @@
 # ---- the findings of a resolved source ---------------------------------------
 
 # What the checks of `run$checks` find on a resolved source
-# (R/resolve-source.R): its findings contract, with the run manifest that says
-# what was checked. A source that cannot be read raises its condition, unless
-# the condition is a finding of its own.
+# (R/resolve-source.R), as its views (R/ruleset-views.R): under each ruleset its
+# findings contract, with the run manifest that says what was checked. A source
+# that cannot be read raises its condition, unless the condition is a finding of
+# its own.
 source_findings <- function(src, run) {
   if (!is.null(src$failure)) {
     rlang::cnd_signal(src$failure)
@@ -66,14 +67,13 @@ checked_findings <- function(src, run) {
   if (!is.null(src$robots_ctx)) {
     layer_sink_record(src$layer_sink, "robots")
   }
-  findings <- assemble_findings(parts, checks$mode, checks$ruleset)
-  stamp_source_manifest(findings, src, checks$mode, checks$ruleset)
+  source_views(parts, src, checks)
 }
 
 # The findings that depend on what the source is.
 source_parts <- function(src, run) {
   if (!is.null(src$archive)) {
-    return(validate_archive_parts(src, run$checks$ruleset))
+    return(validate_archive_parts(src, run$checks$rulesets))
   }
   decoded <- src$decoded
   if (identical(decoded$failure, "malformed-gzip")) {
@@ -123,7 +123,7 @@ validate_text_parts <- function(src) {
 # A feed of a supported dialect (rss2.0, atom0.3, atom1.0) has rows, which are
 # checked like those of a `urlset`. Another gets the UNSUPPORTED_ROOT finding.
 validate_feed_parts <- function(src, run) {
-  ruleset <- run$checks$ruleset
+  rulesets <- run$checks$rulesets
   parsed <- decoded_or_abort(src$decoded)
   if (identical(parsed$failure, "unsupported-feed")) {
     return(unsupported_root_parts(parsed, src))
@@ -137,7 +137,9 @@ validate_feed_parts <- function(src, run) {
   append_robots_part(
     list(
       check_doc_size(src),
-      validate_engine_format(parsed$variant, src$base, ruleset),
+      under_each_ruleset(rulesets, function(ruleset) {
+        validate_engine_format(parsed$variant, src$base, ruleset)
+      }),
       validate_protocol(
         parsed$rows,
         sitemap_url = src$final_url,
@@ -146,7 +148,7 @@ validate_feed_parts <- function(src, run) {
         layer_sink = src$layer_sink,
         subject_ref = src$base,
         source_meta = NULL,
-        ruleset = ruleset
+        rulesets = rulesets
       )
     ),
     parsed$rows$loc,
@@ -166,7 +168,7 @@ unsupported_root_parts <- function(xml, src) {
 
 # Record schema at execution time, since the outer source format may just say
 # "gzip".
-validate_xml_document <- function(xml, src, ruleset = NULL) {
+validate_xml_document <- function(xml, src, rulesets) {
   if (is.na(schema_root_kind(xml$root))) {
     return(unsupported_root_parts(xml, src))
   }
@@ -210,7 +212,7 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
       layer_sink = src$layer_sink,
       subject_ref = src$base,
       source_meta = NULL,
-      ruleset = ruleset
+      rulesets = rulesets
     )
   )
 }
@@ -218,7 +220,7 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
 # An XML document, by its root.
 validate_xml_parts <- function(src, run) {
   xml <- decoded_or_abort(src$decoded)
-  parts <- validate_xml_document(xml, src, run$checks$ruleset)
+  parts <- validate_xml_document(xml, src, run$checks$rulesets)
   if (identical(xml$kind, "urlset")) {
     return(append_robots_part(
       parts,
@@ -238,13 +240,13 @@ validate_xml_parts <- function(src, run) {
 
 # The findings on what an index lists, and on the children that were read.
 validate_index_parts <- function(src, run) {
-  ruleset <- run$checks$ruleset
+  rulesets <- run$checks$rulesets
   children <- src$decoded$children
   # Every entry's <lastmod> and <loc>, before a child listed twice is read once.
   # They need no child, so an index read offline has them too.
   parts <- list(
     checked_index_lastmod(children, src),
-    validate_index_locs(children, src$base, ruleset, src$layer_sink)
+    validate_index_locs(children, src$base, rulesets, src$layer_sink)
   )
   ex <- src$ex
   if (is.null(ex)) {
@@ -276,13 +278,15 @@ validate_index_parts <- function(src, run) {
   )
   parts <- c(
     parts,
-    list(index_child_scope_findings(
-      src$final_url,
-      children$loc,
-      src$base,
-      ruleset
-    )),
-    index_feed_format_parts(ex$feeds, ruleset),
+    list(under_each_ruleset(rulesets, function(ruleset) {
+      index_child_scope_findings(
+        src$final_url,
+        children$loc,
+        src$base,
+        ruleset
+      )
+    })),
+    index_feed_format_parts(ex$feeds, rulesets),
     index_rows_parts(src, run)
   )
   record_index_checks(src$layer_sink, ex, src$base)
@@ -291,17 +295,17 @@ validate_index_parts <- function(src, run) {
 
 # Whether the engine takes the dialect of each feed an index lists, once per
 # feed and independently of its rows.
-index_feed_format_parts <- function(feeds, ruleset) {
+index_feed_format_parts <- function(feeds, rulesets) {
   parts <- lapply(feeds, function(feed) {
-    finding <- validate_engine_format(
-      feed$variant,
-      sitemap_subject_ref(feed$url),
-      ruleset
-    )
-    if (nrow(finding) > 0L) {
+    base <- sitemap_subject_ref(feed$url)
+    found <- under_each_ruleset(rulesets, function(ruleset) {
+      validate_engine_format(feed$variant, base, ruleset)
+    })
+    if (nrow(found) > 0L) {
       # The index's submission and verification do not extend to its child.
-      finding$context <- list(unclass(ruleset_context_for_child()))
-      finding
+      context <- unclass(ruleset_context_for_child())
+      found$context <- rep(list(context), nrow(found))
+      found
     }
   })
   Filter(Negate(is.null), parts)
@@ -344,7 +348,7 @@ index_leaf_parts <- function(rows, leaf, checks, layer_sink) {
       unread = leaf$unread,
       layer_sink = layer_sink,
       source_meta = NULL,
-      ruleset = checks$ruleset
+      rulesets = checks$rulesets
     )
     append_robots_part(
       list(protocol),
@@ -623,20 +627,14 @@ validate_one_source <- function(source, run) {
   source_findings(resolve_source(source, run), run)
 }
 
-# The findings of `src`, or of the failure that ended it. A source that was
-# fetched keeps the finding on its redirects when its content cannot be read.
+# The views of `src`, or of the failure that ended it. A source that was fetched
+# keeps the finding on its redirects when its content cannot be read.
 recorded_findings <- function(src, run) {
   findings <- catch_source_failure(source_findings(src, run))
   if (!inherits(findings, "condition")) {
     return(findings)
   }
-  failed_source_findings(
-    src$source,
-    findings,
-    run$checks$mode,
-    run$checks$ruleset,
-    src$meta
-  )
+  failed_source_views(src$source, findings, run$checks, src$meta)
 }
 
 # Append the document-level robots part for the source's own url, or leave
@@ -721,7 +719,7 @@ validate_sitemap_batch <- function(sources, run) {
     source <- sources[i, , drop = FALSE]
     among_several(recorded_findings(resolve_or_fail(source, run), run))
   })
-  combine_findings_contracts(parts, run$checks$ruleset)
+  combine_views(parts, run$checks$rulesets)
 }
 
 # Build the engine-aware ruleset spec threaded through the pipeline to the
@@ -820,18 +818,22 @@ validate_sitemap_core <- function(
     policy,
     checks = list(
       mode = mode,
-      ruleset = ruleset,
+      rulesets = stats::setNames(
+        list(ruleset),
+        run_manifest_ruleset_name(ruleset)
+      ),
       robots_ctx = robots_ctx,
       page_sink = page_sink
     ),
     offline = offline
   )
   with_phase("combine", NA, {
-    findings <- if (length(x) == 1L) {
+    views <- if (length(x) == 1L) {
       validate_one_source(sources[1L, , drop = FALSE], run)
     } else {
       validate_sitemap_batch(sources, run)
     }
+    findings <- views[[1L]]
     if (inspect_pages) {
       # The page-layer findings are assembled + combined under the SAME
       # `ruleset` as the base result, so an engine overlay's provenance /
@@ -851,7 +853,7 @@ validate_sitemap_core <- function(
         policy = run$policy
       )
     }
-    findings <- add_held_back_findings(findings, run)
+    findings <- add_held_back_findings(findings, run, ruleset)
     findings <- findings_cap_per_code(findings, ruleset)
     findings <- add_call_evidence(findings, call_evidence(optional))
     pages <- if (inspect_pages) {

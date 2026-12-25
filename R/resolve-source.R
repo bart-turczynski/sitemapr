@@ -34,8 +34,8 @@
 # first source, whether or not one of them is fetched (#104).
 #   rows      whether URL rows are wanted. Without, a text document stays a list
 #             of lines, which take a fraction of the memory.
-#   checks    NULL, or the checks that are wanted: a list of `mode`, `ruleset`,
-#             `robots_ctx` and `page_sink`
+#   checks    NULL, or the checks that are wanted: a list of `mode`, `rulesets`
+#             (ruleset_specs()), `robots_ctx` and `page_sink`
 #   delivery  NULL, or where a streamed audit's rows go (stream_delivery())
 #   evidence  NULL, or the recorder of audit_sitemap(coverage = TRUE)
 #   offline   whether to keep to the files at hand (check_offline())

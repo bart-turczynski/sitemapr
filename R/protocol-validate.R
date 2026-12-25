@@ -70,9 +70,8 @@ protocol_limits <- function(
 #'   `UNSUPPORTED_ROOT` document yields no rows). Acting as the interim
 #'   cross-layer assembler, this function surfaces them alongside the protocol
 #'   findings until Layer F owns assembly.
-#' @param ruleset The engine ruleset spec (`list(ruleset, ruleset_revision,
-#'   context)`) or `NULL` for the baseline, used only by the per-engine
-#'   page-scope evaluator (sitemap-spec §12.2a).
+#' @param rulesets The rulesets of the run, as from `ruleset_specs()`. A finding
+#'   that is not for all of them is marked (R/ruleset-views.R).
 #' @param feed The feed variant `rows` were parsed from (`parse_feed()`), which
 #'   decides the format of their dates; `NULL` for an XML sitemap.
 #' @param unread What the rows may have that was not read (`unread_parts()`).
@@ -88,7 +87,7 @@ validate_protocol <- function(
   sitemap_url = NA_character_,
   subject_ref = sitemap_subject_ref(sitemap_url),
   source_meta = NULL,
-  ruleset = NULL,
+  rulesets = ruleset_specs(),
   feed = NULL,
   unread = unread_parts(NULL),
   limits = protocol_limits(),
@@ -104,10 +103,12 @@ validate_protocol <- function(
     parts <- c(
       parts,
       list(
-        validate_loc_urls(rows, sitemap_url, subject_ref, ruleset, scope),
+        validate_loc_urls(rows, sitemap_url, subject_ref, rulesets, scope),
         validate_url_count(nrow(rows), subject_ref, limits$max_url_count),
         validate_field_values(rows, subject_ref, feed),
-        validate_tag_data_limits(rows, subject_ref, ruleset),
+        under_each_ruleset(rulesets, function(ruleset) {
+          validate_tag_data_limits(rows, subject_ref, ruleset)
+        }),
         # A date that was not read may be another one.
         if (!unread$date) {
           validate_lastmod_corpus(rows, subject_ref, limits, feed)
@@ -123,7 +124,7 @@ validate_protocol <- function(
   }
 
   out <- bind_findings(parts)
-  record_source_checks(layer_sink, subject_ref, rows, out$code, scope)
+  record_source_checks(layer_sink, subject_ref, rows, out, scope)
   record_evidence(layer_sink, subject_ref, scope$evidence)
   out
 }

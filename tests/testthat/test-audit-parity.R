@@ -496,7 +496,7 @@ test_that("the shared path runs engine rules and robots checks for an audit", {
   ))
   source <- sitemap_public_source_records(op_url("index.xml"))
   for (engine in c("google", "yandex")) {
-    ruleset <- findings_ruleset_spec(engine, ruleset_context())
+    rulesets <- ruleset_specs(engine)
     want <- op_quiet(validate_sitemap_ruleset(
       op_url("index.xml"),
       sitemap_ruleset = engine,
@@ -513,14 +513,14 @@ test_that("the shared path runs engine rules and robots checks for an audit", {
         rows = TRUE,
         checks = list(
           mode = "strict",
-          ruleset = ruleset,
+          rulesets = rulesets,
           robots_ctx = resolve_robots_context(TRUE, robots)
         ),
         delivery = delivery
       )
       out <- op_quiet(audit_one_source(source, run))
       got <- add_call_evidence(
-        findings_cap_per_code(out$findings, ruleset),
+        findings_cap_per_code(out$findings[[engine]], rulesets[[engine]]),
         call_evidence(option_evidence(TRUE, pages = FALSE, root = FALSE))
       )
       got <- run_manifest_set_settings(got, run_settings(run))

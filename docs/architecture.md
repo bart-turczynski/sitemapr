@@ -79,8 +79,13 @@ projection fetches no sitemap and leaves the source as it was. A streamed audit
 takes the rows of each leaf as they land (`leaf_consumer()` in
 `R/audit-pipeline.R`): it delivers and checks them there, and keeps none.
 
+A run can apply several rulesets (`R/ruleset-views.R`). Each check runs once. The
+few that depend on the rules mark their findings with the rulesets they are for,
+and `source_views()` then assembles one findings table per ruleset, a view. A
+validation runs one ruleset and returns its view.
+
 `source_run()` says what a call wants, and a new option goes there: whether it
-wants rows, which checks (mode, ruleset, robots, page inspection), where
+wants rows, which checks (mode, rulesets, robots, page inspection), where
 streamed rows go, and whether it is offline. It also checks the call's `limits`, `index_limits` and
 `policy`, so that a bad one ends the call before its first source.
 

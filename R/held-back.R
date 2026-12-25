@@ -82,9 +82,9 @@ held_back_problems <- function(policy) {
   parse_problems("info", "fetch", rows$site, rows$message)
 }
 
-# `findings` with those of a run. It is about the run, like a budget, and no
-# fault of a sitemap.
-add_held_back_findings <- function(findings, run) {
+# `findings` under `ruleset` with those of a run. It is about the run, like a
+# budget, and no fault of a sitemap.
+add_held_back_findings <- function(findings, run, ruleset = NULL) {
   rows <- held_back_rows(run$policy)
   if (nrow(rows) == 0L) {
     return(findings)
@@ -98,7 +98,6 @@ add_held_back_findings <- function(findings, run) {
     message = rows$message,
     excerpt = rows$header
   )
-  ruleset <- run$checks$ruleset
   held <- assemble_findings(list(held), run$checks$mode, ruleset)
   combine_findings_contracts(list(findings, held), ruleset)
 }

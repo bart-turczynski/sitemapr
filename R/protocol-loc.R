@@ -221,12 +221,14 @@ loc_decoded_over_limit <- function(l, ruleset) {
   loc_decoded_length(l) > 1024L
 }
 
+# Which rules each URL breaks: a value per URL, or for a rule that depends on
+# the ruleset a matrix with a column for each of `rulesets`.
 loc_rule_flags <- function(
   loc,
   absolute,
   parsed,
   sitemap_url,
-  ruleset = NULL,
+  rulesets = ruleset_specs(),
   scope = NULL
 ) {
   l <- loc[absolute]
@@ -239,7 +241,14 @@ loc_rule_flags <- function(
   bad_port <- loc_bad_port(l, no_host)
   applies <- !no_host
   not_escaped_warn <- applies & has_uri_illegal_char(l)
-  out_of_scope <- loc_out_of_scope(parsed, path, applies, self, ruleset)
+  under_each <- function(flag) {
+    do.call(
+      cbind,
+      each_ruleset(rulesets, function(ruleset, name) {
+        flag(ruleset)
+      })
+    )
+  }
   if (!is.null(scope)) {
     scope$eligible <- any(applies & !bad_port)
     scope$origin <- !is.na(self$authority)
@@ -250,13 +259,16 @@ loc_rule_flags <- function(
     bad_port = bad_port,
     no_host = no_host & !bad_port,
     too_long = applies & nchar(l) >= 2048L,
-    decoded_too_long = applies & loc_decoded_over_limit(l, ruleset),
+    decoded_too_long = applies &
+      under_each(function(ruleset) loc_decoded_over_limit(l, ruleset)),
     invalid_escape = applies & has_invalid_escape(l),
     not_escaped_warn = not_escaped_warn,
     not_escaped_info = applies & !not_escaped_warn & has_non_ascii(l),
     fragment = applies & grepl("#", l, fixed = TRUE),
     userinfo = applies & !is.na(user) & nzchar(user),
-    out_of_scope = out_of_scope
+    out_of_scope = under_each(function(ruleset) {
+      loc_out_of_scope(parsed, path, applies, self, ruleset)
+    })
   )
 }
 
@@ -264,7 +276,9 @@ loc_rule_flags <- function(
 loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   l <- loc[absolute]
   rules <- loc_url_rules()
-  hits <- lapply(flags[names(rules)], which)
+  hits <- lapply(flags[names(rules)], function(flag) {
+    which(rowSums(as.matrix(flag), na.rm = TRUE) > 0)
+  })
   hits <- hits[lengths(hits) > 0L]
   parts <- lapply(names(hits), function(name) {
     k <- hits[[name]]
@@ -278,6 +292,7 @@ loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
       rule$message(l[k], canonical = keys[k], sitemap_url = sitemap_url)
     )
     found$remediation_hint <- rule$hint
+    found$rulesets <- flag_marks(flags[[name]], k)
     findings_at(k, found)
   })
   bind_findings_at(parts)
@@ -287,7 +302,7 @@ validate_loc_urls <- function(
   rows,
   sitemap_url,
   base,
-  ruleset = NULL,
+  rulesets = ruleset_specs(),
   scope = NULL
 ) {
   loc <- rows$loc
@@ -311,7 +326,7 @@ validate_loc_urls <- function(
   parsed <- parse_url_adapter(loc[absolute], compare_passwords = TRUE)
   keys <- build_loc_key(parsed)
 
-  flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, ruleset, scope)
+  flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, rulesets, scope)
   bind_findings(list(
     out,
     loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys),
