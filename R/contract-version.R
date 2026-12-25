@@ -165,37 +165,46 @@ registry_revision_problem <- function(
 # error when the kept definition is anything but `function() "<literal>"`,
 # since a caller that skipped then would pass a registry edit unchecked.
 revision_literal <- function(text) {
-  is_definition <- function(e) {
-    is.call(e) &&
-      length(e) == 3L &&
-      (identical(e[[1L]], as.name("<-")) ||
-        identical(e[[1L]], as.name("="))) &&
-      identical(e[[2L]], as.name("findings_registry_revision"))
-  }
   exprs <- as.list(parse(text = text, keep.source = FALSE))
-  defs <- Filter(is_definition, exprs)
+  defs <- Filter(defines_registry_revision, exprs)
   if (length(defs) == 0L) {
     return(NULL)
   }
-  rhs <- defs[[length(defs)]][[3L]]
-  body <- NULL
-  if (is.call(rhs) && identical(rhs[[1L]], as.name("function"))) {
-    body <- rhs[[3L]]
-    if (
-      is.call(body) && identical(body[[1L]], as.name("{")) && length(body) == 2L
-    ) {
-      body <- body[[2L]]
-    }
+  literal <- function_literal(defs[[length(defs)]][[3L]])
+  if (is.null(literal)) {
+    stop(
+      "the base's findings_registry_revision() does not return a literal ",
+      "string; the registry revision check reads the base's revision from ",
+      "the parse tree and needs function() \"YYYY-MM-DD[.N]\"",
+      call. = FALSE
+    )
   }
-  if (is.character(body) && length(body) == 1L && !is.na(body)) {
-    return(body)
+  literal
+}
+
+defines_registry_revision <- function(e) {
+  is.call(e) &&
+    length(e) == 3L &&
+    (identical(e[[1L]], as.name("<-")) || identical(e[[1L]], as.name("="))) &&
+    identical(e[[2L]], as.name("findings_registry_revision"))
+}
+
+# The string that the expression `function() "<literal>"` gives, with or without
+# braces, or NULL when `rhs` is anything else.
+function_literal <- function(rhs) {
+  if (!is.call(rhs) || !identical(rhs[[1L]], as.name("function"))) {
+    return(NULL)
   }
-  stop(
-    "the base's findings_registry_revision() does not return a literal ",
-    "string; the registry revision check reads the base's revision from ",
-    "the parse tree and needs function() \"YYYY-MM-DD[.N]\"",
-    call. = FALSE
-  )
+  body <- unbraced(rhs[[3L]])
+  if (is.character(body) && length(body) == 1L && !is.na(body)) body
+}
+
+# `expr`, without braces when they hold one expression.
+unbraced <- function(expr) {
+  single <- is.call(expr) &&
+    identical(expr[[1L]], as.name("{")) &&
+    length(expr) == 2L
+  if (single) expr[[2L]] else expr
 }
 
 # The whole decision of the push host gate (tools/check-registry-revision.R),

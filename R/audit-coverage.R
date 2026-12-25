@@ -26,16 +26,23 @@ audit_redirects_known <- function(s) {
   all(vapply(
     seq_len(nrow(s)),
     function(i) {
-      chain <- s$redirect_chain[[i]]
-      is.character(chain) &&
-        length(chain) > 0L &&
-        !anyNA(chain) &&
-        all(nzchar(chain)) &&
-        chain[1L] == s$requested_url[i] &&
-        chain[length(chain)] == s$final_url[i]
+      audit_chain_known(
+        s$redirect_chain[[i]],
+        s$requested_url[i],
+        s$final_url[i]
+      )
     },
     logical(1)
   ))
+}
+
+# Whether a redirect chain leads from the URL that was asked for to the last.
+audit_chain_known <- function(chain, requested, final) {
+  is.character(chain) &&
+    length(chain) > 0L &&
+    isTRUE(all(nzchar(chain, keepNA = TRUE))) &&
+    chain[1L] == requested &&
+    chain[length(chain)] == final
 }
 
 # Whether a source could not be read. Each failure is `fatal` but one: too many
@@ -48,80 +55,99 @@ audit_source_failed <- function(findings, sources) {
 }
 
 # A rule outcome alone cannot prove a complete URL projection. Check both
-# captures as a whole, including visits that contributed no retained rows.
+# captures as a whole, including visits that contributed no retained rows. The
+# first thing that is wrong gives the state.
 audit_capture_coverage <- function(x) {
-  s <- x$sources
-  tree <- x$tree
-  checks <- findings_source_checks(
-    x$findings,
-    findings_first_ruleset(x$findings)
-  )
-  proof <- attr(x, "url_coverage", exact = TRUE)
-  limits <- c(
-    index_budget_codes,
-    "INDEX_CHILD_COUNT_EXCEEDED",
-    "INDEX_DEPTH_EXCEEDED"
-  )
-  if (
-    any(x$findings$code %in% limits) ||
-      any(tree$reason %in% c("url-budget", "depth-exceeded"))
-  ) {
+  if (audit_hit_limit(x)) {
     return("truncated")
   }
   if (!is.null(attr(x$urls, "streamed_row_count", exact = TRUE))) {
     return("streamed")
   }
-  if (
-    any(tree$status == "rejected", na.rm = TRUE) ||
-      !all(is.na(s$error_class)) ||
-      audit_source_failed(x$findings, s) ||
-      any(s$status < 200L | s$status >= 300L, na.rm = TRUE)
-  ) {
+  if (audit_lost_source(x)) {
     return("failed")
   }
-  if (
-    anyDuplicated(s$requested_url) ||
-      anyDuplicated(s$final_url) ||
-      anyDuplicated(tree$sitemap_url)
-  ) {
+  if (audit_repeats_source(x)) {
     return("ambiguous")
   }
-  if (
-    # An `info` problem is a note on the requests (R/held-back.R).
-    length(setdiff(x$problems$severity, "info")) > 0L ||
-      any(s$status == 206L, na.rm = TRUE) ||
-      anyNA(x$urls$loc) ||
-      !all(nzchar(x$urls$loc))
-  ) {
+  if (audit_lost_rows(x)) {
     return("incomplete")
   }
-  if (
-    !is.data.frame(checks) ||
-      !all(c("source", "code", "state", "complete") %in% names(checks)) ||
-      !nrow(checks) ||
-      !nrow(s)
-  ) {
+  proof <- attr(x, "url_coverage", exact = TRUE)
+  unproven <- audit_unproven(x, proof)
+  if (is.null(unproven)) audit_tree_coverage(x, proof$documents) else unproven
+}
+
+audit_hit_limit <- function(x) {
+  limits <- c(
+    index_budget_codes,
+    "INDEX_CHILD_COUNT_EXCEEDED",
+    "INDEX_DEPTH_EXCEEDED"
+  )
+  any(x$findings$code %in% limits) ||
+    any(x$tree$reason %in% c("url-budget", "depth-exceeded"))
+}
+
+audit_lost_source <- function(x) {
+  s <- x$sources
+  any(x$tree$status == "rejected", na.rm = TRUE) ||
+    !all(is.na(s$error_class)) ||
+    audit_source_failed(x$findings, s) ||
+    any(s$status < 200L | s$status >= 300L, na.rm = TRUE)
+}
+
+audit_repeats_source <- function(x) {
+  anyDuplicated(x$sources$requested_url) ||
+    anyDuplicated(x$sources$final_url) ||
+    anyDuplicated(x$tree$sitemap_url)
+}
+
+# An `info` problem is a note on the requests (R/held-back.R).
+audit_lost_rows <- function(x) {
+  length(setdiff(x$problems$severity, "info")) > 0L ||
+    any(x$sources$status == 206L, na.rm = TRUE) ||
+    anyNA(x$urls$loc) ||
+    !all(nzchar(x$urls$loc))
+}
+
+# The state when the checks and the discovery of an audit don't prove that each
+# source was found and went through every check, NULL when they do. `proof` is
+# the audit's attribute `url_coverage`.
+audit_unproven <- function(x, proof) {
+  checks <- findings_source_checks(
+    x$findings,
+    findings_first_ruleset(x$findings)
+  )
+  if (!audit_has_checks(checks) || !nrow(x$sources)) {
     return("unknown")
   }
   if ("blocked" %in% checks$state) {
     return("incomplete")
   }
-  if (!audit_checks_observed(checks, s$final_url)) {
+  if (!audit_checks_observed(checks, x$sources$final_url) || !is.list(proof)) {
     return("unknown")
   }
-  if (!is.list(proof)) {
-    return("unknown")
-  }
-  if (isTRUE(proof$discovery %in% c("at-limit", "partial"))) {
+  audit_undiscovered(x$tree, proof$discovery)
+}
+
+# The state when the discovery stopped at a limit or read only a part, or when
+# the tree has sitemaps that it found and it is not known to be complete. NULL
+# when neither holds.
+audit_undiscovered <- function(tree, discovery) {
+  if (isTRUE(discovery %in% c("at-limit", "partial"))) {
     return("incomplete")
   }
-  if (
-    any(tree$depth == 0L, na.rm = TRUE) &&
-      !identical(proof$discovery, "complete")
-  ) {
+  discovered <- any(tree$depth == 0L, na.rm = TRUE)
+  if (discovered && !identical(discovery, "complete")) {
     return("unknown")
   }
-  audit_tree_coverage(x, proof$documents)
+  NULL
+}
+
+audit_has_checks <- function(checks) {
+  is.data.frame(checks) &&
+    all(c("source", "code", "state", "complete") %in% names(checks)) &&
+    nrow(checks) > 0L
 }
 
 # Require a full set per final URL, even for an empty child.
@@ -137,39 +163,14 @@ audit_checks_observed <- function(checks, urls) {
     isTRUE(all(observed & checks$complete))
 }
 
-# Index children are keyed by final URL. Discovery roots name the candidate
-# instead, so a redirected discovery root cannot be joined this way. Direct
-# submissions have no tree row unless expanded. Only their index parents can
-# safely be absent from the count table.
+# The state of an audit whose checks and discovery are complete: whether its
+# sources, tree, documents and rows fit together and nothing is missing.
 audit_tree_coverage <- function(x, docs) {
   s <- x$sources
-  tree <- x$tree
-  urls <- x$urls
-  ids <- c(s$requested_url, s$final_url, tree$sitemap_url, urls$source_sitemap)
-  if (anyNA(ids) || !all(nzchar(ids)) || !audit_redirects_known(s)) {
+  if (!audit_addresses_known(x)) {
     return("ambiguous")
   }
-  if (
-    !nrow(tree) ||
-      !isTRUE(all(s$status == 200L)) ||
-      !isTRUE(all(tree$status == "accepted")) ||
-      anyNA(tree$page_count) ||
-      anyNA(tree$provenance)
-  ) {
-    return("unknown")
-  }
-  # Text children can lose undecodable lines without a traversal problem.
-  # The outer gzip format likewise cannot establish the inner document type.
-  if (!all(s$format %in% c("xml-sitemapindex", "xml-urlset"))) {
-    return("unknown")
-  }
-  if (
-    !is.data.frame(docs) ||
-      !all(c("source", "complete", "entries") %in% names(docs)) ||
-      anyDuplicated(docs$source) ||
-      !setequal(docs$source, s$final_url) ||
-      anyNA(docs$entries)
-  ) {
+  if (!audit_tree_read(s, x$tree) || !audit_documents_known(docs, s)) {
     return("unknown")
   }
   if (!isTRUE(all(docs$complete))) {
@@ -177,26 +178,82 @@ audit_tree_coverage <- function(x, docs) {
   }
   index <- s$final_url[s$format == "xml-sitemapindex"]
   leaves <- s$final_url[s$format == "xml-urlset"]
-  child <- tree$depth == 1L
-  parent <- tree$parent_sitemap[child]
-  if (
-    !all(tree$depth %in% 0:1) ||
-      !all(tree$provenance[child] == "child-of-index") ||
-      !all(is.na(tree$reason[child])) ||
-      !all(tree$provenance[!child] %in% c("robots", "guessed-path", "seed")) ||
-      !all(is.na(tree$parent_sitemap[!child])) ||
-      !setequal(parent, index) ||
-      !all(tree$sitemap_url[child] %in% leaves) ||
-      !all(tree$sitemap_url %in% s$final_url) ||
-      !all(urls$source_sitemap %in% leaves)
-  ) {
+  if (!audit_tree_joins(x, index, leaves)) {
     return("ambiguous")
   }
+  audit_count_coverage(x, docs, index, leaves)
+}
+
+audit_addresses_known <- function(x) {
+  s <- x$sources
+  ids <- c(
+    s$requested_url,
+    s$final_url,
+    x$tree$sitemap_url,
+    x$urls$source_sitemap
+  )
+  !anyNA(ids) && all(nzchar(ids)) && audit_redirects_known(s)
+}
+
+# Whether each source is an XML document that was read as a whole. Text children
+# can lose undecodable lines without a traversal problem. The outer gzip format
+# likewise cannot establish the inner document type.
+audit_tree_read <- function(s, tree) {
+  nrow(tree) > 0L &&
+    isTRUE(all(s$status == 200L)) &&
+    isTRUE(all(tree$status == "accepted")) &&
+    !anyNA(c(tree$page_count, tree$provenance)) &&
+    all(s$format %in% c("xml-sitemapindex", "xml-urlset"))
+}
+
+# Whether `docs`, the records of audit_record_locations(), has one for each
+# source.
+audit_documents_known <- function(docs, s) {
+  is.data.frame(docs) &&
+    all(c("source", "complete", "entries") %in% names(docs)) &&
+    !anyDuplicated(docs$source) &&
+    setequal(docs$source, s$final_url) &&
+    !anyNA(docs$entries)
+}
+
+# Whether the tree is one level of indexes and their children, whose names lead
+# to the sources and to the rows. Index children are keyed by final URL.
+# Discovery roots name the candidate instead, so a redirected discovery root
+# cannot be joined this way.
+audit_tree_joins <- function(x, index, leaves) {
+  tree <- x$tree
+  child <- tree$depth == 1L
+  all(tree$depth %in% 0:1) &&
+    audit_children_join(tree, child, index, leaves) &&
+    audit_roots_join(tree, !child) &&
+    all(tree$sitemap_url %in% x$sources$final_url) &&
+    all(x$urls$source_sitemap %in% leaves)
+}
+
+# `child` and `root` say which rows of the tree they are about.
+audit_children_join <- function(tree, child, index, leaves) {
+  all(tree$provenance[child] == "child-of-index") &&
+    all(is.na(tree$reason[child])) &&
+    setequal(tree$parent_sitemap[child], index) &&
+    all(tree$sitemap_url[child] %in% leaves)
+}
+
+audit_roots_join <- function(tree, root) {
+  all(tree$provenance[root] %in% c("robots", "guessed-path", "seed")) &&
+    all(is.na(tree$parent_sitemap[root]))
+}
+
+# Whether the rows that were kept, the counts in the tree and the entries of the
+# documents agree. Direct submissions have no tree row unless expanded. Only
+# their index parents can safely be absent from the counts.
+audit_count_coverage <- function(x, docs, index, leaves) {
+  tree <- x$tree
   counts <- tree$page_count[match(leaves, tree$sitemap_url)]
   if (anyNA(counts)) {
     return("unknown")
   }
-  retained <- tabulate(match(urls$source_sitemap, leaves), length(leaves))
+  parent <- tree$parent_sitemap[tree$depth == 1L]
+  retained <- tabulate(match(x$urls$source_sitemap, leaves), length(leaves))
   children <- tabulate(match(parent, index), length(index))
   if (
     any(counts != retained) ||
