@@ -30,14 +30,11 @@
 report_url_table_cap <- 1000L
 report_tree_cap <- 10000L
 
-# Canonical severity colors, shared with the validator reference renderer.
+# Severity levels, most serious first. Their colors are the `--sev-*` variables
+# in `report_css`: the light values are shared with the validator reference
+# renderer, the dark ones are lighter so that the text keeps a contrast of
+# 4.5:1 (WCAG 2.2, 1.4.3).
 report_severity_levels <- c("fatal", "error", "warning", "info")
-report_severity_colors <- c(
-  fatal = "#b91c1c",
-  error = "#dc2626",
-  warning = "#d97706",
-  info = "#6b7280"
-)
 
 # The layer display order. This is the canonical findings-contract vocabulary,
 # aliased directly from findings_layer_order (R/findings-assemble.R) so the two
@@ -1039,18 +1036,24 @@ report_css <- "
   --bg:#ffffff;--fg:#1f2937;--muted:#6b7280;--card:#f8f9fa;--border:#e5e7eb;
   --link:#2563eb;--accent:#2563eb;--accent2:#1d4ed8;--badge:#f3f4f6;
   --head:#f8f9fa;--code:#f3f4f6;--track:#e5e7eb;
+  --sev-fatal:#b91c1c;--sev-error:#dc2626;--sev-warning:#d97706;
+  --sev-info:#6b7280;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme=\"light\"]){
     --bg:#0b1220;--fg:#e5e7eb;--muted:#9ca3af;--card:#111827;--border:#243043;
     --link:#60a5fa;--accent:#3b82f6;--accent2:#60a5fa;--badge:#1f2937;
     --head:#111827;--code:#0f172a;--track:#243043;
+    --sev-fatal:#fca5a5;--sev-error:#f87171;--sev-warning:#fbbf24;
+    --sev-info:#9ca3af;
   }
 }
 :root[data-theme=\"dark\"]{
   --bg:#0b1220;--fg:#e5e7eb;--muted:#9ca3af;--card:#111827;--border:#243043;
   --link:#60a5fa;--accent:#3b82f6;--accent2:#60a5fa;--badge:#1f2937;
   --head:#111827;--code:#0f172a;--track:#243043;
+  --sev-fatal:#fca5a5;--sev-error:#f87171;--sev-warning:#fbbf24;
+  --sev-info:#9ca3af;
 }
 *{box-sizing:border-box;}
 body{margin:0;background:var(--bg);color:var(--fg);
@@ -1138,19 +1141,23 @@ a.smr-url:hover{text-decoration:underline;}
 .smr-sev-num{font-size:1.6rem;font-weight:700;line-height:1.1;}
 .smr-sev-lbl{font-size:.78rem;text-transform:capitalize;margin-top:.15rem;
   color:var(--muted);}
-.smr-sev-fatal .smr-sev-num{color:#b91c1c;}
-.smr-sev-error .smr-sev-num{color:#dc2626;}
-.smr-sev-warning .smr-sev-num{color:#d97706;}
-.smr-sev-info .smr-sev-num{color:#6b7280;}
+.smr-sev-fatal .smr-sev-num{color:var(--sev-fatal);}
+.smr-sev-error .smr-sev-num{color:var(--sev-error);}
+.smr-sev-warning .smr-sev-num{color:var(--sev-warning);}
+.smr-sev-info .smr-sev-num{color:var(--sev-info);}
 /* findings */
 .smr-layer{margin-bottom:1.5rem;}
 .smr-layer h3{text-transform:capitalize;}
 .smr-sevtext{font-weight:600;}
-.smr-sevtext-fatal{color:#b91c1c;}.smr-sevtext-error{color:#dc2626;}
-.smr-sevtext-warning{color:#d97706;}.smr-sevtext-info{color:#6b7280;}
+.smr-sevtext-fatal{color:var(--sev-fatal);}
+.smr-sevtext-error{color:var(--sev-error);}
+.smr-sevtext-warning{color:var(--sev-warning);}
+.smr-sevtext-info{color:var(--sev-info);}
 .smr-code{font-family:monospace;font-size:.85rem;}
-.smr-code-fatal{color:#b91c1c;}.smr-code-error{color:#dc2626;}
-.smr-code-warning{color:#d97706;}.smr-code-info{color:#6b7280;}
+.smr-code-fatal{color:var(--sev-fatal);}
+.smr-code-error{color:var(--sev-error);}
+.smr-code-warning{color:var(--sev-warning);}
+.smr-code-info{color:var(--sev-info);}
 .smr-evidence{margin-top:4px;padding:4px 8px;background:var(--code);
   border-radius:3px;
   font-family:monospace;font-size:.8rem;white-space:pre-wrap;
