@@ -325,8 +325,10 @@ test_that("each declared row names the robots.txt that declared it", {
     evidence = rep(finding_evidence(), 2L),
     is_strict_only = FALSE
   )
-  declared <- audit_declared_refs(character(0), a, "first robots.txt")
-  declared <- audit_declared_refs(declared, b, "second robots.txt")
+  declared <- c(
+    audit_declared_refs(a, "first robots.txt"),
+    audit_declared_refs(b, "second robots.txt")
+  )
   out <- audit_attribute_robots(findings, declared)
   expect_identical(
     out$message,
@@ -357,16 +359,80 @@ test_that("a soft-404 HTML or plain-text guess is a tree row, not a finding", {
 })
 
 test_that("a text guess qualifies despite an undecodable line (#54)", {
-  guess <- function(...) structure(list(), body = c(...))
+  qualifies <- function(...) {
+    decoded <- decode_document(c(...), "https://ex.com/s.txt")
+    audit_guess_qualifies(decoded$outer, decoded$lines)
+  }
   bad <- as.raw(0xE9)
   expect_no_warning({
-    expect_true(audit_guess_qualifies(
-      guess(charToRaw("https://ex.com/a\n# caf"), bad, charToRaw("\n"))
-    ))
-    expect_false(audit_guess_qualifies(
-      guess(bad, charToRaw("\nNot found\n"))
-    ))
+    expect_true(
+      qualifies(charToRaw("https://ex.com/a\n# caf"), bad, charToRaw("\n"))
+    )
+    expect_false(qualifies(bad, charToRaw("\nNot found\n")))
   })
+  # A byte-order mark no text sitemap can have leaves no lines at all.
+  bom <- as.raw(c(0xFF, 0xFE))
+  expect_false(qualifies(bom, charToRaw("https://ex.com/a\n")))
+})
+
+test_that("each discovered sitemap is parsed once", {
+  site <- "https://ex.com/"
+  declared <- paste0(site, c("a.xml", "b.xml.gz", "big.gz", "gone.xml"))
+  parsed <- new.env()
+  xml <- read_sitemap_xml
+  text <- parse_text_document
+  inflate <- gzip_decompress
+  local_mocked_bindings(
+    read_sitemap_xml = function(...) {
+      parsed$xml <- c(parsed$xml, 1L)
+      xml(...)
+    },
+    parse_text_document = function(...) {
+      parsed$text <- c(parsed$text, 1L)
+      text(...)
+    },
+    gzip_decompress = function(bytes, ...) {
+      parsed$gzip <- c(parsed$gzip, 1L)
+      inflate(bytes, ...)
+    }
+  )
+  withr::local_options(sitemapr.max_decompressed = 2000)
+  body <- list(
+    "a.xml" = root_urlset(paste0(site, c("1", "2"))),
+    "b.xml.gz" = op_gzip(root_urlset(paste0(site, "3"))),
+    "big.gz" = op_gzip(strrep("<!-- x -->", 500L)),
+    "sitemap.txt" = paste0(site, "t\n"),
+    "sitemap.xml" = html_page
+  )
+  names(body) <- paste0(site, names(body))
+  seen <- new.env(parent = emptyenv())
+  httr2::local_mocked_responses(root_mock(body, seen = seen))
+  audit <- op_quiet(audit_sitemap(
+    site,
+    from = "root",
+    robots_txt = paste("Sitemap:", declared, collapse = "\n")
+  ))
+
+  # Two XML documents, one text document and two streams. The HTML guess is none
+  # of these.
+  expect_length(parsed$xml, 2L)
+  expect_length(parsed$text, 1L)
+  expect_length(parsed$gzip, 2L)
+  expect_identical(anyDuplicated(seen$urls), 0L)
+
+  tree <- audit_tree(audit)
+  of <- function(url, column) tree[[column]][tree$sitemap_url == url]
+  expect_identical(of(declared[1L], "page_count"), 2L)
+  expect_identical(of(declared[2L], "page_count"), 1L)
+  expect_false(of(declared[1L], "gzip"))
+  expect_true(of(declared[2L], "gzip"))
+  # Over the inflation ceiling: known to be compressed, and not how long.
+  expect_identical(of(declared[3L], "page_count"), NA_integer_)
+  expect_true(of(declared[3L], "gzip"))
+  ceiling <- source_findings(audit, declared[3L])
+  expect_identical(ceiling$code, "FETCH_BODY_CEILING_EXCEEDED")
+  expect_match(ceiling$message, "Declared in", fixed = TRUE)
+  expect_false(of(declared[4L], "gzip"))
 })
 
 test_that("a recognized guess is audited, broken or not", {

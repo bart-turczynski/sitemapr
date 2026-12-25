@@ -19,26 +19,22 @@
 #
 # Reused internals (do NOT reimplement here):
 #   discover_candidates()  R/discovery.R       candidate fetch + classification
-#   audit_one_source()     R/audit-pipeline.R  single-pass read + findings
+#   open_source()          R/resolve-source.R  the document of a candidate
+#   audit_one_source()     R/audit-pipeline.R  its rows and findings
 #   sitemap_tree_rows()    R/sitemap-tree.R    the tree column contract
 
 # Does a guessed-only candidate's body look like a sitemap? Recognition, not
 # validity: a corrupt gzip stream or a malformed urlset still qualifies, so a
 # broken sitemap at a guessed path is reported rather than silently dropped. A
-# text body qualifies only when one line is an absolute http(s) URL, so a plain
-# "Not found" page does not become a text sitemap.
-audit_guess_qualifies <- function(rec) {
-  bytes <- attr(rec, "body")
-  fmt <- sniff_format(bytes)
-  if (fmt %in% c("gzip", "xml-urlset", "xml-sitemapindex", "feed")) {
+# text body qualifies only when one of its `lines` is an absolute http(s) URL,
+# so a plain "Not found" page does not become a text sitemap. `format` is what
+# the body sniffs as.
+audit_guess_qualifies <- function(format, lines) {
+  if (format %in% c("gzip", "xml-urlset", "xml-sitemapindex", "feed")) {
     return(TRUE)
   }
-  if (!identical(fmt, "text")) {
-    return(FALSE)
-  }
-  text <- decode_text_or_null(bytes)
-  !is.null(text) &&
-    any(grepl("^\\s*https?://\\S+\\s*$", split_lines(text), perl = TRUE))
+  identical(format, "text") &&
+    any(grepl("^\\s*https?://\\S+\\s*$", lines, perl = TRUE))
 }
 
 # Where a declaration came from, as findings name it: the robots.txt it was
@@ -161,35 +157,25 @@ audit_attribute_robots <- function(findings, declared) {
   findings
 }
 
-# Add a declared sitemap's subject refs to `declared` (ref -> robots.txt).
-# `urls` holds every spelling the audit may have used for the sitemap: the
-# declared URL, its normalized form and the post-redirect URL. A ref added
-# twice is looked up by name, so its first robots.txt is the one named.
-audit_declared_refs <- function(declared, urls, declared_in) {
+# A declared sitemap's subject refs (ref -> robots.txt). `urls` holds every
+# spelling the audit may have used for the sitemap: the declared URL, its
+# normalized form and the post-redirect URL. A ref that two candidates declare
+# is looked up by name, so its first robots.txt is the one named.
+audit_declared_refs <- function(urls, declared_in) {
   # A transport failure leaves discovery without a final URL.
   urls <- urls[!is.na(urls)]
   refs <- vapply(urls, sitemap_subject_ref, character(1L), USE.NAMES = FALSE)
-  added <- rep(declared_in, length(refs))
-  names(added) <- refs
-  c(declared, added)
+  stats::setNames(rep(declared_in, length(refs)), refs)
 }
 
-# Page count and gzip flag for a discovery row, from the body discovery fetched
-# (as sitemap_tree_expansions() derives them, without expanding).
-audit_root_row_facts <- function(rec, status, url) {
-  if (is.null(rec)) {
-    return(list(page_count = NA_integer_, gzip = NA))
+# How many pages a resolved source lists, NA for one that cannot be read
+# (as sitemap_tree_expansions() counts them).
+source_page_count <- function(src) {
+  decoded <- src$decoded
+  if (is.null(decoded$kind) || !is.null(decoded$failure)) {
+    return(NA_integer_)
   }
-  gzip <- identical(as.character(rec$format), "gzip")
-  if (!identical(status, "accepted")) {
-    return(list(page_count = NA_integer_, gzip = gzip))
-  }
-  parsed <- tryCatch(
-    parse_dispatch(decode_document(attr(rec, "body"), url)),
-    error = function(e) NULL
-  )
-  pages <- if (is.null(parsed)) NA_integer_ else count_pages(parsed)
-  list(page_count = as.integer(pages), gzip = gzip)
+  as.integer(count_pages(decoded))
 }
 
 # The audit expands an index under the URL it resolved to; sitemap_tree() names
@@ -217,18 +203,70 @@ audit_sitemap_root <- function(
       class = "sitemapr_bad_input"
     )
   }
-  site <- create_source_records(x, as = "site")
-  origin <- site$normalized_url[[1L]]
+  record <- create_source_records(x, as = "site")
+  origin <- record$normalized_url[[1L]]
+  site <- list(
+    origin = origin,
+    host = audit_url_host(origin),
+    robots_txt = robots_txt
+  )
   # Every source of this call is pinned to the site, not to its own origin.
-  run$policy <- request_policy_pin(run$policy, site)
-  evidence <- run$evidence
-  site_host <- audit_url_host(origin)
+  run$policy <- request_policy_pin(run$policy, record)
 
-  discovery_bound <- discovery_limits()
-  noted <- if (is.null(evidence)) new.env(parent = emptyenv()) else evidence
+  found <- discover_site(x, run, use_robots, use_known_paths, robots_txt)
+  disc <- found$disc
+  # Keep the advertised URLs in the tree. Use the same safe references
+  # as index expansion for findings, attribution and source evidence.
+  refs <- disc$candidate_url
+  for (i in which(disc$reason == "blocked")) {
+    refs[i] <- refused_source_ref(refs[i])
+  }
+  audited <- lapply(seq_len(nrow(disc)), function(i) {
+    audit_candidate(discovered_candidate(disc, refs, i), run, site)
+  })
+  joined <- join_candidates(audited)
+  combined <- audit_combine_outputs(joined$outs)
+  manifest <- audit_discovery_manifest(
+    disc,
+    refs,
+    origin,
+    robots = found$robots,
+    supplied = !is.null(robots_txt),
+    full = found$full,
+    read = length(joined$outs)
+  )
+  own <- assemble_findings(joined$own, run$checks$mode)
+  combined$findings <- combine_findings_contracts(list(
+    combined$findings,
+    run_manifest_stamp(own, manifest)
+  ))
+  base <- sitemap_tree_rows(
+    depth = 0L,
+    parent_sitemap = NA_character_,
+    sitemap_url = disc$candidate_url,
+    page_count = vapply(audited, `[[`, NA_integer_, "page_count"),
+    gzip = vapply(audited, `[[`, NA, "gzip"),
+    status = disc$status,
+    reason = disc$reason,
+    provenance = disc$provenance
+  )
+  combined$tree <- audit_combine_trees(list(base, combined$tree))
+  combined
+}
+
+# Discovery for one site:
+#   disc    the candidates, from discover_candidates()
+#   robots  what became of robots.txt, "off" when it was not asked for
+#   full    did discovery stop at its candidate ceiling?
+discover_site <- function(x, run, use_robots, use_known_paths, robots_txt) {
+  bound <- discovery_limits()
+  noted <- run$evidence
+  if (is.null(noted)) {
+    noted <- new.env(parent = emptyenv())
+  }
   disc <- discover_candidates(
     x,
-    limits = discovery_bound,
+    limits = bound,
     user_agent = run$user_agent,
     net_limits = run$limits,
     policy = run$policy,
@@ -237,128 +275,131 @@ audit_sitemap_root <- function(
     robots_txt = robots_txt,
     evidence = noted
   )
-  if (!is.null(evidence) && !identical(evidence$discovery, "partial")) {
-    # At the candidate ceiling we cannot rule out a dropped declaration
-    # or guess. A failed robots read can also look like no declarations.
-    evidence$discovery <- if (nrow(disc) >= discovery_bound$max_candidates) {
-      "at-limit"
-    } else if (
-      isTRUE(use_robots) &&
-        is.null(robots_txt) &&
-        !"robots" %in% disc$provenance
-    ) {
-      "unknown"
-    } else {
-      "complete"
-    }
-  }
-  records <- attr(disc, "records")
-  conditions <- attr(disc, "conditions")
-  # Keep the advertised URLs in the tree. Use the same safe references
-  # as index expansion for findings, attribution and source evidence.
-  refs <- disc$candidate_url
-  for (i in which(disc$reason == "blocked")) {
-    refs[i] <- refused_source_ref(refs[i])
-  }
-
-  outs <- list()
-  own <- list()
-  declared_refs <- character(0)
-  n <- nrow(disc)
-  page_count <- rep(NA_integer_, n)
-  gzip <- rep(NA, n)
-
-  for (i in seq_len(n)) {
-    url <- refs[[i]]
-    rec <- records[[i]]
-    status <- disc$status[[i]]
-    declared <- identical(disc$provenance[[i]], "robots")
-    facts <- audit_root_row_facts(rec, status, url)
-    page_count[i] <- facts$page_count
-    gzip[i] <- facts$gzip
-
-    accepted <- identical(status, "accepted")
-    if (!declared && (!accepted || !audit_guess_qualifies(rec))) {
-      next
-    }
-    src <- create_source_records(disc$candidate_url[[i]], as = "sitemap")
-    final_url <- disc$final_url[[i]]
-    if (declared) {
-      robots_url <- disc$robots_url[[i]]
-      declared_in <- audit_robots_source(robots_url, origin, robots_txt)
-      # Even a rejected declaration can be reported through an index. Dedup
-      # keeps that child's fetch finding, so it needs the declaration too.
-      declared_refs <- audit_declared_refs(
-        declared_refs,
-        c(url, src$normalized_url[[1L]], final_url),
-        declared_in
-      )
-      # The robots.txt's own host, after any redirect (apex to www): the
-      # declaration is cross-host only against the file that made it.
-      robots_host <- if (is.na(robots_url)) {
-        site_host
-      } else {
-        audit_url_host(robots_url)
-      }
-      own[[length(own) + 1L]] <- audit_cross_host_finding(
-        url,
-        robots_host,
-        declared_in
-      )
-      if (!accepted) {
-        own[[length(own) + 1L]] <- audit_declared_fetch_finding(
-          url,
-          disc$reason[[i]],
-          disc$http_status[[i]],
-          declared_in,
-          cnd = conditions[[i]]
-        )
-        next
-      }
-    }
-    out <- suppressWarnings(
-      audit_one_source(src, run, open_source(src, run, rec))
-    )
-    out$tree <- audit_reparent_tree(out$tree, final_url, url)
-    outs[[length(outs) + 1L]] <- out
-  }
-
-  base <- sitemap_tree_rows(
-    depth = 0L,
-    parent_sitemap = NA_character_,
-    sitemap_url = disc$candidate_url,
-    page_count = page_count,
-    gzip = gzip,
-    status = disc$status,
-    reason = disc$reason,
-    provenance = disc$provenance
+  use_robots <- isTRUE(use_robots)
+  full <- nrow(disc) >= bound$max_candidates
+  fetched_robots <- use_robots && is.null(robots_txt)
+  note_discovery_coverage(run$evidence, disc, full, fetched_robots)
+  list(
+    disc = disc,
+    robots = if (use_robots) noted$robots else "off",
+    full = full
   )
+}
+
+# How complete discovery was, for audit_sitemap(coverage = TRUE). At the
+# candidate ceiling we cannot rule out a dropped declaration or guess. A failed
+# robots read can also look like no declarations.
+note_discovery_coverage <- function(evidence, disc, full, fetched_robots) {
+  if (is.null(evidence) || identical(evidence$discovery, "partial")) {
+    return(invisible(NULL))
+  }
+  evidence$discovery <- if (full) {
+    "at-limit"
+  } else if (fetched_robots && !"robots" %in% disc$provenance) {
+    "unknown"
+  } else {
+    "complete"
+  }
+  invisible(NULL)
+}
+
+# Candidate `i`, with its fetch record or the condition that ended the fetch,
+# and `ref`, the safe reference to it.
+discovered_candidate <- function(disc, refs, i) {
+  c(
+    as.list(disc[i, ]),
+    list(
+      ref = refs[[i]],
+      rec = attr(disc, "records")[[i]],
+      cnd = attr(disc, "conditions")[[i]]
+    )
+  )
+}
+
+# What an audit makes of one candidate:
+#   gzip, page_count  its row of the tree
+#   refs              the subject refs that its declaration covers
+#   own               discovery's findings on it
+#   out               its audit, where it has one
+# A function of its own, so that its document is let go of before the next
+# candidate is read. Parser warnings come out for every accepted candidate, and
+# once only.
+audit_candidate <- function(candidate, run, site) {
+  rec <- candidate$rec
+  accepted <- identical(candidate$status, "accepted")
+  done <- list(
+    page_count = NA_integer_,
+    gzip = if (is.null(rec)) NA else identical(rec$format, "gzip")
+  )
+  source <- create_source_records(candidate$candidate_url, as = "sitemap")
+  declared <- identical(candidate$provenance, "robots")
+  if (declared) {
+    done <- c(done, audit_declaration(candidate, source, site))
+  }
+  if (!accepted) {
+    return(done)
+  }
+  src <- open_source(source, run, rec)
+  done$page_count <- source_page_count(src)
+  if (declared || audit_guess_qualifies(rec$format, src$decoded$lines)) {
+    out <- suppressWarnings(audit_one_source(source, run, src))
+    out$tree <- audit_reparent_tree(
+      out$tree,
+      candidate$final_url,
+      candidate$ref
+    )
+    done$out <- out
+  }
+  done
+}
+
+# What a robots.txt declaration of a candidate gives: the refs it covers, and
+# discovery's own findings on it.
+audit_declaration <- function(candidate, source, site) {
+  robots_url <- candidate$robots_url
+  declared_in <- audit_robots_source(robots_url, site$origin, site$robots_txt)
+  # The robots.txt's own host, after any redirect (apex to www): the
+  # declaration is cross-host only against the file that made it.
+  robots_host <- site$host
+  if (!is.na(robots_url)) {
+    robots_host <- audit_url_host(robots_url)
+  }
+  list(
+    # Even a rejected declaration can be reported through an index. Dedup
+    # keeps that child's fetch finding, so it needs the declaration too.
+    refs = audit_declared_refs(
+      c(candidate$ref, source$normalized_url[[1L]], candidate$final_url),
+      declared_in
+    ),
+    own = list(
+      audit_cross_host_finding(candidate$ref, robots_host, declared_in),
+      if (!identical(candidate$status, "accepted")) {
+        audit_declared_fetch_finding(
+          candidate$ref,
+          candidate$reason,
+          candidate$http_status,
+          declared_in,
+          cnd = candidate$cnd
+        )
+      }
+    )
+  )
+}
+
+# The audits of the candidates that have one (`outs`), and discovery's `own`
+# findings on all of them.
+join_candidates <- function(audited) {
+  field <- function(name) {
+    Filter(Negate(is.null), lapply(audited, `[[`, name))
+  }
+  declared <- do.call(c, field("refs"))
   # Attribute once every source is audited, before the outputs are combined
   # and deduplicated: an index audited first lists a child declared later.
-  for (j in seq_along(outs)) {
-    outs[[j]]$findings <- audit_attribute_robots(
-      outs[[j]]$findings,
-      declared_refs
-    )
-  }
-  combined <- audit_combine_outputs(outs)
-  combined$findings <- combine_findings_contracts(list(
-    combined$findings,
-    run_manifest_stamp(
-      assemble_findings(Filter(Negate(is.null), own), run$checks$mode),
-      audit_discovery_manifest(
-        disc,
-        refs,
-        origin,
-        robots = if (isTRUE(use_robots)) noted$robots else "off",
-        supplied = !is.null(robots_txt),
-        full = n >= discovery_bound$max_candidates,
-        read = length(outs)
-      )
-    )
-  ))
-  combined$tree <- audit_combine_trees(list(base, combined$tree))
-  combined
+  outs <- lapply(field("out"), function(out) {
+    out$findings <- audit_attribute_robots(out$findings, declared)
+    out
+  })
+  list(outs = outs, own = Filter(Negate(is.null), do.call(c, field("own"))))
 }
 
 # What discovery itself checked. `robots` is what became of robots.txt
