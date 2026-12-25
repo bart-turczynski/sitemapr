@@ -145,6 +145,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A new **Recommendations** section flags absent or stale `lastmod`, ignored `priority` and `changefreq`, and documents nearing protocol size bounds.
 * `report_sitemap()` links a URL only when its scheme is `http` or `https`; any other value shows as plain text.
 * The findings tibble may carry a `layers_run` attribute naming layers that ran without leaving rows, such as `"robots"` and `"schema"`.
+* `report_sitemap()` no longer takes minutes to list the checks of an index with thousands of sitemaps (#100).
 
 ## Network safety
 

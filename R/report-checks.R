@@ -151,6 +151,33 @@ report_checks_ruleset_note <- function(verdicts, run) {
   )
 }
 
+report_source_check_states <- c(
+  passed = "Checked and passed",
+  fired = "Reported an issue",
+  `not-applicable` = "Not applicable",
+  `missing-context` = "Missing context",
+  blocked = "Blocked"
+)
+
+# The rows of that table as one string. An index can have 50,000 children with
+# four checks each, and a tag per cell took minutes to build and write.
+report_source_check_rows <- function(checks) {
+  cell <- function(text) {
+    text[is.na(text)] <- ""
+    sprintf("<td>%s</td>", htmltools::htmlEscape(enc2utf8(text)))
+  }
+  rows <- paste0(
+    "<tr>",
+    cell(checks$source),
+    cell(checks$code),
+    cell(unname(report_source_check_states[checks$state])),
+    cell(checks$reason),
+    "</tr>",
+    recycle0 = TRUE
+  )
+  htmltools::HTML(paste(rows, collapse = "\n"))
+}
+
 report_source_checks <- function(findings) {
   checks <- findings_source_checks(findings)
   if (is.null(checks) || !findings_unchanged(findings)) {
@@ -159,21 +186,6 @@ report_source_checks <- function(findings) {
       "Page scope and lastmod checks have no per-source evidence."
     ))
   }
-  rows <- lapply(seq_len(nrow(checks)), function(i) {
-    htmltools::tags$tr(
-      htmltools::tags$td(checks$source[i]),
-      htmltools::tags$td(checks$code[i]),
-      htmltools::tags$td(switch(
-        checks$state[i],
-        passed = "Checked and passed",
-        fired = "Reported an issue",
-        `not-applicable` = "Not applicable",
-        `missing-context` = "Missing context",
-        blocked = "Blocked"
-      )),
-      htmltools::tags$td(if (!is.na(checks$reason[i])) checks$reason[i])
-    )
-  })
   htmltools::tags$details(
     htmltools::tags$summary("Page scope and lastmod by source"),
     htmltools::tags$div(
@@ -186,7 +198,7 @@ report_source_checks <- function(findings) {
           htmltools::tags$th("Outcome"),
           htmltools::tags$th("Reason")
         )),
-        htmltools::tags$tbody(rows)
+        htmltools::tags$tbody(report_source_check_rows(checks))
       )
     )
   )
