@@ -543,6 +543,8 @@ archive_member_facts <- function(members) {
   feed <- !read & has("format", "feed")
   sitemap <- !read & has("maybe_xml_sitemap", TRUE)
   unlooked <- has("encoding", NULL)
+  # Text under a sitemap's name. Text under another, a README, is no sitemap.
+  list_unread <- has("outcome", "skipped") & has("format", "text") & !unlooked
   lossy <- vapply(members, function(m) NROW(m$problems), integer(1L)) > 0L
   list(
     # Whether the members of each kind that was read have entries.
@@ -554,6 +556,7 @@ archive_member_facts <- function(members) {
     skipped = !all(read),
     looked = !all(unlooked),
     feed = any(feed),
+    text = any(list_unread),
     index = any(!read & has("format", "xml-sitemapindex")),
     # A sitemap the reader did not read.
     sitemap = any(sitemap),
@@ -593,6 +596,7 @@ archive_evidence <- function(res) {
       stage_evidence(c("format", kind), "missed", reason)
     },
     if (seen$feed) unread_feed_evidence(),
+    if (seen$text) unread_text_evidence(),
     stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
     archive_kinds_evidence(seen$entries[kinds], none),
     if (nrow(res$rows) == 0L) no_entries_evidence(),
@@ -649,6 +653,15 @@ unread_feed_evidence <- function() {
   join_evidence(
     stage_evidence(has, "missed", "A feed in the archive was not read"),
     stage_evidence(none, "excluded", "Feed")
+  )
+}
+
+# A text sitemap named .xml, which the extractor does not read (#99).
+unread_text_evidence <- function() {
+  stage_evidence(
+    c(check_entry_address, "url-count", check_stage_groups$text),
+    "missed",
+    "A text file named .xml in the archive was not read"
   )
 }
 

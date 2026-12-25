@@ -287,6 +287,57 @@ test_that("an archive never had its members' schema checked", {
   expect_identical(stage_reason(f, "schema"), "Not checked in archive members")
 })
 
+test_that("a text sitemap named .xml in an archive leaves its checks open", {
+  # The checks of an archive that count as passed.
+  passed <- function(...) {
+    members <- list(...)
+    tar <- withr::local_tempfile(fileext = ".tar.gz")
+    withr::with_tempdir({
+      for (name in names(members)) {
+        writeLines(members[[name]], name)
+      }
+      utils::tar(tar, names(members), "gzip", tar = "internal")
+    })
+    lapply(
+      list(validate_sitemap(tar), audit_sitemap(tar)$findings),
+      function(f) {
+        expect_answers(f)
+        verdicts <- check_verdicts(f)
+        verdicts$code[verdicts$verdict == "passed"]
+      }
+    )
+  }
+  xml <- urlset_xml("https://ex.com/a")
+  urls <- "https://ex.com/a"
+  lines <- c("https://ex.com/b", "relative", "https://ex.com/b")
+  open <- check_stages$code[
+    check_stages$stage %in%
+      c(check_stage_groups$url, check_stage_groups$text, "url-count")
+  ]
+  expect_true(all(
+    c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_DUPLICATE_LOC") %in% open
+  ))
+  with <- passed("a.xml" = xml, "c.txt" = urls, "b.xml" = lines)
+  for (codes in with) {
+    expect_identical(intersect(codes, open), character())
+  }
+  # A README is no sitemap, whatever it says, and closes nothing.
+  plain <- passed("a.xml" = xml, "c.txt" = urls)
+  for (name in c("README.md", "README")) {
+    readme <- do.call(
+      passed,
+      c(list("a.xml" = xml, "c.txt" = urls), stats::setNames(list(lines), name))
+    )
+    for (i in 1:2) {
+      expect_identical(
+        intersect(readme[[i]], open),
+        intersect(plain[[i]], open)
+      )
+      expect_true("PROTOCOL_URL_NOT_ABSOLUTE" %in% readme[[i]])
+    }
+  }
+})
+
 test_that("a local index says that its sitemaps were not read", {
   f <- validate_sitemap(evidence_corpus("xml", "valid-index.xml"))
   states <- stage_states(f)
