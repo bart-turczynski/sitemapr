@@ -56,6 +56,9 @@ loopback_app <- function() {
   app$get("/to-coding", function(req, res) {
     res$redirect(req$query$next_url, status = 302L)
   })
+  app$get("/when", function(req, res) {
+    res$send(sprintf("%.3f", as.numeric(Sys.time())))
+  })
   app$get("/loop", function(req, res) {
     res$redirect("/loop", status = 302L)
   })
@@ -161,4 +164,40 @@ test_that("a wrong Content-Encoding names the server that sent it", {
   expect_identical(cnd$url, bad)
   expect_match(conditionMessage(cnd), bad, fixed = TRUE)
   expect_length(cnd$hops, 2L)
+})
+
+# Not skipped for an ssrfr that does not say when a hop started (its #43): the
+# throttle would keep no gap with it.
+test_that("a slow connection leaves the whole gap between arrivals (#142)", {
+  skip_if_not_installed("webfakes")
+  a <- webfakes::local_app_process(loopback_app())
+  local_loopback_policy(loopback_port(a$url("/")))
+  fetch <- fetch_hop
+  took <- fetch_hop_took
+  # The first request leaves 0.4 seconds after its hop started, as when a name
+  # has a dead address in front. ssrfr would count that time to the hop.
+  slow <- new.env(parent = emptyenv())
+  slow$next_one <- 0.4
+  local_mocked_bindings(
+    fetch_hop = function(hop) {
+      # A busy machine sleeps longer than it is told.
+      called <- Sys.time()
+      Sys.sleep(slow$next_one)
+      slow$next_one <- 0
+      slow$this_one <- as.numeric(Sys.time()) - as.numeric(called)
+      fetch(hop)
+    },
+    fetch_hop_took = function(hop) took(hop) + slow$this_one
+  )
+  state <- throttle_state_new(request_throttle(min_interval = 0.6))
+  arrived <- vapply(
+    1:2,
+    function(i) {
+      rec <- fetch_source(a$url("/when"), throttle_state = state)
+      as.numeric(rawToChar(attr(rec, "body")))
+    },
+    0
+  )
+  # Counted from the start of the hop, the gap would be 0.2.
+  expect_gte(diff(arrived), 0.5)
 })

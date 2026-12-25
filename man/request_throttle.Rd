@@ -7,7 +7,8 @@
 request_throttle(min_interval = NULL, requests = NULL, window = NULL)
 }
 \arguments{
-\item{min_interval}{Minimum seconds between consecutive requests to one host.}
+\item{min_interval}{Minimum seconds between the end of one request to a host
+and the start of the next.}
 
 \item{requests, window}{A request budget: at most \code{requests} requests per
 \code{window} seconds to one host, evenly paced (interval \code{window / requests}).
@@ -23,7 +24,9 @@ different origins pace independently and a redirect onto another host pays
 that host's pace, not the origin's. Supply EITHER a minimum interval between
 consecutive requests to one host (\code{min_interval}, seconds) OR a request
 budget per time window (\code{requests} per \code{window} seconds, evenly paced at
-\code{window / requests}). Pacing is shared across every hop of one logical
+\code{window / requests}). The interval runs from the end of one request to the
+start of the next, so a host that takes a second to answer gets its requests
+a second further apart. Pacing is shared across every hop of one logical
 operation (roots, redirects, a robots.txt read for its sitemaps, discovery
 candidates, index children and inspected pages), so an index traversal's many
 children pace against one set of host buckets. The requests of the robots

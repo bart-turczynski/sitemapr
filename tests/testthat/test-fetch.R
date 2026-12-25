@@ -1072,7 +1072,7 @@ test_that("request_policy rejects a non-throttle object", {
 })
 
 test_that("the default (throttle = NULL) policy paces nothing", {
-  # No throttle configured -> a NULL state -> throttle_before_request no-ops.
+  # No throttle configured -> a NULL state -> nothing is paced.
   expect_null(request_policy()$throttle)
   expect_null(throttle_state_new(request_policy()$throttle))
   # And a default-policy fetch still completes normally (nothing to pace).

@@ -723,10 +723,14 @@ fetch_chain <- function(
       retry_sleep(chain$wait)
     }
     chain <- fetch_chain_prepare(chain)
-    if (inherits(chain$prepared, "ssrfr_binding")) {
-      throttle_before_request(throttle_state, chain$current)
+    if (inherits(chain$prepared, "ssrfr_binding") && !is.null(throttle_state)) {
+      chain$host <- throttle_host_key(chain$current)
+      throttle_wait(throttle_state, chain$host)
     }
-    chain <- fetch_chain_settle(chain, fetch_chain_hop(chain))
+    start <- if (!is.null(throttle_state)) clock_now(throttle_state)
+    result <- fetch_chain_hop(chain)
+    chain_reserve(chain, start, throttle_state)
+    chain <- fetch_chain_settle(chain, result)
   }
   fetch_chain_outcome(chain)
 }

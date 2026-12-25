@@ -52,7 +52,7 @@ and \code{1} fetch one at a time. The result is the same whatever the value
 and keep up: one that gets too many requests at once may answer some too
 late or turn them down. \code{throttle} still spaces the requests to one host,
 so with it a value above 1 helps only when the sitemaps are on several
-hosts that answer about equally fast.
+hosts.
 
 Sitemaps are fetched ahead of their turn, up to four times \code{max_active} for
 each level of nested indexes, and are kept in memory until then. When a
