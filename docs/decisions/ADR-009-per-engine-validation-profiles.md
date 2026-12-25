@@ -95,7 +95,10 @@ are what is stored and reported.
 - `discovery_provenance` — how the artifact was found (organic discovery, robots.txt reference,
   supplied). A robots.txt *reference used as cross-site trust* is distinct from robots.txt *discovery*.
 - `property_scope` — the verified property/site a submission is bound to (does not by itself grant
-  authority beyond that property).
+  authority beyond that property). Amended 2026-12-25 (#132): one or several Search Console
+  properties, each a domain property (`sc-domain:example.com`) or a URL prefix ending in `/`, matched
+  as Google does (`docs/sitemap-spec.md` §12.1). Any other text is an error, as a check that ignored
+  it, or read it as more than it is, would be wrong without a sign.
 - `authority_evidence` — **structured** per-source evidence, never a boolean: verified-property set |
   exact target-host robots.txt reference | same-location default | absent | conflicting.
 

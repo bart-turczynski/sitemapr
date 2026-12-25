@@ -116,25 +116,25 @@ authority_evidence_values <- function() {
   )
 }
 
-# Validate `property_scope`: a single verified property/site string (a URL) or
-# NA. It does not by itself grant authority beyond that property (§12.1); this
-# check only guards its shape.
+# Validate `property_scope`: the verified properties of a submission, each as
+# Search Console names it (R/search-console-property.R), or NA for none. It does
+# not by itself grant authority beyond those properties (§12.1).
 check_property_scope <- function(property_scope) {
-  if (length(property_scope) != 1L) {
-    ruleset_context_reject("`property_scope` must be a single string or NA.")
-  }
-  if (is.na(property_scope)) {
+  if (length(property_scope) == 1L && is.na(property_scope)) {
     return(NA_character_)
   }
-  if (!is.character(property_scope) || !nzchar(property_scope)) {
-    ruleset_context_reject(
-      "`property_scope` must be a non-empty property/site string or NA."
-    )
+  named <- is.character(property_scope) && length(property_scope) > 0L
+  if (!named || !all(nzchar(property_scope) & !is.na(property_scope))) {
+    ruleset_context_reject(paste(
+      "`property_scope` must be NA or the names of Search Console properties,",
+      "such as \"https://example.com/\" or \"sc-domain:example.com\"."
+    ))
   }
-  property_scope <- readable_text(property_scope)
-  if (is.na(property_scope)) {
+  property_scope <- readable_text(unname(property_scope))
+  if (anyNA(property_scope)) {
     ruleset_context_reject("`property_scope` must be valid UTF-8 text.")
   }
+  property_rules(property_scope)
   property_scope
 }
 
@@ -150,9 +150,8 @@ check_property_scope <- function(property_scope) {
 #'   submission facts is `"absent"`.
 #' - `discovery_provenance` — how the artifact was found. A robots.txt reference
 #'   used as cross-site trust is distinct from robots.txt *discovery*.
-#' - `property_scope` — the verified property/site a submission is bound to (a
-#'   URL/site string or `NA`); it does not by itself grant authority beyond that
-#'   property.
+#' - `property_scope` — the verified Search Console properties a submission is
+#'   bound to, or `NA`; it does not by itself grant authority beyond them.
 #' - `authority_evidence` — **structured, never boolean**: the kind of evidence
 #'   that establishes cross-site authority for this source.
 #'
@@ -170,8 +169,8 @@ check_property_scope <- function(property_scope) {
 #' @param discovery_provenance One of `organic` (default),
 #'   `robots_txt_reference`, `supplied`, `guessed_path`, `index_child`, or
 #'   `archive_derived`.
-#' @param property_scope The verified property/site string (a URL) or `NA`
-#'   (default).
+#' @param property_scope The verified Search Console properties, one or several,
+#'   as [gsc_submission()] describes them, or `NA` (default).
 #' @param authority_evidence One of `absent` (default), `verified_property_set`,
 #'   `target_host_robots_reference`, `same_location_default`, or `conflicting`.
 #' @return An object of class `sitemapr_ruleset_context`: a named list of the
@@ -268,17 +267,38 @@ ruleset_context_for_child <- function(
 #' wrapper over [ruleset_context()]; every axis stays independently overridable
 #' by calling [ruleset_context()] directly.
 #'
-#' @param property The verified property/site URL the submission is bound to:
-#'   the site whose pages, or whose listed sitemaps, are on another site than
-#'   the file you submit. It covers one site, by scheme, host and port.
-#'   Required: it is the irreducible input and cannot be inferred. Its shape is
-#'   validated by [ruleset_context()].
+#' @section What a property covers:
+#' Under `google`, pages and listed sitemaps on another site than the file you
+#' submit are accepted where one of your properties covers them:
+#'
+#' - A domain property, `"sc-domain:example.com"`, covers the domain and all its
+#'   subdomains, on `http`, `https` and `ftp`, any port and any path. It is
+#'   written without `www.`, and `"sc-domain:shop.example.com"` covers nothing
+#'   of `example.com` itself.
+#' - A URL-prefix property, `"https://example.com/shop/"`, covers the addresses
+#'   that start with it. `http` is another property than `https`, and so are
+#'   `www.example.com`, any other subdomain and any other port.
+#'
+#' Any other text is an error, such as `"example.com"`, which says neither. The
+#' rules are those of Google's page "Add a website or platform property to
+#' Search Console".
+#'
+#' On the site of the submitted file itself, Google accepts pages in every
+#' folder, whatever the properties.
+#'
+#' @param property The verified Search Console properties of the sites whose
+#'   pages, or whose listed sitemaps, are on another site than the file you
+#'   submit: one or several, each written as in Search Console. Required: it
+#'   cannot be inferred.
 #' @return An object of class `sitemapr_ruleset_context`, the same shape
 #'   [ruleset_context()] returns.
 #' @seealso [ruleset_context()] for the general constructor and its axes.
 #' @export
 #' @examples
 #' gsc_submission("https://example.com/")
+#'
+#' # A sitemap with the pages of several sites.
+#' gsc_submission(c("sc-domain:example.com", "https://example.org/shop/"))
 gsc_submission <- function(property) {
   ruleset_context(
     submission_channel = "search_console_api",

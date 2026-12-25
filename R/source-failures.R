@@ -182,6 +182,9 @@ is_host_and_port <- function(x) {
 # last "@" goes, unless no colon is before it, which may be a path such as
 # "/@name". The mark says that something is missing.
 hide_unreadable_login <- function(url) {
+  # The fullwidth and the small "@" are typed for the plain one.
+  url <- gsub("\uff20", "@", url, fixed = TRUE)
+  url <- gsub("\ufe6b", "@", url, fixed = TRUE)
   # Also a word before the address, which has no colon and so no password.
   scheme <- regmatches(url, regexpr("^([^:@]*://)?", url))
   rest <- substring(url, nchar(scheme) + 1L)

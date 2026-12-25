@@ -769,7 +769,7 @@ additional columns:
 |---|---|---|
 | `ruleset` | `character` | The `sitemap_ruleset` the finding was produced under: `"sitemaps.org"` / `"google"` / `"bing"` / `"yandex"`. Value set owned by `docs/sitemap-spec.md` §12.0; extensible. |
 | `ruleset_revision` | `character` | The published revision string of that ruleset (ADR-009 §1/§7), so cross-repo consumers can pin a compatible version. |
-| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope`, and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the call, also on the findings of the sitemaps that an index lists; only `ENGINE_UNSUPPORTED_SITEMAP_FORMAT` on a listed feed has that of a child without evidence. |
+| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope` (`NA`, or one or several Search Console properties), and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the call, also on the findings of the sitemaps that an index lists; only `ENGINE_UNSUPPORTED_SITEMAP_FORMAT` on a listed feed has that of a child without evidence. |
 | `provenance` | `character` | Exactly **one** of the seven ADR-009 §0 tags for the rule that produced this finding (see below). One fact, one tag. |
 
 `ruleset` is promoted to a top-level column (the most-filtered axis); the

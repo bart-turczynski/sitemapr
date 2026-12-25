@@ -195,8 +195,10 @@ test_that("the baseline establishes authority from its own evidence set", {
   # The robots.txt of another site vouches for that site's pages alone ("you
   # have implicitly proven that you own www.host1.com"), and the location of the
   # sitemap for none. No call reaches this: the baseline has no context.
-  sites <- c("https://a.example", "https://b.example")
-  covers <- function() loc_authority_covers(spec, sites, own = sites[[1L]])
+  pages <- parse_url_adapter(c("https://a.example/", "https://b.example/"))
+  covers <- function() {
+    loc_authority_covers(spec, pages, own = "https://a.example")
+  }
   expect_identical(covers(), c(FALSE, FALSE))
   spec$context$authority_evidence <- "target_host_robots_reference"
   expect_identical(covers(), c(FALSE, TRUE))
@@ -216,7 +218,7 @@ test_that("a verified property set with no scope covers nothing", {
   expect_identical(
     loc_authority_covers(
       spec,
-      c("https://a.example", "https://b.example"),
+      parse_url_adapter(c("https://a.example/", "https://b.example/")),
       own = "https://a.example"
     ),
     c(FALSE, FALSE)

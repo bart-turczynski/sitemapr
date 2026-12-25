@@ -615,8 +615,19 @@ value sets:
   `child-of-index`): `supplied`≈`seed`/`submitted-*`, `robots_txt_reference`≈`robots`,
   `guessed_path`≈`guessed-path`, `index_child`≈`child-of-index`,
   `archive_derived`≈`extracted-archive`.
-- **`property_scope`** — the verified property/site a submission is bound to; it
-  does not by itself grant authority beyond that property.
+- **`property_scope`** — the verified Search Console properties a submission is
+  bound to, one or several; it does not by itself grant authority beyond them.
+  Each is written as Search Console names it, and any other text is refused
+  (#132, quotes in §12.9):
+  - `sc-domain:example.com`, a domain property, covers the domain and its
+    subdomains on every protocol, port and path. No `www.`, no public suffix,
+    no `*`, and no name without a dot.
+  - `https://example.com/shop/`, a URL-prefix property, covers the URLs that
+    start with it, compared as normalized URLs. Another scheme, subdomain or
+    port is not covered, and the prefix ends with `/`, which may be left out
+    after a host alone.
+  - Google's page says nothing about ports. A URL with another port does not
+    start with the prefix. A domain property names no port, so it has them all.
 - **`authority_evidence`** — **structured, never boolean**:
   `verified_property_set` | `target_host_robots_reference` | `same_location_default`
   | `absent` | `conflicting`.
@@ -913,6 +924,8 @@ stated" means that the quoted page names no effect.
 - **G-build**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap>
 - **G-large**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps>
 - **G-report**: <https://support.google.com/webmasters/answer/7451001>
+- **G-property**: <https://support.google.com/webmasters/answer/34592>
+- **G-sites**: <https://developers.google.com/webmaster-tools/v1/sites>
 - **G-lastmod**: <https://developers.google.com/search/blog/2023/06/sitemaps-lastmod-ping>
 - **B-help**: <https://www.bing.com/webmasters/help/Sitemaps-3b5cf6ed>
 - **B-2025**: <https://blogs.bing.com/webmaster/July-2025/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search>
@@ -932,6 +945,13 @@ from a rendered copy.
 | sitemaps.org | S-protocol | "If you have a Sitemap index file, you can include the location of just that file. You don't need to list each individual Sitemap listed in the index file." | reads the listed sitemaps of an index that a robots.txt names | — |
 | google | G-large | "Once you've split up your sitemap, you can use a sitemap index file as a way to submit many sitemaps at once." | submits the listed sitemaps with the index | — |
 | google | G-build | "You can include the sitemaps in a sitemap index file if you prefer and work with that sitemap index from here on." | accepts sitemaps for several sites when the index that lists them is submitted through Search Console | — |
+| google | G-property | "A Domain property aggregates data for all subdomains, protocols, and subpaths of the property." | includes them | — |
+| google | G-property | "a child domain doesn't contain data about the parent domain" | leaves the parent domain out | — |
+| google | G-property | "Don't include a www prefix." and "We don't support domain-property verification of public suffixes." | has no such domain property | — |
+| google | G-property | "Any URLs that begin with this prefix are included in that property." | includes them | — |
+| google | G-property | "Includes only URLs with the specified prefix, including the protocol (http/https)." | leaves out another protocol, and another subdomain ("www. does not match") | — |
+| google | G-property | "Specify the full URL prefix for your property, including the final / mark." | not stated | — |
+| google | G-sites | "`sc-domain:example.com` (for a Domain property)" | names a domain property so in its API | — |
 | **§12.2a page scope** | | | | |
 | sitemaps.org | S-protocol | "URLs that are not considered valid are dropped from further consideration." | drops the URL | — |
 | google | G-build | "unless you submit your sitemap through Search Console, a sitemap affects only descendants of the parent directory" | applies the sitemap only to pages in or below its directory, unless it was submitted through Search Console | — |

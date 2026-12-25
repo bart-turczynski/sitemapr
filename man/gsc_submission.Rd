@@ -7,11 +7,10 @@
 gsc_submission(property)
 }
 \arguments{
-\item{property}{The verified property/site URL the submission is bound to:
-the site whose pages, or whose listed sitemaps, are on another site than
-the file you submit. It covers one site, by scheme, host and port.
-Required: it is the irreducible input and cannot be inferred. Its shape is
-validated by \code{\link[=ruleset_context]{ruleset_context()}}.}
+\item{property}{The verified Search Console properties of the sites whose
+pages, or whose listed sitemaps, are on another site than the file you
+submit: one or several, each written as in Search Console. Required: it
+cannot be inferred.}
 }
 \value{
 An object of class \code{sitemapr_ruleset_context}, the same shape
@@ -26,8 +25,33 @@ holds for the sitemaps it lists too. It is a thin
 wrapper over \code{\link[=ruleset_context]{ruleset_context()}}; every axis stays independently overridable
 by calling \code{\link[=ruleset_context]{ruleset_context()}} directly.
 }
+\section{What a property covers}{
+
+Under \code{google}, pages and listed sitemaps on another site than the file you
+submit are accepted where one of your properties covers them:
+\itemize{
+\item A domain property, \code{"sc-domain:example.com"}, covers the domain and all its
+subdomains, on \code{http}, \code{https} and \code{ftp}, any port and any path. It is
+written without \code{www.}, and \code{"sc-domain:shop.example.com"} covers nothing
+of \code{example.com} itself.
+\item A URL-prefix property, \code{"https://example.com/shop/"}, covers the addresses
+that start with it. \code{http} is another property than \code{https}, and so are
+\code{www.example.com}, any other subdomain and any other port.
+}
+
+Any other text is an error, such as \code{"example.com"}, which says neither. The
+rules are those of Google's page "Add a website or platform property to
+Search Console".
+
+On the site of the submitted file itself, Google accepts pages in every
+folder, whatever the properties.
+}
+
 \examples{
 gsc_submission("https://example.com/")
+
+# A sitemap with the pages of several sites.
+gsc_submission(c("sc-domain:example.com", "https://example.org/shop/"))
 }
 \seealso{
 \code{\link[=ruleset_context]{ruleset_context()}} for the general constructor and its axes.
