@@ -75,6 +75,7 @@ protocol_limits <- function(
 #'   page-scope evaluator (sitemap-spec §12.2a).
 #' @param feed The feed variant `rows` were parsed from (`parse_feed()`), which
 #'   decides the format of their dates; `NULL` for an XML sitemap.
+#' @param unread What the rows may have that was not read (`unread_parts()`).
 #' @param limits Layer D limit thresholds; see `protocol_limits()`.
 #' @param layer_sink Where to record what was checked (R/check-evidence.R).
 #' @return A findings tibble (zero rows when the document conforms and no
@@ -89,6 +90,7 @@ validate_protocol <- function(
   source_meta = NULL,
   ruleset = NULL,
   feed = NULL,
+  unread = unread_parts(NULL),
   limits = protocol_limits(),
   layer_sink = NULL
 ) {
@@ -106,9 +108,12 @@ validate_protocol <- function(
         validate_url_count(nrow(rows), subject_ref, limits$max_url_count),
         validate_field_values(rows, subject_ref, feed),
         validate_tag_data_limits(rows, subject_ref, ruleset),
-        validate_lastmod_corpus(rows, subject_ref, limits, feed),
-        validate_hreflang(rows, subject_ref, scope),
-        validate_hreflang_graph(rows, subject_ref, scope),
+        # A date that was not read may be another one.
+        if (!unread$date) {
+          validate_lastmod_corpus(rows, subject_ref, limits, feed)
+        },
+        validate_hreflang(rows, subject_ref, scope, unread$links),
+        validate_hreflang_graph(rows, subject_ref, scope, unread$links),
         validate_extensions(rows, subject_ref, limits)
       )
     )

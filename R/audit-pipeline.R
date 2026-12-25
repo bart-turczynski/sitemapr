@@ -37,17 +37,11 @@ leaf_consumer <- function(run) {
   leaves <- new.env(parent = emptyenv())
   leaves$parts <- list()
   leaves$layer_sink <- layer_sink_new()
-  leaves$take <- function(rows, source, variant, home) {
+  leaves$take <- function(rows, source, leaf) {
     deliver_rows(run$delivery, rows, source)
     leaves$parts <- c(
       leaves$parts,
-      index_leaf_parts(
-        rows,
-        stream_leaf_ref(source),
-        variant,
-        run$checks,
-        leaves$layer_sink
-      )
+      index_leaf_parts(rows, leaf, run$checks, leaves$layer_sink)
     )
   }
   leaves

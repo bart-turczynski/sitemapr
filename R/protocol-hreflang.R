@@ -335,10 +335,11 @@ hreflang_xdefault_dup_findings <- function(links, tokens, base) {
 
 # `x-default` is recommended whenever any alternate is annotated; "absent" means
 # no `x-default`-like value at all (a malformed attempt is reported, not treated
-# as missing). An entry-level finding (ref `…#entry:i`).
-hreflang_no_xdefault_findings <- function(links, tokens, base) {
+# as missing). An entry-level finding (ref `…#entry:i`). The `unread` entries
+# may have one all the same.
+hreflang_no_xdefault_findings <- function(links, tokens, base, unread) {
   annotated <- unique(links$entry[!is.na(links$hreflang)])
-  i <- setdiff(annotated, links$entry[tokens$is_xdefault])
+  i <- setdiff(annotated, c(links$entry[tokens$is_xdefault], unread))
   findings_at(
     i,
     entry_findings(
@@ -359,9 +360,10 @@ hreflang_no_xdefault_findings <- function(links, tokens, base) {
 # `NULL` (no alternates) or a list of `xml2::as_list()`-converted `<xhtml:link>`
 # elements. Per-link checks (attributes, token format/separator/case, relative
 # href) and per-`<url>` set checks (duplicate token, duplicate / missing
-# `x-default`) are emitted as protocol findings. Returns a (possibly empty)
-# protocol-findings tibble.
-validate_hreflang <- function(rows, base, seen = NULL) {
+# `x-default`) are emitted as protocol findings. `unread` are the numbers of the
+# rows that may have more links than were read (unread_parts()). Returns a
+# (possibly empty) protocol-findings tibble.
+validate_hreflang <- function(rows, base, seen = NULL, unread = integer()) {
   links <- hreflang_link_table(rows$alternates)
   note_evidence(seen, hreflang_link_evidence(links))
   if (length(links$entry) == 0L) {
@@ -378,7 +380,7 @@ validate_hreflang <- function(rows, base, seen = NULL) {
     findings_at(links$entry[at], bind_findings_at(per_link)),
     hreflang_duplicate_findings(links, tokens, base),
     hreflang_xdefault_dup_findings(links, tokens, base),
-    hreflang_no_xdefault_findings(links, tokens, base)
+    hreflang_no_xdefault_findings(links, tokens, base, unread)
   ))
 }
 

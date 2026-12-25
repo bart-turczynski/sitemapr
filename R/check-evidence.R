@@ -408,8 +408,9 @@ hreflang_link_evidence <- function(links) {
 }
 
 # The graph of those links. A page outside the sitemap may link back, but the
-# sitemap cannot say so.
-hreflang_graph_evidence <- function(graph) {
+# sitemap cannot say so. The same goes for one whose links were not all read, by
+# its key in `open`, but that has evidence of its own (hidden_evidence()).
+hreflang_graph_evidence <- function(graph, open = character()) {
   edges <- graph$edges
   if (nrow(edges) == 0L) {
     return(stage_evidence(
@@ -421,12 +422,13 @@ hreflang_graph_evidence <- function(graph) {
   nodes <- graph$nodes
   outside <- nodes$url_key[nodes$node_kind == "external"]
   other <- edges$target_key[edges$source_key != edges$target_key]
+  judged <- other[!other %in% c(outside, open)]
   join_evidence(
     stage_evidence("hreflang-graph", "checked"),
     if (length(other) == 0L) {
       stage_evidence("hreflang-return", "excluded", "No links to other pages")
     },
-    if (!all(other %in% outside)) {
+    if (length(judged) > 0L) {
       stage_evidence("hreflang-return", "checked")
     },
     if (any(other %in% outside)) {

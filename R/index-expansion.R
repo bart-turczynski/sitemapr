@@ -645,9 +645,9 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
-# URL rows, its fetch record (a `source_metadata` row), its feed dialect (NULL
-# unless it is a feed) and its child_home() each time the expander admits a leaf
-# under the aggregate URL budget. The DEFAULT sink keeps the rows in the
+# URL rows, its fetch record (a `source_metadata` row) and what `leaves` says
+# about it (expand_index()) each time the expander admits a leaf under the
+# aggregate URL budget. The DEFAULT sink keeps the rows in the
 # accumulator, so `expand_index()` returns one combined tibble exactly as it
 # always has (the "default collection is byte-identical" bar), and notes which
 # leaf they are. A caller-supplied sink instead consumes each leaf as it lands
@@ -655,15 +655,10 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 # to a single leaf. The sink is invoked for its side effect only; its return
 # value is ignored.
 default_row_sink <- function(acc) {
-  function(rows, source, variant, home) {
+  function(rows, source, leaf) {
     at <- length(acc$rows) + 1L
     acc$rows[[at]] <- rows
-    acc$leaves[[at]] <- list(
-      url = stream_leaf_ref(source),
-      n = nrow(rows),
-      variant = variant,
-      home = home
-    )
+    acc$leaves[[at]] <- leaf
   }
 }
 
@@ -733,7 +728,14 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(decoded$rows, crec, variant, child$home)
+  leaf <- list(
+    url = stream_leaf_ref(crec),
+    n = n,
+    variant = variant,
+    home = child$home,
+    unread = unread_parts(decoded$missing_locs)
+  )
+  acc$sink(decoded$rows, crec, leaf)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -884,8 +886,9 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 #                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   leaves      which leaf each part of `rows` is from, in order: its final
-#               `url`, its `n` rows and its feed `variant`. Two leaves can share
-#               a URL.
+#               `url`, its `n` rows, its feed `variant`, NULL unless it is one,
+#               its `home` (child_home()) and what its rows may have that was
+#               not read (`unread`, unread_parts()). Two leaves can share a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
 #   encoding    the encoding findings of each child that has some, in order.

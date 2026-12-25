@@ -178,26 +178,26 @@ join_text <- function(pieces) {
 # the root or in an entry, is not read (#103). Extension elements are the
 # exception: what they hold is written out above. Here is which nodes of `nodes`
 # refer to an entity with such elements: a data frame of `owner`, the node, its
-# first such `entity`, and `hides`, whether one of them may hold an element
-# named `tag`. With `only`, no other element counts.
-hidden_elements <- function(nodes, entities, tag, only = FALSE) {
+# first such `entity`, and a column for each of `tags`, by its name: whether one
+# of them may hold an element of that tag. With `only`, a node counts just for
+# the first tag.
+hidden_elements <- function(nodes, entities, tags, only = FALSE) {
   inside <- xml2::xml_contents(nodes)
   at <- which(xml2::xml_type(inside) == "entity_ref")
   size <- xml2::xml_length(nodes, only_elements = FALSE)
   owner <- rep(seq_along(size), size)[at]
   entity <- xml2::xml_name(inside[at])
   names <- unique(entity)
-  tags <- lapply(names, entity_tags, entities = entities)
-  may <- vapply(tags, function(x) anyNA(x) || tag %in% x, NA)
-  counts <- if (only) may else lengths(tags) > 0L
+  held <- lapply(names, entity_tags, entities = entities)
   known <- match(entity, names)
-  keep <- counts[known]
-  owner <- owner[keep]
-  first <- !duplicated(owner)
-  data.frame(
-    owner = owner[first],
-    entity = entity[keep][first],
-    hides = owner[first] %in% owner[may[known][keep]]
+  may <- lapply(tags, function(tag) {
+    vapply(held, function(x) anyNA(x) || tag %in% x, NA)[known]
+  })
+  counts <- which(if (only) may[[1L]] else lengths(held)[known] > 0L)
+  first <- counts[!duplicated(owner[counts])]
+  cbind(
+    data.frame(owner = owner[first], entity = entity[first]),
+    lapply(may, function(x) owner[first] %in% owner[x])
   )
 }
 

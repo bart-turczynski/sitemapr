@@ -365,3 +365,182 @@ test_that("the checks by source do not pass over an entity", {
   op_serve(list("b.xml" = whole))
   expect_identical(unique(states(op_url("b.xml"))), "blocked")
 })
+
+# ---- what is in an entity is not absent (#114) -------------------------------
+
+eg_all_ns <- paste(
+  op_ns,
+  'xmlns:x="http://www.w3.org/1999/xhtml"',
+  'xmlns:i="http://www.google.com/schemas/sitemap-image/1.1"'
+)
+eg_link <- function(lang, path) {
+  sprintf(
+    '<x:link rel="alternate" hreflang="%s" href="%s"/>',
+    lang,
+    op_url(path)
+  )
+}
+eg_links <- function(...) {
+  langs <- c(...)
+  paste(eg_link(names(langs), langs), collapse = "")
+}
+eg_url <- function(path, ...) {
+  paste0("<url>", eg_loc(path), ..., "</url>")
+}
+eg_date <- function(x) sprintf("<lastmod>%s</lastmod>", x)
+
+# The codes of the findings on a sitemap, alone, as the child of an index and in
+# an archive. The finding that it has entities at all is left out.
+eg_codes <- function(entities, ..., inspect_pages = FALSE) {
+  doc <- if (length(entities) > 0L) {
+    eg_doc("urlset", entities, ..., ns = eg_all_ns)
+  } else {
+    sprintf("<urlset %s>%s</urlset>", eg_all_ns, paste0(...))
+  }
+  op_serve(list(
+    "a.xml" = doc,
+    "index.xml" = op_index("a.xml"),
+    "1" = '<link rel="alternate" hreflang="fr" href="/9">'
+  ))
+  tar <- op_file(op_gzip(op_tar(list("a.xml" = doc))), ".tar.gz")
+  sources <- list(op_url("a.xml"), op_url("index.xml"), op_file(doc), tar)
+  codes <- lapply(sources, function(source) {
+    found <- op_quiet(validate_sitemap(source, inspect_pages = inspect_pages))
+    streamed <- op_quiet(audit_sitemap(source, on_urls = function(...) NULL))
+    if (!inspect_pages) {
+      expect_identical(audit_findings(streamed)$code, found$code)
+    }
+    found <- found$code[!startsWith(found$code, "PAGE_FETCH")]
+    setdiff(unique(found), c("SCHEMA_INVALID", "PAGE_STATUS_ERROR"))
+  })
+  # The same for each of the four, so that none can lose a finding.
+  expect_length(unique(codes), 1L)
+  codes[[1L]]
+}
+
+test_that("links in an entity are neither missing nor one-way", {
+  all <- eg_links(en = "1", de = "2", "x-default" = "1")
+  written <- eg_codes(NULL, eg_url("1", all), eg_url("2", all))
+  expect_identical(written, character(0))
+  # In the entry a link leads to, and in the one it starts from.
+  hidden <- eg_codes(eg_entity("s", all), eg_url("1", all), eg_url("2", "&s;"))
+  expect_identical(hidden, character(0))
+  rest <- eg_entity("s", eg_links(en = "1", "x-default" = "1"))
+  hidden <- eg_codes(
+    rest,
+    eg_url("1", eg_link("de", "2"), "&s;"),
+    eg_url("2", eg_link("de", "2"), "&s;")
+  )
+  expect_identical(hidden, character(0))
+})
+
+test_that("an entity takes no finding from the other entries", {
+  all <- eg_links(en = "1", de = "2", fr = "3", "x-default" = "1")
+  codes <- function(entity, second, third) {
+    eg_codes(entity, eg_url("1", all), eg_url("2", second), eg_url("3", third))
+  }
+  one_way <- "HREFLANG_NON_RECIPROCAL"
+  expect_identical(codes(eg_entity("s", all), "&s;", ""), one_way)
+  # One with no link in it leaves the entry as it reads.
+  image <- sprintf("<i:image><i:loc>%s</i:loc></i:image>", op_url("1.png"))
+  expect_identical(codes(eg_entity("s", image), "&s;", all), one_way)
+})
+
+test_that("a page is not compared with half a set of links", {
+  codes <- function(entities, ...) {
+    eg_codes(entities, eg_url("1", ...), inspect_pages = TRUE)
+  }
+  hreflang <- "PAGE_HREFLANG_MISMATCH"
+  some <- eg_links(en = "1", "x-default" = "1")
+  expect_in(hreflang, codes(NULL, some))
+  rest <- eg_entity("s", eg_link("fr", "9"))
+  expect_disjoint(hreflang, codes(rest, some, "&s;"))
+})
+
+test_that("dates in an entity count against identical ones", {
+  day <- eg_date("2024-01-01T10:00Z")
+  same <- paste0(eg_url("1", day), eg_url("2", day))
+  identical_dates <- "PROTOCOL_LASTMOD_ALL_IDENTICAL"
+  codes <- function(entity, ...) eg_codes(entity, same, ...)
+  other <- eg_date("2023-05-05T10:00Z")
+  expect_identical(codes(NULL, eg_url("3", other)), character(0))
+  expect_identical(
+    codes(eg_entity("d", other), eg_url("3", "&d;")),
+    character(0)
+  )
+  # A whole entry may have a date.
+  entry <- eg_entity("d", eg_url("3", other))
+  expect_identical(codes(entry, "&d;"), character(0))
+  # A priority is none.
+  priority <- eg_entity("d", "<priority>0.5</priority>")
+  expect_identical(codes(priority, eg_url("3", "&d;")), identical_dates)
+})
+
+test_that("dates of a feed in an entity count against identical ones", {
+  codes <- function(root, ns, entry, entities) {
+    doc <- eg_doc(root, entities, paste(entry, collapse = ""), ns = ns)
+    op_quiet(validate_sitemap(op_file(doc)))$code
+  }
+  date <- "<pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate>"
+  item <- function(path, date) {
+    sprintf("<item><link>%s</link>%s</item>", op_url(path), date)
+  }
+  items <- c("<channel>", item(1:2, date), item("3", "&d;"), "</channel>")
+  entity <- eg_entity("d", "<pubDate>x</pubDate>")
+  expect_length(codes("rss", 'version="2.0"', items, entity), 0L)
+  entity <- eg_entity("d", "<title>x</title>")
+  expect_identical(
+    codes("rss", 'version="2.0"', items, entity),
+    "PROTOCOL_LASTMOD_ALL_IDENTICAL"
+  )
+  updated <- "<updated>2024-01-01T10:00Z</updated>"
+  entry <- sprintf(
+    '<entry><link href="%s"/>%s</entry>',
+    op_url(1:3),
+    c(updated, updated, "&d;")
+  )
+  atom <- 'xmlns="http://www.w3.org/2005/Atom"'
+  expect_length(codes("feed", atom, entry, eg_entity("d", updated)), 0L)
+})
+
+test_that("an entity in one sitemap of an archive is no other's", {
+  all <- eg_links(en = "1", de = "2", "x-default" = "1")
+  written <- function(...) {
+    sprintf("<urlset %s>%s</urlset>", eg_all_ns, paste0(...))
+  }
+  hidden <- eg_doc(
+    "urlset",
+    eg_entity("s", all),
+    eg_url("7", eg_links(en = "7", de = "8", "x-default" = "7")),
+    eg_url("8", "&s;"),
+    ns = eg_all_ns
+  )
+  tar <- op_file(
+    fileext = ".tar.gz",
+    op_gzip(op_tar(list(
+      "a.xml" = written(eg_url("5", ""), eg_url("1", all), eg_url("2", "")),
+      "b.xml" = hidden
+    )))
+  )
+  found <- op_quiet(validate_sitemap(tar))
+  found <- found[startsWith(found$code, "HREFLANG"), ]
+  expect_identical(found$code, "HREFLANG_NON_RECIPROCAL")
+  expect_match(found$message, op_url("2"), fixed = TRUE)
+})
+
+test_that("a report does not ask for dates that an entity holds", {
+  skip_if_not_installed("htmltools")
+  advised <- function(...) {
+    entity <- eg_entity("d", eg_date("2024-01-01T10:00Z"))
+    path <- op_file(eg_doc(
+      "urlset",
+      entity,
+      eg_url("1", ...),
+      eg_url("2", ...)
+    ))
+    html <- op_quiet(report_sitemap(path))
+    grepl("Add &lt;lastmod&gt; to your URLs", html, fixed = TRUE)
+  }
+  expect_true(advised())
+  expect_false(advised("&d;"))
+})

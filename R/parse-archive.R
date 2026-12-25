@@ -518,9 +518,10 @@ archive_outcomes <- c(
 #   encoding its encoding facts (archive_member_encoding())
 #   maybe_xml_sitemap  whether it is, or may be, an XML sitemap
 #   sized    whether the size limit holds for it (archive_member_is_sized())
-#   kind, has_entries, missing_locs, problems  of a member that was read:
-#            "urlset" or "text", whether it lists any entry, those without a
-#            usable <loc> (NULL for text), and its non-fatal problems
+#   kind, has_entries, n_rows, missing_locs, problems  of a member that was
+#            read: "urlset" or "text", whether it lists any entry, how many rows
+#            it gave, the entries without a usable <loc> (NULL for text), and
+#            its non-fatal problems
 # A member that was not looked into has no `size`, `format` or `encoding`.
 archive_member <- function(outcome, path, ref, ...) {
   stopifnot(outcome %in% archive_outcomes)
@@ -727,6 +728,7 @@ archive_read_document <- function(doc, name, path, source_ref) {
       ref,
       kind = parsed$kind,
       has_entries = NROW(parsed$rows) + NROW(parsed$missing_locs) > 0L,
+      n_rows = NROW(parsed$rows),
       missing_locs = parsed$missing_locs,
       problems = document_problems(parsed, problem_ref)
     ),

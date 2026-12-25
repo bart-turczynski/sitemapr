@@ -142,6 +142,7 @@ validate_feed_parts <- function(src, run) {
         parsed$rows,
         sitemap_url = src$final_url,
         feed = parsed$variant,
+        unread = unread_parts(parsed$missing_locs),
         layer_sink = src$layer_sink,
         subject_ref = src$base,
         source_meta = NULL,
@@ -205,6 +206,7 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
     validate_protocol(
       xml$rows,
       sitemap_url = src$final_url,
+      unread = unread_parts(xml$missing_locs),
       layer_sink = src$layer_sink,
       subject_ref = src$base,
       source_meta = NULL,
@@ -224,7 +226,7 @@ validate_xml_parts <- function(src, run) {
       src$robots_ctx,
       src$base,
       src$page_sink,
-      xml$rows$alternates,
+      whole_alternates(xml$rows, unread_parts(xml$missing_locs)),
       src$layer_sink
     ))
   }
@@ -320,25 +322,26 @@ index_rows_parts <- function(src, run) {
     leaf <- leaves[[i]]
     rows <- src$ex$rows[last[[i]] - leaf$n + seq_len(leaf$n), , drop = FALSE]
     page_sink_set_origin(src$page_sink, leaf$home)
-    index_leaf_parts(rows, leaf$url, leaf$variant, run$checks, src$layer_sink)
+    index_leaf_parts(rows, leaf, run$checks, src$layer_sink)
   })
   unlist(parts, recursive = FALSE)
 }
 
-# The findings on the rows of one index child, read from `url`. Two children can
-# redirect to one URL, and each visit is a document of its own (#105). `variant`
-# is the dialect of a feed, else NULL.
-index_leaf_parts <- function(rows, url, variant, checks, layer_sink) {
+# The findings on the rows of one index child, a leaf of expand_index(). Two
+# children can redirect to one URL, and each visit is a document of its own
+# (#105).
+index_leaf_parts <- function(rows, leaf, checks, layer_sink) {
   if (nrow(rows) == 0L) {
     return(list())
   }
-  base <- sitemap_subject_ref(url)
+  base <- sitemap_subject_ref(leaf$url)
   with_phase("validate", base, {
     protocol <- validate_protocol(
       rows,
-      sitemap_url = url,
+      sitemap_url = leaf$url,
       subject_ref = base,
-      feed = variant,
+      feed = leaf$variant,
+      unread = leaf$unread,
       layer_sink = layer_sink,
       source_meta = NULL,
       ruleset = checks$ruleset
@@ -349,7 +352,7 @@ index_leaf_parts <- function(rows, url, variant, checks, layer_sink) {
       checks$robots_ctx,
       base,
       checks$page_sink,
-      rows$alternates,
+      whole_alternates(rows, leaf$unread),
       layer_sink
     )
   })

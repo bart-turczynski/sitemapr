@@ -216,7 +216,10 @@ element read as if written out (`R/parse-entities.R`).
 An element that an entity puts directly under the root or in an entry is not
 read. The read has a problem for it, and every check it matters to records it
 as missed, so none passes in full (#103). Such an entry is not reported as one
-without a `<loc>`, unless its entity surely holds none.
+without a `<loc>`, unless its entity surely holds none. The same goes for what
+else may be missing or differ because of it: a self-reference, a return link,
+an `x-default`, or a date that is not the same as the rest (#114). An entity with
+whole entries in it may hold any of these, whatever is in them.
 
 ---
 

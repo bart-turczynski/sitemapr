@@ -1160,7 +1160,12 @@ test_that("an unsupported feed dialect falls through to the XML branch", {
 })
 
 test_that("an index child without rows gives no findings", {
-  none <- index_leaf_parts(sitemap_rows(), "https://x", NULL, list(), NULL)
+  none <- index_leaf_parts(
+    sitemap_rows(),
+    list(url = "https://x"),
+    list(),
+    NULL
+  )
   expect_identical(none, list())
 })
 

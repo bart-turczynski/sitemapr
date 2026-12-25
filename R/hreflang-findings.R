@@ -48,10 +48,11 @@ hreflang_node_raw <- function(nodes, key) {
 
 # HREFLANG_MISSING_SELF_REFERENCE: a source URL that declares href-bearing
 # alternates but has no self-edge (an alternate resolving to its own key).
-hreflang_missing_self_findings <- function(graph, base) {
+# `open` are the keys of URLs that may have more links than were read.
+hreflang_missing_self_findings <- function(graph, base, open) {
   edges <- graph$edges
   self <- edges$source_key[edges$source_key == edges$target_key]
-  missing <- sort(setdiff(edges$source_key, self))
+  missing <- sort(setdiff(edges$source_key, c(self, open)))
   raw <- hreflang_node_raw(graph$nodes, missing)
   document_findings(
     "HREFLANG_MISSING_SELF_REFERENCE",
@@ -85,11 +86,13 @@ hreflang_reciprocity_pairs <- function(edges, internal_keys) {
 }
 
 # HREFLANG_NON_RECIPROCAL: an internal-target edge A->B with no matching return
-# edge B->A. External targets are excluded upstream (corpus-boundary policy).
-hreflang_reciprocity_findings <- function(graph, base) {
+# edge B->A. External targets are excluded upstream (corpus-boundary policy),
+# and so are the `open` ones, which may link back all the same.
+hreflang_reciprocity_findings <- function(graph, base, open) {
   nodes <- graph$nodes
   edges <- graph$edges
   internal <- nodes$url_key[nodes$node_kind == "internal"]
+  internal <- setdiff(internal, open)
   pairs <- hreflang_reciprocity_pairs(edges, internal)
   returned <- paste(pairs$t, pairs$s, sep = "\x1f") %in%
     paste(edges$source_key, edges$target_key, sep = "\x1f")
@@ -182,18 +185,26 @@ hreflang_without_catchall <- function(target, token) {
 # @param base The document-level subject_ref (the sitemap URL) for each finding.
 #   `NA` yields fragment-less document refs.
 # @param seen Where to note what there was to check (note_evidence()).
+# @param unread The numbers of the rows that may have more links than were read
+#   (unread_parts()).
 # @return A findings tibble (`layer = "protocol"`, `subject_type = "document"`).
 # @keywords internal
 # @noRd
-validate_hreflang_graph <- function(rows, base = NA_character_, seen = NULL) {
+validate_hreflang_graph <- function(
+  rows,
+  base = NA_character_,
+  seen = NULL,
+  unread = integer()
+) {
   graph <- build_hreflang_graph(rows)
-  note_evidence(seen, hreflang_graph_evidence(graph))
+  open <- hreflang_graph_key(rows$loc[unread])
+  note_evidence(seen, hreflang_graph_evidence(graph, open))
   if (nrow(graph$edges) == 0L) {
     return(empty_findings())
   }
   bind_findings(list(
-    hreflang_missing_self_findings(graph, base),
-    hreflang_reciprocity_findings(graph, base),
+    hreflang_missing_self_findings(graph, base, open),
+    hreflang_reciprocity_findings(graph, base, open),
     hreflang_inconsistent_findings(graph, base)
   ))
 }
