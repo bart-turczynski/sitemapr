@@ -35,6 +35,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
+* With `max_active` above 1, a sitemap that two indexes list is fetched once, and its rows come from that answer (#110).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Sitemap and page fetches consistently refuse URLs with embedded credentials.
 * Custom headers now go only to the site you named, or to all sites in a local file; others get those in `carry`, and the result names any held back (#115).

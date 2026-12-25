@@ -376,14 +376,9 @@ inflight_probe_note <- function(n) {
 # fetch_child_source() returns: the fetch record, or the condition that
 # aborted the fetch.
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
-  cache <- acc$fetch_cache
-  name <- fetch_cache_name(child_url)
-  entry <- if (!is.null(cache)) cache[[name]]
-  # A sitemap that a file lists, and an index in that file too, was fetched
-  # ahead with the credentials that only the file's own entry gets.
-  home <- child_home(policy$origin_url, child_url)
-  if (!is.null(entry) && identical(entry$home, home)) {
-    rm(list = name, envir = cache)
+  entry <- waiting_child(child_url, policy, acc)
+  if (!is.null(entry)) {
+    rm(list = fetch_cache_name(child_url), envir = acc$fetch_cache)
     add_held_back_sites(policy, attr(entry$crec, "held_back"))
     attr(entry$crec, "held_back") <- NULL
     return(entry$crec)
@@ -395,6 +390,29 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
     policy,
     acc$throttle_state
   )
+}
+
+# The cache entry of a child that was fetched ahead and waits for its turn, or
+# NULL. A sitemap that a file lists, and an index in that file too, may have
+# been fetched ahead with the credentials that only the file's own entry gets:
+# that answer is not the index's, unless both are on one site (answer_home()).
+waiting_child <- function(child_url, policy, acc) {
+  entry <- acc$fetch_cache[[fetch_cache_name(child_url)]]
+  if (is.null(entry)) {
+    return(NULL)
+  }
+  home <- answer_home(policy, child_url)
+  if (is.null(home) || fetch_same_origin(entry$home, home)) entry
+}
+
+# The URL whose origin got the caller's headers and credentials when `child_url`
+# was asked for (child_home()), or NULL when the caller added none, and the
+# request is the same whoever lists the child.
+answer_home <- function(policy, child_url) {
+  if (is.null(policy$headers) && is.null(policy$auth)) {
+    return(NULL)
+  }
+  child_home(policy$origin_url, child_url)
 }
 
 # Fetch a batch of child URLs into `acc$fetch_cache`, bounded by the worker cap.
@@ -433,7 +451,7 @@ fetch_batch_into_cache <- function(
   for (k in seq_along(ordered)) {
     acc$fetch_cache[[fetch_cache_name(ordered[[k]])]] <- list(
       crec = records[[k]],
-      home = child_home(policy$origin_url, ordered[[k]])
+      home = answer_home(policy, ordered[[k]])
     )
   }
   invisible()
@@ -457,8 +475,9 @@ fetch_cache_name <- function(url) {
 # within the remaining aggregate sitemap-count budget (reserve-before-dispatch,
 # §3), so it never dispatches a child without a count slot. The URL-row budget
 # is data-dependent (known only after a leaf parses); the commit loop enforces
-# it and leaves any over-warmed body unconsumed (canceled, §5). Keys are the
-# requested URLs, matched by `child_fetch_cached()`.
+# it and leaves any over-warmed body unconsumed (canceled, §5). A child that an
+# outer index fetched ahead keeps its answer, and takes one of the slots. Keys
+# are the requested URLs, matched by `child_fetch_cached()`.
 prefetch_index_children <- function(
   locs,
   keys,
@@ -490,8 +509,13 @@ prefetch_index_children <- function(
     }
     dispatch <- c(dispatch, locs[[i]])
   }
-  fetch_batch_into_cache(
+  waiting <- vapply(
     dispatch,
+    function(url) !is.null(waiting_child(url, policy, acc)),
+    logical(1L)
+  )
+  fetch_batch_into_cache(
+    dispatch[!waiting],
     acc$max_active,
     user_agent,
     net_limits,
@@ -842,9 +866,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
       break
     }
     # A blank or NA loc is a missing one (SITE-brphivwe). It is reported before
-    # the cycle and depth gates, so its key never enters `acc$visited` (every
-    # such loc keys alike, and a second one would read as a cycle), and it never
-    # reaches the fetch-cache lookup, which cannot take an empty name.
+    # the cycle and depth gates, and never reaches the fetch-cache lookup, which
+    # cannot take an empty name.
     if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
       index_missing_loc_child(parent_url, child_depth, acc)
       next
