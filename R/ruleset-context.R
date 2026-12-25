@@ -131,6 +131,10 @@ check_property_scope <- function(property_scope) {
       "`property_scope` must be a non-empty property/site string or NA."
     )
   }
+  property_scope <- readable_text(property_scope)
+  if (is.na(property_scope)) {
+    ruleset_context_reject("`property_scope` must be valid UTF-8 text.")
+  }
   property_scope
 }
 

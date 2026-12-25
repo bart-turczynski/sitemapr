@@ -312,6 +312,7 @@ fetch_redirect_target <- function(result, binding, base) {
   if (!identical(state$location_count, 1L) || !is.character(location)) {
     return(NA_character_)
   }
+  location <- fetch_location_text(location)
   resolved <- tryCatch(
     rurl::resolve_url(
       location,
@@ -331,6 +332,21 @@ fetch_redirect_target <- function(result, binding, base) {
   }
   # The URL ssrfr requests: the fragment is never sent.
   sub("#.*$", "", target)
+}
+
+# A Location header's text, for the record of the chain. ssrfr refuses one that
+# is not valid UTF-8 ("parse"), and which of R's own functions stop at it
+# differs from version to version, so its bytes above ASCII are percent-encoded
+# (#126).
+fetch_location_text <- function(location) {
+  if (validUTF8(location)) {
+    return(location)
+  }
+  bytes <- charToRaw(location)
+  text <- rawToChar(bytes, multiple = TRUE)
+  high <- bytes > as.raw(0x7f)
+  text[high] <- sprintf("%%%02X", as.integer(bytes[high]))
+  paste(text, collapse = "")
 }
 
 # Does a redirect step the scheme DOWN from https to http? ssrfr refuses it
@@ -558,7 +574,8 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     fetch_abort_redirect_limit(chain$url, limits, urls)
   }
   url <- refusal$url
-  if (!is.character(url) || length(url) != 1L || is.na(url)) {
+  # It is the Location as it came where that is not valid UTF-8 (#126).
+  if (!rlang::is_string(url) || is.na(url) || !validUTF8(url)) {
     url <- chain$current
   }
   rlang::abort(

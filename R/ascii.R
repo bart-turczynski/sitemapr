@@ -28,6 +28,43 @@ trim_space <- function(x) {
   sub("(?<![ \\t\\r\\n])[ \\t\\r\\n]++\\z", "", x, perl = TRUE)
 }
 
+# `x`, text from the caller, with NA for what is not readable: its bytes are not
+# valid in the encoding it is marked with, or in the session's when it has no
+# mark. Text marked "bytes" is read as UTF-8. The bytes are checked before
+# anything converts them, as R 4.1's enc2utf8() makes `<ff>` of a bad byte, and
+# a check after it finds nothing (#126; modeled on pslr's psl_readable_text()).
+readable_text <- function(x) {
+  Encoding(x[Encoding(x) == "bytes"]) <- "UTF-8"
+  mark <- Encoding(x)
+  valid <- validUTF8(x)
+  native <- !valid & mark == "unknown"
+  valid[native] <- !is.na(iconv(x[native], from = "", to = "UTF-8"))
+  # iconv() and R differ from platform to platform on these five, which
+  # windows-1252, R's reading of the mark, leaves undefined.
+  undefined <- as.raw(c(0x81, 0x8d, 0x8f, 0x90, 0x9d))
+  latin1 <- mark == "latin1"
+  valid[latin1] <- vapply(
+    x[latin1],
+    function(s) !any(charToRaw(s) %in% undefined),
+    NA
+  )
+  # In a session that is not UTF-8, valid UTF-8 without a mark is text of the
+  # session's encoding, which may not have these characters.
+  valid <- valid & !is.na(nchar(x, allowNA = TRUE))
+  x[!valid] <- NA_character_
+  x
+}
+
+# As readable_text(), or an error that does not quote the text: an address may
+# hold a login.
+check_readable <- function(x, arg, class = "sitemapr_bad_input") {
+  readable <- readable_text(x)
+  if (anyNA(readable[!is.na(x)])) {
+    rlang::abort(sprintf("`%s` must be valid UTF-8 text.", arg), class = class)
+  }
+  readable
+}
+
 # A value from the document as a message shows it: the start of a long one.
 shown_value <- function(x, max = 200L) {
   long <- !is.na(x) & nchar(x) > max

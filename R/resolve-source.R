@@ -113,7 +113,8 @@ check_switch <- function(value, arg) {
 # A source that is no file, as a message shows it: without its credentials and
 # its query, also where it was given without a scheme (`user:pw@host/path`).
 remote_source_label <- function(input) {
-  if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", input, useBytes = TRUE)) {
+  input <- enc2utf8(input)
+  if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", input)) {
     return(internal_error_source(input))
   }
   sub("^https://", "", internal_error_source(paste0("https://", input)))

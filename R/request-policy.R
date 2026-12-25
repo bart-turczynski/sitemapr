@@ -221,12 +221,12 @@ request_policy_check_headers <- function(headers) {
     return(NULL)
   }
   nms <- names(headers)
-  if (is.null(nms) || anyNA(nms) || !all(nzchar(nms))) {
+  if (is.null(nms) || anyNA(readable_text(nms)) || !all(nzchar(nms))) {
     request_policy_reject(
       "`headers` must be a named list or character vector of header values."
     )
   }
-  headers <- lapply(headers, as.character)
+  headers <- lapply(headers, function(x) readable_text(as.character(x)))
   for (i in seq_along(headers)) {
     request_policy_check_header(nms[[i]], headers[[i]])
   }
@@ -250,7 +250,10 @@ request_policy_check_header <- function(name, value) {
   }
   if (anyNA(value) || any(grepl("[\r\n]", value))) {
     request_policy_reject(sprintf(
-      "`headers` field `%s` has an NA value or one with a CR or LF.",
+      paste(
+        "`headers` field `%s` has an NA value, one with a CR or LF, or one",
+        "that is not valid UTF-8 text."
+      ),
       name
     ))
   }
@@ -274,7 +277,11 @@ fetch_metadata_headers <- function() {
 # ssrfr's `user_agent` rule: one non-empty value of visible characters, spaces
 # and tabs, with no whitespace at either end.
 user_agent_ok <- function(value) {
-  if (!is.character(value) || length(value) != 1L || is.na(value)) {
+  if (!is.character(value) || length(value) != 1L) {
+    return(FALSE)
+  }
+  value <- readable_text(value)
+  if (is.na(value)) {
     return(FALSE)
   }
   bytes <- as.integer(charToRaw(enc2utf8(value)))
@@ -320,7 +327,7 @@ request_policy_check_carry <- function(carry, headers) {
   if (is.null(carry) || length(carry) == 0L) {
     return(character())
   }
-  if (!is.character(carry) || anyNA(carry)) {
+  if (!is.character(carry) || anyNA(readable_text(carry))) {
     request_policy_reject("`carry` must be a character vector of header names.")
   }
   lower <- ascii_lower(carry)
@@ -357,13 +364,16 @@ request_policy_check_auth <- function(auth) {
   }
   ok <- vapply(
     fields,
-    function(x) is.character(x) && length(x) == 1L && !is.na(x),
+    function(x) {
+      is.character(x) && length(x) == 1L && !is.na(readable_text(x))
+    },
     logical(1)
   )
   if (!all(ok) || grepl("[\r\n]", request_auth_value(auth))) {
-    request_policy_reject(
-      "`auth` credentials must be single strings with no CR or LF."
-    )
+    request_policy_reject(paste(
+      "`auth` credentials must be single strings of valid UTF-8 text with no",
+      "CR or LF."
+    ))
   }
   invisible(auth)
 }

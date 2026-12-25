@@ -144,6 +144,7 @@ create_source_records <- function(
     )
   }
 
+  x <- check_readable(x, "x", class = "sitemapr_input_parse_error")
   provenance <- if (length(x) > 1L) "submitted-list" else "submitted-directly"
 
   records <- lapply(x, normalize_one, as = as, provenance = provenance)
@@ -252,10 +253,12 @@ normalize_one <- function(raw, as, provenance) {
   scheme <- ascii_lower(as.character(parsed$scheme[[1L]]))
   usable <- url_parse_usable(parsed$parse_status[[1L]])
   if (!usable || !scheme %in% c("http", "https")) {
+    # Without a login or a query, which may hold a key (#126).
+    shown <- remote_source_label(raw)
     rlang::abort(
-      sprintf("Could not parse input as a URL: %s", raw),
+      sprintf("Could not parse input as a URL: %s", shown),
       class = "sitemapr_input_parse_error",
-      input = raw
+      input = shown
     )
   }
 

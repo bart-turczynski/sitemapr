@@ -60,6 +60,7 @@ audit_checks_expand <- function(checks) {
   if (!is.character(checks) || anyNA(checks)) {
     audit_checks_refuse("`checks` must name checks as text.")
   }
+  checks <- check_readable(checks, "checks")
   if ("pages" %in% checks) {
     audit_checks_refuse(paste(
       "`checks` cannot be \"pages\" yet. To check the listed pages, use",

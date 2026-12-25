@@ -120,12 +120,12 @@ abort_internal <- function(cnd, phase, source) {
 # The source without credentials, query and fragment: people paste errors into
 # bug reports. Not with the URL parser, which may be what failed.
 internal_error_source <- function(source) {
-  source <- as.character(source)[1L]
-  if (!grepl("^[A-Za-z][A-Za-z0-9+.-]*://", source, useBytes = TRUE)) {
+  source <- enc2utf8(readable_text(as.character(source)[1L]))
+  if (!grepl("^[A-Za-z][A-Za-z0-9+.-]*://", source)) {
     return(source)
   }
-  source <- sub("[?#].*$", "", source, useBytes = TRUE)
-  sub("^([^:]+://)[^/]*@", "\\1", source, useBytes = TRUE)
+  source <- sub("[?#].*$", "", source)
+  sub("^([^:]+://)[^/]*@", "\\1", source)
 }
 
 # ---- errors of the caller's --------------------------------------------------
