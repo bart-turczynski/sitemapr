@@ -22,7 +22,7 @@
 #   2. gzip    — leading magic 1f 8b. A .tar.gz is gzip-wrapped, so it correctly
 #                sniffs as "gzip" (outer layer); only an uncompressed tar is
 #                "tar".
-#   3. tar     — ASCII "ustar" at byte offset 257 (POSIX tar header).
+#   3. tar     — ASCII "ustar" at byte offset 257 (POSIX tar header), and NULs.
 #   4. xml/html — skip BOM + whitespace + XML decl/comments/PIs/DOCTYPE, then
 #                read the first element name; sitemap roots are checked BEFORE
 #                the generic HTML markers because both start with "<". Content
@@ -119,11 +119,18 @@ sniff_single_byte <- list(from = 1L, width = 1L, low = 0L)
 # raise a bare base R error on the very binary inputs the "binary"
 # classification exists to name (SITE-ctkdkuna). Testing five ASCII bytes needs
 # no decoding; this matches `sniff_starts_with()`'s byte-comparison idiom.
+#
+# A document can have the word there too (#106). A header also has NULs, many in
+# a row, as they pad its fields. No text has three: in UTF-16, two of them would
+# be the character U+0000. The header's checksum would tell as well, but reading
+# an archive does not check it, and one with a wrong sum should stay readable.
 sniff_is_tar <- function(bytes) {
   if (length(bytes) < 262L) {
     return(FALSE)
   }
-  all(bytes[258:262] == charToRaw("ustar"))
+  header <- bytes[seq_len(min(512L, length(bytes)))]
+  all(header[258:262] == charToRaw("ustar")) &&
+    length(grepRaw(raw(3L), header, fixed = TRUE)) > 0L
 }
 
 # ---- helpers: text vs binary -------------------------------------------------

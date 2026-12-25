@@ -106,6 +106,54 @@ test_that("a real ustar magic still classifies as tar after the raw compare", {
   expect_false(identical(sniff(near), "tar"))
 })
 
+test_that("a sitemap with \"ustar\" where a tar has it is read (#106)", {
+  # `open`, a path that puts the word at offset 257, and `close`.
+  with_ustar <- function(open, close = "") {
+    path <- paste0(strrep("a", 256L - nchar(open)), "mustard")
+    doc <- paste0(open, path, close)
+    expect_identical(charToRaw(doc)[258:262], charToRaw("ustar"))
+    list(doc = doc, loc = paste0(op_site, path))
+  }
+  start <- function(root, entry) {
+    sprintf("<%s %s><%s><loc>%s", root, op_ns, entry, op_site)
+  }
+  urlset <- with_ustar(start("urlset", "url"), "</loc></url></urlset>")
+  text <- with_ustar(op_site)
+  more <- "</loc></sitemap><sitemap><loc>https://example.com/b.gz"
+  index <- with_ustar(
+    start("sitemapindex", "sitemap"),
+    paste0(more, "</loc></sitemap></sitemapindex>")
+  )
+  expect_identical(sniff_format(charToRaw(urlset$doc)), "xml-urlset")
+  expect_identical(sniff_format(charToRaw(text$doc)), "text")
+  expect_identical(sniff_format(charToRaw(index$doc)), "xml-sitemapindex")
+
+  # In UTF-16, two NULs can meet, and three characters spell the word.
+  open <- paste0("<urlset ", op_ns, "><url><loc>", op_site)
+  word <- "\u0100a\u7541\u7473\u7261"
+  pad <- strrep("a", 125L - nchar(open))
+  wide <- paste0(open, pad, word, "</loc></url></urlset>")
+  wide <- c(
+    as.raw(c(0xff, 0xfe)),
+    iconv(wide, "UTF-8", "UTF-16LE", toRaw = TRUE)[[1L]]
+  )
+  expect_identical(wide[258:262], charToRaw("ustar"))
+  expect_identical(sniff_format(wide), "xml-urlset")
+
+  skip_if_not_installed("httr2")
+  zipped <- op_gzip(urlset$doc)
+  expect_identical(read_sitemap(op_file(urlset$doc))$loc, urlset$loc)
+  expect_identical(read_sitemap(op_file(zipped, ".gz"))$loc, urlset$loc)
+  expect_identical(read_sitemap(op_file(text$doc, ".txt"))$loc, text$loc)
+  pages <- list("index.xml" = index$doc, "b.gz" = zipped)
+  pages[[sub(op_site, "", index$loc, fixed = TRUE)]] <- urlset$doc
+  op_serve(pages)
+  audit <- audit_sitemap(op_url("index.xml"))
+  expect_identical(audit_tree(audit)$status, rep("accepted", 2L))
+  expect_identical(audit_urls(audit)$loc, rep(urlset$loc, 2L))
+  expect_false("UNSUPPORTED_FORMAT" %in% audit_findings(audit)$code)
+})
+
 # ---- xml-urlset --------------------------------------------------------------
 
 test_that("XML urlset classifies as xml-urlset", {
