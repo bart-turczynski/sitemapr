@@ -1347,7 +1347,7 @@ report_render_html <- function(source_label, urls, findings, mode, title) {
 
 report_source_input <- function(x) {
   if (is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)) {
-    return(x)
+    return(check_readable(x, "x", class = "sitemapr_input_parse_error"))
   }
   rlang::abort(
     "`x` must be a single non-empty source: a URL or a local file path.",
@@ -1422,9 +1422,17 @@ report_findings_input <- function(
 
 report_title_input <- function(title, x) {
   if (!is.null(title)) {
-    return(title)
+    return(if (is.character(title)) check_readable(title, "title") else title)
   }
   paste0("Sitemap report \u2014 ", x)
+}
+
+# `output`, a file to write to, under the name that system_names() gives it.
+report_output_input <- function(output) {
+  if (!is.character(output)) {
+    return(output)
+  }
+  system_names(check_readable(output, "output"), output)
 }
 
 report_return <- function(html, output) {
@@ -1557,10 +1565,12 @@ report_sitemap <- function(
   policy = request_policy(),
   offline = FALSE
 ) {
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   check_switch(offline, "offline")
   mode <- match.arg(mode)
   x <- report_source_input(x)
+  output <- report_output_input(output)
+  title <- report_title_input(title, x)
   index_limits <- resolve_index_limits(index_limits)
   urls <- report_urls_input(
     urls,
@@ -1583,7 +1593,6 @@ report_sitemap <- function(
     policy,
     offline
   )
-  title <- report_title_input(title, x)
 
   html <- report_render_html(
     source_label = x,

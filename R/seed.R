@@ -154,7 +154,8 @@ seed_source_url_input <- function(source_url) {
       !is.na(source_url) &&
       nzchar(source_url)
   ) {
-    return(source_url)
+    class <- "sitemapr_input_parse_error"
+    return(check_readable(source_url, "source_url", class = class))
   }
   rlang::abort(
     "`source_url` must be a single non-empty URL.",
@@ -225,7 +226,7 @@ sitemap_tree_from_bytes <- function(
   policy = request_policy()
 ) {
   findings_per_code_cap()
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   bytes <- seed_bytes_input(bytes)
   source_url <- seed_source_url_input(source_url)
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)

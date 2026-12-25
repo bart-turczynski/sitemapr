@@ -293,7 +293,7 @@ audit_sitemap <- function(
   evidence <- if (coverage) {
     list2env(list(documents = list()), parent = emptyenv())
   }
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   mode <- match.arg(mode)
   from <- match.arg(from)
   policy <- policy_set_max_active(policy, max_active)

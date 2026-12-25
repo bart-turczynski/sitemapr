@@ -318,12 +318,11 @@ findings_stamp_ruleset <- function(
 findings_sort <- function(findings) {
   layer_rank <- factor(findings$layer, levels = findings_layer_order)
   severity_rank <- factor(findings$severity, levels = findings_severity_order)
-  ord <- order(
+  ord <- byte_order(
     as.integer(layer_rank),
     as.integer(severity_rank),
     findings$subject_ref,
-    findings$code,
-    method = "radix"
+    findings$code
   )
   findings[ord, , drop = FALSE]
 }

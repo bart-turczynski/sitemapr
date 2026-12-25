@@ -82,6 +82,8 @@ test_that("an address that is not readable is one error everywhere", {
     audit_root = function(x) audit_sitemap(x, from = "root"),
     sitemap_tree = sitemap_tree,
     probe_url = probe_url,
+    from_bytes = function(x) sitemap_tree_from_bytes("https://ok.test/", x),
+    report_sitemap = report_sitemap,
     offline = function(x) read_sitemap(x, offline = TRUE)
   )
   for (name in names(calls)) {
@@ -101,6 +103,88 @@ test_that("an address that cannot be parsed is shown without its login", {
   expect_s3_class(cnd, "sitemapr_input_parse_error")
   expect_no_match(conditionMessage(cnd), "secret")
   expect_no_match(cnd$input, "secret")
+  # A password can hold what ends the host of a readable address.
+  wrong <- c(
+    " https://user:secret@[bad/",
+    "https://user:se/secret@a.test/s.xml",
+    "user:se/secret@a.test/",
+    "https://user:secret#secret@a.test/",
+    "https://secret@[bad/",
+    # Something before the address, or in its scheme.
+    "<https://user:secret@a.test/s.xml>",
+    "\u00a0https://user:secret@a.test/s.xml",
+    "see https://user:secret@a.test/s.xml",
+    "http ://user:secret@a.test/",
+    # Digits that are no port, and more than one "@".
+    "https://user:99999999/secret@a.test/s.xml",
+    "https://user:p@s[s/secret@a.test/s.xml",
+    "https://user:p@w:secret/x@a.test/s.xml",
+    "https://user:secret%40a.test/s.xml"
+  )
+  for (x in wrong) {
+    cnd <- error_of(read_sitemap(x))
+    expect_s3_class(cnd, "sitemapr_input_parse_error")
+    expect_no_match(conditionMessage(cnd), "secret", info = x)
+    expect_no_match(cnd$input, "secret", info = x)
+    expect_no_match(refused_source_ref(x), "secret", info = x)
+  }
+  # An address without its scheme is no path, and is refused for its login.
+  for (x in c("//user:secret@a.test/s.xml", "user:secret@https://a.test/")) {
+    cnd <- error_of(read_sitemap(x))
+    expect_s3_class(cnd, "sitemapr_ssrf_blocked")
+    expect_no_match(paste(conditionMessage(cnd), cnd$url), "secret", info = x)
+  }
+})
+
+test_that("the text of an address without a scheme says what to hide", {
+  # Whatever the parser makes of it: a later rurl reads the scheme "user" here.
+  local_mocked_bindings(parse_url_adapter = function(...) stop("not asked"))
+  expect_identical(
+    refused_source_ref("user:se/secret@a.test/"),
+    "redacted:@a.test/"
+  )
+})
+
+test_that("hide_login() leaves an address without a login alone", {
+  same <- c(
+    "https://a.test/@b?c=d@e",
+    "https://a.test:8080/@b",
+    "https://[::1]:80/@b",
+    "https://a.test",
+    "a/b@c",
+    ""
+  )
+  for (x in same) {
+    expect_identical(hide_login(x), x)
+  }
+  expect_identical(hide_login("https://u:p@a.test/@b"), "https://a.test/@b")
+  # One that cannot be read says where something is missing.
+  expect_identical(
+    hide_login("https://a.test:80a/feed?user=me@mail.test"),
+    "https://redacted:@mail.test"
+  )
+  expect_identical(
+    hide_unreadable_login("https://a b.test/@name/s.xml"),
+    "https://a b.test/@name/s.xml"
+  )
+})
+
+test_that("a file is read by a name without a mark", {
+  skip_if_not(l10n_info()[["UTF-8"]])
+  dir <- withr::local_tempdir()
+  body <- readLines(test_path("fixtures", "lastmod-date-only.xml"))
+  for (name in c("caf\u00e9.xml", "b.xml")) {
+    writeLines(body, file.path(dir, name))
+  }
+  paths <- marked(list.files(dir, full.names = TRUE), "unknown")
+  skip_if_not(length(paths) == 2L)
+  expect_s3_class(validate_sitemap(paths), "tbl_df")
+  expect_identical(nrow(audit_sitemap(paths)$sources), 2L)
+  expect_s3_class(validate_sitemap_ruleset(paths, "google"), "tbl_df")
+  expect_identical(
+    audit_sitemap(rev(paths))$findings$subject_ref,
+    audit_sitemap(paths)$findings$subject_ref
+  )
 })
 
 test_that("settings that are not readable are refused by name", {
@@ -134,9 +218,17 @@ test_that("settings that are not readable are refused by name", {
     "sitemapr_invalid_ruleset_context",
     "property_scope"
   )
-  cnd <- error_of(read_sitemap(site, user_agent = bad))
-  expect_s3_class(cnd, "sitemapr_bad_input")
-  expect_no_match(conditionMessage(cnd), "secret")
+  expect_unread(
+    error_of(read_sitemap(site, user_agent = bad)),
+    "sitemapr_bad_input",
+    "user_agent"
+  )
+  file <- withr::local_tempfile(lines = "https://site.test/1", fileext = ".txt")
+  expect_unread(
+    error_of(report_sitemap(file, title = bad)),
+    "sitemapr_bad_input",
+    "title"
+  )
 })
 
 test_that("an offline call names a Latin-1 address that is no file", {
@@ -187,6 +279,7 @@ test_that("a session in the C locale keeps text in UTF-8 as it is", {
   token <- request_auth_value(request_auth_bearer(cafe))
   expect_identical(charToRaw(token), c(charToRaw("Bearer "), bytes))
   expect_identical(charToRaw(check_user_agent_arg(cafe, "a")), bytes)
+  expect_identical(Encoding(check_user_agent_arg(cafe, "a")), "UTF-8")
 
   for (bad in c("caf\xb1", "caf\x80")) {
     bad <- marked(bad, "unknown")
@@ -220,16 +313,19 @@ test_that("a rule outside ASCII holds in the C locale too", {
   expect_true("ROBOTS_DISALLOWED" %in% audit$findings$code)
 })
 
-test_that("the C locale still opens a file by the bytes of its name", {
-  skip_on_os("windows")
-  withr::local_locale(LC_CTYPE = "C")
-  path <- file.path(
-    withr::local_tempdir(),
-    marked("caf\xc3\xa9.txt", "unknown")
-  )
+test_that("the C locale still opens a file whose name is not ASCII", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, marked("caf\xc3\xa9.txt", "UTF-8"))
   writeLines("https://site.test/1", path)
+  # What Windows would open for the name without its mark.
+  writeLines(sprintf("https://other.test/%d", 1:2), file.path(dir, "cafC).txt"))
   skip_if_not(file.exists(path))
-  expect_identical(nrow(read_sitemap(path)), 1L)
+  withr::local_locale(LC_CTYPE = "C")
+  for (mark in c("UTF-8", "unknown")) {
+    path <- marked(path, mark)
+    expect_identical(nrow(read_sitemap(path)), 1L)
+    expect_s3_class(validate_sitemap(c(path, path)), "tbl_df")
+  }
 })
 
 test_that("an address outside ASCII gives no warning in the C locale", {
@@ -310,4 +406,54 @@ test_that("a session in Latin-1 finds a file by either name", {
     expect_identical(found(other), 2L)
     expect_identical(found(path), 1L)
   }
+})
+
+test_that("a report goes into a folder whose name is in UTF-8 on the disk", {
+  root <- withr::local_tempdir()
+  folder <- file.path(root, "caf\u00e9")
+  dir.create(folder)
+  source <- file.path(root, "s.txt")
+  writeLines("https://site.test/1", source)
+  local_first_ctype(latin1_ctype)
+  bytes <- list.files(root, "^caf", full.names = TRUE)
+  utf8 <- if (validUTF8(bytes)) marked(bytes, "UTF-8") else enc2utf8(bytes)
+  report <- file.path(bytes, "r.html")
+  for (output in list(report, file.path(utf8, "r.html"))) {
+    report_sitemap(source, output = output)
+    # Not by list.files(), which finds nothing in that folder on Windows.
+    expect_true(file.exists(report))
+    unlink(report)
+    expect_false(file.exists(report))
+  }
+})
+
+test_that("audits of a file whose name is not ASCII can be compared", {
+  dir <- withr::local_tempdir()
+  paths <- file.path(dir, c("a.txt", "caf\u00e9.txt"))
+  for (path in paths) {
+    writeLines("https://site.test/1", path)
+  }
+  before <- audit_sitemap(paths[[1L]])
+  utf8 <- audit_sitemap(paths)
+  withr::local_locale(LC_CTYPE = "C")
+  after <- audit_sitemap(marked(paths, "unknown"))
+  changes <- compare_sitemap_audits(before, after)
+  expect_identical(nrow(changes$components$sources$added), 1L)
+  same <- compare_sitemap_audits(utf8, after)
+  expect_identical(nrow(same$components$sources$added), 0L)
+  expect_identical(nrow(same$components$sources$removed), 0L)
+})
+
+test_that("a report is written under a name that is not ASCII", {
+  dir <- withr::local_tempdir()
+  source <- file.path(dir, "s.txt")
+  writeLines("https://site.test/1", source)
+  bad <- error_of(report_sitemap(source, output = marked("a\xff", "UTF-8")))
+  expect_s3_class(bad, "sitemapr_bad_input")
+  output <- file.path(dir, marked("caf\xc3\xa9.html", "UTF-8"))
+  withr::with_locale(
+    c(LC_CTYPE = "C"),
+    expect_no_warning(report_sitemap(source, output = output))
+  )
+  expect_true(file.exists(output))
 })

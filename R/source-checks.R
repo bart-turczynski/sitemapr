@@ -195,7 +195,7 @@ recorded_checks <- function(sink) {
     return(NULL)
   }
   checks <- do.call(rbind, entry_list(sink$checks))
-  checks <- checks[order(checks$source, method = "radix"), ]
+  checks <- checks[byte_order(checks$source), ]
   rownames(checks) <- NULL
   checks
 }

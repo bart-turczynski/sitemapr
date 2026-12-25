@@ -221,12 +221,17 @@ request_policy_check_headers <- function(headers) {
     return(NULL)
   }
   nms <- names(headers)
-  if (is.null(nms) || anyNA(readable_text(nms)) || !all(nzchar(nms))) {
-    request_policy_reject(
-      "`headers` must be a named list or character vector of header values."
-    )
+  if (!is.null(nms)) {
+    nms <- readable_text(nms)
+  }
+  if (is.null(nms) || anyNA(nms) || !all(nzchar(nms))) {
+    request_policy_reject(paste(
+      "`headers` must be a named list or character vector of header values,",
+      "and the names valid UTF-8 text."
+    ))
   }
   headers <- lapply(headers, function(x) readable_text(as.character(x)))
+  names(headers) <- nms
   for (i in seq_along(headers)) {
     request_policy_check_header(nms[[i]], headers[[i]])
   }
@@ -299,22 +304,22 @@ check_user_agent_arg <- function(value, arg) {
     rlang::abort(
       sprintf(
         paste(
-          "`%s` must be one non-empty string with no control character and",
-          "no whitespace at either end."
+          "`%s` must be one non-empty string of valid UTF-8 text with no",
+          "control character and no whitespace at either end."
         ),
         arg
       ),
       class = "sitemapr_bad_input"
     )
   }
-  invisible(value)
+  readable_text(value)
 }
 
 request_policy_check_user_agent <- function(value) {
   if (!user_agent_ok(value)) {
     request_policy_reject(paste(
-      "A `User-Agent` in `headers` must be one non-empty value with no",
-      "control character and no whitespace at either end."
+      "A `User-Agent` in `headers` must be one non-empty value of valid UTF-8",
+      "text with no control character and no whitespace at either end."
     ))
   }
   invisible()
@@ -327,8 +332,11 @@ request_policy_check_carry <- function(carry, headers) {
   if (is.null(carry) || length(carry) == 0L) {
     return(character())
   }
-  if (!is.character(carry) || anyNA(readable_text(carry))) {
-    request_policy_reject("`carry` must be a character vector of header names.")
+  carry <- if (is.character(carry)) readable_text(carry) else NA
+  if (anyNA(carry)) {
+    request_policy_reject(
+      "`carry` must be a character vector of header names, in valid UTF-8 text."
+    )
   }
   lower <- ascii_lower(carry)
   bad <- carry[lower %in% c(credential_headers, "user-agent")]

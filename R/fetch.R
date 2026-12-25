@@ -205,7 +205,7 @@ fetch_user_agent <- function(policy, user_agent) {
 # The `Authorization` value of a request_auth_basic() or request_auth_bearer().
 request_auth_value <- function(auth) {
   if (identical(auth$scheme, "bearer")) {
-    return(paste("Bearer", auth$token))
+    return(paste("Bearer", readable_text(auth$token)))
   }
   login <- readable_text(c(auth$username, auth$password))
   paste("Basic", base64_encode(paste(login, collapse = ":")))

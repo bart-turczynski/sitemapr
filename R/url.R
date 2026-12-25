@@ -577,18 +577,23 @@ build_fetch_key <- function(parsed, site = FALSE) {
   key
 }
 
-# Keep the submitted fetch identity for refused references in reports.
-# Leave other URLs, including malformed inputs, as advertised.
+# Keep the submitted fetch identity for refused references in reports, and hide
+# the login of an address that cannot be read. Leave other URLs as advertised.
+# The text decides for one without "scheme://": a version of rurl can read
+# "user:pw/x@a.test/" as an address with the scheme "user".
 refused_source_ref <- function(url) {
-  if (grepl("@", url, fixed = TRUE)) {
-    parsed <- parse_url_adapter(url)
-    userinfo <- parsed$has_password ||
-      !is.na(parsed$user) && nzchar(parsed$user)
-    if (userinfo && url_parse_usable(parsed$parse_status)) {
-      return(build_fetch_key(parsed))
-    }
+  if (is.na(url) || !grepl("@|%40", url)) {
+    return(url)
   }
-  url
+  if (!has_explicit_scheme(url)) {
+    return(hide_login(url))
+  }
+  parsed <- parse_url_adapter(url)
+  if (!url_parse_usable(parsed$parse_status)) {
+    return(hide_unreadable_login(url))
+  }
+  userinfo <- parsed$has_password || !is.na(parsed$user) && nzchar(parsed$user)
+  if (userinfo) build_fetch_key(parsed) else url
 }
 
 #' Assemble sitemapr's canonical sitemap URL (identity key)

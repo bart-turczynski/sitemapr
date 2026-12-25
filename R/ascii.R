@@ -85,6 +85,19 @@ readable_text <- function(x) {
   enc2utf8(x)
 }
 
+# order() by the bytes of its keys, the same in every locale. Its radix method
+# stops at text outside ASCII without a mark, as the name of a file can be in
+# the C locale.
+byte_order <- function(...) {
+  keys <- lapply(list(...), function(x) {
+    if (is.character(x)) {
+      Encoding(x) <- "bytes"
+    }
+    x
+  })
+  do.call(order, c(keys, method = "radix"))
+}
+
 # As readable_text(), or an error that does not quote the text: an address may
 # hold a login.
 check_readable <- function(x, arg, class = "sitemapr_bad_input") {

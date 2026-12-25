@@ -305,7 +305,7 @@ normalize_one <- function(raw, as, provenance) {
   usable <- url_parse_usable(parsed$parse_status[[1L]])
   if (!usable || !scheme %in% c("http", "https")) {
     # Without a login or a query, which may hold a key (#126).
-    shown <- remote_source_label(raw)
+    shown <- sub("[?#].*$", "", hide_unreadable_login(trim_space(raw)))
     rlang::abort(
       sprintf("Could not parse input as a URL: %s", shown),
       class = "sitemapr_input_parse_error",

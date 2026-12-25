@@ -81,6 +81,13 @@ audit_diff_serialize_value <- function(x) {
   as.character(x)
 }
 
+# `x` with a mark on its text in UTF-8. An audit made in the C locale has the
+# name of a local file without one, which equals no marked name.
+audit_diff_text <- function(x) {
+  marked <- readable_text(x)
+  ifelse(is.na(marked), x, marked)
+}
+
 # A per-row signature over `cols`, joined with the unit separator so distinct
 # column layouts cannot collide. Returns a length-`nrow(df)` character vector
 # (all-empty strings when `cols` is empty), independent of row order.
@@ -91,13 +98,14 @@ audit_diff_row_keys <- function(df, cols) {
   }
   parts <- lapply(cols, function(cn) {
     col <- df[[cn]]
-    if (is.list(col)) {
+    out <- if (is.list(col)) {
       vapply(col, audit_diff_serialize_value, character(1L))
     } else {
       out <- as.character(col)
       out[is.na(col)] <- "<NA>"
       out
     }
+    audit_diff_text(out)
   })
   do.call(paste, c(parts, list(sep = "")))
 }
@@ -105,7 +113,7 @@ audit_diff_row_keys <- function(df, cols) {
 # Deterministically order and slice the diff rows for one change class. A
 # locale-independent radix sort on the key makes CI output reproducible.
 audit_diff_slice <- function(df, idx, keyvec) {
-  idx <- idx[order(keyvec[idx], method = "radix")]
+  idx <- idx[byte_order(keyvec[idx])]
   out <- df[idx, , drop = FALSE]
   rownames(out) <- NULL
   out
@@ -171,8 +179,8 @@ audit_diff_repeats <- function(old, new) {
   old_left <- audit_diff_unpaired(old$key_sig, new$key_sig)
   new_left <- audit_diff_unpaired(new$key_sig, old$key_sig)
   # In a fixed order, so that the pairs do not depend on the order of the rows.
-  old_left <- old_left[order(old$key_sig[old_left], method = "radix")]
-  new_left <- new_left[order(new$key_sig[new_left], method = "radix")]
+  old_left <- old_left[byte_order(old$key_sig[old_left])]
+  new_left <- new_left[byte_order(new$key_sig[new_left])]
   removed <- audit_diff_unpaired(old$key[old_left], new$key[new_left])
   added <- audit_diff_unpaired(new$key[new_left], old$key[old_left])
   slice <- function(side, idx) audit_diff_slice(side$rows, idx, side$key_sig)

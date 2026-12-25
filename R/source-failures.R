@@ -120,12 +120,46 @@ abort_internal <- function(cnd, phase, source) {
 # The source without credentials, query and fragment: people paste errors into
 # bug reports. Not with the URL parser, which may be what failed.
 internal_error_source <- function(source) {
-  source <- enc2utf8(readable_text(as.character(source)[1L]))
+  source <- readable_text(as.character(source)[1L])
+  source <- sub("^\\s+(?=[A-Za-z][A-Za-z0-9+.-]*://)", "", source, perl = TRUE)
   if (!grepl("^[A-Za-z][A-Za-z0-9+.-]*://", source)) {
     return(source)
   }
-  source <- sub("[?#].*$", "", source)
-  sub("^([^:]+://)[^/]*@", "\\1", source)
+  sub("[?#].*$", "", hide_login(source))
+}
+
+# `url`, one address, without its login. This looks at the text alone. Where a
+# host or a port is none, the login may be anywhere.
+hide_login <- function(url) {
+  scheme <- regmatches(url, regexpr("^([A-Za-z][A-Za-z0-9+.-]*://)?", url))
+  rest <- substring(url, nchar(scheme) + 1L)
+  if (!is_host_and_port(sub("^.*@", "", sub("[/?#].*$", "", rest)))) {
+    return(hide_unreadable_login(url))
+  }
+  paste0(scheme, sub("^[^/?#]*@", "", rest))
+}
+
+# Not "https", which is a scheme with its colon or a slash missing.
+is_host_and_port <- function(x) {
+  port <- suppressWarnings(as.integer(sub("^.*:", "", x)))
+  grepl("^([^][@:[:space:]]+|\\[[^]]*\\])(:[0-9]{1,5})?$", x) &&
+    !grepl("%40|%3A|^https?$", x, ignore.case = TRUE) &&
+    (is.na(port) || port <= 65535L)
+}
+
+# The same for an address that cannot be read. A password in it can hold a
+# slash, a "?", a "#" or an "@", and the "@" can be encoded. So all up to the
+# last "@" goes, unless no colon is before it, which may be a path such as
+# "/@name". The mark says that something is missing.
+hide_unreadable_login <- function(url) {
+  # Also a word before the address, which has no colon and so no password.
+  scheme <- regmatches(url, regexpr("^([^:@]*://)?", url))
+  rest <- substring(url, nchar(scheme) + 1L)
+  login <- regmatches(rest, regexpr("^.*(@|%40)", rest))
+  if (length(login) == 0L || !grepl("^[^/?#]*(@|%40)|:|%3[Aa]", login)) {
+    return(url)
+  }
+  paste0(scheme, "redacted:@", substring(rest, nchar(login) + 1L))
 }
 
 # ---- errors of the caller's --------------------------------------------------

@@ -91,7 +91,7 @@ check_robots_txt <- function(robots_txt) {
   }
   # Declared-latin1 text converts; a line that is not readable would be NA from
   # split_lines() and its directive silently lost.
-  robots_txt <- enc2utf8(check_readable(robots_txt, "robots_txt"))
+  robots_txt <- check_readable(robots_txt, "robots_txt")
   # A leading byte-order mark is not whitespace and would hide a first-line
   # directive, as it would in a fetched body (text_as_string() strips it).
   sub("^\ufeff", "", paste(robots_txt, collapse = "\n"))

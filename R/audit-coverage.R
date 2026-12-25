@@ -334,5 +334,5 @@ audit_missing_urls <- function(old, new, coverage) {
     new_count = b[lost],
     status = status
   )
-  out[order(out$source_sitemap, out$loc, method = "radix"), ]
+  out[byte_order(out$source_sitemap, out$loc), ]
 }
