@@ -1212,12 +1212,13 @@ test_that("a no-loc entry under a non-UTF-8 index URL maps without warning", {
   parent <- "https://ex.com/\xff\xfe.xml"
   for (depth in c(1L, 2L)) {
     acc <- new.env()
-    acc$outcomes <- list()
+    acc$outcomes <- new_entries()
     acc$missing_loc_docs <- list()
     acc$root_depth <- 0L
     index_missing_loc_child(parent, depth, acc)
-    expect_identical(outcome_field(acc$outcomes, "kind"), "missing-loc")
-    expect_no_warning(f <- index_outcome_findings(acc$outcomes, parent))
+    outcomes <- entry_list(acc$outcomes)
+    expect_identical(outcome_field(outcomes, "kind"), "missing-loc")
+    expect_no_warning(f <- index_outcome_findings(outcomes, parent))
     expect_identical(nrow(f), 0L)
   }
 })

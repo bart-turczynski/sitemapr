@@ -565,7 +565,7 @@ fetch_index_child <- function(child, acc) {
     return(NULL)
   }
   # Without its body: the records are kept until the whole index is read.
-  acc$sources[[length(acc$sources) + 1L]] <- drop_body(crec)
+  add_entry(acc$sources, drop_body(crec))
   acc$total_sitemaps <- acc$total_sitemaps + 1L
   final_key <- index_loc_key(crec$final_url, hostless = character(0))
   visit(final_key, acc)
@@ -677,9 +677,8 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 # value is ignored.
 default_row_sink <- function(acc) {
   function(rows, source, leaf) {
-    at <- length(acc$rows) + 1L
-    acc$rows[[at]] <- rows
-    acc$leaves[[at]] <- leaf
+    add_entry(acc$rows, rows)
+    add_entry(acc$leaves, leaf)
   }
 }
 
@@ -928,10 +927,10 @@ expand_index <- function(
   acc$evidence <- evidence
   acc$wants_encoding <- encoding
   acc$encoding <- list()
-  acc$rows <- list()
-  acc$leaves <- list()
-  acc$sources <- list()
-  acc$outcomes <- list()
+  acc$rows <- new_entries()
+  acc$leaves <- new_entries()
+  acc$sources <- new_entries()
+  acc$outcomes <- new_entries()
   acc$feeds <- list()
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
@@ -969,31 +968,32 @@ expand_index <- function(
 
 # What expand_index() returns, from the finished traversal.
 index_expansion_result <- function(acc) {
+  outcomes <- entry_list(acc$outcomes)
   no_loc_indexes <- outcome_field(
-    outcomes_of_kind(acc$outcomes, "missing-loc"),
+    outcomes_of_kind(outcomes, "missing-loc"),
     "parent"
   )
   # Last, whatever document they are in.
   no_loc <- lapply(acc$missing_locs, function(d) {
     expanded_missing_loc_problems(d$entries, d$url, no_loc_indexes)
   })
-  rows <- if (length(acc$rows) > 0L) {
-    do.call(rbind, acc$rows)
+  rows <- if (acc$rows$n > 0L) {
+    do.call(rbind, entry_list(acc$rows))
   } else {
     empty_sitemap_rows()
   }
   list(
     rows = rows,
-    sources = do.call(rbind, acc$sources),
+    sources = do.call(rbind, entry_list(acc$sources)),
     problems = combine_problems(
-      c(list(index_outcome_problems(acc$outcomes)), no_loc)
+      c(list(index_outcome_problems(outcomes)), no_loc)
     ),
-    tree = index_outcome_tree(acc$outcomes),
-    outcomes = acc$outcomes,
+    tree = index_outcome_tree(outcomes),
+    outcomes = outcomes,
     limits = acc$limits,
     children_left = acc$children_left,
     feeds = acc$feeds,
-    leaves = acc$leaves,
+    leaves = entry_list(acc$leaves),
     missing_locs = acc$missing_locs,
     encoding = acc$encoding,
     no_loc_indexes = no_loc_indexes

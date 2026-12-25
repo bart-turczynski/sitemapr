@@ -165,7 +165,7 @@ test_that("an index child's tree and bytes are released before the next step", {
   local_mocked_bindings(
     add_leaf_index_child = function(child, crec, decoded, gzip, acc) {
       seen$leaf <- names(decoded)
-      seen$bodies <- lapply(acc$sources, attr, "body")
+      seen$bodies <- lapply(entry_list(acc$sources), attr, "body")
       leaf(child, crec, decoded, gzip, acc)
     },
     add_nested_index_child = function(child, crec, decoded, gzip, acc) {

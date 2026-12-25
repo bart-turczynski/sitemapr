@@ -75,19 +75,41 @@ index_outcome_kinds <- rbind(
   outcome_kind("unparseable", "classification", "rejected", "unparseable")
 )
 
+# Entries that come one at a time, one or more per child of an index. Each is
+# kept under its number: adding it to a list in `acc` would copy that list, so
+# the time per child would grow with the index (#127).
+new_entries <- function() {
+  entries <- new.env(parent = emptyenv())
+  entries$n <- 0L
+  entries
+}
+
+add_entry <- function(entries, entry) {
+  entries$n <- entries$n + 1L
+  assign(as.character(entries$n), entry, envir = entries)
+  invisible(NULL)
+}
+
+# The entries as a list, in the order they came.
+entry_list <- function(entries) {
+  unname(mget(as.character(seq_len(entries$n)), envir = entries))
+}
+
 # Record one outcome for `child`, the list index_child() makes. `...` is the
 # outcome's detail.
 record_outcome <- function(acc, kind, child, final = NA_character_, ...) {
   stopifnot(kind %in% index_outcome_kinds$kind)
-  acc$outcomes[[length(acc$outcomes) + 1L]] <- list(
-    kind = kind,
-    listed = child$listed,
-    final = final,
-    parent = child$parent,
-    depth = child$depth,
-    detail = list(...)
+  add_entry(
+    acc$outcomes,
+    list(
+      kind = kind,
+      listed = child$listed,
+      final = final,
+      parent = child$parent,
+      depth = child$depth,
+      detail = list(...)
+    )
   )
-  invisible(NULL)
 }
 
 # `home` is the URL whose origin gets the policy's credentials (child_home()):
