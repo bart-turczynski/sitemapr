@@ -170,7 +170,10 @@ XSD 1.1 is explicitly out of scope (ADR-001). Rules that exceed XSD 1.0's
 expressive power are implemented in Layer D.
 
 XXE safety: `xml2::read_xml()` does not expand external entities without
-`NOENT`/`DTDLOAD`. These options are never passed in `sitemapr` code.
+`NOENT`/`DTDLOAD`. These options are never passed in `sitemapr` code. Neither is
+`HUGE`, so libxml2 refuses a document whose internal entities multiply. An
+internal entity within that limit reads as if written out
+(`R/parse-entities.R`).
 
 ---
 
