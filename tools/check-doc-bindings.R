@@ -10,8 +10,8 @@
 #
 # The docs tier installs no dependencies, so sitemapr can't be loaded here.
 # Only the test file's top-level assignments are evaluated, never its
-# test_that() blocks. The test asserts that format_evidence and
-# scope_evidence hold every URL its rows cite.
+# test_that() blocks. The test asserts that conf_evidence holds every URL its
+# rows cite.
 
 path <- file.path("tests", "testthat", "test-engine-conformance.R")
 if (!file.exists(path)) {
@@ -26,10 +26,7 @@ for (expr in parse(path, encoding = "UTF-8")) {
   }
 }
 
-evidence <- unique(c(conf$format_evidence, conf$scope_evidence))
-if (!length(evidence)) {
-  stop("no evidence URL found in ", path, call. = FALSE)
-}
+evidence <- unique(get("conf_evidence", conf, inherits = FALSE))
 # An error here is the failure: it names each missing heading and URL.
 checked <- conf$expect_doc_bindings(data.frame(evidence = evidence), ".")
 if (!isTRUE(checked)) {

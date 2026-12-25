@@ -11,8 +11,9 @@ variant: fleet-r
 # No docs_exclude: no gate that only the full tier runs reads a
 # docs-allowlisted path's content. tools/check-findings-registry.R reads
 # docs/findings-registry.csv, which is not on the allowlist (only
-# docs/**/*.md is), so a change to it is full anyway. tools/check-incoming.R only asks whether a linked file exists,
-# which an added or modified file (the only docs-tier changes) never alters.
+# docs/**/*.md is), so a change to it is full anyway.
+# tools/check-incoming.R only asks whether a linked file exists, which an
+# added or modified file (the only docs-tier changes) never alters.
 # The pre-push hooks that read _pkgdown.yml or docs/**/*.md
 # (scripts/check-bugreports.py, codespell) run on every push whatever the
 # tier, and the docs tier runs check_pkgdown() itself.

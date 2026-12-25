@@ -402,6 +402,8 @@ scope_evidence <- by_ruleset(
   ev_protocol,
   ev_yandex_errors
 )
+# Every evidence URL. tools/check-doc-bindings.R checks these against docs/.
+conf_evidence <- c(format_evidence, scope_evidence)
 
 # Keep the provenance from 12.2b for comparison with the emitted finding.
 # Yandex's error dictionary documents same-site children (a warning, read
@@ -722,15 +724,11 @@ test_that("every row binds to a live spec section, evidence and revision", {
   expect_identical(ruleset_revisions(), conf_revision)
   expect_identical(unname(m$revision), unname(conf_revision[m$ruleset]))
 
-  # tools/check-doc-bindings.R reads the cited URLs from these two vectors.
-  expect_setequal(
-    m$evidence[!is.na(m$evidence)],
-    c(format_evidence, scope_evidence)
-  )
+  expect_setequal(m$evidence[!is.na(m$evidence)], conf_evidence)
 
   # The cited sections and URLs must still exist in the source tree's docs/.
-  # Under R CMD check docs/ is absent and this emits conf_bindings_absent;
-  # there the gate's tools/check-doc-bindings.R checks them.
+  # Under R CMD check docs/ is absent and this emits conf_bindings_absent. The
+  # gate checks them in the source tree with tools/check-doc-bindings.R.
   expect_doc_bindings(m)
 })
 

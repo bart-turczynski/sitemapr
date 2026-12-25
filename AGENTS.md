@@ -13,8 +13,8 @@ pre-push hook (install it once per clone with `.fleet-ci/pre-push --install`);
 its settings are `.fleet-ci.yml`. A diff against `main` that the classifier
 calls docs-only (`docs/**/*.md`, `design/**/*.md` and the like) gets T0,
 spelling, the docs bindings (`tools/check-doc-bindings.R`) and
-`pkgdown::check_pkgdown()`; any other gets T1, the cheap gates and one
-`R CMD check`. Branch pushes, merge requests and pushes to `main`
+`pkgdown::check_pkgdown()`; any other gets T1: T0's checks, the cheap gates
+and one `R CMD check`. Branch pushes, merge requests and pushes to `main`
 create no pipeline, and an empty pipeline list is not a pass. CI runs
 fleet-ci's template: T2 on the weekly `deep-check` schedule, T3 on a
 `RELEASE=1` web pipeline and on the `v*` tag (seor ADR 0012; the event table

@@ -76,7 +76,8 @@ docs tier: spelling, the engine rules' bindings to `docs/`
 (`tools/check-doc-bindings.R`) and `pkgdown::check_pkgdown()`. Anything else
 runs the full tier: the docs tier, then the cheap gates below, each run
 whatever the others report, then one `R CMD check --as-cran` with
-`NOT_CRAN=true` and the CRAN incoming checks off. Run it by hand rather than waiting for a push:
+`NOT_CRAN=true` and the CRAN incoming checks off. Run it by hand rather than
+waiting for a push:
 
 ```bash
 .fleet-ci/gate auto     # the tier the classifier picks, on HEAD
