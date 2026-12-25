@@ -327,3 +327,38 @@ test_that("only a real opening bracket makes content XML", {
     "html"
   )
 })
+
+test_that("a sitemap behind <!DOCTYPE html> is read, however long the prologue", {
+  long <- lp_comment(5000L)
+  subset <- '<!DOCTYPE html [<!ENTITY a "b">]>'
+  sitemaps <- list(
+    short = paste0("<!DOCTYPE html>", lp_urlset()),
+    comment = paste0("<!DOCTYPE html>", long, lp_urlset()),
+    subset = paste0(subset, lp_urlset()),
+    both = paste0(subset, long, lp_urlset())
+  )
+  for (name in names(sitemaps)) {
+    path <- op_file(sitemaps[[name]])
+    expect_identical(read_sitemap(path)$loc, lp_locs, info = name)
+    found <- validate_sitemap(path)$code
+    expect_false("UNSUPPORTED_HTML_MASQUERADE" %in% found, info = name)
+  }
+  root <- function(prologue) {
+    sniff_format(charToRaw(paste0(prologue, lp_index(lp_child))))
+  }
+  expect_identical(root(paste0("<!DOCTYPE html>", long)), "xml-sitemapindex")
+  expect_identical(root(subset), "xml-sitemapindex")
+})
+
+test_that("a page with a long prologue is still a page", {
+  long <- lp_comment(5000L)
+  subset <- '<!DOCTYPE html [<!ENTITY a "b">]>'
+  page <- "<html><body>x</body></html>"
+  # Neither has a root that says so: a tag of its own, and none at all.
+  for (rest in c(page, "<my-app/>", "404", "")) {
+    for (prologue in c(paste0("<!DOCTYPE html>", long), subset)) {
+      body <- charToRaw(paste0(prologue, rest))
+      expect_identical(sniff_format(body), "html", info = rest)
+    }
+  }
+})

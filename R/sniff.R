@@ -318,11 +318,11 @@ sniff_doctype_subset <- paste0("<!doctype", sniff_declaration_head, "\\[")
 # generic XML — or NA_character_ when the bytes are not recognizable markup.
 # Builds a lowercase ASCII preview of the content from `start`
 # (sniff_content_start()), drops the XML prologue, then classifies the root
-# element. A bare `<!doctype html ...>` with no separate root (one the prologue
-# stripping would have eaten) is also HTML. Content that opens with "<" but
-# whose root the preview does not settle (a long comment, a truncated document,
-# a DOCTYPE with an internal subset) is looked at further, and is "xml" at
-# least (#64).
+# element. Content that opens with "<" but whose root the preview does not
+# settle (a long comment, a truncated document, a DOCTYPE with an internal
+# subset) is looked at further, and is "xml" at least (#64). Behind
+# `<!doctype html ...>` it is HTML instead, unless the root is a sitemap's or a
+# feed's (#107).
 sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   end <- min(length(bytes), start$at + 4095)
   preview <- sniff_markup_preview(
@@ -337,16 +337,11 @@ sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   whole <- end == length(bytes) || grepl("^<[^[:space:]>/]+[[:space:]>/]", root)
   whole <- whole && !grepl(sniff_doctype_subset, trimmed, perl = TRUE)
   fmt <- if (whole) sniff_classify_root(root) else NA_character_
-  if (!fmt %in% c("xml", NA)) {
-    return(fmt)
+  if (is.na(fmt) && start$markup) {
+    fmt <- sniff_deep_root(bytes, start)
   }
-  if (startsWith(trimmed, "<!doctype html")) {
-    return("html")
-  }
-  if (!is.na(fmt)) {
-    return(fmt)
-  }
-  if (start$markup) sniff_deep_root(bytes, start) else NA_character_
+  html <- fmt %in% c("xml", NA) && startsWith(trimmed, "<!doctype html")
+  if (html) "html" else fmt
 }
 
 # The format of markup whose root the preview does not show, "xml" when none is
