@@ -85,7 +85,8 @@ test_that("a page on another origin than its sitemap gets no credentials", {
   )
   other <- seen$reqs[["https://other.example/q"]]
   expect_identical(page_cred_names(other), character(0))
-  expect_identical(other$headers[["X-Env"]], "staging")
+  # Nor any other header that `carry` does not name (#115).
+  expect_null(other$headers[["X-Env"]])
 })
 
 test_that("each source's pages keep only that source's origin", {

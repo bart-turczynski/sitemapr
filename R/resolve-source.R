@@ -54,7 +54,7 @@ source_run <- function(
     user_agent = user_agent,
     limits = check_limits_arg(limits, "limits", fetch_limits),
     index_limits = resolve_index_limits(index_limits),
-    policy = check_policy_arg(policy),
+    policy = held_back_log(check_policy_arg(policy)),
     rows = rows,
     checks = checks,
     delivery = delivery,

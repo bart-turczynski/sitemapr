@@ -32,7 +32,8 @@ check_stages <- rbind(
       "FETCH_TIMEOUT",
       "FETCH_SSRF_BLOCKED",
       "FETCH_BODY_CEILING_EXCEEDED",
-      "FETCH_REDIRECT_LIMIT"
+      "FETCH_REDIRECT_LIMIT",
+      "FETCH_HEADER_HELD_BACK"
     )
   ),
   check_stage("robots-sitemap", "ROBOTS_SITEMAP_DISALLOWED"),

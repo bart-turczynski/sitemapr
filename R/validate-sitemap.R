@@ -848,9 +848,10 @@ validate_sitemap_core <- function(
         page_mode = page_mode,
         user_agent = page_user_agent,
         limits = run$limits,
-        policy = policy
+        policy = run$policy
       )
     }
+    findings <- add_held_back_findings(findings, run)
     findings <- findings_cap_per_code(findings, ruleset)
     findings <- add_call_evidence(findings, call_evidence(optional))
     pages <- if (inspect_pages) {
@@ -927,9 +928,10 @@ validate_sitemap_core <- function(
 #'   `PAGE_FETCH_FAILED`, `PAGE_SSRF_BLOCKED`); the run's coverage rides the
 #'   `page_coverage` attribute (see Value). Network expansion is never
 #'   implicit. Page inspection is batch-wide: one budget over the union of the
-#'   call's deduped page URLs. Every site whose pages a local sitemap file
-#'   lists receives all headers and credentials of `policy`, so use them only
-#'   with a file you trust (see [request_policy()]).
+#'   call's deduped page URLs. Every site whose pages a local sitemap or a
+#'   local `.tar.gz` archive lists receives all headers and credentials of
+#'   `policy`, so use them only with a file you trust (see
+#'   [request_policy()]).
 #' @param page_sample Integer sample size for `page_mode = "sample"`: how many
 #'   of the deduplicated page URLs to inspect, chosen by a deterministic stable
 #'   hash order so re-runs pick the same set. Ignored when `page_mode = "full"`.

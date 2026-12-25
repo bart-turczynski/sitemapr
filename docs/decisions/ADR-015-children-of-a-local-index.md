@@ -45,9 +45,8 @@ each `<loc>` is a complete address of its own.
 4. **What a file lists gets the caller's headers and credentials** (Bart,
    2026-12-25, #115). A file names no site of its own, so withholding them would
    make the setting do nothing. Each address in the file is the origin for what
-   it leads to, so the credentials go no further than its own site. Other headers
-   also go to the children of an online index there, as for one given by URL
-   (ADR-003 §2, #115).
+   it leads to, so what the caller adds goes no further than its own site, but
+   for the headers in `carry`, as for an index given by URL (ADR-003 §2, #115).
 5. **What still needs the address of the index.** Whether an engine takes a child
    from this index (`INDEX_CHILD_OUT_OF_SCOPE`) depends on where the index is
    published, which a file does not say. The check is recorded as missed. The

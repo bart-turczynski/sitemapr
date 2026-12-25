@@ -108,8 +108,8 @@ test_that("an index child on another origin is fetched with no credentials", {
   )
   other <- seen$reqs[["https://other.example/b.xml"]]
   expect_identical(chain_cred_names(other), character(0))
-  # A non-credential header still travels.
-  expect_identical(other$headers[["X-Env"]], "staging")
+  # Nor any other header that `carry` does not name (#115).
+  expect_null(other$headers[["X-Env"]])
 })
 
 test_that("the batch path drops credentials on a cross-origin child", {

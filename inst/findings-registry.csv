@@ -7,6 +7,7 @@ FETCH_TIMEOUT,fatal,fetch,source,FALSE,active,,FETCH_TIMEOUT,baseline
 FETCH_REDIRECT_LIMIT,error,fetch,source,FALSE,active,,FETCH_REDIRECT_LIMIT,baseline
 FETCH_SSRF_BLOCKED,fatal,fetch,source,FALSE,active,open,FETCH_SSRF_BLOCKED,baseline
 FETCH_BODY_CEILING_EXCEEDED,fatal,fetch,source,FALSE,active,,FETCH_BODY_CEILING_EXCEEDED,baseline
+FETCH_HEADER_HELD_BACK,info,fetch,report,FALSE,active,,,baseline
 FETCH_BODY_TOO_LARGE,error,fetch,source,FALSE,validator-only,,FETCH_BODY_TOO_LARGE,baseline
 FETCH_HTTP_CHARSET_NOT_UTF8,error,fetch,source,FALSE,validator-only,,FETCH_HTTP_CHARSET_NOT_UTF8,baseline
 DISCOVERY_ROBOTS_FAILED,warning,discovery,source,FALSE,validator-only,,DISCOVERY_ROBOTS_FAILED,baseline

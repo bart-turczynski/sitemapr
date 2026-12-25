@@ -136,7 +136,10 @@ identifiable, but takes a `#report:<scope>` fragment rather than pointing at a
 document member. The aggregate traversal budgets
 (`INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED`) use
 `#report:traversal-budget`, and the notice of an offline call
-(`INDEX_CHILDREN_NOT_READ`) uses `#report:offline`. Anchoring a run-level event to whichever child was
+(`INDEX_CHILDREN_NOT_READ`) uses `#report:offline`. The notice of a held-back
+header (`FETCH_HEADER_HELD_BACK`) is about a site, not about one of the call's
+sitemaps, so it anchors to that site: `https://cdn.example.com#report:held-back-headers`.
+Anchoring a run-level event to whichever child was
 in hand when a budget ran out would read as an accusation against a document
 that is not at fault; the child URL is carried as `evidence` instead.
 
@@ -276,6 +279,13 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
 - `FETCH_TIMEOUT` — the request exceeded the wall-clock timeout (default 30 s);
   no usable body. An index child that times out gets it on the child, as
   `FETCH_FAILED` above. `fatal`.
+- `FETCH_HEADER_HELD_BACK` — a header the caller set in `request_policy()` was
+  not sent to a site it is not for, because `carry` does not name it. One
+  finding for each header and site, however many requests went there, and only
+  for a site that answered. `evidence.excerpt` is the header's name; its value
+  is in no result. Credentials are not mentioned, as `carry` cannot send them.
+  Not a fault of the sitemap, but a page or a sitemap that failed for want of
+  the header is explained by it. `info`. (See ADR-003 §2.)
 
 Scalar `read_sitemap()` / `validate_sitemap()` calls and parse APIs still
 surface these as classed conditions where that was the historical behavior.
@@ -931,7 +941,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-25` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-25.2` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-12-24` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 

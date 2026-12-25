@@ -355,7 +355,10 @@ read_sitemap <- function(
     }
     result <- project_typed_rows(out$rows, out$rss)
     attr(result, "sources") <- out$sources
-    attr(result, "problems") <- out$problems
+    attr(result, "problems") <- rbind(
+      out$problems,
+      held_back_problems(run$policy)
+    )
     result
   })
 }

@@ -385,6 +385,8 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   home <- child_home(policy$origin_url, child_url)
   if (!is.null(entry) && identical(entry$home, home)) {
     rm(list = name, envir = cache)
+    add_held_back_sites(policy, attr(entry$crec, "held_back"))
+    attr(entry$crec, "held_back") <- NULL
     return(entry$crec)
   }
   fetch_child_source(

@@ -318,15 +318,16 @@ audit_result <- function(combined, run, from) {
   }
 
   root <- !identical(from, "sitemap")
+  findings <- add_held_back_findings(combined$findings, run)
   findings <- add_call_evidence(
-    findings_cap_per_code(combined$findings),
+    findings_cap_per_code(findings),
     call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
   )
   audit <- sitemap_audit(
     urls = urls,
     findings = run_manifest_set_settings(findings, run_settings(run, from)),
     sources = combined$sources,
-    problems = combined$problems,
+    problems = rbind(combined$problems, held_back_problems(run$policy)),
     tree = combined$tree
   )
   if (!is.null(run$evidence)) {

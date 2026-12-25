@@ -37,6 +37,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Sitemap and page fetches consistently refuse URLs with embedded credentials.
+* Custom headers now go only to the site you named, or to all sites in a local file; others get those in `carry`, and the result names any held back (#115).
 * RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).

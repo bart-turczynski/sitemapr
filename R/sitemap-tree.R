@@ -290,7 +290,8 @@ sitemap_tree_from_root <- function(
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
 #'   `gzip`, `status`, `reason`, and `provenance`. Accepted rows carry a
 #'   `page_count`/`gzip`; rejected rows carry their rejection `reason` and `NA`
-#'   page count.
+#'   page count. [problems()] of it lists the headers of `policy` that were held
+#'   back from a site, if any (see [request_policy()]).
 #' @seealso [sitemap_tree_from_bytes()] to discover from already-fetched bytes.
 #' @export
 #' @examples
@@ -333,10 +334,11 @@ sitemap_tree <- function(
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)
+  policy <- held_back_log(policy)
   check_tree_source(x)
 
   with_phase("combine", NA, {
-    if (identical(from, "sitemap")) {
+    tree <- if (identical(from, "sitemap")) {
       seed_tree_from_url(
         x,
         user_agent = user_agent,
@@ -357,6 +359,7 @@ sitemap_tree <- function(
         robots_txt = robots_txt
       )
     }
+    tree_with_problems(tree, policy)
   })
 }
 

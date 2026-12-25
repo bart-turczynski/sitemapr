@@ -148,33 +148,41 @@ fetch_total_timeout <- function(timeout) {
 #' (`check_robots`) are read through `robotstxtr` at its `"strict"` level, and
 #' without `fetch_allow_ranges`, whatever the policy says (ADR-013 §7).
 #'
-#' **Credentials stay on the first origin.** A redirect hop on another origin
-#' (scheme, host or port) than the hop before it gets no `auth`, no custom
-#' header, and in particular no `Authorization`, `Proxy-Authorization` or
-#' `Cookie` header. A same-host move from `http` to `https`, or to another
-#' port, counts as another origin. Once a redirect chain has left the first
-#' origin, its credentials are gone for the rest of the chain, even when it
-#' returns (ADR-013 §6): a login flow that bounces through another origin loses
-#' its auth. A `401` or `407` response at the end of such a chain says so in
-#' its `sitemapr_http_error` warning.
+#' **What you add goes to the site you named.** `auth` and `headers` are sent to
+#' the origin (scheme, host and port) of the URL you passed. Any other origin
+#' gets only the headers you name in `carry`, and never your credentials:
+#' `auth` and the `Authorization`, `Proxy-Authorization` and `Cookie` headers.
+#' A same-host move from `http` to `https`, or to another port, counts as
+#' another origin. This holds for everything the call leads to: a redirect, a
+#' child of a sitemap index, a robots.txt `Sitemap:` URL, the `http` retry of a
+#' URL given without a scheme, and a page fetched for page inspection
+#' (`inspect_pages = TRUE`). The origin is the URL you passed, not where its
+#' redirects end. Of several URLs, each is the site you named for what it leads
+#' to, and a page needs to share the origin of one whose sitemap, or a sitemap
+#' below that index, lists the page.
 #'
-#' The same holds across every fetch chain one call starts: a child of a
-#' sitemap index, or a robots.txt `Sitemap:` URL, on another origin than the
-#' URL you passed gets no credentials either, and neither does the `http`
-#' retry of a URL given without a scheme. The origin is the URL you passed, not
-#' where its redirects end. A page fetched for page inspection
-#' (`inspect_pages = TRUE`) carries them only when it shares an origin with the
-#' URL you passed whose sitemap, or one of its index children, lists it.
+#' Once a redirect chain has left the first origin, the rest of the chain goes
+#' without, even when it returns (ADR-013 §6): a login flow that bounces through
+#' another origin loses its auth. A `401` or `407` response at the end of such a
+#' chain says so in its `sitemapr_http_error` warning.
 #'
-#' **A file has no origin**, so what you add can only be meant for what the file
+#' The result says which headers were held back, by name and site: [problems()]
+#' of a read, an audit or a tree, and the `problems` of a [probe_url()], have a
+#' row for each, and validation and audits have a `FETCH_HEADER_HELD_BACK`
+#' finding. The `sitemapr_http_error` warning of a request that went without one
+#' names it too. Credentials are held back without being listed, as `carry`
+#' cannot send them.
+#'
+#' **A file names no site**, so what you add can only be meant for what the file
 #' lists: every site listed in a file receives all of it, credentials included.
 #' These are the sitemaps that a local sitemap index lists, and with
-#' `inspect_pages = TRUE` the pages that a local sitemap lists. Use a policy
-#' with credentials only with a file you trust. Each address in the file is then
-#' the origin for what it leads to: your credentials go no further, while other
-#' headers also go to the sitemaps that an online index there lists, and to
-#' their pages (ADR-003 §2). A sitemap that the file lists and that an address
-#' before it led to is not read again with your credentials.
+#' `inspect_pages = TRUE` the pages that a local sitemap or a local `.tar.gz`
+#' archive lists. Use a policy with credentials or secret headers only with a
+#' file you trust. Each address in the file is then the site you named for what
+#' it leads to: its redirects, and the sitemaps and pages that an online index
+#' there lists, follow the rule above (ADR-003 §2). A sitemap that the file
+#' lists and that an address before it led to is not read again with your
+#' credentials.
 #'
 #' @param headers Optional named list or named character vector of HTTP
 #'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
@@ -188,11 +196,11 @@ fetch_total_timeout <- function(timeout) {
 #'   built.
 #' @param auth Optional authentication object from [request_auth_basic()] or
 #'   [request_auth_bearer()], sent as an `Authorization` header.
-#' @param carry Names of fields in `headers` that carry no credential, which a
-#'   redirect to another origin may keep (ssrfr's `carry`). Every other header
-#'   is dropped on such a redirect. `Authorization`, `Proxy-Authorization` and
-#'   `Cookie` can never be named, nor can `User-Agent`, which every request
-#'   sends anyway.
+#' @param carry Names of fields in `headers` that carry no credential, which
+#'   other origins may get too: after a redirect, as a sitemap that an index or
+#'   a robots.txt lists, or as an inspected page. Every other header is held
+#'   back there. `Authorization`, `Proxy-Authorization` and `Cookie` can never
+#'   be named, nor can `User-Agent`, which every request sends anyway.
 #' @param throttle Optional [request_throttle()] object enabling host-aware
 #'   request pacing. `NULL` (the default) means no pacing. When set, requests
 #'   are keyed by canonical host:port, so different origins pace independently
@@ -232,7 +240,8 @@ fetch_total_timeout <- function(timeout) {
 #' # (1) A custom header (e.g. to satisfy a staging gateway).
 #' request_policy(headers = list("X-Env" = "staging"))
 #'
-#' # (2) A header that may follow a redirect to another origin.
+#' # (2) A header that other origins may get too, such as a CDN that serves
+#' # the sitemaps of an index.
 #' request_policy(headers = list("X-Env" = "staging"), carry = "X-Env")
 #'
 #' # (3) Basic and bearer authentication.
@@ -841,25 +850,27 @@ throttle_before_request <- function(state, url) {
 
 # ---- the request plan --------------------------------------------------------
 
-# Credential-bearing request headers, lower-cased. A chain that starts off the
-# pinned origin carries none of them (ADR-003 §2, kept by ADR-013 §6); within a
-# chain, ssrfr drops these and every other caller header on a cross-origin hop.
+# Credential-bearing request headers, lower-cased. They never leave the origin
+# the caller named, so `carry` may not name them (ADR-003 §2, ADR-013 §6).
 credential_headers <- c("authorization", "proxy-authorization", "cookie")
 
-# The policy a chain off the pinned origin starts with: no `auth`, and no
-# credential-bearing header. Header names compare case-insensitively.
+# The policy a chain off the pinned origin starts with: no `auth`, and only the
+# headers named in `carry`, which is what ssrfr keeps on a redirect to another
+# origin (#115). Header names compare case-insensitively.
 request_policy_cross_origin <- function(policy) {
+  kept <- ascii_lower(names(policy$headers)) %in% ascii_lower(policy$carry)
   policy$auth <- NULL
-  policy["headers"] <- list(drop_named(policy$headers, credential_headers))
+  policy["headers"] <- list(if (any(kept)) policy$headers[kept])
   policy
 }
 
 # Pin `policy` to the origin of the URL the caller passed, so every chain the
-# call starts (an index child, a robots.txt `Sitemap:` line) carries
-# credentials on that origin only. A policy already pinned keeps its origin, so
-# a nested step never moves it. A local file has no origin: "" is none that a
-# URL can have. Each address the file names is pinned to itself where it is
-# fetched (child_home(), page_origin()); whatever is not carries no credentials.
+# call starts (an index child, a robots.txt `Sitemap:` line) carries its
+# credentials and headers on that origin only, but for those in `carry`. A
+# policy already pinned keeps its origin, so a nested step never moves it. A
+# local file has no origin: "" is none that a URL can have. Each address the
+# file names is pinned to itself where it is fetched (child_home(),
+# page_origin()); whatever is not gets `carry` alone.
 request_policy_pin <- function(policy, source) {
   if (!is.null(policy) && !is.list(policy)) {
     request_policy_refuse()
@@ -946,9 +957,9 @@ base64_encode <- function(text) {
 # The ssrfr request plan for the first hop of a chain starting at `url`. A
 # chain that starts on another origin than its own first URL (`origin_url`,
 # the https URL of an http retry) or than the URL the call was given
-# (`policy$origin_url`) carries no credentials. Later hops inherit the plan
-# inside ssrfr, which strips it on every cross-origin hop and never restores
-# it (ADR-013 §6). `auth` replaces any `Authorization` header.
+# (`policy$origin_url`) gets the headers in `carry` alone. Later hops inherit
+# the plan inside ssrfr, which strips it to those on every cross-origin hop and
+# never restores it (ADR-013 §6). `auth` replaces any `Authorization` header.
 fetch_request_plan <- function(policy, url, origin_url = url) {
   pinned <- policy$origin_url
   cross_origin <- !fetch_same_origin(url, origin_url) ||
@@ -1246,8 +1257,9 @@ fetch_chain_raise <- function(result, chain, limits) {
 
 # Follow one redirect chain from `url` through ssrfr. Returns the terminal
 # response with the chain's facts: `final_url` (the last hop's URL),
-# `redirect_chain` (every URL before it), `elapsed` and `crossed` (TRUE when a
-# hop left the first origin, which strips the plan for good). Refusals and
+# `redirect_chain` (every URL before it), `elapsed`, `crossed` (TRUE when a hop
+# left the first origin, which strips the plan for good) and `held_back` (the
+# names of the caller's headers it went without, R/held-back.R). Refusals and
 # failures surface as the classed aborts above. A `capture` environment, when
 # given, accumulates one page_hop_record() per hop fetched, so the hops survive
 # an abort (page inspection).
@@ -1269,6 +1281,7 @@ fetch_chain <- function(
   deadline <- start + fetch_total_timeout(limits$timeout)
   request <- fetch_request_plan(policy, url, origin_url)
   chain <- list(url = url, current = url, chain = character(0), crossed = FALSE)
+  held_back <- character()
   from <- NULL
   hops <- 0L
   repeat {
@@ -1289,6 +1302,10 @@ fetch_chain <- function(
       fetch_capture_oversized(capture, hop$result, chain$current)
     }
     fetch_chain_raise(hop$result, chain, limits)
+    held_back <- union(
+      held_back,
+      note_held_back(policy, chain$current, home = origin_url)
+    )
     res <- hop$result
     next_url <- fetch_redirect_target(res, hop$binding, chain$current)
     if (!is.null(capture)) {
@@ -1309,7 +1326,8 @@ fetch_chain <- function(
         redirect_chain = chain$chain,
         elapsed = as.numeric(difftime(Sys.time(), start, units = "secs")),
         crossed = chain$crossed,
-        credentials = fetch_plan_has_credentials(request)
+        credentials = fetch_plan_has_credentials(request),
+        held_back = held_back
       ))
     }
     hops <- hops + 1L
@@ -1517,16 +1535,35 @@ fetch_follow <- function(
 
 # The warning a non-2xx terminal status raises. A 401 or 407 at the end of a
 # chain that left its first origin with credentials says that they were not
-# sent there (ADR-013 §6), without claiming that is why it failed.
-fetch_http_error_message <- function(status, final_url, credentials_dropped) {
-  msg <- sprintf("HTTP %d while fetching %s.", status, final_url)
-  if (!credentials_dropped) {
-    return(msg)
-  }
+# sent there (ADR-013 §6), and any status names the caller's other headers that
+# were held back (`held_back`), without claiming that is why it failed.
+fetch_http_error_message <- function(
+  status,
+  final_url,
+  credentials_dropped,
+  held_back = character()
+) {
   paste(
-    msg,
-    "The request policy's credentials were not sent with it: a redirect",
-    "chain that leaves its first origin drops them for good (ADR-013 \u00a76)."
+    c(
+      sprintf("HTTP %d while fetching %s.", status, final_url),
+      if (credentials_dropped) {
+        paste(
+          "The request policy's credentials were not sent with it: a redirect",
+          "chain that leaves its first origin drops them for good",
+          "(ADR-013 \u00a76)."
+        )
+      },
+      if (length(held_back) > 0L) {
+        sprintf(
+          paste(
+            "Held back from it, as another site led there: %s. To send a",
+            "header there as well, name it in `carry` of request_policy()."
+          ),
+          paste0("'", held_back, "'", collapse = ", ")
+        )
+      }
+    ),
+    collapse = " "
   )
 }
 
@@ -1557,12 +1594,13 @@ fetch_terminal_record <- function(out, url) {
       isTRUE(out$credentials) &&
       status %in% c(401L, 407L)
     from_caller(rlang::warn(
-      fetch_http_error_message(status, final_url, dropped),
+      fetch_http_error_message(status, final_url, dropped, out$held_back),
       class = "sitemapr_http_error",
       status = status,
       url = final_url,
       error_class = error_class,
-      credentials_dropped = dropped
+      credentials_dropped = dropped,
+      held_back = out$held_back
     ))
   }
   rec <- source_metadata(
@@ -1592,7 +1630,8 @@ fetch_terminal_record <- function(out, url) {
 # at a time (ADR-013 §5): each is a plain fetch_source() call, so a child
 # fetched here is indistinguishable from one fetched by the sequential path,
 # and the output stays byte-identical (ADR-008 §0). Returns a list parallel to
-# `urls`, each element as fetch_child_source() returns it.
+# `urls`, each element as fetch_child_source() returns it, with the sites that
+# did not get every header of the caller as its attribute `held_back`.
 fetch_batch_follow <- function(
   urls,
   limits,
@@ -1603,7 +1642,12 @@ fetch_batch_follow <- function(
 ) {
   lapply(urls, function(url) {
     inflight_probe_note(1L)
-    fetch_child_source(url, limits, user_agent, policy, throttle_state)
+    policy <- held_back_log(policy)
+    rec <- fetch_child_source(url, limits, user_agent, policy, throttle_state)
+    if (length(policy$held_back$sites) > 0L) {
+      attr(rec, "held_back") <- policy$held_back$sites
+    }
+    rec
   })
 }
 

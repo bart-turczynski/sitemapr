@@ -84,7 +84,8 @@ audit_capture_coverage <- function(x) {
     return("ambiguous")
   }
   if (
-    nrow(x$problems) ||
+    # An `info` problem is a note on the requests (R/held-back.R).
+    length(setdiff(x$problems$severity, "info")) > 0L ||
       any(s$status == 206L, na.rm = TRUE) ||
       anyNA(x$urls$loc) ||
       !all(nzchar(x$urls$loc))

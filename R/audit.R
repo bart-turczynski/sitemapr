@@ -317,6 +317,8 @@ audit_tree <- function(x) {
 #' * On a [sitemap_audit()] object, they return the first-class `sources` /
 #'   `problems` components, delegating to [audit_sources()] / [audit_problems()]
 #'   for identical behavior.
+#' * On a [sitemap_tree()], `problems()` returns the headers of the request
+#'   policy that were held back ([request_policy()]), or `NULL` for none.
 #'
 #' The default methods return the requested attribute (or `NULL` when the object
 #' carries none), so they are safe to call on any object.
