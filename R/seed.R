@@ -242,7 +242,9 @@ sitemap_tree_from_bytes <- function(
   check_user_agent_arg(user_agent, "user_agent")
   bytes <- seed_bytes_input(bytes)
   source_url <- seed_source_url_input(source_url)
+  net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
+  policy <- check_policy_arg(policy)
   policy <- request_policy_pin(policy, source_url)
 
   gzip <- identical(sniff_format(bytes), "gzip")

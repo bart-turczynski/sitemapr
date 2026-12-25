@@ -44,6 +44,22 @@ fetch_hop <- function(binding) {
   ssrfr::ssrf_fetch(binding)
 }
 
+# A response whose header values are all text. ssrfr marks one that is not UTF-8
+# as "bytes", and chartr(), sprintf() and others refuse such a string. HTTP once
+# allowed Latin-1 (RFC 9110 section 5.5), which reads any byte.
+fetch_text_headers <- function(result) {
+  odd <- Encoding(as.character(result$headers)) == "bytes"
+  if (any(odd)) {
+    result$headers[odd] <- iconv(
+      result$headers[odd],
+      "latin1",
+      "UTF-8",
+      sub = "byte"
+    )
+  }
+  result
+}
+
 # ssrfr policies already built, by their settings. ssrf_policy() validates
 # `allow_ports = 1:65535` entry by entry, which costs tens of milliseconds, and
 # an index expansion builds the same policy for every child.
@@ -66,21 +82,16 @@ fetch_ssrf_policy <- function(
   total = fetch_total_timeout(limits$timeout),
   policy = NULL
 ) {
-  redirects <- as.integer(limits$max_redirects) + 1L
+  redirects <- min(limits$max_redirects, .Machine$integer.max - 1L) + 1L
   size <- max(1, as.numeric(limits$max_bytes))
   # Checked again here, not only in request_policy(): a policy edited after it
   # was built must not take an unchecked value to ssrfr.
   level <- request_policy_check_safety_level(policy_safety_level(policy))
   downgrade <- identical(level, "crawler")
   ranges <- fetch_checked_allow_ranges(policy_allow_ranges(policy))
-  key <- paste(
-    user_agent,
-    redirects,
-    total,
-    format(size, scientific = FALSE),
-    downgrade,
-    paste(ranges, collapse = "\r"),
-    sep = "\r"
+  # Hashed, for a name in an environment may not exceed 10,000 bytes.
+  key <- rlang::hash(
+    list(user_agent, redirects, total, size, downgrade, ranges)
   )
   hit <- fetch_ssrf_cache[[key]]
   if (!is.null(hit)) {
@@ -455,7 +466,7 @@ request_policy_check_retry <- function(retry) {
   if (!inherits(retry, "sitemapr_request_retry")) {
     request_policy_reject("`retry` must be NULL or a request_retry() object.")
   }
-  retry
+  rebuild_setting(retry, request_retry)
 }
 
 request_policy_check_throttle <- function(throttle) {
@@ -467,7 +478,7 @@ request_policy_check_throttle <- function(throttle) {
       "`throttle` must be NULL or a request_throttle() object."
     )
   }
-  throttle
+  rebuild_setting(throttle, request_throttle)
 }
 
 # `max_active` is the ADR-008 global worker cap. NULL (default) means
@@ -479,12 +490,11 @@ policy_check_max_active <- function(max_active) {
   }
   ok <- is.numeric(max_active) &&
     length(max_active) == 1L &&
-    is.finite(max_active) &&
-    max_active >= 1 &&
-    max_active == as.integer(max_active)
+    isTRUE(max_active >= 1 && max_active <= .Machine$integer.max) &&
+    max_active == trunc(max_active)
   if (!ok) {
     request_policy_reject(
-      "`max_active` must be NULL or a single positive whole number."
+      "`max_active` must be NULL or a single positive whole number below 2^31."
     )
   }
   as.integer(max_active)
@@ -509,8 +519,25 @@ policy_set_max_active <- function(policy, max_active) {
   if (is.null(max_active)) {
     return(policy)
   }
+  policy <- check_policy_arg(policy)
   policy$max_active <- policy_check_max_active(max_active)
   policy
+}
+
+# The policy a call was given, checked before its first source, as
+# check_limits_arg() does.
+check_policy_arg <- function(policy) {
+  if (!inherits(policy, "sitemapr_request_policy")) {
+    request_policy_refuse()
+  }
+  rebuild_setting(policy, request_policy)
+}
+
+# `x` built again from its fields by `constructor`, which checks them: a setting
+# can be edited after it was built.
+rebuild_setting <- function(x, constructor) {
+  fields <- intersect(names(formals(constructor)), names(x))
+  do.call(constructor, unclass(x)[fields])
 }
 
 #' Basic-authentication credentials for a request-policy
@@ -583,8 +610,8 @@ request_retry <- function(
     list(
       max_tries = as.integer(max_tries)[[1L]],
       statuses = as.integer(statuses),
-      backoff_min = max(0, as.numeric(backoff_min)[[1L]]),
-      backoff_max = max(0, as.numeric(backoff_max)[[1L]]),
+      backoff_min = request_retry_check_backoff(backoff_min, "backoff_min"),
+      backoff_max = request_retry_check_backoff(backoff_max, "backoff_max"),
       retry_on_failure = isTRUE(retry_on_failure)
     ),
     class = "sitemapr_request_retry"
@@ -592,11 +619,24 @@ request_retry <- function(
 }
 
 request_retry_check_tries <- function(max_tries) {
-  ok <- is.numeric(max_tries) && length(max_tries) == 1L && max_tries >= 1
+  ok <- is.numeric(max_tries) &&
+    length(max_tries) == 1L &&
+    isTRUE(max_tries >= 1 && max_tries <= .Machine$integer.max)
   if (!ok) {
-    request_policy_reject("`max_tries` must be a single number >= 1.")
+    request_policy_reject(
+      "`max_tries` must be a single number >= 1 and below 2^31."
+    )
   }
   invisible(max_tries)
+}
+
+# Seconds of at least 0. `backoff_max` may be Inf.
+request_retry_check_backoff <- function(value, name) {
+  value <- suppressWarnings(as.numeric(value))
+  if (length(value) == 0L || is.na(value[[1L]])) {
+    request_policy_reject(sprintf("`%s` must be a number of seconds.", name))
+  }
+  max(0, value[[1L]])
 }
 
 request_retry_check_statuses <- function(statuses) {
@@ -638,6 +678,9 @@ request_throttle <- function(
   window = NULL
 ) {
   interval <- request_throttle_interval(min_interval, requests, window)
+  if (!is.finite(interval)) {
+    request_policy_reject("The time between two requests must be finite.")
+  }
   structure(
     list(min_interval = interval),
     class = "sitemapr_request_throttle"
@@ -679,15 +722,15 @@ retry_backoff_seconds <- function(i, backoff_min, backoff_max) {
 # Honor a response's `Retry-After`, but BOUND it by `backoff_max` so a hostile
 # or misconfigured server cannot force an unbounded sleep. `resp` is an ssrfr
 # response, whose header names are lowercase. Returns `NA_real_` when the
-# header is absent or non-numeric (e.g. an HTTP-date form), which falls back to
-# `retry_backoff_seconds()`, itself bounded.
+# header is absent, negative or non-numeric (e.g. an HTTP-date form), which
+# falls back to `retry_backoff_seconds()`, itself bounded.
 retry_after_bounded <- function(resp, backoff_max) {
   value <- fetch_response_header(resp, "retry-after")
   if (is.na(value)) {
     return(NA_real_)
   }
   after <- suppressWarnings(as.numeric(value))
-  if (is.na(after)) {
+  if (is.na(after) || after < 0) {
     return(NA_real_)
   }
   min(after, backoff_max)
@@ -804,10 +847,19 @@ request_policy_cross_origin <- function(policy) {
 # credentials on that origin only. A policy already pinned keeps its origin, so
 # a nested step never moves it.
 request_policy_pin <- function(policy, source) {
+  if (!is.null(policy) && !is.list(policy)) {
+    request_policy_refuse()
+  }
   if (is.null(policy$origin_url)) {
     policy$origin_url <- fetch_source_input(source, FALSE)$url
   }
   policy
+}
+
+request_policy_refuse <- function() {
+  request_policy_reject(
+    "`policy` must be a sitemapr_request_policy (see request_policy())."
+  )
 }
 
 # `x` without its elements named (case-insensitively) in `drop`; NULL when
@@ -1014,7 +1066,7 @@ fetch_chain_hop <- function(
     result <- binding
     if (inherits(binding, "ssrfr_binding")) {
       throttle_before_request(throttle_state, url)
-      result <- fetch_hop(binding)
+      result <- fetch_text_headers(fetch_hop(binding))
     } else {
       binding <- NULL
     }
@@ -1190,10 +1242,7 @@ fetch_chain <- function(
   capture = NULL
 ) {
   if (!inherits(policy, "sitemapr_request_policy")) {
-    rlang::abort(
-      "`policy` must be a sitemapr_request_policy (see request_policy()).",
-      class = "sitemapr_invalid_request_policy"
-    )
+    request_policy_refuse()
   }
   start <- Sys.time()
   user_agent <- fetch_user_agent(policy, user_agent)
@@ -1484,14 +1533,14 @@ fetch_terminal_record <- function(out, url) {
     dropped <- isTRUE(out$crossed) &&
       isTRUE(out$credentials) &&
       status %in% c(401L, 407L)
-    rlang::warn(
+    from_caller(rlang::warn(
       fetch_http_error_message(status, final_url, dropped),
       class = "sitemapr_http_error",
       status = status,
       url = final_url,
       error_class = error_class,
       credentials_dropped = dropped
-    )
+    ))
   }
   rec <- source_metadata(
     requested_url = url,
@@ -1540,7 +1589,10 @@ fetch_batch_follow <- function(
 # refused (ADR-013 §3); any other abort (a URL ssrfr could not parse, the
 # redirect limit, a transport failure, a timeout, the body ceiling) as
 # unfetchable, with the code fetch_failure_code() gives the condition
-# (SITE-dmpiqaum).
+# (SITE-dmpiqaum). An internal error is returned too, and not raised: a child
+# may be fetched ahead of its turn, and never be reached (ADR-008 §5).
+# fetch_index_child() raises it. The caller's time limit is not about the child
+# and ends the call at once.
 fetch_child_source <- function(
   url,
   limits,
@@ -1549,14 +1601,18 @@ fetch_child_source <- function(
   throttle_state = NULL
 ) {
   tryCatch(
-    fetch_source(
+    with_phase(
+      "fetch",
       url,
-      limits = limits,
-      user_agent = user_agent,
-      policy = policy,
-      throttle_state = throttle_state
+      fetch_source(
+        url,
+        limits = limits,
+        user_agent = user_agent,
+        policy = policy,
+        throttle_state = throttle_state
+      )
     ),
-    error = function(cnd) cnd
+    error = function(cnd) if (is_time_limit(cnd)) stop(cnd) else cnd
   )
 }
 

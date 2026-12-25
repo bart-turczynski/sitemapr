@@ -5,7 +5,8 @@
 # The answer is always data. A file that cannot be read comes back with the
 # reason, and each caller decides what that means: read_sitemap() raises
 # (parse_dispatch()), validation makes a finding, and index expansion records an
-# outcome. Only passing the decompression ceiling raises here, at once.
+# outcome. Two things raise here, at once: a file that inflates past the
+# ceiling, and an XML attribute whose name R cannot hold.
 #
 # Two steps:
 #   open_document()  inflates a gzip stream and sniffs what is in it. That is
@@ -54,8 +55,12 @@ decode_failed <- function(opened, failure, cause = NULL) {
 
 # ---- first step: inflate and sniff -------------------------------------------
 
-open_document <- function(bytes, max_bytes = default_max_decompressed()) {
-  outer <- sniff_format(bytes)
+# `outer` is what the bytes sniff as, for a caller who knows.
+open_document <- function(
+  bytes,
+  max_bytes = default_max_decompressed(),
+  outer = sniff_format(bytes)
+) {
   opened <- list(
     outer = outer,
     gzip = identical(outer, "gzip"),
@@ -139,22 +144,29 @@ decode_text <- function(opened, source_sitemap, problem_ref, lines_only) {
 # Parse the bytes as XML, once. The parser's warnings are signaled as usual, and
 # kept for replay_xml_warnings(), also when it fails after them.
 decode_tree <- function(opened) {
-  seen <- new.env(parent = emptyenv())
-  seen$warnings <- list()
-  doc <- withCallingHandlers(
-    tryCatch(
-      read_sitemap_xml(opened$bytes),
-      sitemapr_xml_parse_error = function(cnd) cnd
-    ),
-    warning = function(w) seen$warnings <- c(seen$warnings, list(w))
-  )
-  opened$warnings <- seen$warnings
+  parsed <- record_warnings(tryCatch(
+    read_sitemap_xml(opened$bytes),
+    sitemapr_xml_parse_error = function(cnd) cnd
+  ))
+  opened$warnings <- parsed$warnings
+  doc <- parsed$value
   if (inherits(doc, "condition")) {
     return(decode_failed(opened, "not-well-formed", doc))
   }
   opened$doc <- doc
   opened$root <- xml2::xml_name(xml2::xml_root(doc))
   opened
+}
+
+# The `value` of `expr` and the `warnings` it gave, which are signaled as usual.
+record_warnings <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
+  value <- withCallingHandlers(
+    expr,
+    warning = function(w) seen$warnings <- c(seen$warnings, list(w))
+  )
+  list(value = value, warnings = seen$warnings)
 }
 
 decode_xml <- function(opened, source_sitemap) {
@@ -168,8 +180,7 @@ decode_xml <- function(opened, source_sitemap) {
   c(tree, sitemap_xml_content(tree$doc, source_sitemap))
 }
 
-# A feed of an unsupported dialect keeps its tree, and what a sitemap root under
-# a wrong sniff lists: validation goes by its root.
+# A feed of an unsupported dialect keeps its tree: validation names its root.
 decode_feed <- function(opened, source_sitemap) {
   tree <- decode_tree(opened)
   if (!is.null(tree$failure)) {
@@ -180,9 +191,6 @@ decode_feed <- function(opened, source_sitemap) {
     sitemapr_unsupported_feed = function(cnd) cnd
   )
   if (inherits(parsed, "condition")) {
-    if (!is.na(schema_root_kind(tree$root))) {
-      tree <- c(tree, sitemap_xml_content(tree$doc, source_sitemap))
-    }
     return(decode_failed(tree, "unsupported-feed", parsed))
   }
   c(tree, parsed)

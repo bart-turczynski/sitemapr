@@ -110,6 +110,11 @@ test_that("audit rows and findings equal read/validate on every fixture", {
         ignore_attr = TRUE,
         info = paste("rows:", f)
       )
+      expect_identical(
+        audit_problems(a),
+        problems(rs),
+        info = paste("problems:", f)
+      )
     }
 
     validate_ok <- tryCatch(
@@ -420,7 +425,7 @@ au_unsupported_feed <- function() {
 # ---- entry-point and unsupported roots ---------------------------------------
 
 test_that("a failed entry-point fetch becomes a problem, not an abort", {
-  # audit_fetch_bytes() raises sitemapr_entrypoint_error; audit_one_source()
+  # obtain_source() raises sitemapr_entrypoint_error; audit_one_source()
   # catches it so one bad source cannot kill the whole audit.
   httr2::local_mocked_responses(
     function(req) httr2::response(status_code = 500L, url = req$url)
@@ -532,14 +537,15 @@ test_that("a batch with no sources yields every empty component schema", {
   one <- create_source_records("https://example.com/s.xml", as = "sitemap")
   none <- one[0L, , drop = FALSE]
 
-  out <- audit_sitemap_batch(
-    none,
-    mode = "non-strict",
-    user_agent = "test",
-    limits = fetch_limits(),
-    index_limits = index_limits(),
-    policy = request_policy()
+  run <- source_run(
+    "test",
+    fetch_limits(),
+    index_limits(),
+    request_policy(),
+    rows = TRUE,
+    checks = list(mode = "non-strict")
   )
+  out <- audit_sitemap_batch(none, run)
 
   expect_identical(out$rows, empty_sitemap_rows())
   expect_identical(nrow(out$findings), 0L)

@@ -15,9 +15,30 @@
 extension_lists <- function(root, els) {
   entities <- document_entities(root)
   if (is.null(entities)) {
-    return(lapply(els, xml2::as_list))
+    return(lapply(els, element_list))
   }
   lapply(els, expanded_list, entities = entities)
+}
+
+# xml2::as_list() makes an R name of each attribute, which R refuses over 10,000
+# bytes. XML has no such limit, so the document is well-formed and cannot be
+# read all the same.
+element_list <- function(el) {
+  tryCatch(xml2::as_list(el), error = function(cnd) {
+    abort_content(conditionMessage(cnd), cnd)
+  })
+}
+
+abort_content <- function(message, cause = NULL) {
+  rlang::abort(message, class = "sitemapr_xml_content_error", cause = cause)
+}
+
+# The same refusal where this file makes the R names. R counts the bytes of a
+# name in the native encoding.
+check_name_length <- function(names) {
+  if (any(nchar(enc2native(names), type = "bytes") > 10000L)) {
+    abort_content("variable names are limited to 10000 bytes")
+  }
 }
 
 # The general entities a document declares, or NULL without a DTD: `decls`, the
@@ -76,6 +97,7 @@ expanded_list <- function(node, entities) {
 # an element in an entity's value, which reads as NA and is no attribute.
 list_attributes <- function(attrs) {
   attrs <- attrs[!is.na(attrs)]
+  check_name_length(names(attrs))
   own <- c("class", "comment", "dim", "dimnames", "names", "row.names", "tsp")
   at <- names(attrs) %in% own
   names(attrs)[at] <- paste0(".", names(attrs)[at])

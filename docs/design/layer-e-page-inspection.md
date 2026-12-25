@@ -114,7 +114,7 @@ separate, coordinated cross-repo migration, never a silent flip in an issue.
 > `validate_robots_sitemap()` (`R/robots-validate.R`) evaluates the source's own
 > url through the same E.1b facts machinery and derives the finding from the
 > facts' row view, exactly as E.5 does. It is appended per source in
-> `validate_sitemap_source()` rather than inside the per-format branches: a
+> `source_findings()` rather than inside the per-format branches: a
 > sitemap at a `Disallow`-ed path is a defect whether the document parses as a
 > `urlset`, an HTML masquerade, or a corrupt gzip. Cost is one extra robots.txt
 > fetch per source on the opt-in path (robotstxtr holds no cross-call cache).
@@ -289,7 +289,7 @@ finding, not assumed:
   the param surface.
 - `audit_sitemap()` (`R/audit-pipeline.R:648`) has **neither** ruleset nor robots
   args today and **streams** (the combined `urls` tibble retains no rows in
-  streaming mode — `audit_stream_read`). Whether/how it gains page inspection is
+  streaming mode — `audit_rows()`). Whether/how it gains page inspection is
   an explicit Contract-D decision, not assumed.
 
 ---
@@ -762,7 +762,7 @@ in the coverage attribute only, so no legacy findings widen.
 
 - **`audit_sitemap()` (`R/audit-pipeline.R:648`): out of scope for v0.2.** It
   carries neither ruleset nor robots args and **streams** (the combined `urls`
-  tibble retains no rows — `audit_stream_read`), so per-URL page findings have
+  tibble retains no rows — `audit_rows()`), so per-URL page findings have
   nowhere to attach. Page inspection is **validate-side only** for v0.2; the audit
   path is a later decision (§10 open decision 4) — stated as an explicit exclusion,
   not assumed away.

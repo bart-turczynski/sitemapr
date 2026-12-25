@@ -160,7 +160,7 @@ test_that("a candidate whose fetch aborts has no record and no page_count", {
   # assembler must skip it (no page_count/gzip), not error.
   mock <- function(req) {
     if (grepl("/sitemap\\.xml$", req$url)) {
-      stop("simulated transport failure")
+      op_unreachable()
     }
     httr2::response(status_code = 404L, url = req$url)
   }

@@ -68,8 +68,10 @@ records) and a \code{problems} attribute (a tibble of non-fatal issues such as
 skipped archive members, unfetchable index children, entries with no usable
 \verb{<loc>} or with a second one that is not read, or failed members of a
 submitted vector). A \verb{<lastmod>} that leaves out the month, day or time is
-read as the first one, so \code{2024} becomes 2024-01-01. \code{read_sitemap()} never
-returns a validation findings tibble; use \code{validate_sitemap()} for that.
+read as the first one, so \code{2024} becomes 2024-01-01. In an RSS feed,
+\code{lastmod} is the \verb{<pubDate>}, read as an RFC 822 date only. \code{read_sitemap()}
+never returns a validation findings tibble; use \code{validate_sitemap()} for
+that.
 
 For a sitemap index supplied by URL, \code{read_sitemap()} follows child
 sitemaps recursively, detects cycles and applies the depth and count
@@ -89,6 +91,18 @@ are recorded in the \code{problems} attribute and successful sources still
 contribute rows. Scalar calls keep the stricter historical behavior: an
 entry-point fetch failure or unsupported content raises a classed condition.
 }
+\section{Internal errors}{
+
+An error that sitemapr did not foresee is a bug in the package. It ends the
+call with a condition of class \code{sitemapr_internal_error}, also when several
+sources were given, and no partial result is returned. The condition has the
+\code{phase} of the work (\code{"discover"}, \code{"fetch"}, \code{"read"}, \code{"decode"},
+\code{"expand"}, \code{"rows"}, \code{"validate"} or \code{"combine"}), the \code{source} (a URL
+without credentials, query and fragment, or \code{NA}) and the original error as
+its \code{parent}. A limit set with \code{\link[=setTimeLimit]{setTimeLimit()}} normally ends the call with
+R's own error.
+}
+
 \examples{
 # Read a local sitemap file into a tidy tibble of URLs.
 xml <- paste0(

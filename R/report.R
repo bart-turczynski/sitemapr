@@ -1445,6 +1445,7 @@ report_return <- function(html, output) {
 #' @param title The HTML document `<title>`. Defaults to a title derived from
 #'   `x`.
 #' @inheritParams read_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return If `output` is supplied, the output path, invisibly. Otherwise, the
 #'   report HTML as an [htmltools::HTML] character string.
 #' @seealso [read_sitemap()] and [validate_sitemap()] for the underlying data.

@@ -33,7 +33,7 @@ test_that("fetch_limits() preserves its list shape and coerced types", {
   expect_named(lim, c("timeout", "max_redirects", "max_bytes"))
   expect_identical(lim$timeout, 30)
   expect_identical(lim$max_redirects, 5L)
-  expect_identical(lim$max_bytes, 524288000L)
+  expect_identical(lim$max_bytes, 524288000)
 })
 
 test_that("index_limits() keeps its list shape, finite budgets, types", {
@@ -88,6 +88,28 @@ test_that("fetch_limits() rejects invalid limits with a classed condition", {
     fetch_limits(timeout = Inf),
     class = "sitemapr_invalid_limits"
   )
+})
+
+test_that("a limit beyond the integers is kept or refused (#104)", {
+  expect_identical(fetch_limits(max_bytes = 1e15)$max_bytes, 1e15)
+  most <- .Machine$integer.max
+  expect_identical(fetch_limits(max_redirects = most)$max_redirects, most)
+  refused <- list(
+    quote(fetch_limits(max_redirects = 2^31)),
+    quote(index_limits(max_depth = 2^31)),
+    quote(index_limits(max_children = 2^31)),
+    quote(discovery_limits(max_candidates = 2^31))
+  )
+  for (call in refused) {
+    expect_error(eval(call), "below 2^31", fixed = TRUE)
+    expect_error(eval(call), class = "sitemapr_invalid_limits")
+  }
+
+  # Such a ceiling reaches ssrfr as it is, and the budget of redirects as many
+  # as an integer holds.
+  policy <- fetch_ssrf_policy(fetch_limits(30, most, 1e15), "agent")
+  expect_identical(policy$max_response_size, 1e15)
+  expect_equal(policy$max_redirects, most)
 })
 
 test_that("index_limits() rejects invalid bounds; budgets accept Inf", {

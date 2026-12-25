@@ -855,9 +855,9 @@ recorded layer never establishes a pass.
 Rejected children and unread archive members retain their own references.
 Traversal caps use a separate budget reference. Nested indexes have no
 page checks and their own dates are unobserved. When several children
-redirect to one final URL, the report combines entry outcomes at that URL
-and marks the corpus check incomplete. Collected and streamed audits
-group those visits differently in the raw findings.
+redirect to one final URL, each visit is checked as its own document, and
+the report combines the outcomes at that URL: a check that fired for one
+visit fired.
 
 The report pairs a retained invalid date with a schema failure on the same
 document's lastmod field. The protocol finding supplies the entry reference

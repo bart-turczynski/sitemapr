@@ -416,20 +416,30 @@ test_that("a single throttle_state paces same-host fetches across the run", {
   expect_identical(slept$calls, 10)
 })
 
-test_that("an unexpected fetch error still yields a transport_fail artifact", {
-  # page_fetch() captures its own failures as artifacts, so this belt only
-  # fires on something unforeseen — one page must never abort the sample.
-  art <- page_inspection_fetch_one(
-    "https://example.com/a",
-    list(page_body_cap = 100L),
-    fetch_limits(),
-    "inspector/test",
-    request_policy(),
-    NULL,
-    function(...) stop("unexpected")
-  )
+test_that("a page fetch recovers from known failures only", {
+  fetch_one <- function(fetch) {
+    page_inspection_fetch_one(
+      "https://example.com/a",
+      list(page_body_cap = 100L),
+      fetch_limits(),
+      "inspector/test",
+      request_policy(),
+      NULL,
+      fetch
+    )
+  }
+  # page_fetch() makes an artifact of what its transport refuses. This is any
+  # other failure of the list in R/source-failures.R.
+  art <- fetch_one(function(...) {
+    rlang::abort("no", class = "sitemapr_entrypoint_error")
+  })
   expect_identical(art$outcome, "transport_fail")
   expect_identical(art$requested_url, "https://example.com/a")
+  # An unforeseen error is a bug and ends the call (#68).
+  expect_error(
+    fetch_one(function(...) stop("unexpected")),
+    class = "sitemapr_internal_error"
+  )
 })
 
 # ---- foreign-namespace locs (SITE-mhpogeou) ----------------------------------

@@ -29,6 +29,36 @@ check_limit <- function(value, name, allow_inf = FALSE) {
   invisible(value)
 }
 
+# A limit that is kept as an integer.
+count_limit <- function(value, name) {
+  check_limit(value, name)
+  if (value > .Machine$integer.max) {
+    rlang::abort(
+      sprintf("`%s` must be below 2^31.", name),
+      class = "sitemapr_invalid_limits"
+    )
+  }
+  as.integer(value)
+}
+
+# The limits a call was given as `arg`, checked before its first source: later,
+# a bad one would look like a source that can't be fetched (#104). They have the
+# fields of their constructor, which checks each of them again.
+check_limits_arg <- function(value, arg, constructor) {
+  fields <- names(formals(constructor))
+  if (!is.list(value) || !all(fields %in% names(value))) {
+    rlang::abort(
+      sprintf(
+        "`%s` must be a list with %s.",
+        arg,
+        toString(sprintf("`%s`", fields))
+      ),
+      class = "sitemapr_invalid_limits"
+    )
+  }
+  do.call(constructor, value[fields])
+}
+
 #' Default limits for a bounded HTTP fetch
 #'
 #' Returns the configurable network limits the fetch engine applies to each
@@ -50,8 +80,8 @@ check_limit <- function(value, name, allow_inf = FALSE) {
 #'   but a retried redirect hop's attempt is bounded by ssrfr's clock for the
 #'   chain, which does not count the failed attempts or the waits.
 #' @param max_redirects Maximum number of redirects to follow (integer).
-#' @param max_bytes Per-resource safety ceiling in bytes (integer): the hard cap
-#'   on the body read into memory. Exceeding it discards the body and raises a
+#' @param max_bytes Per-resource safety ceiling in bytes: the hard cap on the
+#'   body read into memory. Exceeding it discards the body and raises a
 #'   `sitemapr_body_ceiling` condition. Default 500 MB.
 #' @return A named list of limits with coerced types.
 #' @seealso [index_limits()] and [discovery_limits()] for the other bound
@@ -72,12 +102,11 @@ fetch_limits <- function(
   )
 ) {
   check_limit(timeout, "timeout")
-  check_limit(max_redirects, "max_redirects")
   check_limit(max_bytes, "max_bytes")
   list(
     timeout = as.numeric(timeout),
-    max_redirects = as.integer(max_redirects),
-    max_bytes = as.integer(max_bytes)
+    max_redirects = count_limit(max_redirects, "max_redirects"),
+    max_bytes = floor(as.numeric(max_bytes))
   )
 }
 

@@ -8,15 +8,11 @@
 # the strict/non-strict severity model, de-duplicates, and sorts into the
 # stable contract order.
 #
-# This is the ONLY place that holds the raw bytes, the sniffed format, and the
-# xml2 document, so it owns the parse->validate data flow. It does NOT reuse
-# `read_sitemap()` wholesale: that projects rows to the typed tibble and hides
-# the bytes/doc/format, whereas validation needs (a) the raw bytes + sniffed
-# format (for classification), (b) the xml2 document (for the schema layer), and
-# (c) the FAITHFUL un-projected rows (for the protocol layer, which reads the
-# raw <lastmod>/<priority> per ADR-004). It reuses only the LOW-LEVEL machinery
-# (`fetch_source()` for the SSRF-guarded fetch, the decoder in R/decode.R and
-# `expand_index()`), never duplicating the network/SSRF code.
+# The source itself comes from R/resolve-source.R, the same as for
+# read_sitemap() and audit_sitemap(): the document with its bytes and tree, the
+# FAITHFUL rows (the protocol layer reads the raw <lastmod>/<priority>, ADR-004)
+# and the children of an index. source_findings() below checks that. An audit
+# calls it too.
 #
 # Errors-vs-findings (architecture.md §3). Conditions the parse API would RAISE
 # become FINDINGS here where the contract says so: an unsupported XML root, a
@@ -28,149 +24,108 @@
 # condition from `fetch_source()` (v1 minimal; no activated feature requires
 # otherwise).
 
-# A resolved source: the (possibly decompressed) bytes, the sniffed format of
-# those bytes, the uncompressed byte count, the document-level subject_ref base,
-# and the final URL (NA for a local file, so the protocol scope check is
-# skipped).
-validation_target <- function(x) {
-  if (is.data.frame(x) || is.list(x)) {
-    return(list(
-      target = as.character(x$normalized_url)[[1L]],
-      is_local = isTRUE(as.logical(x$is_local_file)[[1L]]),
-      source = x
-    ))
+# ---- the findings of a resolved source ---------------------------------------
+
+# What the checks of `run$checks` find on a resolved source
+# (R/resolve-source.R): its findings contract, with the run manifest that says
+# what was checked. A source that cannot be read raises its condition, unless
+# the condition is a finding of its own.
+source_findings <- function(src, run) {
+  if (!is.null(src$failure)) {
+    rlang::cnd_signal(src$failure)
   }
-  target <- as.character(x)[[1L]]
-  list(target = target, is_local = file.exists(target), source = target)
+  with_phase("validate", src$base, checked_findings(src, run))
 }
 
-validation_source_bytes <- function(
-  target,
-  source,
-  is_local,
-  user_agent,
-  limits,
-  policy
-) {
-  if (is_local) {
-    assert_local_readable(target)
-    # A local file has no response, so it carries no HTTP charset signal.
-    return(list(
-      bytes = readBin(target, what = "raw", n = file.info(target)$size),
-      final_url = NA_character_,
-      charset = NA_character_,
-      content_type = NA_character_
-    ))
-  }
+checked_findings <- function(src, run) {
+  checks <- run$checks
+  # They ride on this copy of the source, so that every branch below can record
+  # what it checks, and check robots and pages, without more arguments.
+  src$layer_sink <- layer_sink_new()
+  src$robots_ctx <- checks$robots_ctx
+  src$page_sink <- checks$page_sink
 
-  rec <- fetch_source(
-    source,
-    user_agent = user_agent,
-    limits = limits,
-    policy = policy
+  parts <- source_parts(src, run)
+  record_opening(src)
+  # Neither depends on how the document parsed: the encoding signals come from
+  # its bytes, and a sitemap at a path its robots.txt disallows is a defect
+  # whatever it holds (§0.6). The second costs one more robots.txt fetch.
+  parts <- append_encoding_part(parts, src)
+  parts <- append_robots_sitemap_part(
+    parts,
+    src$source$normalized_url[[1L]],
+    src$robots_ctx,
+    src$base,
+    src$layer_sink
   )
-  if (!is.na(rec$error_class)) {
-    rlang::abort(
-      sprintf(
-        "Entry-point fetch of %s failed with HTTP %s.",
-        rec$final_url,
-        rec$status
-      ),
-      class = "sitemapr_entrypoint_error",
-      url = rec$final_url,
-      status = rec$status
-    )
+  # A clean robots run, with every advertised URL allowed, leaves no finding.
+  if (!is.null(src$robots_ctx)) {
+    layer_sink_record(src$layer_sink, "robots")
   }
-  list(
-    bytes = attr(rec, "body"),
-    final_url = rec$final_url,
-    charset = rec$charset[[1L]],
-    content_type = rec$content_type[[1L]],
-    cut = isTRUE(rec$status == 206L)
+  findings <- assemble_findings(parts, checks$mode, checks$ruleset)
+  stamp_source_manifest(findings, src, checks$mode, checks$ruleset)
+}
+
+# The findings that depend on what the source is.
+source_parts <- function(src, run) {
+  if (!is.null(src$archive)) {
+    replay_in_audit(src$archive, run)
+    return(validate_archive_parts(src, run$checks$ruleset))
+  }
+  decoded <- src$decoded
+  if (identical(decoded$failure, "malformed-gzip")) {
+    record_end(src$layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
+    return(list(decompression_source_finding(
+      "UNSUPPORTED_MALFORMED_GZIP",
+      src$base,
+      conditionMessage(decoded$cause)
+    )))
+  }
+  if (identical(decoded$format, "html")) {
+    record_end(src$layer_sink, "UNSUPPORTED_HTML_MASQUERADE")
+    meta <- source_meta(html_masquerade = TRUE)
+    return(list(validate_classification(meta, src$base)))
+  }
+  if (identical(decoded$format, "text")) {
+    return(validate_text_parts(src))
+  }
+  xml_parts_or_format_finding(
+    if (identical(decoded$format, "feed")) {
+      validate_feed_parts(src, run)
+    } else if (decoded$format %in% xml_sitemap_formats) {
+      validate_xml_parts(src, run)
+    } else {
+      refuse_format(decoded$bytes, decoded$format)
+    },
+    src$base,
+    src$layer_sink
   )
 }
 
-resolve_validation_source <- function(x, user_agent, limits, policy) {
-  target <- validation_target(x)
-  source <- validation_source_bytes(
-    target$target,
-    target$source,
-    target$is_local,
-    user_agent,
-    limits,
-    policy
-  )
-  final_url <- source$final_url
-  opened <- open_document(source$bytes)
-  if (!is.null(opened$failure)) {
-    return(list(
-      kind = "malformed-gzip",
-      base = sitemap_subject_ref(target$target),
-      cnd = opened$cause
-    ))
-  }
-  base <- sitemap_subject_ref(
-    if (is.na(final_url)) target$target else final_url
-  )
-
-  # A local `.tar.gz` (gzip whose inner stream is tar; tar.gz is local-only,
-  # PRD §1) is handed to the bounded archive extractor — its decompression
-  # conditions (malformed tar, the ADR-003 file-count cap, per-member
-  # non-sitemap skips) become findings in validate_archive_parts().
-  if (target$is_local && is_local_archive(opened)) {
-    return(list(
-      kind = "archive",
-      opened = opened,
-      final_url = final_url,
-      base = base
-    ))
-  }
-
-  list(
-    kind = "document",
-    decoded = decode_opened(opened, final_url, lines_only = TRUE),
-    bytes = opened$bytes,
-    gzip = opened$gzip,
-    format = opened$format,
-    byte_size = opened$size,
-    final_url = final_url,
-    base = base,
-    # Decided here, where both the compression fact and the declared
-    # Content-Type are in hand, so the downstream encoding producer sees one
-    # already-resolved charset rather than re-deriving the rule.
-    charset = charset_for_document(
-      source$charset,
-      source$content_type,
-      opened$gzip
+validate_text_parts <- function(src) {
+  lines <- decoded_or_abort(src$decoded)$lines
+  append_robots_part(
+    list(
+      check_doc_size(src),
+      validate_text_lines(lines, src$base, layer_sink = src$layer_sink)
     ),
-    cut = source$cut
+    text_sitemap_locs(lines),
+    src$robots_ctx,
+    src$base,
+    src$page_sink,
+    layer_sink = src$layer_sink
   )
 }
 
-# Build the producer `parts` list for a top-level RSS/Atom feed source. A
-# supported dialect (rss2.0 / atom0.3 / atom1.0) is parsed into the faithful row
-# schema and protocol-validated exactly like a `urlset`; an unsupported dialect
-# falls through to the XML branch, which yields UNSUPPORTED_ROOT for its
-# `<feed>`/`<rss>` root.
-validate_feed_parts <- function(
-  src,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  ruleset = NULL
-) {
+# A feed of a supported dialect (rss2.0, atom0.3, atom1.0) has rows, which are
+# checked like those of a `urlset`. Another gets the UNSUPPORTED_ROOT finding.
+validate_feed_parts <- function(src, run) {
+  ruleset <- run$checks$ruleset
+  replay_in_audit(src$decoded, run)
   parsed <- decoded_or_abort(src$decoded)
   if (identical(parsed$failure, "unsupported-feed")) {
     replay_xml_warnings(parsed)
-    return(validate_xml_parts(
-      src,
-      user_agent,
-      limits,
-      index_limits,
-      policy,
-      ruleset
-    ))
+    return(unsupported_root_parts(parsed, src))
   }
   record_evidence(src$layer_sink, src$base, document_evidence("feed"))
   append_robots_part(
@@ -196,14 +151,17 @@ validate_feed_parts <- function(
   )
 }
 
-# Document checks shared by validation and audit. Each caller owns its
-# inspection policy and index expansion. Record schema at execution time,
-# since the outer source format may just say "gzip".
+unsupported_root_parts <- function(xml, src) {
+  record_end(src$layer_sink, "UNSUPPORTED_ROOT")
+  meta <- source_meta(unsupported_root = xml$root)
+  list(validate_classification(meta, src$base))
+}
+
+# Record schema at execution time, since the outer source format may just say
+# "gzip".
 validate_xml_document <- function(xml, src, ruleset = NULL) {
   if (is.na(schema_root_kind(xml$root))) {
-    meta <- source_meta(unsupported_root = xml$root)
-    record_end(src$layer_sink, "UNSUPPORTED_ROOT")
-    return(list(validate_classification(meta, src$base)))
+    return(unsupported_root_parts(xml, src))
   }
 
   layer_sink_record(src$layer_sink, "schema")
@@ -250,17 +208,11 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
   )
 }
 
-# Build the producer parts for a resolved XML source.
-validate_xml_parts <- function(
-  src,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  ruleset = NULL
-) {
+# An XML document, by its root.
+validate_xml_parts <- function(src, run) {
+  replay_in_audit(src$decoded, run)
   xml <- decoded_or_abort(src$decoded)
-  parts <- validate_xml_document(xml, src, ruleset)
+  parts <- validate_xml_document(xml, src, run$checks$ruleset)
   if (identical(xml$kind, "urlset")) {
     return(append_robots_part(
       parts,
@@ -272,78 +224,55 @@ validate_xml_parts <- function(
       src$layer_sink
     ))
   }
-  if (!identical(xml$kind, "sitemapindex")) {
-    return(parts)
+  if (identical(xml$kind, "sitemapindex")) {
+    return(c(parts, validate_index_parts(src, run)))
   }
-
-  # sitemapindex: schema + bounded expansion. What happened to each child
-  # becomes its finding (index_outcome_findings()); the rows gathered from leaf
-  # children (urlset/text/feed) feed the protocol layer.
-  validate_index_parts(
-    src,
-    parts,
-    xml$children,
-    user_agent,
-    limits,
-    index_limits,
-    policy,
-    ruleset
-  )
+  parts
 }
 
-# Assemble the producer parts for a `sitemapindex` root. A local index has no
-# origin URL to fetch children from, so expansion only runs for a URL source.
-validate_index_parts <- function(
-  src,
-  parts,
-  children,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  ruleset = NULL
-) {
-  # Index-entry <lastmod> and <loc> are document-local, so they are judged
-  # before the expansion gate below: a local index has no origin to fetch
-  # children from, but its own field values are right here and stay reportable.
-  # The <loc> pass also runs pre-dedup, so a child listed twice is reported
-  # before expansion silently collapses it.
-  parts <- c(
-    parts,
-    list(
-      checked_index_lastmod(children, src),
-      validate_index_locs(children, src$base, ruleset, src$layer_sink)
-    )
+# The findings on what an index lists, and on the children that were read.
+validate_index_parts <- function(src, run) {
+  ruleset <- run$checks$ruleset
+  children <- src$decoded$children
+  # Every entry's <lastmod> and <loc>, before a child listed twice is read once.
+  # They need no child, so a local index has them too.
+  parts <- list(
+    checked_index_lastmod(children, src),
+    validate_index_locs(children, src$base, ruleset, src$layer_sink)
   )
-  if (is.na(src$final_url)) {
+  ex <- src$ex
+  if (is.null(ex)) {
     record_index_evidence(src$layer_sink, src$base, children)
     return(parts)
   }
-
-  ex <- expand_index(
-    src$final_url,
-    children,
-    depth = 0L,
-    user_agent = user_agent,
-    limits = index_limits,
-    net_limits = limits,
-    policy = policy
+  parts <- c(
+    parts,
+    list(
+      index_outcome_findings(ex$outcomes, src$base),
+      index_missing_loc_findings(ex$missing_locs),
+      index_child_size_findings(ex$outcomes)
+    )
   )
-
-  parts[[length(parts) + 1L]] <- index_outcome_findings(ex$outcomes, src$base)
-  parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  parts[[length(parts) + 1L]] <- index_child_size_findings(ex$outcomes)
   record_index_evidence(src$layer_sink, src$base, children, ex)
-
-  parts[[length(parts) + 1L]] <- index_child_scope_findings(
-    src$final_url,
-    children$loc,
-    src$base,
-    ruleset
+  parts <- c(
+    parts,
+    list(index_child_scope_findings(
+      src$final_url,
+      children$loc,
+      src$base,
+      ruleset
+    )),
+    index_feed_format_parts(ex$feeds, ruleset),
+    index_rows_parts(src, run)
   )
+  record_index_checks(src$layer_sink, ex, src$base)
+  parts
+}
 
-  # Check recognized dialects once per source, independently of URL rows.
-  for (feed in ex$feeds) {
+# Whether the engine takes the dialect of each feed an index lists, once per
+# feed and independently of its rows.
+index_feed_format_parts <- function(feeds, ruleset) {
+  parts <- lapply(feeds, function(feed) {
     finding <- validate_engine_format(
       feed$variant,
       sitemap_subject_ref(feed$url),
@@ -352,89 +281,59 @@ validate_index_parts <- function(
     if (nrow(finding) > 0L) {
       # The index's submission and verification do not extend to its child.
       finding$context <- list(unclass(ruleset_context_for_child()))
-      parts[[length(parts) + 1L]] <- finding
+      finding
     }
-  }
-
-  if (nrow(ex$rows) > 0L) {
-    parts <- c(
-      parts,
-      index_protocol_parts(
-        ex$rows,
-        src$base,
-        src$robots_ctx,
-        ruleset,
-        src$page_sink,
-        src$layer_sink,
-        ex$feeds
-      )
-    )
-  }
-  record_index_checks(src$layer_sink, ex, src$base)
-  parts
+  })
+  Filter(Negate(is.null), parts)
 }
 
-index_protocol_parts <- function(
-  rows,
-  fallback_base,
-  robots_ctx = NULL,
-  ruleset = NULL,
-  page_sink = NULL,
-  layer_sink = NULL,
-  feeds = NULL
-) {
-  if (is.null(rows) || nrow(rows) == 0L) {
+# The findings on the URL rows of an index, one child after the other. A
+# streamed audit has let go of the rows: leaf_consumer() has checked them.
+index_rows_parts <- function(src, run) {
+  if (!is.null(src$leaves)) {
+    layer_sink_join(src$layer_sink, src$leaves$layer_sink)
+    return(src$leaves$parts)
+  }
+  leaves <- src$ex$leaves
+  urls <- vapply(leaves, `[[`, "", "url")
+  last <- cumsum(vapply(leaves, `[[`, 0L, "n"))
+  # By URL, which sets the order of the robots.txt requests.
+  parts <- lapply(order(as.factor(urls)), function(i) {
+    leaf <- leaves[[i]]
+    rows <- src$ex$rows[last[[i]] - leaf$n + seq_len(leaf$n), , drop = FALSE]
+    index_leaf_parts(rows, leaf$url, leaf$variant, run$checks, src$layer_sink)
+  })
+  unlist(parts, recursive = FALSE)
+}
+
+# The findings on the rows of one index child, read from `url`. Two children can
+# redirect to one URL, and each visit is a document of its own (#105). `variant`
+# is the dialect of a feed, else NULL.
+index_leaf_parts <- function(rows, url, variant, checks, layer_sink) {
+  if (nrow(rows) == 0L) {
     return(list())
   }
-
-  sitemap_url <- as.character(rows$source_sitemap)
-  known <- !is.na(sitemap_url) & nzchar(sitemap_url)
-  if (!any(known)) {
-    return(append_robots_part(
-      list(validate_protocol(
-        rows,
-        sitemap_url = NA_character_,
-        subject_ref = fallback_base,
-        layer_sink = layer_sink,
-        source_meta = NULL,
-        ruleset = ruleset
-      )),
-      rows$loc,
-      robots_ctx,
-      fallback_base,
-      page_sink,
-      rows$alternates,
-      layer_sink
-    ))
-  }
-
-  groups <- split(which(known), sitemap_url[known], drop = TRUE)
-  variants <- feed_variants_at(feeds, names(groups))
-  parts <- list()
-  for (i in seq_along(groups)) {
-    child_url <- names(groups)[[i]]
-    child_base <- sitemap_subject_ref(child_url)
-    child_rows <- rows[groups[[i]], , drop = FALSE]
-    parts[[length(parts) + 1L]] <- validate_protocol(
-      child_rows,
-      sitemap_url = child_url,
-      subject_ref = child_base,
-      feed = variants[[i]],
+  base <- sitemap_subject_ref(url)
+  with_phase("validate", base, {
+    protocol <- validate_protocol(
+      rows,
+      sitemap_url = url,
+      subject_ref = base,
+      feed = variant,
       layer_sink = layer_sink,
       source_meta = NULL,
-      ruleset = ruleset
+      ruleset = checks$ruleset
     )
-    parts <- append_robots_part(
-      parts,
-      child_rows$loc,
-      robots_ctx,
-      child_base,
-      page_sink,
-      child_rows$alternates,
+    append_robots_part(
+      list(protocol),
+      rows$loc,
+      checks$robots_ctx,
+      base,
+      checks$page_sink,
+      rows$alternates,
       layer_sink
     )
-  }
-  parts
+  })
 }
 
 # The code for a condition that ended a source before its checks.
@@ -461,7 +360,7 @@ validate_failure_finding <- function(source, cnd) {
   }
   if (code == "UNSUPPORTED_MALFORMED_ARCHIVE") {
     # No individual member to name, as for a truncated tar.
-    return(archive_malformed_part(cnd, list(base = ref))$finding)
+    return(decompression_archive_finding(ref, conditionMessage(cnd)))
   }
   build_findings(
     code = code,
@@ -667,144 +566,27 @@ append_robots_part <- function(
   parts
 }
 
-# Validate one normalized source record. This is the former scalar
-# validate_sitemap() body, factored so batched calls can continue per source.
-validate_sitemap_source <- function(
-  source,
-  mode,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  robots_ctx = NULL,
-  ruleset = NULL,
-  page_sink = NULL
-) {
-  policy <- request_policy_pin(policy, source)
-  page_sink_set_origin(
-    page_sink,
-    if (validation_target(source)$is_local) NA_character_ else policy$origin_url
-  )
-  # A corrupt/truncated gzip stream (the `.xml.gz`/`.txt.gz` case, or a
-  # `.tar.gz` with a bad outer gzip) comes back as `kind = "malformed-gzip"`,
-  # for UNSUPPORTED_MALFORMED_GZIP. A genuine transport / SSRF / HTTP failure
-  # still propagates.
-  src <- resolve_validation_source(source, user_agent, limits, policy)
-  # The robots allow/disallow check rides on the resolved source so each
-  # rows-bearing branch can feed the advertised `<loc>`s to validate_robots()
-  # without a threaded argument (NULL = check inactive). The page-inspection
-  # sink rides the same way: each rows-bearing branch records its advertised
-  # locs into it via append_robots_part (NULL = page inspection off).
-  src$robots_ctx <- robots_ctx
-  src$page_sink <- page_sink
-  # The run manifest rides along the same way (R/run-manifest.R): the
-  # branches record what they check, and stamp_source_manifest() puts it on this
-  # source's contract below.
-  layer_sink <- layer_sink_new()
-  src$layer_sink <- layer_sink
-
-  parts <- if (identical(src$kind, "malformed-gzip")) {
-    record_end(layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
-    list(decompression_source_finding(
-      "UNSUPPORTED_MALFORMED_GZIP",
-      src$base,
-      conditionMessage(src$cnd)
-    ))
-  } else if (identical(src$kind, "archive")) {
-    validate_archive_parts(src, ruleset)
-  } else if (identical(src$format, "html")) {
-    record_end(layer_sink, "UNSUPPORTED_HTML_MASQUERADE")
-    list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
-  } else if (identical(src$format, "text")) {
-    lines <- decoded_or_abort(src$decoded)$lines
-    append_robots_part(
-      list(
-        check_doc_size(src),
-        validate_text_lines(lines, src$base, layer_sink = layer_sink)
-      ),
-      text_sitemap_locs(lines),
-      src$robots_ctx,
-      src$base,
-      src$page_sink,
-      layer_sink = layer_sink
-    )
-  } else if (identical(src$format, "feed")) {
-    xml_parts_or_format_finding(
-      validate_feed_parts(
-        src,
-        user_agent,
-        limits,
-        index_limits,
-        policy,
-        ruleset
-      ),
-      src$base,
-      layer_sink
-    )
-  } else if (src$format %in% xml_sitemap_formats) {
-    xml_parts_or_format_finding(
-      validate_xml_parts(
-        src,
-        user_agent,
-        limits,
-        index_limits,
-        policy,
-        ruleset
-      ),
-      src$base,
-      layer_sink
-    )
-  } else {
-    xml_parts_or_format_finding(
-      refuse_format(src$bytes, src$format),
-      src$base,
-      layer_sink
-    )
-  }
-  record_opening(src, validation_target(source)$is_local)
-
-  # The encoding signals (§3) are read from the source BYTES and are likewise
-  # independent of how the document parsed, so they are appended once here for
-  # the same reason: wiring them into the per-format branches would reach only
-  # the branches that build a source_meta() today (unsupported root, HTML
-  # masquerade, feed children) and would miss the ordinary urlset entirely.
-  parts <- append_encoding_part(parts, src)
-
-  # The document-level robots check (§0.6) is independent of how the document
-  # parsed — a sitemap at a Disallow-ed path is a defect whether it is a valid
-  # urlset, an HTML masquerade or a corrupt gzip — so it is appended once here
-  # rather than inside the per-format branches. It evaluates the source's OWN
-  # url, which costs one extra robots.txt fetch per source on the opt-in
-  # check_robots path; robotstxtr holds no cross-call cache.
-  parts <- append_robots_sitemap_part(
-    parts,
-    as.character(source$normalized_url)[[1L]],
-    robots_ctx,
-    src$base,
-    layer_sink
-  )
-  # That call is unconditional whenever `robots_ctx` is set, so a non-NULL
-  # context is itself proof the robots layer ran — which is the only evidence a
-  # clean run (every advertised URL allowed) ever produces.
-  if (!is.null(robots_ctx)) {
-    layer_sink_record(layer_sink, "robots")
-  }
-
-  findings <- assemble_findings(parts, mode, ruleset)
-  stamp_source_manifest(findings, src, mode, ruleset)
+validate_one_source <- function(source, run) {
+  source_findings(resolve_source(source, run), run)
 }
 
-# Append the encoding-conflict part for a resolved source. Only a "document"
-# source has bytes to read: the malformed-gzip branch never inflated any, and an
-# archive's encoding is a per-member property, reported by
-# `archive_member_encoding_findings()`.
+# Append the encoding-conflict part for a resolved source. Only a document that
+# inflated has bytes to read. An archive's encoding is a per-member property,
+# reported by `archive_member_encoding_findings()`.
 append_encoding_part <- function(parts, src) {
-  if (!identical(src$kind, "document")) {
+  decoded <- src$decoded
+  if (is.null(decoded$bytes)) {
     return(parts)
   }
+  # A local file has no response, and so no HTTP charset.
+  charset <- charset_for_document(
+    src$meta$charset[[1L]],
+    src$meta$content_type[[1L]],
+    decoded$gzip
+  )
   parts[[length(parts) + 1L]] <- encoding_findings(
-    src$bytes,
-    src$charset,
+    decoded$bytes,
+    charset,
     src$base
   )
   parts
@@ -885,42 +667,21 @@ combine_findings_rows <- function(parts, ruleset) {
   tibble::new_tibble(findings, nrow = nrow(findings))
 }
 
-# Validate multiple normalized source records, converting source-level failures
-# into findings so successful sources still contribute rows.
-validate_sitemap_batch <- function(
-  sources,
-  mode,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  robots_ctx = NULL,
-  ruleset = NULL,
-  page_sink = NULL
-) {
-  parts <- list()
-  for (i in seq_len(nrow(sources))) {
+# Validate several sources. One that fails becomes a finding, and the others
+# still give theirs.
+validate_sitemap_batch <- function(sources, run) {
+  checks <- run$checks
+  parts <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
-    parts[[length(parts) + 1L]] <- tryCatch(
-      suppressWarnings(
-        validate_sitemap_source(
-          source,
-          mode,
-          user_agent,
-          limits,
-          index_limits,
-          policy,
-          robots_ctx,
-          ruleset,
-          page_sink
-        )
-      ),
-      error = function(cnd) {
-        failed_source_findings(source, cnd, mode, ruleset)
-      }
+    out <- catch_source_failure(
+      suppressWarnings(validate_one_source(source, run))
     )
-  }
-  combine_findings_contracts(parts, ruleset)
+    if (inherits(out, "condition")) {
+      out <- failed_source_findings(source, out, checks$mode, checks$ruleset)
+    }
+    out
+  })
+  combine_findings_contracts(parts, checks$ruleset)
 }
 
 # Build the engine-aware ruleset spec threaded through the pipeline to the
@@ -965,12 +726,22 @@ validate_sitemap_core <- function(
   page_budget,
   page_user_agent
 ) {
-  # Refuse a bad cap before any fetch.
+  # Refuse a bad cap before any fetch, and the arguments that would otherwise be
+  # looked at only when a source has been read.
   findings_per_code_cap()
-  sources <- sitemap_public_source_records(x)
-  if (is.null(index_limits)) {
-    index_limits <- index_limits()
+  force(mode)
+  if (isTRUE(inspect_pages)) {
+    if (identical(page_mode, "sample")) {
+      check_limit(page_sample, "page_sample")
+    }
+    page_budget <- check_limits_arg(
+      page_budget,
+      "page_budget",
+      page_inspection_budget
+    )
+    force(page_user_agent)
   }
+  sources <- sitemap_public_source_records(x)
   robots_ctx <- resolve_robots_context(check_robots, robots)
   optional <- join_evidence(
     option_evidence(
@@ -991,54 +762,46 @@ validate_sitemap_core <- function(
   # result is byte-identical to a call without page inspection.
   page_sink <- if (isTRUE(inspect_pages)) page_sink_new() else NULL
 
-  base <- if (length(x) == 1L) {
-    validate_sitemap_source(
-      sources[1L, , drop = FALSE],
+  run <- source_run(
+    user_agent,
+    limits,
+    index_limits,
+    policy,
+    checks = list(
       mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      robots_ctx = robots_ctx,
       ruleset = ruleset,
+      robots_ctx = robots_ctx,
       page_sink = page_sink
     )
-  } else {
-    validate_sitemap_batch(
-      sources,
-      mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      robots_ctx = robots_ctx,
-      ruleset = ruleset,
-      page_sink = page_sink
-    )
-  }
-
-  if (!isTRUE(inspect_pages)) {
-    findings <- findings_cap_per_code(base, ruleset)
-    return(add_call_evidence(findings, call_evidence(optional)))
-  }
-  # The page-layer findings are assembled + combined under the SAME `ruleset` as
-  # the base result, so an engine overlay's provenance / context columns
-  # (ADR-009 §5.2/§5.3) engage over the transport / canonical / hreflang page
-  # findings too rather than emitting as generic baseline diagnostics.
-  findings <- page_inspection_finalize(
-    base = base,
-    sink = page_sink,
-    mode = mode,
-    ruleset = ruleset,
-    budget = page_budget,
-    sample_size = page_sample,
-    page_mode = page_mode,
-    user_agent = page_user_agent,
-    limits = limits,
-    policy = policy
   )
-  findings <- findings_cap_per_code(findings, ruleset)
-  add_call_evidence(findings, call_evidence(optional))
+  with_phase("combine", NA, {
+    findings <- if (length(x) == 1L) {
+      validate_one_source(sources[1L, , drop = FALSE], run)
+    } else {
+      validate_sitemap_batch(sources, run)
+    }
+    if (isTRUE(inspect_pages)) {
+      # The page-layer findings are assembled + combined under the SAME
+      # `ruleset` as the base result, so an engine overlay's provenance /
+      # context columns (ADR-009 §5.2/§5.3) engage over the transport /
+      # canonical / hreflang page findings too rather than emitting as generic
+      # baseline diagnostics.
+      findings <- page_inspection_finalize(
+        base = findings,
+        sink = page_sink,
+        mode = mode,
+        ruleset = ruleset,
+        budget = page_budget,
+        sample_size = page_sample,
+        page_mode = page_mode,
+        user_agent = page_user_agent,
+        limits = run$limits,
+        policy = policy
+      )
+    }
+    findings <- findings_cap_per_code(findings, ruleset)
+    add_call_evidence(findings, call_evidence(optional))
+  })
 }
 
 #' Validate a sitemap source against the schema, protocol, and classification
@@ -1116,6 +879,7 @@ validate_sitemap_core <- function(
 #'   (recorded for the "what did the inspector see" caveat; distinct from a
 #'   robots product token). Defaults to sitemapr's inspector UA.
 #' @inheritParams read_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return The findings tibble described in `docs/findings-contract.md`: the
 #'   columns `code`, `severity`, `layer`, `subject_type`, `subject_ref`,
 #'   `message`, `evidence`, `mode`, `is_strict_only`, and `remediation_hint`, in
@@ -1318,6 +1082,7 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   axis, and honoring both would make it ambiguous which one decided the
 #'   findings.
 #' @inheritParams validate_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return The findings tibble of [validate_sitemap()]. Under the baseline
 #'   `sitemap_ruleset` it is exactly the pinned ten columns; under an engine
 #'   overlay it additionally carries `ruleset` (character), `ruleset_revision`
@@ -1514,6 +1279,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   always applied. Carried into the `robots_context` list-column of the
 #'   result.
 #' @inheritParams validate_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns
 #'   — plus a `robots_context` list-column of the context as a named list,
 #'   appended last. The same source, mode and context yield a row-for-row

@@ -86,7 +86,7 @@ discovery exports.
   argues against it), and a `findings` attribute on `sitemap_tree()` (hidden
   from a consumer that reads only findings).
 - Known limits, left for later: root mode takes no `discovery_limits()` (the
-  default candidate cap applies); an accepted body is parsed once for the tree's
-  page count and again by the audit; index children do not share discovery's
+  default candidate cap applies); index children do not share discovery's
   per-host throttle bucket (ADR-008 §6); and a robots.txt that fails to fetch
-  is no finding (`DISCOVERY_ROBOTS_FAILED` stays validator-only).
+  is no finding (`DISCOVERY_ROBOTS_FAILED` stays validator-only). Since #68 an
+  accepted body is parsed once, for the tree's page count and for the audit.

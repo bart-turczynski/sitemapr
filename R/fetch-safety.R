@@ -113,7 +113,7 @@ fetch_checked_allow_ranges <- function(ranges) {
   if (unkeyable) {
     return(request_policy_check_fetch_allow_ranges(ranges))
   }
-  key <- paste(ranges, collapse = "\r")
+  key <- rlang::hash(ranges)
   hit <- fetch_allow_ranges_checked[[key]]
   if (!is.null(hit)) {
     return(hit)

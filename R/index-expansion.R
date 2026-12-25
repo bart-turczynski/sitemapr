@@ -73,23 +73,22 @@ index_limits <- function(
   max_total_sitemaps = getOption("sitemapr.max_total_sitemaps", 50000L),
   max_total_urls = getOption("sitemapr.max_total_urls", 25e6)
 ) {
-  check_limit(max_depth, "max_depth")
-  check_limit(max_children, "max_children")
   check_limit(max_total_sitemaps, "max_total_sitemaps", allow_inf = TRUE)
   check_limit(max_total_urls, "max_total_urls", allow_inf = TRUE)
   list(
-    max_depth = as.integer(max_depth),
-    max_children = as.integer(max_children),
+    max_depth = count_limit(max_depth, "max_depth"),
+    max_children = count_limit(max_children, "max_children"),
     max_total_sitemaps = as.numeric(max_total_sitemaps),
     max_total_urls = as.numeric(max_total_urls)
   )
 }
 
+# An entry point's `index_limits`, where NULL means the defaults.
 resolve_index_limits <- function(limits) {
   if (is.null(limits)) {
     return(index_limits())
   }
-  limits
+  check_limits_arg(limits, "index_limits", index_limits)
 }
 
 # Use discovery's canonical URL identity for cycle detection. A hostless
@@ -274,8 +273,8 @@ index_missing_loc_child <- function(parent_url, child_depth, acc) {
 # parse_sitemapindex() matches them. index_missing_loc_schema_findings()
 # (R/index-findings.R) keeps what the XSD check gives `full` and not
 # `stripped`. Kept on `acc` by index URL until its entries are reported;
-# nothing is kept for an index with none, or whose bytes fail to parse again
-# (no finding, never an abort).
+# nothing is kept for an index with none, or whose bytes fail to parse again,
+# as they do when a session makes errors of warnings (no finding, no abort).
 index_note_missing_locs <- function(acc, final_url, decoded) {
   loc <- decoded$children$loc
   if (!any(is.na(loc) | !nzchar(loc))) {
@@ -283,7 +282,8 @@ index_note_missing_locs <- function(acc, final_url, decoded) {
   }
   docs <- tryCatch(
     index_missing_loc_docs(decoded),
-    error = function(cnd) NULL
+    sitemapr_xml_parse_error = function(cnd) NULL,
+    sitemapr_caller_error = function(cnd) NULL
   )
   if (!is.null(docs)) {
     acc$missing_loc_docs[[final_url]] <- docs
@@ -525,6 +525,9 @@ fetch_index_child <- function(child, acc) {
     acc
   )
   if (inherits(crec, "condition")) {
+    if (!is_source_failure(crec)) {
+      stop(crec)
+    }
     record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
     return(NULL)
   }
@@ -581,21 +584,23 @@ child_refused_format <- function(decoded) {
 }
 
 # Decode a fetched child: list(decoded, failure), `failure` as child_failure()
-# has it. A child that passes the decompression ceiling, or fails for a reason
-# no decoder failure covers, is an outcome like any other.
+# has it. A child that passes the decompression ceiling, or whose content R
+# cannot hold, is an outcome like any other.
 decode_index_child <- function(crec, acc) {
   tryCatch(
-    {
+    with_phase("decode", crec$final_url, {
       decoded <- decode_document(attr(crec, "body"), crec$final_url)
       if (decoded$format %in% xml_sitemap_formats) {
         audit_record_locations(acc$evidence, decoded, crec$final_url)
       }
       list(decoded = decoded, failure = child_failure(decoded))
-    },
+    }),
     sitemapr_body_ceiling = function(e) {
       list(failure = list(kind = "inflated-too-big", cause = e))
     },
-    error = function(e) list(failure = list(kind = "unparseable"))
+    sitemapr_xml_content_error = function(e) {
+      list(failure = list(kind = "unparseable"))
+    }
   )
 }
 
@@ -615,17 +620,23 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
-# URL rows, its fetch record (a `source_metadata` row) and its `feeds` record
+# URL rows, its fetch record (a `source_metadata` row) and its feed dialect
 # (NULL unless it is a feed) each time the expander admits a leaf under the
 # aggregate URL budget. The DEFAULT sink keeps the rows in the accumulator, so
 # `expand_index()` returns one combined tibble exactly as it always has (the
-# "default collection is byte-identical" bar). A
+# "default collection is byte-identical" bar), and notes which leaf they are. A
 # caller-supplied sink instead consumes each leaf as it lands (e.g. streaming it
 # out) and retains nothing, bounding peak retained-row memory to a single leaf.
 # The sink is invoked for its side effect only; its return value is ignored.
 default_row_sink <- function(acc) {
-  function(rows, source, feeds) {
-    acc$rows[[length(acc$rows) + 1L]] <- rows
+  function(rows, source, variant) {
+    at <- length(acc$rows) + 1L
+    acc$rows[[at]] <- rows
+    acc$leaves[[at]] <- list(
+      url = stream_leaf_ref(source),
+      n = nrow(rows),
+      variant = variant
+    )
   }
 }
 
@@ -667,10 +678,11 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   n <- nrow(decoded$rows)
   # Format is a property of the parsed source, even for an empty feed or
   # one whose rows exceed the budget. The fetch record may say only "gzip".
-  feed <- if (identical(decoded$kind, "feed")) {
-    list(list(url = crec$final_url, variant = decoded$variant))
+  variant <- if (identical(decoded$kind, "feed")) decoded$variant
+  if (!is.null(variant)) {
+    feed <- list(url = crec$final_url, variant = variant)
+    acc$feeds[[length(acc$feeds) + 1L]] <- feed
   }
-  acc$feeds <- c(acc$feeds, feed)
   # Stop before emitting rows that would breach the aggregate URL budget: the
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
@@ -694,7 +706,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(decoded$rows, crec, feed)
+  acc$sink(decoded$rows, crec, variant)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -802,7 +814,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 # cycle.
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
-# feeds, missing_locs, no_loc_indexes)`:
+# feeds, leaves, missing_locs, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -817,6 +829,9 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 #   children_left the code of the limit that stopped it before it came to every
 #                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
+#   leaves      which leaf each part of `rows` is from, in order: its final
+#               `url`, its `n` rows and its feed `variant`. Two leaves can share
+#               a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
 #   no_loc_indexes the indexes with a problem for a child with no loc.
@@ -843,6 +858,7 @@ expand_index <- function(
   acc$policy <- policy
   acc$evidence <- evidence
   acc$rows <- list()
+  acc$leaves <- list()
   acc$sources <- list()
   acc$outcomes <- list()
   acc$feeds <- list()
@@ -905,6 +921,7 @@ index_expansion_result <- function(acc) {
     limits = acc$limits,
     children_left = acc$children_left,
     feeds = acc$feeds,
+    leaves = acc$leaves,
     missing_locs = acc$missing_locs,
     no_loc_indexes = no_loc_indexes
   )

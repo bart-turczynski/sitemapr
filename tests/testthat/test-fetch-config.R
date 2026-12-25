@@ -9,11 +9,11 @@ test_that("fetch_limits() returns the ADR-003 defaults with correct types", {
 
   expect_identical(lim$timeout, 30)
   expect_identical(lim$max_redirects, 5L)
-  expect_identical(lim$max_bytes, 524288000L)
+  expect_identical(lim$max_bytes, 524288000)
 
   expect_type(lim$timeout, "double")
   expect_type(lim$max_redirects, "integer")
-  expect_type(lim$max_bytes, "integer")
+  expect_type(lim$max_bytes, "double")
 })
 
 test_that("fetch_limits() arguments override the defaults", {
@@ -27,7 +27,7 @@ test_that("fetch_limits() arguments override the defaults", {
 
   expect_identical(lim$timeout, 5)
   expect_identical(lim$max_redirects, 2L)
-  expect_identical(lim$max_bytes, 1024L)
+  expect_identical(lim$max_bytes, 1024)
 })
 
 test_that("fetch_limits() falls back to sitemapr.* options", {
@@ -41,7 +41,7 @@ test_that("fetch_limits() falls back to sitemapr.* options", {
 
   expect_identical(lim$timeout, 12)
   expect_identical(lim$max_redirects, 9L)
-  expect_identical(lim$max_bytes, 4096L)
+  expect_identical(lim$max_bytes, 4096)
 })
 
 test_that("default_user_agent() follows the documented pattern", {

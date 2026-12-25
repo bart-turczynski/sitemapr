@@ -85,9 +85,9 @@ record_blocked_checks <- function(sink, source, reason) {
   }
 }
 
-# Collected leaves are grouped by final URL, streamed leaves by visit.
-# When redirects converge, entry checks combine by final URL on both paths.
-# Neither path proves the same per-document corpus check in this case.
+# Children that redirect to one URL are checked visit by visit. They share one
+# set of outcomes at that URL: a check that fired for a visit fired, and one
+# that applied to a visit applied.
 combine_redirect_checks <- function(sink, observed, leaves) {
   repeated <- unique(leaves[duplicated(leaves)])
   for (url in repeated) {
@@ -101,11 +101,6 @@ combine_redirect_checks <- function(sink, observed, leaves) {
       take <- visit$state == "fired" | checks$state == "not-applicable"
       checks[take, ] <- visit[take, ]
     }
-    checks[4L, c("state", "reason", "complete")] <- list(
-      "blocked",
-      "Multiple visits share this final URL",
-      FALSE
-    )
     sink$checks[[i[1L]]] <- checks
     sink$checks[i[-1L]] <- list(NULL)
   }
@@ -118,13 +113,15 @@ combine_redirect_checks <- function(sink, observed, leaves) {
 record_index_checks <- function(sink, ex, base) {
   tree <- ex$tree
   observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
-  nested <- outcome_field(outcomes_of_kind(ex$outcomes, "nested"), "final")
+  # By visit, for a child and a nested index can have one final URL.
+  kinds <- outcome_field(index_tree_outcomes(ex$outcomes), "kind")
+  nested <- kinds == "nested"
   accepted <- tree$status == "accepted"
-  leaves <- tree$sitemap_url[accepted & !tree$sitemap_url %in% nested]
+  leaves <- tree$sitemap_url[accepted & !nested]
   if (anyDuplicated(leaves)) {
     combine_redirect_checks(sink, observed, leaves)
   }
-  missing <- !accepted | !tree$sitemap_url %in% observed
+  missing <- !accepted | nested | !tree$sitemap_url %in% observed
   for (i in which(missing)) {
     url <- tree$sitemap_url[i]
     if (!accepted[i]) {
@@ -135,7 +132,7 @@ record_index_checks <- function(sink, ex, base) {
       next
     }
     checks <- source_check_rows(url, "not-applicable", "No page rows")
-    if (url %in% nested) {
+    if (nested[i]) {
       checks$reason <- source_check_index_reason
       checks[2:3, c("state", "reason", "complete")] <- list(
         "blocked",
@@ -160,7 +157,7 @@ record_index_checks <- function(sink, ex, base) {
 source_checks_table <- function(findings, src, mode) {
   checks <- src$layer_sink$checks
   if (length(checks) == 0L) {
-    if (identical(src$format, "text")) {
+    if (identical(src$decoded$format, "text")) {
       checks <- source_check_rows(
         src$base,
         "not-applicable",
@@ -169,7 +166,7 @@ source_checks_table <- function(findings, src, mode) {
     } else {
       codes <- findings$code
       # A member's encoding does not explain why an archive gave no rows.
-      if (identical(src$kind, "archive")) {
+      if (!is.null(src$archive)) {
         codes <- codes[order(startsWith(codes, "ENCODING_"))]
       }
       reason <- if (length(codes)) codes[1L] else "No document checks"

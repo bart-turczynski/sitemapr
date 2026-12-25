@@ -496,18 +496,20 @@ record_end <- function(sink, code) {
 }
 
 # Record the opening evidence of a source once its branch is done. An archive
-# records its own (archive_evidence()).
-record_opening <- function(src, is_local) {
-  if (identical(src$kind, "archive")) {
+# records its own (archive_evidence()). What a server cut off a gzip stream that
+# is corrupt shows as the corruption.
+record_opening <- function(src) {
+  if (!is.null(src$archive)) {
     return(invisible(NULL))
   }
   sink <- src$layer_sink
-  gzip <- isTRUE(src$gzip) || identical(src$kind, "malformed-gzip")
+  inflated <- !identical(src$decoded$failure, "malformed-gzip")
+  cut <- inflated && isTRUE(src$meta$status == 206L)
   record_evidence(
     sink,
     src$base,
-    opening_evidence(is_local, gzip, sink$end),
-    if (isTRUE(src$cut)) cut_evidence(index = isTRUE(sink$index))
+    opening_evidence(src$is_local, src$decoded$gzip, sink$end),
+    if (cut) cut_evidence(index = isTRUE(sink$index))
   )
 }
 

@@ -271,12 +271,14 @@ test_that("read_sitemap_batch handles an empty source table", {
     "https://example.com/sitemap.xml"
   )[0L, ]
 
-  out <- read_sitemap_batch(
-    empty_sources,
-    user_agent = default_user_agent(),
-    limits = fetch_limits(),
-    index_limits = index_limits()
+  run <- source_run(
+    default_user_agent(),
+    fetch_limits(),
+    index_limits(),
+    request_policy(),
+    rows = TRUE
   )
+  out <- read_sitemap_batch(empty_sources, run)
 
   expect_identical(nrow(out$rows), 0L)
   expect_named(out$rows, names(empty_sitemap_rows()))
@@ -518,4 +520,25 @@ test_that("read_sitemap default call matches an explicit no-op policy", {
   default <- read_sitemap(url)
   explicit <- read_sitemap(url, policy = request_policy())
   expect_identical(default$loc, explicit$loc)
+})
+
+test_that("a read lets go of the index before it fetches the children", {
+  read_xml <- read_sitemap_xml
+  seen <- new.env()
+  seen$freed <- 0L
+  local_mocked_bindings(read_sitemap_xml = function(...) {
+    doc <- read_xml(...)
+    reg.finalizer(doc$doc, function(e) seen$freed <- seen$freed + 1L)
+    doc
+  })
+  op_serve(list(
+    "index.xml" = op_index("a.xml"),
+    "a.xml" = function() {
+      gc()
+      seen$at_child <- seen$freed
+      list(body = op_urlset("a1"))
+    }
+  ))
+  expect_identical(read_sitemap(op_url("index.xml"))$loc, op_url("a1"))
+  expect_identical(seen$at_child, 1L)
 })

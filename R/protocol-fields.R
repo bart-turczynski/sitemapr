@@ -37,10 +37,9 @@ row_date_tag <- function(feed = NULL) {
 }
 
 # Classify each ORIGINAL `<lastmod>` string into "absent", "invalid",
-# "date-only", or "datetime". Reuses parse_lastmod() (R/parse-xml.R) for the
-# valid/invalid split so that, RSS dates aside (#93), the parser and this
-# validator agree: a value the parser turns into NA is an invalid value here,
-# and a date-only one is a W3C date without a time: a day, a month or a year.
+# "date-only", or "datetime". The valid/invalid split is the one that
+# project_typed_rows() makes: a value it turns into NA is an invalid value here.
+# A date-only one is a W3C date without a time: a day, a month or a year.
 # `feed` is as in parse_row_dates(); an RFC 822 date always has a time.
 classify_lastmod <- function(raw, feed = NULL) {
   raw <- as.character(raw)
@@ -106,7 +105,7 @@ validate_doc_size <- function(size, base, limits = protocol_limits()) {
 # The rule on a source that is one document, with its record.
 check_doc_size <- function(src) {
   record_evidence(src$layer_sink, src$base, size_evidence())
-  validate_doc_size(src$byte_size, src$base)
+  validate_doc_size(src$decoded$size, src$base)
 }
 
 # The message for each bad `<priority>`: a present value that will not parse as

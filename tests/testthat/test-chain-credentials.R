@@ -148,23 +148,28 @@ test_that("sequential and batch paths build identical cross-origin children", {
 })
 
 test_that("the entry URL's origin binds, not the index's after a redirect", {
-  seen <- chain_mock(list(
-    "https://example.com/index.xml" = chain_redirect(
-      "https://example.com/index.xml",
-      "https://other.example/index.xml"
-    ),
-    "https://other.example/index.xml" = chain_index(
-      "https://other.example/index.xml",
-      "https://other.example/b.xml"
-    ),
-    "https://other.example/b.xml" = chain_urlset("https://other.example/b.xml")
-  ))
-  read_sitemap("https://example.com/index.xml", policy = chain_policy())
-
-  expect_identical(
-    chain_cred_names(seen$reqs[["https://other.example/b.xml"]]),
-    character(0)
+  root <- "https://example.com/index.xml"
+  moved <- "https://other.example/index.xml"
+  child <- "https://other.example/b.xml"
+  routes <- list()
+  routes[[root]] <- chain_redirect(root, moved)
+  routes[[moved]] <- chain_index(moved, child)
+  routes[[child]] <- chain_urlset(child)
+  calls <- list(
+    read = read_sitemap,
+    validate = validate_sitemap,
+    audit = audit_sitemap,
+    stream = function(...) audit_sitemap(..., collect = FALSE)
   )
+  for (name in names(calls)) {
+    for (x in list(root, c("https://example.com/gone.xml", root))) {
+      seen <- chain_mock(routes)
+      calls[[name]](x, policy = chain_policy())
+      sent <- lapply(seen$reqs[c(root, child)], chain_cred_names)
+      expect_setequal(sent[[root]], c("authorization", "cookie"))
+      expect_identical(sent[[child]], character(0), label = name)
+    }
+  }
 })
 
 test_that("a cross-origin child is credential-free in audits and trees", {
@@ -288,4 +293,26 @@ test_that("a discovered cross-origin index keeps children credential-free", {
     chain_cred_names(seen$reqs[["https://other.example/c.xml"]]),
     character(0)
   )
+})
+
+test_that("a root audit keeps credentials to the site, at any depth", {
+  site <- "https://example.com/"
+  index <- "https://other.example/index.xml"
+  child <- "https://other.example/c.xml"
+  routes <- list()
+  routes[[index]] <- chain_index(index, child)
+  routes[[child]] <- chain_urlset(child)
+  seen <- chain_mock(routes)
+  suppressWarnings(audit_sitemap(
+    site,
+    from = "root",
+    robots_txt = paste("Sitemap:", index),
+    policy = chain_policy()
+  ))
+  # The index is declared by the site and lies on another host, and so does what
+  # it lists. Neither gets what belongs to the site.
+  expect_identical(chain_cred_names(seen$reqs[[index]]), character(0))
+  expect_identical(chain_cred_names(seen$reqs[[child]]), character(0))
+  guess <- seen$reqs[["https://example.com/sitemap.xml"]]
+  expect_setequal(chain_cred_names(guess), c("authorization", "cookie"))
 })

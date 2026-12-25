@@ -289,10 +289,10 @@ sitemap_tree <- function(
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
-  policy <- policy_set_max_active(policy, max_active)
-  if (is.null(index_limits)) {
-    index_limits <- index_limits()
-  }
+  limits <- check_limits_arg(limits, "limits", discovery_limits)
+  net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
+  index_limits <- resolve_index_limits(index_limits)
+  policy <- policy_set_max_active(check_policy_arg(policy), max_active)
 
   if (identical(from, "sitemap")) {
     return(seed_tree_from_url(

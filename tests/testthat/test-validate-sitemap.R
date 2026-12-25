@@ -640,9 +640,10 @@ test_that("a budget event and a per-child event stay separately scoped", {
 })
 
 test_that("a LOCAL index still reports its own bad lastmod values", {
-  # A local index has no origin to fetch children from, so validate_index_parts
-  # returns early. Index <lastmod> is document-local, so it must be judged
-  # BEFORE that gate — this pins the ordering, not just the rule.
+  # A local index has no origin to fetch children from, so
+  # validate_index_parts() returns early. Index <lastmod> is document-local, so
+  # it must be judged BEFORE that gate: this pins the ordering, not just the
+  # rule.
   path <- withr::local_tempfile(fileext = ".xml")
   writeLines(
     paste0(
@@ -769,24 +770,16 @@ test_that("a duplicate child is reported BEFORE expansion dedupes it", {
   )
 })
 
-test_that("validation_target handles a raw character target", {
-  out <- sitemapr_test_ns$validation_target(fixture("valid-minimal.xml"))
-
-  expect_identical(out$target, fixture("valid-minimal.xml"))
-  expect_true(out$is_local)
-  expect_identical(out$source, fixture("valid-minimal.xml"))
-})
-
 test_that("archive gzip errors are mapped inside archive validation", {
   src <- list(
-    opened = list(),
+    archive = list(
+      failure = rlang::error_cnd(
+        "sitemapr_decompression_error",
+        message = "bad gzip"
+      )
+    ),
     base = "https://archive.tar.gz",
     final_url = NA_character_
-  )
-  testthat::local_mocked_bindings(
-    parse_sitemap_archive = function(...) {
-      rlang::abort("bad gzip", class = "sitemapr_decompression_error")
-    }
   )
 
   parts <- sitemapr_test_ns$validate_archive_parts(src)
@@ -801,10 +794,9 @@ test_that("archive byte limits re-propagate instead of mapping to findings", {
     list(message = "archive byte limit", call = NULL, limit = "byte_count"),
     class = c("sitemapr_archive_limit", "error", "condition")
   )
-  src <- list(base = "https://archive.tar.gz")
 
   expect_error(
-    sitemapr_test_ns$archive_limit_part(cnd, src),
+    archive_failure_finding(cnd, "https://archive.tar.gz"),
     class = "sitemapr_archive_limit"
   )
 })
@@ -1166,18 +1158,9 @@ test_that("an unsupported feed dialect falls through to the XML branch", {
   expect_identical(unique(out$code), "UNSUPPORTED_ROOT")
 })
 
-test_that("index_protocol_parts is empty without rows", {
-  expect_identical(index_protocol_parts(NULL, "https://x"), list())
-})
-
-test_that("rows with no known source sitemap validate against the fallback", {
-  rows <- sitemap_rows(
-    loc = "https://example.com/a",
-    source_sitemap = NA_character_
-  )
-  parts <- index_protocol_parts(rows, "https://example.com/s.xml")
-  # One ungrouped protocol part, anchored on the fallback base.
-  expect_length(parts, 1L)
+test_that("an index child without rows gives no findings", {
+  none <- index_leaf_parts(sitemap_rows(), "https://x", NULL, list(), NULL)
+  expect_identical(none, list())
 })
 
 test_that("the page sink is inert when absent or given nothing", {
