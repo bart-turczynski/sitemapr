@@ -9,10 +9,8 @@
 #
 # Reused internals (do NOT reimplement here):
 #   create_source_records()  R/input.R           input -> normalized record
-#   fetch_source()           R/fetch.R           bounded SSRF-safe fetch
-#   classify_candidate()     R/discovery.R       fetch record -> status/reason
-#   decode_document()        R/decode.R          body bytes -> decoded document
-#   parse_dispatch()         R/decode.R          its content, or an error
+#   fetch_candidate()        R/discovery.R       fetch -> record, status, reason
+#   parse_candidate()        R/sitemap-tree.R    body bytes -> content, or NULL
 #   expand_index()           R/index-expansion.R recursive bounded expansion
 #   count_pages()            R/sitemap-tree.R    parsed doc -> page/child count
 #   sniff_format()           R/sniff.R           raw bytes -> format string
@@ -43,14 +41,18 @@ seed_accepted_tree <- function(
   if (!identical(parsed$kind, "sitemapindex")) {
     return(root_row)
   }
-  ex <- expand_index(
+  ex <- with_phase(
+    "expand",
     root_url,
-    parsed$children,
-    depth = 0L,
-    user_agent = user_agent,
-    limits = index_limits,
-    net_limits = net_limits,
-    policy = policy
+    expand_index(
+      root_url,
+      parsed$children,
+      depth = 0L,
+      user_agent = user_agent,
+      limits = index_limits,
+      net_limits = net_limits,
+      policy = policy
+    )
   )
   rbind(root_row, ex$tree)
 }
@@ -69,40 +71,6 @@ seed_rejected_tree <- function(root_url, reason) {
     reason = reason,
     provenance = "seed"
   )
-}
-
-# Fetch one seed URL record gracefully: an SSRF block or transport failure
-# becomes a rejected outcome (never fails the call), and the expected non-2xx
-# warning is muffled. Reuses `classify_candidate()` for the reason mapping,
-# overriding its accepted reason (a seed is not a catalog hit) to NA. Returns
-# `list(rec, status, reason)`; `rec` is the fetch record on accept, else NULL.
-seed_fetch <- function(rec_row, user_agent, net_limits, policy) {
-  out <- tryCatch(
-    withCallingHandlers(
-      fetch_source(
-        rec_row,
-        user_agent = user_agent,
-        limits = net_limits,
-        policy = policy
-      ),
-      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
-    ),
-    sitemapr_ssrf_blocked = function(e) {
-      structure(list(reason = "blocked"), class = "seed_abort")
-    },
-    error = function(e) {
-      structure(list(reason = "unreachable"), class = "seed_abort")
-    }
-  )
-  if (inherits(out, "seed_abort")) {
-    return(list(rec = NULL, status = "rejected", reason = out$reason))
-  }
-  cls <- classify_candidate("generic", NA_character_, out)
-  if (identical(cls$status, "accepted")) {
-    list(rec = out, status = "accepted", reason = NA_character_)
-  } else {
-    list(rec = NULL, status = "rejected", reason = cls$reason)
-  }
 }
 
 # Build a seed tree from an exact sitemap/sitemapindex URL: normalize the URL,
@@ -126,16 +94,20 @@ seed_tree_from_url <- function(
   url <- rec_row$normalized_url[[1L]]
   policy <- request_policy_pin(policy, rec_row)
 
-  fetched <- seed_fetch(rec_row, user_agent, net_limits, policy)
+  fetched <- fetch_candidate(
+    rec_row,
+    "generic",
+    NA_character_,
+    user_agent,
+    net_limits,
+    policy
+  )
   if (identical(fetched$status, "rejected")) {
     return(seed_rejected_tree(url, fetched$reason))
   }
 
   rec <- fetched$rec
-  parsed <- tryCatch(
-    parse_dispatch(decode_document(attr(rec, "body"), rec$final_url)),
-    error = function(e) NULL
-  )
+  parsed <- parse_candidate(attr(rec, "body"), rec$final_url)
   if (is.null(parsed)) {
     return(seed_rejected_tree(rec$final_url, "unparseable"))
   }
@@ -180,13 +152,6 @@ seed_source_url_input <- function(source_url) {
   )
 }
 
-seed_parse_bytes <- function(bytes, source_url) {
-  tryCatch(
-    parse_dispatch(decode_document(bytes, source_url)),
-    error = function(e) NULL
-  )
-}
-
 #' Discover a site's sitemaps from already-fetched bytes
 #'
 #' Builds the same discovery tree as [sitemap_tree()], but from sitemap bytes
@@ -216,6 +181,7 @@ seed_parse_bytes <- function(bytes, source_url) {
 #'   Defaults to `index_limits()`.
 #' @param policy A request policy applied to every index-child HTTP hop.
 #'   Defaults to the no-op policy.
+#' @inheritSection sitemap_tree Internal errors
 #' @return A tibble with the same 8-column contract as [sitemap_tree()]:
 #'   `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`, `status`,
 #'   `reason`, and `provenance`.
@@ -247,19 +213,20 @@ sitemap_tree_from_bytes <- function(
   policy <- check_policy_arg(policy)
   policy <- request_policy_pin(policy, source_url)
 
-  gzip <- identical(sniff_format(bytes), "gzip")
-  parsed <- seed_parse_bytes(bytes, source_url)
-  if (is.null(parsed)) {
-    return(seed_rejected_tree(source_url, "unparseable"))
-  }
-
-  seed_accepted_tree(
-    parsed,
-    source_url,
-    gzip,
-    user_agent,
-    index_limits,
-    net_limits,
-    policy
-  )
+  with_phase("combine", NA, {
+    parsed <- parse_candidate(bytes, source_url)
+    if (is.null(parsed)) {
+      seed_rejected_tree(source_url, "unparseable")
+    } else {
+      seed_accepted_tree(
+        parsed,
+        source_url,
+        gzip = identical(sniff_format(bytes), "gzip"),
+        user_agent,
+        index_limits,
+        net_limits,
+        policy
+      )
+    }
+  })
 }

@@ -103,6 +103,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Discovery
 
 * `sitemap_tree()` discovers a site's sitemaps from a root URL as a tree of accepted and rejected candidates.
+* An unexpected internal error in `sitemap_tree()` or `sitemap_tree_from_bytes()` now ends the call, where some calls reported an unreadable sitemap (#108).
 * Candidates come from robots.txt `Sitemap:` directives, explicit seeds, and an ordered catalog of guessed paths; `sitemap_tree_from_bytes()` classifies an already-fetched document (ADR-006).
 * `audit_sitemap(from = "root")` audits a site from its root: a robots-declared sitemap that fails becomes a finding naming the robots.txt, and a recognized guess is audited (ADR-012).
 * An invalid UTF-8 line in a site's `robots.txt` no longer hides its `Sitemap:` directives (#54).
