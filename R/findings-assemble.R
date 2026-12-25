@@ -494,6 +494,10 @@ findings_cap_keep <- function(findings, cap) {
   keep
 }
 
+# A URL that robots.txt blocks has a row for each group that blocks it, as the
+# message names the group of the crawler (#137). It is one problem.
+counted_message_codes <- c("ROBOTS_DISALLOWED", "ROBOTS_SITEMAP_DISALLOWED")
+
 # Which rows count a problem, each of them once. In a joined table, one that an
 # engine rates differently has a row for each severity, and the most serious one
 # counts.
@@ -504,7 +508,8 @@ findings_counted <- function(findings) {
   ord <- order(match(findings$severity, findings_severity_order))
   level <- findings_level_key(findings)
   findings$severity <- rep("", nrow(findings))
-  key <- findings_key(findings, join_message_codes)
+  reworded <- c(join_message_codes, counted_message_codes)
+  key <- findings_key(findings, reworded)
   # Rows that are equal are as many problems.
   key <- paste(key, nth_of_equal(paste(level, key)), sep = "\x1f")
   repeated <- duplicated(key[ord])

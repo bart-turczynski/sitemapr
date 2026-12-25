@@ -704,7 +704,10 @@ row.
 - `ROBOTS_DISALLOWED` — a sitemap-listed URL is disallowed by robots.txt
   (`error`). Evidence carries the matched rule: `type: value` in `excerpt`
   (e.g. `disallow: /private`) and the one-based robots.txt line in `line`.
-  Advertising a URL that robots.txt blocks is a well-known SEO defect.
+  The message names the group the rule is in: the crawler's own, or `*` where
+  robots.txt has none for it. Under the rules of an engine the crawler is that
+  engine's own, unless the caller names one (ADR-009 §1). Advertising a URL that
+  robots.txt blocks is a well-known SEO defect.
 - `ROBOTS_INDETERMINATE` — robots.txt could not be fetched or evaluated (a
   5xx/timeout/network/TLS failure or a refused request), so the decision is
   undetermined (`info`). For a refused request `evidence` has the `reason_code`,

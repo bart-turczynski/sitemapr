@@ -549,7 +549,7 @@ test_that("the check of the sitemap itself says why it has no answer", {
   rows <- findings_evidence(res$findings)
   expect_match(
     rows$reason[rows$stage == "robots-sitemap"],
-    "could not be read (the request for it was refused: downgrade; host",
+    "could not be evaluated (the request for it was refused: downgrade; host",
     fixed = TRUE
   )
 })

@@ -5,8 +5,9 @@
 # Kept separate from `ruleset_context()` on purpose. ADR-009 keeps its axes
 # independent: `ruleset_context()` carries the four sitemap-SOURCE axes, and
 # "which engine's robots semantics govern access" is a different question from
-# "which engine's sitemap rules am I validating under". Nothing here derives a
-# robots axis from `sitemap_ruleset`, and nothing there derives one from these.
+# "which engine's sitemap rules am I validating under". One default joins them:
+# where the caller names no crawler, an engine's rules ask for its own
+# (robots_context_for(), #137).
 #
 # Axis values are validated against the value sets the INSTALLED `robotstxtr`
 # publishes on its own contract, and a bounded backend's token against the
@@ -67,7 +68,8 @@ check_robots_product_token <- function(value) {
 robots_catch_all_token <- "sitemapr-catch-all"
 
 robots_engine_product_token <- function(product_token) {
-  if (identical(product_token, "*")) robots_catch_all_token else product_token
+  product_token[which(product_token == "*")] <- robots_catch_all_token
+  product_token
 }
 
 # Reject an axis value the INSTALLED robotstxtr does not publish. Read from the
@@ -123,9 +125,10 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #'
 #' Bundles the three **independent** robots axes one allow/disallow evaluation
 #' runs under. It is the carrier [validate_sitemap_robots()] accepts, and it is
-#' deliberately separate from [ruleset_context()]: selecting a sitemap ruleset
-#' does not select a robots policy (ADR-009 §1). A Bing *sitemap* ruleset does
-#' not imply a Bing *robots* policy — the two are chosen independently.
+#' deliberately separate from [ruleset_context()]: a Bing *sitemap* ruleset can
+#' go with a Yandex *robots* context (ADR-009 §1). Only where you name no
+#' crawler do the rules of an engine check for its own
+#' ([robots_context_preset()]).
 #'
 #' - `product_token` — the robots.txt group used for **matching**: `"*"` for
 #'   the catch-all group, or a crawler token such as `"Googlebot"`. This is not
@@ -257,8 +260,10 @@ robots_context_presets <- function() {
 #' on `$preset` for provenance.
 #'
 #' A preset selects a robots engine only. It does **not** select a sitemap
-#' ruleset, and no sitemap ruleset selects it (ADR-009 §1): the bridge between
-#' the two value sets is this documented preset, never a silent derivation.
+#' ruleset. The other way round, [validate_sitemap_ruleset()] and
+#' [audit_sitemap()] check robots.txt under the rules of `"google"`, `"bing"` or
+#' `"yandex"` with the preset of that name, unless you name a crawler (ADR-009
+#' §1).
 #'
 #' The `bing` preset is the Bing matcher (token `"Bingbot"`) under RFC 9309
 #' fetch rules, **not** a policy Bing documents: Bing publishes no robots.txt
@@ -301,3 +306,43 @@ robots_context_preset <- function(preset = robots_context_presets()) {
   ctx$preset <- preset
   ctx
 }
+
+# --- One context per ruleset (#137) ------------------------------------------
+#
+# A run for several rulesets asks each engine's question for its own crawler, so
+# its context has `each`: the axes of every ruleset, by name. All of them are
+# decided on one request per site, and share its `rules`, `notes` and
+# `settings`. A crawler that the caller names holds for every ruleset, and the
+# context has no `each`.
+
+# The context of a run for `rulesets` where the caller names no crawler: that of
+# each engine is its preset. The sitemaps.org rules belong to no crawler, so
+# they ask for the catch-all group.
+robots_context_for <- function(rulesets) {
+  each <- lapply(stats::setNames(nm = rulesets), function(ruleset) {
+    if (identical(ruleset, run_manifest_baseline)) {
+      robots_context()
+    } else {
+      robots_context_preset(ruleset)
+    }
+  })
+  context <- each[[1L]]
+  if (length(each) > 1L) {
+    context$each <- each
+  }
+  context
+}
+
+# Every context that `context` stands for: one per ruleset, by name, or itself.
+robots_contexts <- function(context) {
+  if (is.null(context$each)) {
+    return(list(context))
+  }
+  lapply(context$each, function(own) {
+    context$each <- NULL
+    context[robots_axes] <- own[robots_axes]
+    context
+  })
+}
+
+robots_axes <- c("product_token", "policy_ruleset", "matcher_backend")

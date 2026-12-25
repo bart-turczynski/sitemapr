@@ -46,6 +46,8 @@ call_errors <- c(
   "sitemapr_invalid_robots_context",
   "sitemapr_invalid_ruleset_context",
   "sitemapr_robotstxtr_contract",
+  # Our warning about it, under `options(warn = 2)`.
+  "sitemapr_robots_engine_failed",
   "sitemapr_stream_callback_error"
 )
 
@@ -54,7 +56,7 @@ source_failure_class <- function(cnd) {
 }
 
 is_source_failure <- function(cnd) {
-  length(source_failure_class(cnd)) > 0L
+  length(source_failure_class(cnd)) > 0L && !inherits(cnd, call_errors)
 }
 
 # The value of `expr`, or the condition of the failure that ended it.
@@ -222,11 +224,11 @@ hide_unreadable_login <- function(url) {
 
 # Give one of our warnings. Where `options(warn = 2)` makes an error of it, that
 # is no bug of the package, so the error keeps its message and gets the class
-# that says so. (An error from the caller's own warning handler never comes by
-# here: R looks for its handlers outside of ours.)
-from_caller <- function(warn) {
+# that says so, and `class`. (An error from the caller's own warning handler
+# never comes by here: R looks for its handlers outside of ours.)
+from_caller <- function(warn, class = NULL) {
   catch_error(warn, function(cnd) {
-    class(cnd) <- c("sitemapr_caller_error", class(cnd))
+    class(cnd) <- c(class, "sitemapr_caller_error", class(cnd))
     stop(cnd)
   })
 }

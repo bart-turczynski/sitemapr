@@ -64,7 +64,9 @@ never a prediction of the crawler the token names"). Consume the public accessor
   Deriving them silently from `sitemap_ruleset` violates ADR-009's axis
   independence. Add explicit arguments (or a structured robots context) with
   **documented presets whose expanded values are retained** (ADR-009 §1). The
-  naming bridge below is a *preset*, not an implicit derivation.
+  naming bridge below is a *preset*, not an implicit derivation. *(Since #137 a
+  call that names no crawler takes the preset of each engine, as ADR-009 §1
+  says.)*
 - **Use vs. steal, by layer.** *Literally use* `robotstxtr` for the **access**
   decision (E.5, E.1b, and the §0.6 sitemap check). *Steal the ideas* for
   **interpretation** (E.3 crawler-applicability filter): reuse the product-token
@@ -656,9 +658,8 @@ is about cross-page pointing-back, not cross-method disagreement.)
 > `robots_decision_trichotomy()`'s conservatism (`"disallow"` requires an
 > evaluated matcher verdict), the synthesis can never manufacture a trap.
 >
-> **Group naming.** The default `robots_user_agent` is `"*"`, and a decision for
-> the `*` group is not a claim about a crawler that may carry a group of its
-> own. The hint therefore **names the evaluated group** rather than implying the
+> **Group naming.** A decision can rest on the `*` group, which is not a claim
+> about a crawler that may carry a group of its own. The hint therefore **names the evaluated group** rather than implying the
 > engine's product token was matched.
 >
 > **Context keys.** A hinted row also gains `page_noindex_trap`,
@@ -796,8 +797,8 @@ Delivered by SITE-kwkggijf. Robots evaluation now lives in `R/robots-facts.R`;
   testable, or robotstxtr absent) are both non-consultable, so the noindex
   findings stand alone with no synthesis.
 - **Explicit axes (§0.3).** `robots_context(product_token, policy_ruleset,
-  matcher_backend)` carries the robots axes **explicitly**; nothing derives them
-  from `sitemap_ruleset` (ADR-009 axis independence). Axis values are validated
+  matcher_backend)` carries the robots axes **explicitly**. Where the caller
+  gives none, each engine's own preset applies (ADR-009 §1, #137). Axis values are validated
   against the sibling's published sets read from the public contract. The
   documented presets (google/bing/yandex/rfc9309) whose **expanded** values are
   retained on the object are specified in `docs/sitemap-spec.md` §13.0. Since

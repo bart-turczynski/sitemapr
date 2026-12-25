@@ -211,8 +211,6 @@ run_settings <- function(
   inspect_pages = FALSE
 ) {
   checks <- run$checks
-  # A preset's name is no setting: its values are.
-  robots <- checks$robots_ctx[names(formals(robots_context))]
   revision <- lapply(stats::setNames(nm = rulesets), ruleset_revision)
   engines <- setdiff(rulesets, run_manifest_baseline)
   settings <- list(
@@ -223,7 +221,7 @@ run_settings <- function(
     context = if (length(engines) > 0L) {
       checks$rulesets[[engines[[1L]]]]$context
     },
-    check_robots = if (is.null(robots)) FALSE else robots,
+    check_robots = robots_setting(checks$robots_ctx, rulesets),
     inspect_pages = inspect_pages,
     from = from,
     offline = run$offline,
@@ -231,6 +229,21 @@ run_settings <- function(
   )
   limits <- c(limits = run$limits, index_limits = run$index_limits)
   vapply(c(settings, limits, option_limits()), setting_text, "")
+}
+
+# The crawler that each of `rulesets` asks robots.txt for, or one for all. A
+# preset's name is no setting: its values are.
+robots_setting <- function(context, rulesets) {
+  if (is.null(context)) {
+    return(FALSE)
+  }
+  axes <- lapply(robots_contexts(context), function(one) {
+    unclass(one)[robots_axes]
+  })
+  if (length(axes) > 1L) {
+    axes <- axes[rulesets]
+  }
+  if (length(axes) > 1L) axes else axes[[1L]]
 }
 
 # The limits that only an option sets. A bad one warns where it is used.

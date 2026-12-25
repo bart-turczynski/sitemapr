@@ -19,7 +19,8 @@ audit_engines <- function() {
 
 # What the arguments of audit_sitemap() that choose checks ask for:
 #   rulesets  the rulesets of the run (ruleset_specs()), sitemaps.org first
-#   robots    whether to check robots.txt, and `robots_axis`, for which crawler
+#   robots    whether to check robots.txt, and `robots_axis`, for which crawler:
+#             NULL for that of each ruleset
 audit_checks_input <- function(
   checks,
   ruleset_context,
@@ -36,7 +37,7 @@ audit_checks_input <- function(
   if (!is.null(robots_context)) {
     audit_check_needs("robots_context", robots, "robots")
   }
-  if (!identical(robots_user_agent, "*")) {
+  if (!is.null(robots_user_agent)) {
     audit_check_needs("robots_user_agent", robots, "robots")
   }
   if (is.null(ruleset_context)) {

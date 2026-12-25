@@ -113,7 +113,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * The robots check decides all addresses on a site together, so a large sitemap takes far less time (#135).
 * `check_robots` in `validate_sitemap()` and `validate_sitemaps()` opts into checking the advertised URLs against the host's `robots.txt`, as `robots_user_agent` (`"*"` by default).
 * `validate_sitemap_robots()` and `validate_sitemaps_robots()` run that check under a `robots_context()`, with engine presets from `robots_context_preset()` (ADR-009).
-* `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and a non-default `robots_user_agent` is an error.
+* `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and `robots_user_agent` is an error.
+* Under an engine's rules, audits and `validate_sitemap_ruleset()` now check robots.txt for its own crawler, such as Googlebot, unless you name one; the message of a blocked URL names the group used (#137).
 * A matcher backend `robotstxtr` reports as unavailable yields `ROBOTS_INDETERMINATE` for every URL rather than a guessed allow.
 * `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr`.
 * `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.

@@ -15,7 +15,7 @@ validate_sitemap_ruleset(
   index_limits = NULL,
   policy = request_policy(),
   check_robots = FALSE,
-  robots_user_agent = "*",
+  robots_user_agent = NULL,
   robots_context = NULL,
   inspect_pages = FALSE,
   page_sample = 50L,
@@ -35,7 +35,7 @@ validate_sitemaps_ruleset(
   index_limits = NULL,
   policy = request_policy(),
   check_robots = FALSE,
-  robots_user_agent = "*",
+  robots_user_agent = NULL,
   robots_context = NULL,
   inspect_pages = FALSE,
   page_sample = 50L,
@@ -86,16 +86,20 @@ check over the advertised URLs and the sitemap document itself (requires
 the optional \code{robotstxtr} package, version 0.4.0 or later). Defaults to
 \code{FALSE}.}
 
-\item{robots_user_agent}{The robots.txt group to match against when
-\code{check_robots = TRUE}, e.g. \code{"*"} (the catch-all group, the default) or a
-specific crawler token such as \code{"Googlebot"}.}
+\item{robots_user_agent}{The crawler to check robots.txt for when
+\code{check_robots = TRUE}, by its name there, such as \code{"Googlebot"}, or \code{"*"}
+for the group for all. \code{NULL} (the default) takes the engine's own, as
+\code{\link[=robots_context_preset]{robots_context_preset()}} has it: Googlebot, Bingbot or Yandex, and \code{"*"}
+under the sitemaps.org rules. An engine's own crawler without a group in
+robots.txt reads the group \code{*}. The message about a blocked URL names the
+group that blocks it.}
 
 \item{robots_context}{A robots evaluation context from \code{\link[=robots_context]{robots_context()}} or
-\code{\link[=robots_context_preset]{robots_context_preset()}}, or \code{NULL} (the default) to leave the robots axis
-as \code{\link[=validate_sitemap]{validate_sitemap()}} treats it. Supplying one runs the robots layer by
-construction — as in \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}}, the context IS the
+\code{\link[=robots_context_preset]{robots_context_preset()}}, or \code{NULL} (the default) to leave the choice to
+\code{check_robots} and \code{robots_user_agent}. Supplying one runs the robots layer
+by construction — as in \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}}, the context IS the
 request, so \code{check_robots} need not also be set — and appends the
-\code{robots_context} list-column. It cannot be combined with a non-default
+\code{robots_context} list-column. It cannot be combined with
 \code{robots_user_agent}: that argument is the string shorthand for the same
 axis, and honoring both would make it ambiguous which one decided the
 findings.}
@@ -191,10 +195,10 @@ without the argument.
 This is the engine-aware entry point, and it carries \strong{both} engine-aware
 axes: pass \verb{robots_context =} to select an engine's robots semantics in the
 same call (SITE-otfmeyqx). The two axes stay independent as ADR-009 §1
-requires — neither is derived from the other, so a Bing sitemap ruleset with
-a Yandex robots context is a legal and honored pair — but they are no longer
-mutually exclusive, and a combined call runs the pipeline once rather than
-fetching everything twice. Each axis governs its own columns: the additive
+requires, so a Bing sitemap ruleset with a Yandex robots context is a legal
+and honored pair, and a combined call runs the pipeline once rather than
+fetching everything twice. Where you name no crawler, \code{check_robots = TRUE}
+checks for the engine's own. Each axis governs its own columns: the additive
 ruleset columns appear only under an engine overlay, and \code{robots_context}
 appears only when an explicit robots context is supplied. Use
 \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}} when you want the robots axis alone.

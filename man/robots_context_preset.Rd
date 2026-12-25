@@ -29,8 +29,10 @@ policy ruleset and matcher backend the preset selected. The name is retained
 on \verb{$preset} for provenance.
 
 A preset selects a robots engine only. It does \strong{not} select a sitemap
-ruleset, and no sitemap ruleset selects it (ADR-009 §1): the bridge between
-the two value sets is this documented preset, never a silent derivation.
+ruleset. The other way round, \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} and
+\code{\link[=audit_sitemap]{audit_sitemap()}} check robots.txt under the rules of \code{"google"}, \code{"bing"} or
+\code{"yandex"} with the preset of that name, unless you name a crawler (ADR-009
+§1).
 
 The \code{bing} preset is the Bing matcher (token \code{"Bingbot"}) under RFC 9309
 fetch rules, \strong{not} a policy Bing documents: Bing publishes no robots.txt

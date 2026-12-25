@@ -22,7 +22,7 @@ audit_sitemap(
   offline = FALSE,
   checks = NULL,
   ruleset_context = NULL,
-  robots_user_agent = "*",
+  robots_user_agent = NULL,
   robots_context = NULL
 )
 }
@@ -96,9 +96,11 @@ default) adds nothing. See the section Choosing what to check.}
 in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. For an index it holds for the sitemaps it
 lists too. It needs an engine in \code{checks}.}
 
-\item{robots_user_agent, robots_context}{Which crawler the \code{"robots"} check is
-for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: the robots.txt group to match, or
-a \code{\link[=robots_context]{robots_context()}}. They need \code{"robots"} in \code{checks}.}
+\item{robots_user_agent, robots_context}{The one crawler that the \code{"robots"}
+check is for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: its name in robots.txt,
+\code{"*"} for the group for all, or a \code{\link[=robots_context]{robots_context()}}. \code{NULL} (the default)
+checks for the own crawler of each engine in \code{checks}. They need \code{"robots"}
+in \code{checks}.}
 }
 \value{
 A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the components
@@ -177,7 +179,13 @@ itself (of an index, not the sitemaps it lists), as \code{\link[=validate_sitema
 checks with \code{check_robots = TRUE}. It
 requests the robots.txt of each site once, as \code{\link[=validate_sitemap]{validate_sitemap()}}
 describes. It needs the optional \code{robotstxtr} package, version 0.4.0 or
-later, and without it is skipped with a warning.
+later, and without it is skipped with a warning. The findings of
+\code{"google"}, \code{"bing"} and \code{"yandex"} are about that engine's own crawler:
+Googlebot, Bingbot and Yandex. Those of the sitemaps.org rules are about
+the group \code{*}, and so are those of an engine whose crawler has no group
+in robots.txt. The message about a blocked URL names the group that
+blocks it. A crawler that you name in \code{robots_user_agent} or
+\code{robots_context} holds for all of them.
 \item \code{"all"}: every check this version of sitemapr has. A later version
 can have more. A job that needs steady results should name its checks.
 }

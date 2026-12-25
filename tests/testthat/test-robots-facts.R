@@ -389,7 +389,7 @@ test_that("the facts row view matches the sibling's legacy shim", {
   # non-Google context can derive findings the Google-bounded shim refuses to
   # produce. Under a Google context the two must therefore agree exactly, or
   # sitemapr's copy has drifted away from the semantics it borrowed.
-  theirs <- rf_with(robots_engine_decisions(rf_locs(), robots_context()))
+  theirs <- rf_with(robots_engine_decisions(rf_locs(), list(robots_context())))
   view <- robots_findings_view(theirs$results, theirs$evidence)
   shim <- robotstxtr::as_legacy_robots_decisions_v1(theirs)$results
 
@@ -414,6 +414,12 @@ test_that("findings derived from facts equal the pre-refactor findings", {
   # them with one vectorized pass (~245x faster on a high-cardinality result);
   # keeping the pre-refactor form in the test is what proves the vectorized
   # build is byte-identical, row order and all, rather than merely equivalent.
+  # The group is ours (#137), where robotstxtr tells it.
+  tells <- "group_token" %in%
+    names(
+      rf_with(robots_engine_decisions(locs, list(robots_context())))$results
+    )
+  group <- if (tells) " in the '*' group" else ""
   old_disallowed <- function(row) {
     build_findings(
       layer = "robots",
@@ -422,10 +428,14 @@ test_that("findings derived from facts equal the pre-refactor findings", {
       severity = "error",
       subject_ref = page_url_subject_ref(base, row$url),
       message = sprintf(
-        "Sitemap-listed URL %s is disallowed by robots.txt (matched %s '%s').",
+        paste(
+          "Sitemap-listed URL %s is disallowed by robots.txt",
+          "(matched %s '%s'%s)."
+        ),
         row$url,
         row$matched_rule_type,
-        row$matched_rule_value
+        row$matched_rule_value,
+        group
       ),
       excerpt = sprintf(
         "%s: %s",

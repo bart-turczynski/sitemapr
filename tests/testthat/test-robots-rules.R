@@ -102,7 +102,7 @@ rr_urls <- c(
 
 # What robotstxtr itself says of `urls`, given all of them with the request.
 rr_theirs <- function(urls, context) {
-  got <- robots_decide_fetched(robots_engine_urls(urls), context)
+  got <- robots_decide_fetched(robots_engine_urls(urls), list(context))[[1L]]
   got$results$url <- urls
   list(
     urls = urls,
@@ -134,10 +134,8 @@ test_that("a remembered robots.txt decides as a new request would", {
       seen$urls <- character(0)
       known <- robots_evaluate_facts(rr_urls, context)
       expect_identical(unclass(known)[names(theirs)], theirs, label = label)
-      # Only a body that cannot be kept as text is requested again. The port
-      # 8443 is another origin.
-      again <- sum(seen$urls == op_url("robots.txt"))
-      expect_identical(again, as.integer(name == "nul"), label = label)
+      # The port 8443 is another origin.
+      expect_false(op_url("robots.txt") %in% seen$urls, label = label)
     }
   }
 })
@@ -177,9 +175,9 @@ test_that("robots.txt is asked of the site of a URL, however it is spelled", {
 test_that("robotstxtr parses one address of a site on its own", {
   sent <- new.env(parent = emptyenv())
   decide <- robots_engine_decisions
-  local_mocked_bindings(robots_engine_decisions = function(urls, context) {
+  local_mocked_bindings(robots_engine_decisions = function(urls, contexts) {
     sent$urls <- c(sent$urls, urls)
-    decide(urls, context)
+    decide(urls, contexts)
   })
   seen <- op_serve(list("robots.txt" = "User-agent: *\nDisallow: /b"))
   urls <- c(op_url(c("a", "b", "%62")), "https://example.com:8443/b")
@@ -217,7 +215,7 @@ test_that("robots_refused() says what robotstxtr refuses", {
     policy_ruleset = "google",
     matcher_backend = "google"
   )
-  error <- robots_engine_decisions(urls, none)$results$error_class
+  error <- robots_engine_decisions(urls, list(none))$results$error_class
   expect_identical(
     robots_refused(urls),
     !is.na(error) & error == "robots_invalid_url"

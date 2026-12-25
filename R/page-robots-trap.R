@@ -161,7 +161,6 @@ page_noindex_attach_trap <- function(findings, facts, engine) {
   if (nrow(findings) == 0L || !page_trap_stampable(engine, facts)) {
     return(findings)
   }
-  group <- facts$context$product_token
   hint <- rep(NA_character_, nrow(findings))
   for (i in seq_len(nrow(findings))) {
     context <- findings$context[[i]]
@@ -171,6 +170,10 @@ page_noindex_attach_trap <- function(findings, facts, engine) {
     }
     if (!identical(robots_decision_for(facts, loc), "disallow")) {
       next
+    }
+    group <- robots_group_for(facts, loc)
+    if (is.na(group)) {
+      group <- facts$context$product_token
     }
     hint[[i]] <- page_trap_message(engine, findings$code[[i]], group)
     findings$context[[i]] <- page_trap_context(context, engine)

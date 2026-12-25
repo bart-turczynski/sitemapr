@@ -1064,11 +1064,14 @@ sitemapr's interpretation *on top of* that vocabulary.
 ### 13.0 Naming bridge — sitemap ruleset ↔ robots policy ruleset
 
 The two value sets are **different axes** and are related by a documented
-**preset**, never a silent derivation (ADR-009 §1 independence):
+**preset** (ADR-009 §1 independence). Since 2026-12-25 (#137) an engine's preset
+is also the default of a call for that engine's rules. The `rfc9309` preset is
+only for a caller who asks for it: the default under the baseline is in the
+second table.
 
 | `sitemap_ruleset` (§12, sitemapr-owned) | `robots_policy_ruleset` (`robotstxtr`) |
 |---|---|
-| `sitemaps.org` (baseline / "no engine") | `rfc9309` |
+| `sitemaps.org` (baseline / "no engine") | `rfc9309`, not a default |
 | `google` | `google` |
 | `bing` | `assumed_rfc9309`, with the `bing` matcher |
 | `yandex` | `yandex` |
@@ -1084,15 +1087,36 @@ and the context records `policy_ruleset = "assumed_rfc9309"`. Yandex is not
 treated the same way because Yandex documents its own status policy, which
 robotstxtr implements as `yandex`. Provenance: `application_choice`.
 
-Selecting a sitemap ruleset does **not** select a robots policy. A Bing *sitemap*
-ruleset does not imply a Bing *robots* policy: the two are chosen independently,
-because "which engine's sitemap rules am I validating under" and "which engine's
-robots semantics govern access" are different questions.
+**The default crawler of a ruleset** (#137). Where the caller names no crawler,
+`validate_sitemap_ruleset()` and `audit_sitemap()` check robots.txt under the
+rules of an engine for that engine's own crawler:
 
-**Explicit carrier.** The robots axes are carried explicitly by
-`robots_context(product_token, policy_ruleset, matcher_backend)`; nothing
-derives them from `sitemap_ruleset`. Provenance: `application_choice` (the
-bridge is a named sitemapr product decision, not an engine-documented mapping).
+| rules | crawler | status policy and matcher |
+|---|---|---|
+| `sitemaps.org` | `*` | `google`, `google` |
+| `google` | `Googlebot` | `google`, `google` |
+| `bing` | `Bingbot` | `assumed_rfc9309`, `bing` |
+| `yandex` | `Yandex` | `yandex`, `yandex` |
+
+- **Each of these crawlers reads only its own group**, and the group `*` where
+  the file has none for it (RFC 9309 §2.2.1). For a crawler that the caller
+  names, the matcher decides: Google's reads the group `Googlebot` for
+  `Googlebot-Image` before `*`. The message of a finding names the group whose
+  rule decided.
+- **The caller's choice wins.** `robots_user_agent` or `robots_context` holds for
+  every ruleset of the call, also as `"*"`. A `robots_user_agent` has Google's
+  status policy and matcher.
+- **sitemaps.org belongs to no crawler**, so its findings are about `*`, under the
+  defaults of `robots_context()`, as in `validate_sitemap()`.
+- One request per site serves every ruleset of the call.
+
+Provenance: `application_choice`. It is what the reader of an engine's findings
+expects, not a mapping that an engine documents.
+
+**Explicit carrier.** The robots axes are carried by
+`robots_context(product_token, policy_ruleset, matcher_backend)`, and the
+questions stay apart: "which engine's sitemap rules am I validating under" and
+"which crawler does robots.txt let in" can have different answers in one call.
 
 **This is live public surface** (SITE-fsawklnl). `robots_context()` and the
 preset constructor `robots_context_preset()` are exported, and
@@ -1111,13 +1135,13 @@ is exactly the baseline case of it. Which call to reach for:
 | want | call |
 |---|---|
 | neither axis | `validate_sitemap()` (`robots_user_agent=` string shorthand) |
-| sitemap ruleset only | `validate_sitemap_ruleset(x, ruleset)` |
+| sitemap ruleset, and robots.txt for its own crawler | `validate_sitemap_ruleset(x, ruleset, check_robots = TRUE)` |
 | robots only | `validate_sitemap_robots(x, context)` |
 | both | `validate_sitemap_ruleset(x, ruleset, robots_context = context)` |
 
-Combining still derives nothing. A `bing` sitemap ruleset with a `yandex`
-robots context is a legal pair and each side is honored on its own terms; the
-bridge above stays a preset a caller opts into, never an implication. Each axis
+A `bing` sitemap ruleset with a `yandex`
+robots context is a legal pair and each side is honored on its own terms: the
+default above holds only where the caller names no crawler. Each axis
 governs its own columns — the additive ruleset columns appear only under an
 engine overlay, `robots_context` only when a context is supplied — so a
 baseline call carrying a robots context returns exactly what
