@@ -123,18 +123,14 @@ validate_text_parts <- function(src) {
 }
 
 # A feed of a supported dialect (rss2.0, atom0.3, atom1.0) has rows, which are
-# checked like those of a `urlset`. Another goes on to the XML branch, for the
-# UNSUPPORTED_ROOT finding on its `<feed>` or `<rss>`.
+# checked like those of a `urlset`. Another gets the UNSUPPORTED_ROOT finding.
 validate_feed_parts <- function(src, run) {
   ruleset <- run$checks$ruleset
   replay_in_audit(src$decoded, run)
   parsed <- decoded_or_abort(src$decoded)
   if (identical(parsed$failure, "unsupported-feed")) {
-    # An index read by its root replayed them before its children (#102).
-    if (!run$rows && is.null(src$ex)) {
-      replay_xml_warnings(parsed)
-    }
-    return(validate_xml_parts(src, run))
+    replay_xml_warnings(parsed)
+    return(unsupported_root_parts(parsed, src))
   }
   record_evidence(src$layer_sink, src$base, document_evidence("feed"))
   append_robots_part(
@@ -160,13 +156,17 @@ validate_feed_parts <- function(src, run) {
   )
 }
 
+unsupported_root_parts <- function(xml, src) {
+  record_end(src$layer_sink, "UNSUPPORTED_ROOT")
+  meta <- source_meta(unsupported_root = xml$root)
+  list(validate_classification(meta, src$base))
+}
+
 # Record schema at execution time, since the outer source format may just say
 # "gzip".
 validate_xml_document <- function(xml, src, ruleset = NULL) {
   if (is.na(schema_root_kind(xml$root))) {
-    meta <- source_meta(unsupported_root = xml$root)
-    record_end(src$layer_sink, "UNSUPPORTED_ROOT")
-    return(list(validate_classification(meta, src$base)))
+    return(unsupported_root_parts(xml, src))
   }
 
   layer_sink_record(src$layer_sink, "schema")

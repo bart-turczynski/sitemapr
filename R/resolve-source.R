@@ -186,14 +186,6 @@ expand_document <- function(src, run) {
   if (src$is_local || !identical(decoded$kind, "sitemapindex")) {
     return(src)
   }
-  # An index behind a comment that starts with "<!-->" sniffs as a feed (#102).
-  # Only validation goes by its root.
-  if (!decoded$format %in% xml_sitemap_formats) {
-    if (run$rows) {
-      return(src)
-    }
-    replay_xml_warnings(decoded)
-  }
   if (!is.null(run$delivery)) {
     src$leaves <- leaf_consumer(run)
   }

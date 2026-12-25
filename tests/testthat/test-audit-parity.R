@@ -276,6 +276,51 @@ test_that("each visit to one URL has the dialect it was read in (#105)", {
   expect_identical(sum(dates), 1L)
 })
 
+test_that("an index behind an odd comment is read as one (#102)", {
+  audit <- expect_parity(
+    list(
+      "index.xml" = paste0("<!--><feed> -->", op_index("feed.xml", "a.xml")),
+      "feed.xml" = paste0(
+        '<!--><urlset> --><rss version="2.0"><channel><item><link>',
+        op_url("f1"),
+        "</link></item></channel></rss>"
+      ),
+      "a.xml" = paste0("<!---><html> -->", op_urlset("a1"))
+    ),
+    c("feed.xml", "a.xml")
+  )
+  expect_identical(audit_urls(audit)$loc, op_url(c("f1", "a1")))
+  expect_identical(audit_tree(audit)$status, c("accepted", "accepted"))
+})
+
+test_that("an index whose DOCTYPE names a tag is read as one (#102)", {
+  dtd <- '<!DOCTYPE %s SYSTEM "x><feed>">'
+  audit <- expect_parity(
+    list(
+      "index.xml" = paste0(
+        sprintf(dtd, "sitemapindex"),
+        op_index("gone.xml", "a.xml")
+      ),
+      "a.xml" = paste0(sprintf(dtd, "urlset"), op_urlset("a1", lastmod = "x"))
+    ),
+    "a.xml"
+  )
+  expect_identical(audit_urls(audit)$loc, op_url("a1"))
+  expect_in(
+    c("FETCH_FAILED", "PROTOCOL_LASTMOD_INVALID"),
+    audit_findings(audit)$code
+  )
+})
+
+test_that("a sitemap taken for a feed never passes its checks (#102)", {
+  refused <- check_verdicts(validate_sitemap(op_file("<foo/>")))
+  # Should the sniffer be wrong again, the index counts as unread.
+  local_mocked_bindings(sniff_format = function(bytes) "feed")
+  findings <- validate_sitemap(op_file(op_index("a.xml")))
+  expect_identical(findings$code, "UNSUPPORTED_ROOT")
+  expect_identical(check_verdicts(findings)$verdict, refused$verdict)
+})
+
 test_that("a budget that stops the traversal leaves the same gaps", {
   audit <- expect_parity(
     list(

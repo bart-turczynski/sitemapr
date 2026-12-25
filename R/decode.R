@@ -180,8 +180,7 @@ decode_xml <- function(opened, source_sitemap) {
   c(tree, sitemap_xml_content(tree$doc, source_sitemap))
 }
 
-# A feed of an unsupported dialect keeps its tree, and what a sitemap root under
-# a wrong sniff lists: validation goes by its root.
+# A feed of an unsupported dialect keeps its tree: validation names its root.
 decode_feed <- function(opened, source_sitemap) {
   tree <- decode_tree(opened)
   if (!is.null(tree$failure)) {
@@ -192,9 +191,6 @@ decode_feed <- function(opened, source_sitemap) {
     sitemapr_unsupported_feed = function(cnd) cnd
   )
   if (inherits(parsed, "condition")) {
-    if (!is.na(schema_root_kind(tree$root))) {
-      tree <- c(tree, sitemap_xml_content(tree$doc, source_sitemap))
-    }
     return(decode_failed(tree, "unsupported-feed", parsed))
   }
   c(tree, parsed)

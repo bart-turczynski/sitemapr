@@ -8,6 +8,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * XML `urlset`/`sitemapindex` and one-URL-per-line text sitemaps are supported, with transparent gzip decompression and bounded, safe local `.tar.gz` extraction.
 * XML sitemaps with a long comment or whitespace before the root element, or a non-ASCII root prefix, are no longer read as text (#64).
 * A sitemap is no longer refused when a comment before its root has a non-ASCII character between dashes (XML 1.0 §2.5, #90).
+* A sitemap behind a comment that starts with `<!-->`, or a DOCTYPE with a `>` in its identifier, is no longer misread, which left an index's children unread (XML 1.0 §2.5, #102).
 * A sitemap that holds only whitespace is now reported as unsupported instead of read as empty (#64).
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
 * Reads, audits and validation now report lines with invalid UTF-8 in text sitemaps inside a `.tar.gz` archive (#55).

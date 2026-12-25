@@ -184,6 +184,10 @@ sniff_markup_preview <- function(
   if (lower) ascii_lower(preview) else preview
 }
 
+# The start of a declaration up to the ">" or "[" that ends it. Its quoted
+# identifiers can hold either, or a whole tag (XML 1.0 section 2.8, #102).
+sniff_declaration_head <- "(?:[^>\\[\"']++|\"[^\"]*\"|'[^']*')*+"
+
 # Strip a single `<! ... >` declaration (e.g. `<!DOCTYPE ...>`) from the front
 # of `s`, accounting for a DOCTYPE internal subset in brackets whose own
 # declarations may contain ">". A naive "consume to the first >" stops inside
@@ -192,23 +196,24 @@ sniff_markup_preview <- function(
 # the closing ">", skip from "[" to the matching "]" and then to the next ">".
 # Returns the same list shape as strip_one_prologue_token().
 strip_declaration <- function(s) {
-  gt <- regexpr(">", s, fixed = TRUE)
-  if (gt < 0L) {
-    return(list(done = TRUE, s = ""))
+  stopped <- list(done = TRUE, s = "")
+  head <- regexpr(paste0("^<!", sniff_declaration_head), s, perl = TRUE)
+  end <- attr(head, "match.length") + 1L
+  stop <- substring(s, end, end)
+  if (stop == ">") {
+    return(list(done = FALSE, s = substring(s, end + 1L)))
   }
-  open <- regexpr("[", s, fixed = TRUE)
-  has_subset <- open > 0L && open < gt
-  if (!has_subset) {
-    return(list(done = FALSE, s = substring(s, gt + 1L)))
+  if (stop != "[") {
+    return(stopped) # the declaration or a quoted identifier does not end
   }
-  close <- regexpr("]", substring(s, open + 1L), fixed = TRUE)
+  close <- regexpr("]", substring(s, end + 1L), fixed = TRUE)
   if (close < 0L) {
-    return(list(done = TRUE, s = "")) # unterminated internal subset
+    return(stopped) # unterminated internal subset
   }
-  close_abs <- open + close
+  close_abs <- end + close
   after_gt <- regexpr(">", substring(s, close_abs + 1L), fixed = TRUE)
   if (after_gt < 0L) {
-    return(list(done = TRUE, s = "")) # subset closed but no trailing ">"
+    return(stopped) # subset closed but no trailing ">"
   }
   list(done = FALSE, s = substring(s, close_abs + after_gt + 1L))
 }
@@ -300,7 +305,7 @@ sniff_classify_root <- function(root) {
 
 # A DOCTYPE with an internal subset. Its end needs a parser: a "]", a ">" or a
 # whole tag can stand inside its quoted values and comments.
-sniff_doctype_subset <- "<!doctype[^>\\[]*\\["
+sniff_doctype_subset <- paste0("<!doctype", sniff_declaration_head, "\\[")
 
 # Detect a markup format from raw bytes — an XML sitemap root, a feed, HTML, or
 # generic XML — or NA_character_ when the bytes are not recognizable markup.
@@ -323,7 +328,7 @@ sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   }
   root <- sniff_strip_prologue(trimmed)
   whole <- end == length(bytes) || grepl("^<[^[:space:]>/]+[[:space:]>/]", root)
-  whole <- whole && !grepl(sniff_doctype_subset, trimmed)
+  whole <- whole && !grepl(sniff_doctype_subset, trimmed, perl = TRUE)
   fmt <- if (whole) sniff_classify_root(root) else NA_character_
   if (!fmt %in% c("xml", NA)) {
     return(fmt)
@@ -395,7 +400,7 @@ sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
 sniff_token_length <- function(ascii, at, opening) {
   if (startsWith(opening, "<!") && opening != "<!--") {
     window <- sniff_window(ascii, at)
-    if (grepl(paste0("^", sniff_doctype_subset), window)) {
+    if (grepl(paste0("^", sniff_doctype_subset), window, perl = TRUE)) {
       return(NA)
     }
     step <- strip_declaration(window)

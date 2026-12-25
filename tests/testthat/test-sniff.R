@@ -338,6 +338,26 @@ test_that("sniff_strip_prologue() of whitespace-only input is empty", {
   expect_identical(sitemapr_test_ns$sniff_strip_prologue("   \n\t"), "")
 })
 
+test_that("a quoted identifier does not end a DOCTYPE (#102)", {
+  # XML 1.0 section 2.8. The parser agrees that these are well-formed.
+  heads <- c(
+    'SYSTEM "x><feed>"',
+    "SYSTEM 'x\"><feed>'",
+    'PUBLIC "-//x//y" "><html>"',
+    'SYSTEM "x[<feed>"',
+    'SYSTEM "><feed>" [<!ENTITY a "]><feed>">]'
+  )
+  for (head in heads) {
+    for (pad in c("", paste0("<!--", strrep(" ", 5000L), "-->"))) {
+      doc <- sprintf("%s<!DOCTYPE urlset %s><urlset/>", pad, head)
+      expect_no_error(xml2::read_xml(doc))
+      expect_identical(sniff_format(charToRaw(doc)), "xml-urlset")
+    }
+  }
+  open <- '<!DOCTYPE urlset SYSTEM "x><feed>'
+  expect_identical(sniff_format(charToRaw(open)), "xml")
+})
+
 test_that("the dashes that open a comment do not close it", {
   # XML 1.0 §2.5: `<!-->` and `<!--->` are the start of a comment.
   for (open in c("<!-->", "<!--->")) {
