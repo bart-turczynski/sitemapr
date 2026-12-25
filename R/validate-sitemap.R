@@ -49,7 +49,7 @@ checked_findings <- function(src, run) {
   record_opening(src)
   # Neither depends on how the document parsed: the encoding signals come from
   # its bytes, and a sitemap at a path its robots.txt disallows is a defect
-  # whatever it holds (§0.6). The second costs one more robots.txt fetch.
+  # whatever it holds (§0.6).
   # An archive has no document here: its encoding is a property of each member,
   # reported by `archive_member_encoding_findings()`.
   encoding <- encoding_findings(src$decoded, src$meta, src$base)
@@ -469,7 +469,8 @@ as_robots_context <- function(x) {
 # robots findings, which is worse than failing.
 #
 # The context is built only AFTER those gates, so its axis validation reads the
-# installed sibling's published value sets rather than being skipped.
+# installed sibling's published value sets rather than being skipped. Its
+# `rules` collect each robots.txt the call has fetched (robots_decide()).
 resolve_robots_context <- function(check_robots, robots) {
   if (!check_robots) {
     return(NULL)
@@ -488,7 +489,9 @@ resolve_robots_context <- function(check_robots, robots) {
     return(NULL)
   }
   robotstxtr_engine_contract()
-  as_robots_context(robots)
+  context <- as_robots_context(robots)
+  context$rules <- robots_rules_new()
+  context
 }
 
 # A page-inspection loc sink: a mutable env accumulating every advertised loc
@@ -896,8 +899,9 @@ validate_sitemap_core <- function(
 #' engine), emitting `robots`-layer findings for URLs that are disallowed
 #' (`ROBOTS_DISALLOWED`, `error`) or that cannot be decided because robots.txt
 #' would not fetch (`ROBOTS_INDETERMINATE`, `info`). Each distinct origin's
-#' robots.txt is fetched once under the SSRF-guarded fetch policy; matching is
-#' offline, so every advertised URL is checked with no sampling. The sitemap
+#' robots.txt is fetched once under the SSRF-guarded fetch policy (once for each
+#' source and index child if there is a zero byte in it); matching is offline,
+#' so every advertised URL is checked with no sampling. The sitemap
 #' document's own URL is tested too: a sitemap published at a path its own
 #' robots.txt disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to
 #' the source). When `robotstxtr` is not installed, a classed warning naming the
