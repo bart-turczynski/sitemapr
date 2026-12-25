@@ -779,10 +779,9 @@ test_that("validation_target handles a raw character target", {
 
 test_that("archive gzip errors are mapped inside archive validation", {
   src <- list(
-    path = fixture("valid-minimal.xml"),
+    opened = list(),
     base = "https://archive.tar.gz",
-    final_url = NA_character_,
-    byte_size = 10
+    final_url = NA_character_
   )
   testthat::local_mocked_bindings(
     parse_sitemap_archive = function(...) {
@@ -849,14 +848,16 @@ test_that("combining empty findings returns the empty contract", {
 # in-memory ustar writer builds .tar.gz fixtures so member names / bodies are
 # controlled exactly (including a truncated tar the real tar() would not emit).
 
-test_that("decompression member findings scope archive members by fragment", {
-  out <- sitemapr_test_call(
-    "decompression_member_finding",
-    code = "DECOMPRESS_NOT_SITEMAP",
-    base = "https://archive.tar.gz",
-    message = "Skipped archive member.",
-    member_path = "README.md"
+test_that("a skipped member is a finding on that member", {
+  skipped <- sitemapr_test_ns$archive_member(
+    "skipped",
+    "README.md",
+    "README.md",
+    message = "Skipped archive member."
   )
+  base <- "https://archive.tar.gz"
+  found <- sitemapr_test_call("archive_member_findings", list(skipped), base)
+  out <- found$DECOMPRESS_NOT_SITEMAP
 
   expect_identical(out$subject_type, "archive-member")
   expect_identical(
@@ -866,18 +867,21 @@ test_that("decompression member findings scope archive members by fragment", {
   expect_identical(out$evidence[[1L]]$excerpt, "README.md")
 })
 
-test_that("warning archive problems are not decompression findings", {
-  problems <- sitemapr_test_ns$parse_problems(
-    severity = "warning",
-    category = "archive",
-    subject_ref = "https://archive.tar.gz#archive-member:../evil.xml",
-    message = "Skipped unsafe archive member."
+test_that("an unsafe member path is a problem, not a finding", {
+  unsafe <- sitemapr_test_ns$archive_member(
+    "unsafe-name",
+    "../evil.xml",
+    "..%2Fevil.xml",
+    message = "Rejected unsafe archive member path '../evil.xml'."
   )
+  base <- "https://archive.tar.gz"
 
-  out <- sitemapr_test_call("decompression_findings_from_problems", problems)
+  found <- sitemapr_test_call("archive_member_findings", list(unsafe), base)
+  expect_identical(sum(vapply(found, nrow, 0L)), 0L)
 
-  expect_s3_class(out, "tbl_df")
-  expect_identical(nrow(out), 0L)
+  problem <- sitemapr_test_call("archive_member_problems", unsafe, base)
+  expect_identical(problem$severity, "warning")
+  expect_identical(problem$message, unsafe$message)
 })
 
 vs_tar_header <- function(name, size, typeflag = "0") {
@@ -1162,26 +1166,8 @@ test_that("an unsupported feed dialect falls through to the XML branch", {
   expect_identical(unique(out$code), "UNSUPPORTED_ROOT")
 })
 
-test_that("index_source_row returns NULL when there is nothing to match", {
-  sources <- tibble::tibble(final_url = "https://example.com/c1.xml")
-  expect_null(index_source_row(NULL, "https://example.com/c1.xml"))
-  expect_null(index_source_row(sources, NA_character_))
-  # Present sources, but no row for this sitemap.
-  expect_null(index_source_row(sources, "https://example.com/zzz.xml"))
-})
-
-test_that("a byte size is withheld when it would not be the protocol's", {
-  expect_identical(index_source_byte_size(NULL), NA_real_)
-  # A gzip child records its COMPRESSED size; the limit is on the uncompressed
-  # bytes, so no size is claimed rather than a wrong one.
-  expect_identical(
-    index_source_byte_size(tibble::tibble(format = "gzip", bytes = 10)),
-    NA_real_
-  )
-})
-
 test_that("index_protocol_parts is empty without rows", {
-  expect_identical(index_protocol_parts(NULL, NULL, "https://x"), list())
+  expect_identical(index_protocol_parts(NULL, "https://x"), list())
 })
 
 test_that("rows with no known source sitemap validate against the fallback", {
@@ -1189,7 +1175,7 @@ test_that("rows with no known source sitemap validate against the fallback", {
     loc = "https://example.com/a",
     source_sitemap = NA_character_
   )
-  parts <- index_protocol_parts(rows, NULL, "https://example.com/s.xml")
+  parts <- index_protocol_parts(rows, "https://example.com/s.xml")
   # One ungrouped protocol part, anchored on the fallback base.
   expect_length(parts, 1L)
 })

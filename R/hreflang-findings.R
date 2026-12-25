@@ -23,7 +23,8 @@
 #     back to A. Return links are mandatory; a one-way annotation is ignored.
 #   * HREFLANG_INCONSISTENT_LANGUAGE — the same target URL is annotated with two
 #     or more conflicting language tokens across the corpus (case-insensitively,
-#     so a pure casing difference is left to HREFLANG_NONSTANDARD_CASE).
+#     so a pure casing difference is left to HREFLANG_NONSTANDARD_CASE). Beside
+#     a language, `x-default` and one region of it are no conflict.
 #
 # CORPUS-BOUNDARY POLICY. Reciprocity can only be judged for a target the
 # sitemap also submits (an `internal` graph node). When the target lies OUTSIDE
@@ -115,14 +116,24 @@ hreflang_reciprocity_findings <- function(graph, base) {
 # HREFLANG_INCONSISTENT_LANGUAGE: a target key referenced with two or more
 # distinct language tokens. Blank/absent tokens are ignored (those are per-link
 # concerns); comparison is case-insensitive so pure casing variance does not
-# count as a language conflict.
+# count as a language conflict. Two pairs are no conflict to Google:
+#   * `x-default` and a language. `x-default` is no language, and may point to
+#     the page of one:
+#     https://developers.google.com/search/blog/2023/05/x-default
+#   * a language and one region of it, `en` and `en-GB`. The page for all users
+#     of a language "can be one of the specific pages":
+#     https://developers.google.com/search/docs/specialty/international/localized-versions # nolint: line_length_linter.
+# Two regions, `en-GB` and `en-US`, are not covered there, and stay a conflict.
 hreflang_inconsistent_findings <- function(graph, base) {
   edges <- graph$edges
-  have <- !is.na(edges$hreflang) & nzchar(edges$hreflang)
+  have <- !is.na(edges$hreflang) &
+    nzchar(edges$hreflang) &
+    ascii_lower(edges$hreflang) != "x-default"
   target <- edges$target_key[have]
   token <- edges$hreflang[have]
   # Each target once per language: one left more than once has several.
-  language <- target[!duplicated(combination_id(target, ascii_lower(token)))]
+  once <- !duplicated(combination_id(target, ascii_lower(token)))
+  language <- hreflang_without_catchall(target[once], ascii_lower(token[once]))
   hit <- target %in% language[duplicated(language)]
   tokens <- split(token[hit], target[hit])
   raw <- hreflang_node_raw(graph$nodes, names(tokens))
@@ -145,6 +156,18 @@ hreflang_inconsistent_findings <- function(graph, base) {
     ),
     excerpt = raw
   )
+}
+
+# `target` without those whose `token` is a language that the same target also
+# has with a region.
+hreflang_without_catchall <- function(target, token) {
+  region <- grepl("^[a-z]{2,3}-[a-z]{2}$", token)
+  own <- seq_along(token)
+  id <- combination_id(
+    c(target, target[region]),
+    c(token, sub("-.*", "", token[region]))
+  )
+  target[!id[own] %in% id[-own]]
 }
 
 # Emit the whole-sitemap hreflang findings for a faithful row tibble.

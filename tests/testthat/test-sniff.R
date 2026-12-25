@@ -157,6 +157,36 @@ test_that("XML decl plus comment before the root still finds urlset", {
   expect_identical(sniff(charToRaw(body)), "xml-urlset")
 })
 
+test_that("a character outside ASCII does not end a comment (#90)", {
+  urlset <- '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>'
+  # An "é", a character of three bytes, DEL, and characters whose UTF-16 bytes
+  # look like nothing (U+0100) or like dashes (U+2D2D).
+  for (odd in c("\u00e9", "\u4e2d", "\u007f", "\u0100", "\u2d2d", "\u3e2d")) {
+    for (pad in c("", strrep("x", 5000))) {
+      doc <- paste0("<!-- a -", odd, "->", pad, " <feed> -->", urlset)
+      expect_identical(sniff(charToRaw(enc2utf8(doc))), "xml-urlset")
+      for (to in c("UTF-16LE", "UTF-16BE")) {
+        wide <- iconv(doc, "UTF-8", to, toRaw = TRUE)[[1L]]
+        mark <- as.raw(if (to == "UTF-16LE") c(0xFF, 0xFE) else c(0xFE, 0xFF))
+        expect_identical(sniff(wide), "xml-urlset")
+        expect_identical(sniff(c(mark, wide)), "xml-urlset")
+      }
+    }
+  }
+})
+
+test_that("a character outside ASCII does not make another name (#90)", {
+  expect_identical(sniff(charToRaw("<\u00e9urlset/>")), "xml")
+  expect_identical(sniff(charToRaw("<html\u00e9/>")), "xml")
+  expect_identical(sniff(charToRaw("<\u00e9:urlset/>")), "xml-urlset")
+  expect_identical(sniff(charToRaw("<\u00e9l\u00e9ment/>")), "xml")
+})
+
+test_that("a UTF-16 mark on single-byte markup still finds the root", {
+  doc <- c(as.raw(c(0xFF, 0xFE)), charToRaw("<urlset></urlset>"))
+  expect_identical(sniff(doc), "xml-urlset")
+})
+
 test_that("urlset behind a DOCTYPE with an internal subset is xml-urlset", {
   # The xxe-attempt.xml shape: the internal subset's ENTITY declaration contains
   # its own ">", so a naive "consume to first >" would strand "]>...<urlset>"
@@ -306,4 +336,17 @@ test_that("sniff_markup_preview() of empty bytes is the empty string", {
 
 test_that("sniff_strip_prologue() of whitespace-only input is empty", {
   expect_identical(sitemapr_test_ns$sniff_strip_prologue("   \n\t"), "")
+})
+
+test_that("the dashes that open a comment do not close it", {
+  # XML 1.0 §2.5: `<!-->` and `<!--->` are the start of a comment.
+  for (open in c("<!-->", "<!--->")) {
+    for (pad in c("", strrep(" ", 20000L))) {
+      doc <- paste0(open, " <feed> ", pad, "--><urlset/>")
+      expect_no_error(xml2::read_xml(doc))
+      expect_identical(sniff_format(charToRaw(doc)), "xml-urlset")
+    }
+  }
+  expect_no_error(sniff_format(charToRaw("<!--")))
+  expect_no_error(sniff_format(charToRaw(paste0(strrep(" ", 20000L), "<!--"))))
 })

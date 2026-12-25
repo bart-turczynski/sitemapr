@@ -20,7 +20,7 @@
 #     limit == "file_count").
 #   - DECOMPRESS_NOT_SITEMAP       (info,  subject_type archive-member)  — an
 #     archive member that is not a parseable sitemap was skipped (one per
-#     member; mapped from the archive extractor's info-severity `problems`).
+#     member; archive_outcome_rules maps it from the member's record).
 #
 # sitemapr keeps its container distinction (gzip vs archive) on the
 # `UNSUPPORTED_` axis and adopts the validator's failure-mode codes on the
@@ -51,67 +51,244 @@ decompression_source_finding <- function(
   )
 }
 
-# One archive-member decompression finding. `member_path` scopes it to a member
-# via the `#archive-member:<path>` subject_ref fragment (findings-contract.md);
-# `NA` (a whole-archive failure such as a truncated tar, which has no single
-# offending member) leaves the ref at the archive base.
-decompression_member_finding <- function(
-  code,
-  base,
-  message,
-  member_path = NA_character_,
-  severity = "info"
-) {
-  ref <- if (is.na(member_path)) {
-    base
-  } else {
-    protocol_ref_fragment(
-      base,
-      paste0("#archive-member:", ref_encode_payload(member_path))
-    )
-  }
+# An archive that cannot be read as a whole, such as a truncated tar. It names
+# no member, so the ref stays at the archive.
+decompression_archive_finding <- function(base, message) {
   build_findings(
     layer = "decompression",
-    code = code,
-    severity = severity,
+    code = "UNSUPPORTED_MALFORMED_ARCHIVE",
+    severity = "error",
     subject_type = "archive-member",
-    subject_ref = ref,
+    subject_ref = base,
     message = message,
-    excerpt = member_path
+    excerpt = NA_character_
   )
 }
 
-# Map an archive extractor's `problems` table (R/parse-archive.R) to
-# DECOMPRESS_NOT_SITEMAP findings: one per INFO-severity problem (a member that
-# was not a parseable sitemap and was skipped). The problem's `subject_ref` is
-# already the contract's `<base>#archive-member:<path>` form when the extractor
-# is called with `source_ref = base`, so it is reused verbatim. Decode only
-# the path for the evidence excerpt. Warning-severity problems
-# (path-traversal rejections) are a distinct concern and are not mapped here.
-# Returns a (possibly empty) decompression-findings tibble.
-# Block-scoped rather than a trailing `# nolint`: air relocates an end-of-line
-# comment after `{` onto its own line, which silently detaches the suppression
-# from the name it covers.
-# nolint start: object_length_linter.
-decompression_findings_from_problems <- function(problems) {
-  if (is.null(problems) || nrow(problems) == 0L) {
-    return(empty_findings())
-  }
-  info <- problems[problems$severity == "info", , drop = FALSE]
-  if (nrow(info) == 0L) {
-    return(empty_findings())
-  }
-  payload <- sub("^.*#archive-member:", "", info$subject_ref)
-  member_path <- utils::URLdecode(payload)
-  Encoding(member_path) <- "UTF-8"
-  build_findings(
-    layer = "decompression",
-    code = "DECOMPRESS_NOT_SITEMAP",
-    severity = "info",
-    subject_type = "archive-member",
-    subject_ref = info$subject_ref,
-    message = info$message,
-    excerpt = member_path
+# What each outcome of an archive member (archive_outcomes, R/parse-archive.R)
+# is as a finding: its layer, code, severity and subject type, and the field of
+# the record its excerpt quotes. NA is no finding: the member was read, or its
+# unsafe path shows as a problem and as blocked checks.
+archive_rule <- function(
+  outcome,
+  code = NA_character_,
+  layer = NA_character_,
+  severity = NA_character_,
+  subject = NA_character_,
+  excerpt = NA_character_
+) {
+  data.frame(outcome, code, layer, severity, subject, excerpt)
+}
+
+archive_format_rule <- function(outcome) {
+  archive_rule(
+    outcome,
+    "UNSUPPORTED_FORMAT",
+    "classification",
+    "error",
+    "source",
+    "detail"
   )
 }
-# nolint end
+
+archive_outcome_rules <- rbind(
+  archive_rule("read"),
+  archive_rule(
+    "skipped",
+    "DECOMPRESS_NOT_SITEMAP",
+    "decompression",
+    "info",
+    "archive-member",
+    "path"
+  ),
+  archive_format_rule("not-well-formed"),
+  archive_format_rule("undecodable-text"),
+  archive_format_rule("sparse-unreadable"),
+  archive_rule("unsafe-name"),
+  archive_rule(
+    "undecodable-name",
+    "UNSUPPORTED_MALFORMED_ARCHIVE",
+    "decompression",
+    "error",
+    "archive-member",
+    "path"
+  )
+)
+
+# The codes of a member that is a sitemap, or may be, and was not read. They
+# block the member's checks.
+archive_failure_codes <- c(
+  "UNSUPPORTED_FORMAT",
+  "UNSUPPORTED_MALFORMED_ARCHIVE"
+)
+
+archive_members_with <- function(members, outcomes) {
+  members[vapply(members, function(m) m$outcome %in% outcomes, logical(1L))]
+}
+
+# The findings on what happened to the members, one table per code of
+# archive_outcome_rules. The ref is `<base>#archive-member:<path>` with the path
+# percent-encoded (findings-contract.md rule 2).
+archive_member_findings <- function(members, base) {
+  rules <- archive_outcome_rules[!is.na(archive_outcome_rules$code), ]
+  codes <- unique(rules$code)
+  stats::setNames(
+    lapply(codes, function(code) {
+      rule <- rules[rules$code == code, ]
+      hit <- archive_members_with(members, rule$outcome)
+      if (length(hit) == 0L) {
+        return(empty_findings())
+      }
+      field <- function(name) vapply(hit, `[[`, character(1L), name)
+      build_findings(
+        layer = rule$layer[1L],
+        code = code,
+        severity = rule$severity[1L],
+        subject_type = rule$subject[1L],
+        subject_ref = archive_member_ref(base, field("ref")),
+        message = field("message"),
+        excerpt = field(rule$excerpt[1L])
+      )
+    }),
+    codes
+  )
+}
+
+# The ENCODING_* findings for each sitemap member, with the message and excerpt
+# the same file gets outside an archive. This blocks no source check itself: a
+# text line has no dates, and an archive has no origin to check page scope
+# against. An archive with no rows at all still gets the blocked fallback of
+# `source_checks_table()`. Returns a (possibly empty) findings tibble.
+archive_member_encoding_findings <- function(members, base) {
+  bind_findings(lapply(members, function(m) {
+    if (!is.null(m$encoding)) {
+      validate_encoding(m$encoding, archive_member_ref(base, m$ref))
+    }
+  }))
+}
+
+# The members held to the size limit, each on its own.
+archive_sized_members <- function(members) {
+  Filter(function(m) isTRUE(m$sized), members)
+}
+
+archive_member_size_findings <- function(members, base) {
+  sized <- archive_sized_members(members)
+  validate_doc_size(
+    vapply(sized, `[[`, numeric(1L), "size"),
+    archive_member_ref(base, vapply(sized, `[[`, character(1L), "ref"))
+  )
+}
+
+archive_gzip_error_part <- function(cnd, src) {
+  list(
+    finding = decompression_source_finding(
+      "UNSUPPORTED_MALFORMED_GZIP",
+      src$base,
+      conditionMessage(cnd)
+    )
+  )
+}
+
+archive_malformed_part <- function(cnd, src) {
+  list(
+    finding = decompression_archive_finding(src$base, conditionMessage(cnd))
+  )
+}
+
+archive_limit_part <- function(cnd, src) {
+  if (!identical(cnd$limit, "file_count")) {
+    stop(cnd) # byte-ceiling guards are out of this mapping; re-propagate
+  }
+  list(
+    finding = decompression_source_finding(
+      "DECOMPRESS_TOO_MANY_FILES",
+      src$base,
+      conditionMessage(cnd)
+    )
+  )
+}
+
+# Assemble the producer parts for a local `.tar.gz` archive. The bounded
+# extractor (`parse_sitemap_archive()`) signals its failure modes as classed
+# conditions; each is caught and turned into a decompression finding per the
+# findings-contract mapping. On success the member records become findings
+# (archive_member_findings()) and the extracted rows feed the protocol producer
+# (mirroring how index expansion routes its rows). Non-file_count
+# archive-byte limits (the 200 MB decompressed / 50 MB on-disk guards) are NOT
+# in this mapping and re-propagate as the existing condition, preserving the
+# guard behavior.
+validate_archive_parts <- function(src, ruleset = NULL) {
+  result <- tryCatch(
+    list(ok = parse_sitemap_archive(src$opened, source_ref = src$base)),
+    sitemapr_decompression_error = function(cnd) {
+      archive_gzip_error_part(cnd, src)
+    },
+    sitemapr_malformed_archive = function(cnd) {
+      archive_malformed_part(cnd, src)
+    },
+    sitemapr_archive_limit = function(cnd) {
+      archive_limit_part(cnd, src)
+    }
+  )
+
+  if (!is.null(result$finding)) {
+    record_evidence(
+      src$layer_sink,
+      src$base,
+      opening_evidence_archive(),
+      stage_evidence("archive", "stopped", result$finding$code)
+    )
+    return(list(result$finding))
+  }
+
+  res <- result$ok
+  members <- res$members
+  record_evidence(src$layer_sink, src$base, archive_evidence(res))
+  record_member_ends(src$layer_sink, members, src$base)
+  for (m in archive_members_with(members, "unsafe-name")) {
+    record_blocked_checks(
+      src$layer_sink,
+      archive_member_ref(src$base, m$ref),
+      "Unsafe archive member path"
+    )
+  }
+  found <- archive_member_findings(members, src$base)
+  for (failures in found[archive_failure_codes]) {
+    for (i in seq_len(nrow(failures))) {
+      record_blocked_checks(
+        src$layer_sink,
+        failures$subject_ref[i],
+        failures$code[i]
+      )
+    }
+  }
+  parts <- c(
+    unname(found),
+    list(
+      archive_member_encoding_findings(members, src$base),
+      archive_member_size_findings(members, src$base)
+    ),
+    archive_missing_loc_parts(members, src$base)
+  )
+  if (nrow(res$rows) > 0L) {
+    parts[[length(parts) + 1L]] <- validate_protocol(
+      res$rows,
+      sitemap_url = src$final_url,
+      layer_sink = src$layer_sink,
+      subject_ref = src$base,
+      source_meta = NULL,
+      ruleset = ruleset
+    )
+    parts <- append_robots_part(
+      parts,
+      res$rows$loc,
+      src$robots_ctx,
+      src$base,
+      src$page_sink,
+      res$rows$alternates,
+      src$layer_sink
+    )
+  }
+  parts
+}

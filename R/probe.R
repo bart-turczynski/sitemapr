@@ -19,8 +19,7 @@
 #
 # Reused internals (do NOT reimplement here):
 #   fetch_source()        R/fetch.R        bounded, SSRF-safe single fetch
-#   sniff_format()        R/sniff.R        raw bytes -> closed format string
-#   gzip_decompress()     R/decompress.R   transparent gzip inflate
+#   open_document()       R/decode.R       inflate and sniff, no parse
 #   read_sitemap_xml()    R/parse-xml.R    XXE-safe xml2 parse
 #   xpath_child_core()    R/parse-xml.R    core child xpath (parent or 0.9 ns)
 #   create_source_records() R/input.R      URL/path normalization
@@ -120,33 +119,25 @@ probe_looks_like_robots <- function(url, bytes) {
   grepl("(?i)(user-agent|disallow|sitemap)\\s*:", txt, perl = TRUE)
 }
 
-# Inflate a gzip body and re-sniff the inner stream; a tar body is left as-is.
-# Returns list(bytes, fmt, compressed, decomp_ok): `bytes`/`fmt` are the inner
-# stream and its format for gzip, or the original bytes and outer format
-# otherwise. `decomp_ok` is FALSE only when a gzip stream fails to inflate.
+# The decoder's first step alone: inflate a gzip body and sniff what is in it; a
+# tar body is left as-is. Returns list(bytes, fmt, compressed, decomp_ok):
+# `bytes`/`fmt` are the inner stream and its format, or the original bytes and
+# outer format. `decomp_ok` is FALSE only when a gzip stream fails to inflate,
+# past the ceiling included.
 probe_prepare_bytes <- function(body) {
-  fmt <- sniff_format(body)
-  if (identical(fmt, "gzip")) {
-    inner <- tryCatch(gzip_decompress(body), error = function(e) NULL)
-    if (is.null(inner)) {
-      return(list(
-        bytes = body,
-        fmt = fmt,
-        compressed = TRUE,
-        decomp_ok = FALSE
-      ))
-    }
+  opened <- tryCatch(open_document(body), error = function(e) NULL)
+  if (is.null(opened) || !is.null(opened$failure)) {
     return(list(
-      bytes = inner,
-      fmt = sniff_format(inner),
+      bytes = body,
+      fmt = "gzip",
       compressed = TRUE,
-      decomp_ok = TRUE
+      decomp_ok = FALSE
     ))
   }
   list(
-    bytes = body,
-    fmt = fmt,
-    compressed = identical(fmt, "tar"),
+    bytes = opened$bytes,
+    fmt = opened$format,
+    compressed = opened$gzip || identical(opened$format, "tar"),
     decomp_ok = TRUE
   )
 }

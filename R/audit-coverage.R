@@ -11,7 +11,7 @@ audit_check_coverage_flag <- function(coverage) {
 # locations. Count only direct candidates of the expected kind. A namespace
 # mismatch prevents confirmation but never contributes a row or a fetch.
 audit_record_locations <- function(evidence, xml, source) {
-  if (is.null(evidence) || is.null(xml)) {
+  if (is.null(evidence) || is.null(xml$doc)) {
     return(invisible(NULL))
   }
   tag <- if (identical(xml$kind, "sitemapindex")) "sitemap" else "url"

@@ -288,6 +288,10 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 - `PROTOCOL_URL_COUNT_EXCEEDED` — more than 50 000 URL entries
 - `PROTOCOL_SIZE_EXCEEDED` — sitemap exceeds 50 MB uncompressed (the protocol
   size limit). Non-fatal: the body is still read so other findings surface.
+  Checked on every document that was read as a sitemap: a URL set, an index, a
+  text file or a feed, submitted or listed by an index, compressed or not. Each
+  sitemap in an archive is checked on its own, under its `#archive-member:` ref,
+  also one that is not read there, such as an index.
 - `PROTOCOL_DUPLICATE_LOC` — two entries share a **byte-identical** `loc`
   (`info`: Google counts duplicates once). A sitemapr lint: sitemaps.org is
   silent on duplicates (ADR-005).
@@ -434,7 +438,13 @@ still ignore an incomplete cluster.
 - `HREFLANG_INCONSISTENT_LANGUAGE` — the same target URL is annotated with two
   or more conflicting language tokens across the corpus. Comparison is
   case-insensitive (BCP 47), so a pure casing difference is left to
-  `HREFLANG_NONSTANDARD_CASE`, not treated as a language conflict.
+  `HREFLANG_NONSTANDARD_CASE`, not treated as a language conflict. `x-default`
+  is no language and never counts
+  ([Google](https://developers.google.com/search/blog/2023/05/x-default)), and a
+  language with one region of it, `en` and `en-GB`, is no conflict: the page for
+  a whole language
+  ["can be one of the specific pages"](https://developers.google.com/search/docs/specialty/international/localized-versions).
+  Two regions, `en-GB` and `en-US`, are one.
 
 ### Discovery codes (`DISCOVERY_*`)
 Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`

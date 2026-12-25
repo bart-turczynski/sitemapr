@@ -210,8 +210,8 @@ parse_feed_atom <- function(root, source_sitemap, date_local) {
 #' (`rss2.0` / `atom0.3` / `atom1.0`) from the root element and namespace, and
 #' extracts each item/entry's link URL and publication/updated date into the
 #' faithful row tibble (dates kept raw, per ADR-004). An unrecognized feed
-#' dialect or not-well-formed XML raises a classed condition. This primitive is
-#' not yet wired into the classification/validation pipeline.
+#' dialect or not-well-formed XML raises a classed condition. The decoder
+#' (R/decode.R) reads the tree itself and calls `feed_content()`.
 #'
 #' @param x Raw bytes or a character string of the feed (already fetched).
 #' @param source_sitemap Provenance value written to the `source_sitemap`
@@ -222,7 +222,11 @@ parse_feed_atom <- function(root, source_sitemap, date_local) {
 #' @keywords internal
 #' @noRd
 parse_feed <- function(x, source_sitemap = NA_character_) {
-  doc <- read_sitemap_xml(x)
+  feed_content(read_sitemap_xml(x), source_sitemap)
+}
+
+# What a feed document lists.
+feed_content <- function(doc, source_sitemap) {
   root <- xml2::xml_root(doc)
   variant <- feed_variant(root)
   rows <- switch(

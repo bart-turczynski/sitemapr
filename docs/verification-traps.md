@@ -92,9 +92,9 @@ for exotic arrows before anything else.
 
 `air format` moves an end-of-line comment that follows `{` onto its own line,
 which silently detaches a trailing `# nolint` from the line it covers. It broke
-the suppression on `decompression_findings_from_problems` during the formatting
-sweep (2026-07-30, SITE-cklgdzwq / SITE-dxujycqe) — verified by execution: no
-lint before the reformat, flagged after.
+the suppression on `decompression_findings_from_problems` (since removed) during
+the formatting sweep (2026-07-30, SITE-cklgdzwq / SITE-dxujycqe) — verified by
+execution: no lint before the reformat, flagged after.
 
 **No local gate stage catches this.** The linter involved,
 `object_length_linter`, is a lintr *default*, and `.lintr` here is built with

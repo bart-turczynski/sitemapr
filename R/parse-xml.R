@@ -27,7 +27,8 @@
 # with one entry per extension element, each entry the faithful nested
 # `xml2::as_list()` conversion of that element. Element attributes (e.g. the
 # `hreflang`/`href` of an `<xhtml:link>`) are preserved as R attributes on the
-# converted entry, and child elements as nested named lists. This keeps the
+# converted entry, and child elements as nested named lists. Entities are
+# written out in it (R/parse-entities.R). This keeps the
 # parser lossless and free of per-field maintenance; downstream Layer D
 # validators read the fields they need from these structures.
 
@@ -177,7 +178,7 @@ collect_extension <- function(root, url_nodes, uri, name) {
     ns = character()
   )
   owned <- which(counts > 0)
-  converted <- lapply(els, xml2::as_list)
+  converted <- extension_lists(root, els)
   out[owned] <- unname(split(converted, rep(seq_along(owned), counts[owned])))
   out
 }
@@ -241,64 +242,45 @@ parse_sitemapindex <- function(root) {
   tibble::tibble(loc = loc, lastmod = lastmod)
 }
 
-# Keep the tree private to this call. Snapshot the faithful fields (ADR-004)
-# before schema validation can touch the tree, including extension attributes.
-# Unsupported roots are data here: only the read projection rejects them.
-sitemap_xml_document <- function(x, source_sitemap) {
-  signals <- new.env(parent = emptyenv())
-  signals$warnings <- list()
-  doc <- withCallingHandlers(
-    read_sitemap_xml(x),
-    warning = function(w) {
-      signals$warnings[[length(signals$warnings) + 1L]] <- w
-    }
-  )
+# What a sitemap document lists. The faithful fields (ADR-004), extension
+# attributes included, are taken before schema validation can touch the tree.
+sitemap_xml_content <- function(doc, source_sitemap) {
   root <- xml2::xml_root(doc)
-  kind <- xml2::xml_name(root)
-  rows <- if (identical(kind, "urlset")) {
-    parse_urlset(root, source_sitemap)
-  } else {
-    empty_sitemap_rows()
+  if (identical(xml2::xml_name(root), "sitemapindex")) {
+    children <- parse_sitemapindex(root)
+    return(list(
+      kind = "sitemapindex",
+      rows = empty_sitemap_rows(),
+      children = children,
+      missing_locs = missing_locs(root, "sitemap", children$loc)
+    ))
   }
-  children <- if (identical(kind, "sitemapindex")) parse_sitemapindex(root)
+  rows <- parse_urlset(root, source_sitemap)
   list(
-    doc = doc,
-    kind = kind,
-    warnings = signals$warnings,
+    kind = "urlset",
     rows = rows,
-    children = children,
-    missing_locs = switch(
-      kind,
-      urlset = missing_locs(root, "url", rows$loc),
-      sitemapindex = missing_locs(root, "sitemap", children$loc)
-    )
+    children = NULL,
+    missing_locs = missing_locs(root, "url", rows$loc)
   )
 }
 
-# Each former read signaled libxml warnings (e.g. a relative namespace).
-# The first read still signals normally. Reuse its conditions in order when
-# another projection consumes the same document, without parsing again.
-replay_xml_warnings <- function(xml) {
-  for (w in xml$warnings) {
-    warning(w)
-  }
-}
-
-xml_read_result <- function(xml) {
-  if (is.na(schema_root_kind(xml$kind))) {
+# A decoded XML document as the read projection takes it. An unsupported root is
+# data to the decoder, and only an error here.
+xml_read_result <- function(decoded) {
+  if (is.na(schema_root_kind(decoded$root))) {
     rlang::abort(
       sprintf(
         paste0(
           "Unsupported sitemap root element <%s>; expected <urlset> or ",
           "<sitemapindex>."
         ),
-        xml$kind
+        decoded$root
       ),
       class = "sitemapr_unsupported_root",
-      root = xml$kind
+      root = decoded$root
     )
   }
-  xml[c("kind", "rows", "children", "missing_locs")]
+  decoded[c("kind", "rows", "children", "missing_locs")]
 }
 
 #' Parse an XML sitemap document into rows
@@ -316,12 +298,7 @@ xml_read_result <- function(xml) {
 #'   with no usable `<loc>`, R/missing-loc.R).
 #' @keywords internal
 #' @noRd
-parse_sitemap_xml <- function(
-  x,
-  source_sitemap = NA_character_,
-  evidence = NULL
-) {
-  xml <- sitemap_xml_document(x, source_sitemap)
-  audit_record_locations(evidence, xml, source_sitemap)
-  xml_read_result(xml)
+parse_sitemap_xml <- function(x, source_sitemap = NA_character_) {
+  opened <- list(bytes = x, format = "xml")
+  parse_dispatch(decode_xml(opened, source_sitemap))
 }

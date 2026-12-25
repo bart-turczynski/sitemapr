@@ -185,7 +185,7 @@ audit_root_row_facts <- function(rec, status, url) {
     return(list(page_count = NA_integer_, gzip = gzip))
   }
   parsed <- tryCatch(
-    parse_dispatch(attr(rec, "body"), source_sitemap = url),
+    parse_dispatch(decode_document(attr(rec, "body"), url)),
     error = function(e) NULL
   )
   pages <- if (is.null(parsed)) NA_integer_ else count_pages(parsed)

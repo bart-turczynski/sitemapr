@@ -276,7 +276,6 @@ test_that("a field is read whole, whatever nodes its text is in", {
     "<?p i?>https://example.com/i.jpg",
     "https://example.com/&i;.jpg"
   )
-  # as_list() gives an entity the values of those declared after it too.
   dtd <- '<!DOCTYPE urlset [<!ENTITY i "i"><!ENTITY n "60"><!ENTITY o "o">]>'
   for (loc in text) {
     xml <- paste0(dtd, er_doc(er_image(er_tag("image:loc", loc))))
@@ -290,10 +289,6 @@ test_that("a field is read whole, whatever nodes its text is in", {
   images <- er_doc(er_image(loc), er_image(er_tag("image:loc", "&e;")))
   images <- er_found(er_file(paste0(dtd, images)))
   expect_match(images$subject_ref, "image:2$")
-  expect_identical(
-    ext_leaf_text(list("x", list(list("[ comment ]", "a", "b"), list("z")))),
-    "xab"
-  )
   dtd <- '<!DOCTYPE urlset [<!ENTITY n "60"><!ENTITY o "o">]>'
   video <- er_video(c(er_video_fields, duration = "&n;"))
   expect_identical(nrow(er_found(er_file(paste0(dtd, er_doc(video))))), 0L)

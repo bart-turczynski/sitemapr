@@ -62,8 +62,6 @@ protocol_limits <- function(
 #' @param subject_ref The document-level sitemap-URL base for each finding's
 #'   `subject_ref`; defaults to the authority form derived from `sitemap_url`.
 #'   `NA` yields fragment-only refs.
-#' @param byte_size The uncompressed byte count of the source document, for the
-#'   `PROTOCOL_SIZE_EXCEEDED` rule. `NA` skips the size check.
 #' @param source_meta A `source_meta()` object carrying the source's
 #'   classification + encoding signals, for the D.6 unsupported-input and
 #'   encoding-conflict diagnostics (`UNSUPPORTED_*` / `ENCODING_*`, all
@@ -79,8 +77,6 @@ protocol_limits <- function(
 #'   decides the format of their dates; `NULL` for an XML sitemap.
 #' @param limits Layer D limit thresholds; see `protocol_limits()`.
 #' @param layer_sink Where to record what was checked (R/check-evidence.R).
-#' @param size_unproven Why `byte_size` cannot show that the document is within
-#'   the size limit, for the record; `NULL` when it can.
 #' @return A findings tibble (zero rows when the document conforms and no
 #'   diagnostics apply). Protocol rows carry `layer = "protocol"`; the D.6
 #'   source diagnostics carry `layer = "classification"`.
@@ -90,13 +86,11 @@ validate_protocol <- function(
   rows,
   sitemap_url = NA_character_,
   subject_ref = sitemap_subject_ref(sitemap_url),
-  byte_size = NA_real_,
   source_meta = NULL,
   ruleset = NULL,
   feed = NULL,
   limits = protocol_limits(),
-  layer_sink = NULL,
-  size_unproven = NULL
+  layer_sink = NULL
 ) {
   scope <- new.env(parent = emptyenv())
   parts <- list(
@@ -110,11 +104,6 @@ validate_protocol <- function(
       list(
         validate_loc_urls(rows, sitemap_url, subject_ref, ruleset, scope),
         validate_url_count(nrow(rows), subject_ref, limits$max_url_count),
-        validate_doc_size(
-          byte_size,
-          subject_ref,
-          limits$max_uncompressed_bytes
-        ),
         validate_field_values(rows, subject_ref, feed),
         validate_tag_data_limits(rows, subject_ref, ruleset),
         validate_lastmod_corpus(rows, subject_ref, limits, feed),
@@ -123,7 +112,7 @@ validate_protocol <- function(
         validate_extensions(rows, subject_ref, limits)
       )
     )
-    note_evidence(scope, entry_evidence(rows, byte_size, size_unproven, limits))
+    note_evidence(scope, entry_evidence(rows, limits))
   } else {
     note_evidence(scope, no_entries_evidence())
   }

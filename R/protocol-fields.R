@@ -6,8 +6,8 @@
 # enum on the character column. `lastmod` format is classified directly from the
 # raw column (`classify_lastmod()`), distinguishing malformed and date-only
 # values that a POSIXct coercion would have collapsed; the corpus heuristic
-# parses the raw column to POSIXct once internally. The uncompressed `byte_size`
-# is external to the rows and gates `PROTOCOL_SIZE_EXCEEDED`.
+# parses the raw column to POSIXct once internally. `PROTOCOL_SIZE_EXCEEDED` is
+# about the whole document, not its rows (validate_doc_size()).
 
 # The `<changefreq>` enumeration (sitemaps.org Protocol 0.9). Case-sensitive,
 # matching the XSD enumeration; a wrong-case value (`Daily`) is invalid.
@@ -80,23 +80,33 @@ validate_url_count <- function(n, base, limit) {
   )
 }
 
-# Document-level uncompressed-size rule. `byte_size` is the uncompressed byte
-# count of the source document (NA skips the check). Over `limit` is a non-fatal
-# protocol violation; the body is still read (sitemap-spec.md §2 Axis 1).
-validate_doc_size <- function(byte_size, base, limit) {
-  if (is.na(byte_size) || is.na(limit) || byte_size <= limit) {
+# The uncompressed-size rule, for the documents of one source, whatever they
+# hold: `size` is the length in bytes of each as decoded (R/decode.R), `base`
+# its ref. Over the limit is a non-fatal protocol violation; the body is still
+# read (sitemap-spec.md §2 Axis 1). Runs apart from the entry rules, which an
+# index, a text sitemap or a sitemap without entries does not go through (#67).
+validate_doc_size <- function(size, base, limits = protocol_limits()) {
+  limit <- limits$max_uncompressed_bytes
+  over <- which(size > limit)
+  if (length(over) == 0L) {
     return(empty_findings())
   }
   document_findings(
     "PROTOCOL_SIZE_EXCEEDED",
     "error",
-    base,
+    base[over],
     sprintf(
       "Sitemap is %.0f bytes uncompressed; the protocol limit is %.0f.",
-      byte_size,
+      size[over],
       limit
     )
   )
+}
+
+# The rule on a source that is one document, with its record.
+check_doc_size <- function(src) {
+  record_evidence(src$layer_sink, src$base, size_evidence())
+  validate_doc_size(src$byte_size, src$base)
 }
 
 # The message for each bad `<priority>`: a present value that will not parse as

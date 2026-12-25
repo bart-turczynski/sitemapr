@@ -11,7 +11,8 @@
 #
 # Reused internals (do NOT reimplement here):
 #   discover_candidates()  R/discovery.R        candidate fetch + classification
-#   parse_dispatch()       R/read-sitemap.R     body bytes -> list(kind, rows)
+#   decode_document()      R/decode.R           body bytes -> decoded document
+#   parse_dispatch()       R/decode.R           its content, or an error
 #   expand_index()         R/index-expansion.R  recursive bounded expansion
 
 # The tree row-schema column contract, in documented order.
@@ -103,7 +104,7 @@ sitemap_tree_expansions <- function(
 
     candidate_url <- disc$candidate_url[[i]]
     parsed <- tryCatch(
-      parse_dispatch(attr(rec, "body"), source_sitemap = candidate_url),
+      parse_dispatch(decode_document(attr(rec, "body"), candidate_url)),
       error = function(e) NULL
     )
     if (is.null(parsed)) {
