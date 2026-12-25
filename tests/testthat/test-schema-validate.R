@@ -412,10 +412,10 @@ test_that("a value can't choose the reason, and never shows in it (#139)", {
   ))
   expect_identical(out, "the value is not one of those the schema lists.")
   # A quote in a namespace ends no name.
-  out <- schema_reasons(paste0(
+  out <- suppressWarnings(schema_reasons(paste0(
     '<url xmlns:q="it\'s entity reference" q:x="1">',
     "<loc>https://news.test/a</loc></url>"
-  ))
+  )))
   expect_match(out, "attribute")
 })
 
@@ -472,4 +472,17 @@ test_that("a tag that must be empty is called that (#139)", {
   }
   expect_match(link("\n"), "text or a line break, but must be empty")
   expect_match(link("<loc>a</loc>"), "holds tags, but must be empty")
+})
+
+test_that("a very long value that is not ASCII gives its finding (#144)", {
+  # libxml2 cuts its message, for one of these inside a character.
+  for (pad in c("", "a", "aa")) {
+    out <- schema_reasons(paste0(
+      "<url><loc>https://news.test/a</loc><changefreq>",
+      pad,
+      strrep("\u4e2d", 30000L),
+      "</changefreq></url>"
+    ))
+    expect_identical(out, "the value is not one of those the schema lists.")
+  }
 })

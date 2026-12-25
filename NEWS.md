@@ -103,6 +103,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * An entry with a second `<loc>` now reports `PROTOCOL_LOC_MULTIPLE`, since only the first address is read (sitemaps.org protocol, #78).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `SCHEMA_INVALID` finding now says what is wrong with the tag, such as its place, a missing tag or a value that is too long (#139).
+* A very long wrong value that is not ASCII no longer stops the schema check with an error (#144).
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.
 
