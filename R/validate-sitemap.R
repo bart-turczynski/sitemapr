@@ -268,7 +268,7 @@ validate_index_parts <- function(src, run) {
       ruleset
     )),
     index_feed_format_parts(ex$feeds, ruleset),
-    index_leaf_parts(src, ruleset)
+    index_rows_parts(src, run)
   )
   record_index_checks(src$layer_sink, ex, src$base)
   parts
@@ -292,87 +292,53 @@ index_feed_format_parts <- function(feeds, ruleset) {
   Filter(Negate(is.null), parts)
 }
 
-# The findings on the URL rows of an index: from the rows, or, where a streamed
-# audit has let go of them, as leaf_consumer() made them leaf by leaf.
-index_leaf_parts <- function(src, ruleset) {
+# The findings on the URL rows of an index, one child after the other. A
+# streamed audit has let go of the rows: leaf_consumer() has checked them.
+index_rows_parts <- function(src, run) {
   if (!is.null(src$leaves)) {
     layer_sink_join(src$layer_sink, src$leaves$layer_sink)
     return(src$leaves$parts)
   }
-  index_protocol_parts(
-    src$ex$rows,
-    src$base,
-    src$robots_ctx,
-    ruleset,
-    src$page_sink,
-    src$layer_sink,
-    src$ex$feeds
-  )
+  leaves <- src$ex$leaves
+  urls <- vapply(leaves, `[[`, "", "url")
+  last <- cumsum(vapply(leaves, `[[`, 0L, "n"))
+  # By URL, which sets the order of the robots.txt requests.
+  parts <- lapply(order(as.factor(urls)), function(i) {
+    leaf <- leaves[[i]]
+    rows <- src$ex$rows[last[[i]] - leaf$n + seq_len(leaf$n), , drop = FALSE]
+    index_leaf_parts(rows, leaf$url, leaf$variant, run$checks, src$layer_sink)
+  })
+  unlist(parts, recursive = FALSE)
 }
 
-index_protocol_parts <- function(
-  rows,
-  fallback_base,
-  robots_ctx = NULL,
-  ruleset = NULL,
-  page_sink = NULL,
-  layer_sink = NULL,
-  feeds = NULL
-) {
-  if (is.null(rows) || nrow(rows) == 0L) {
+# The findings on the rows of one index child, read from `url`. Two children can
+# redirect to one URL, and each visit is a document of its own (#105). `variant`
+# is the dialect of a feed, else NULL.
+index_leaf_parts <- function(rows, url, variant, checks, layer_sink) {
+  if (nrow(rows) == 0L) {
     return(list())
   }
-
-  sitemap_url <- as.character(rows$source_sitemap)
-  known <- !is.na(sitemap_url) & nzchar(sitemap_url)
-  if (!any(known)) {
-    return(append_robots_part(
-      list(validate_protocol(
-        rows,
-        sitemap_url = NA_character_,
-        subject_ref = fallback_base,
-        layer_sink = layer_sink,
-        source_meta = NULL,
-        ruleset = ruleset
-      )),
+  base <- sitemap_subject_ref(url)
+  with_phase("validate", base, {
+    protocol <- validate_protocol(
+      rows,
+      sitemap_url = url,
+      subject_ref = base,
+      feed = variant,
+      layer_sink = layer_sink,
+      source_meta = NULL,
+      ruleset = checks$ruleset
+    )
+    append_robots_part(
+      list(protocol),
       rows$loc,
-      robots_ctx,
-      fallback_base,
-      page_sink,
+      checks$robots_ctx,
+      base,
+      checks$page_sink,
       rows$alternates,
       layer_sink
-    ))
-  }
-
-  groups <- split(which(known), sitemap_url[known], drop = TRUE)
-  variants <- feed_variants_at(feeds, names(groups))
-  parts <- list()
-  for (i in seq_along(groups)) {
-    child_url <- names(groups)[[i]]
-    child_base <- sitemap_subject_ref(child_url)
-    child_rows <- rows[groups[[i]], , drop = FALSE]
-    with_phase("validate", child_base, {
-      parts[[length(parts) + 1L]] <- validate_protocol(
-        child_rows,
-        sitemap_url = child_url,
-        subject_ref = child_base,
-        feed = variants[[i]],
-        layer_sink = layer_sink,
-        source_meta = NULL,
-        ruleset = ruleset
-      )
-      parts <- append_robots_part(
-        parts,
-        child_rows$loc,
-        robots_ctx,
-        child_base,
-        page_sink,
-        child_rows$alternates,
-        layer_sink
-      )
-    })
-  }
-  parts
+    )
+  })
 }
 
 # The code for a condition that ended a source before its checks.

@@ -265,7 +265,7 @@ test_that("nested indexes and traversal gaps have distinct evidence", {
   expect_identical(gap$reason, "INDEX_TOTAL_SITEMAPS_EXCEEDED")
 })
 
-test_that("converging redirects never imply two dates in a single visit", {
+test_that("children that redirect to one URL are checked one by one", {
   skip_if_not_installed("httr2")
   root <- "https://example.com/root.xml"
   children <- paste0("https://example.com/", 1:2, ".xml")
@@ -283,16 +283,13 @@ test_that("converging redirects never imply two dates in a single visit", {
   })
   kept <- audit_findings(audit_sitemap(root))
   streamed <- audit_findings(audit_sitemap(root, collect = FALSE))
-  # Raw strict date-only ordinals follow the original producer grouping.
-  # Only the new evidence groups visits consistently by final URL.
-  expect_identical(attr(kept, "source_checks"), attr(streamed, "source_checks"))
-  expect_identical(kept$code, streamed$code)
-  expect_identical(kept$subject_ref, paste0(final, "#entry:", 1:2))
-  expect_identical(streamed$subject_ref, rep(paste0(final, "#entry:1"), 2L))
+  expect_identical(kept, streamed)
+  expect_identical(kept$subject_ref, rep(paste0(final, "#entry:1"), 2L))
   expect_identical(
     source_outcome(kept, "URL_OUT_OF_SCOPE", final)$state,
     "passed"
   )
+  # Neither visit has two dates to compare.
   corpus <- source_outcome(kept, "LASTMOD_ALL_IDENTICAL", final)
-  expect_identical(corpus$state, "blocked")
+  expect_identical(corpus$state, "not-applicable")
 })

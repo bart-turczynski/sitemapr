@@ -121,23 +121,27 @@ outcome_kind_rows <- function(outcomes) {
 
 # ---- tree rows ---------------------------------------------------------------
 
+# The outcomes that are a row of the tree, in its order.
+index_tree_outcomes <- function(outcomes) {
+  outcomes[!is.na(outcome_kind_rows(outcomes)$status)]
+}
+
 # `provenance` is "child-of-index" for every node expansion reaches.
 # `page_count` and `gzip` are NA for a child that was never read.
 index_outcome_tree <- function(outcomes) {
-  rows <- outcome_kind_rows(outcomes)
-  shown <- !is.na(rows$status)
-  if (!any(shown)) {
+  outcomes <- index_tree_outcomes(outcomes)
+  if (length(outcomes) == 0L) {
     return(empty_sitemap_tree())
   }
-  outcomes <- outcomes[shown]
+  rows <- outcome_kind_rows(outcomes)
   sitemap_tree_rows(
     depth = vapply(outcomes, function(x) as.integer(x$depth), integer(1L)),
     parent_sitemap = outcome_field(outcomes, "parent"),
     sitemap_url = outcome_url(outcomes),
     page_count = outcome_detail(outcomes, "page_count"),
     gzip = outcome_detail(outcomes, "gzip"),
-    status = rows$status[shown],
-    reason = rows$reason[shown],
+    status = rows$status,
+    reason = rows$reason,
     provenance = "child-of-index"
   )
 }

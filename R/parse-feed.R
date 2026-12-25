@@ -68,14 +68,6 @@ feed_variant <- function(root) {
   )
 }
 
-# The feed variant index expansion read at each of `urls`, from its `feeds`
-# records: a list, with NULL for a child that is no feed.
-feed_variants_at <- function(feeds, urls) {
-  known <- vapply(feeds, `[[`, character(1L), "url")
-  at <- match(urls, known)
-  lapply(at, function(i) if (is.na(i)) NULL else feeds[[i]]$variant)
-}
-
 # RFC 822 §5.1 zones as UTC offsets in hours. §5.1 gives the military letters
 # the wrong sign (RFC 1123 §5.2.14), so only "Z" has a known offset; the others
 # are read as UTC, as RFC 5322 §4.3 asks.

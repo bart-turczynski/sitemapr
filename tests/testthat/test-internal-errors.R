@@ -124,17 +124,14 @@ test_that("a validator that fails ends an audit in the same way in each mode", {
     dropped = function(x) audit_sitemap(x, collect = FALSE),
     streamed = function(x) audit_sitemap(x, on_urls = note)
   )
-  # The function that checks the rows of an index, and one it calls. Collected
-  # rows are checked in one go, so there the first fault is the index's.
-  local({
-    local_mocked_bindings(index_protocol_parts = function(...) stop("injected"))
-    ends <- lapply(modes, function(mode) raised(mode(index)))
-    a <- op_url("a.xml")
-    expect_internal(ends$collected, "validate", index)
-    expect_internal(ends$dropped, "validate", a)
-    expect_internal(ends$streamed, "validate", a)
-    expect_identical(unique(lapply(ends, class)), list(class(ends[[1L]])))
-  })
+  # The function that adds the robots.txt checks of one leaf, and one before it.
+  expect_fault(
+    "append_robots_part",
+    "validate",
+    op_url("a.xml"),
+    modes,
+    index
+  )
   expect_identical(delivered$leaves, op_url("a.xml"))
   expect_fault(
     "validate_protocol",

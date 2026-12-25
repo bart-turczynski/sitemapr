@@ -621,17 +621,23 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
-# URL rows, its fetch record (a `source_metadata` row) and its `feeds` record
+# URL rows, its fetch record (a `source_metadata` row) and its feed dialect
 # (NULL unless it is a feed) each time the expander admits a leaf under the
 # aggregate URL budget. The DEFAULT sink keeps the rows in the accumulator, so
 # `expand_index()` returns one combined tibble exactly as it always has (the
-# "default collection is byte-identical" bar). A
+# "default collection is byte-identical" bar), and notes which leaf they are. A
 # caller-supplied sink instead consumes each leaf as it lands (e.g. streaming it
 # out) and retains nothing, bounding peak retained-row memory to a single leaf.
 # The sink is invoked for its side effect only; its return value is ignored.
 default_row_sink <- function(acc) {
-  function(rows, source, feeds) {
-    acc$rows[[length(acc$rows) + 1L]] <- rows
+  function(rows, source, variant) {
+    at <- length(acc$rows) + 1L
+    acc$rows[[at]] <- rows
+    acc$leaves[[at]] <- list(
+      url = stream_leaf_ref(source),
+      n = nrow(rows),
+      variant = variant
+    )
   }
 }
 
@@ -673,10 +679,11 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   n <- nrow(decoded$rows)
   # Format is a property of the parsed source, even for an empty feed or
   # one whose rows exceed the budget. The fetch record may say only "gzip".
-  feed <- if (identical(decoded$kind, "feed")) {
-    list(list(url = crec$final_url, variant = decoded$variant))
+  variant <- if (identical(decoded$kind, "feed")) decoded$variant
+  if (!is.null(variant)) {
+    feed <- list(url = crec$final_url, variant = variant)
+    acc$feeds[[length(acc$feeds) + 1L]] <- feed
   }
-  acc$feeds <- c(acc$feeds, feed)
   # Stop before emitting rows that would breach the aggregate URL budget: the
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
@@ -700,7 +707,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(decoded$rows, crec, feed)
+  acc$sink(decoded$rows, crec, variant)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -808,7 +815,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 # cycle.
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
-# feeds, missing_locs, no_loc_indexes)`:
+# feeds, leaves, missing_locs, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -823,6 +830,9 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 #   children_left the code of the limit that stopped it before it came to every
 #                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
+#   leaves      which leaf each part of `rows` is from, in order: its final
+#               `url`, its `n` rows and its feed `variant`. Two leaves can share
+#               a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
 #   no_loc_indexes the indexes with a problem for a child with no loc.
@@ -849,6 +859,7 @@ expand_index <- function(
   acc$policy <- policy
   acc$evidence <- evidence
   acc$rows <- list()
+  acc$leaves <- list()
   acc$sources <- list()
   acc$outcomes <- list()
   acc$feeds <- list()
@@ -911,6 +922,7 @@ index_expansion_result <- function(acc) {
     limits = acc$limits,
     children_left = acc$children_left,
     feeds = acc$feeds,
+    leaves = acc$leaves,
     missing_locs = acc$missing_locs,
     no_loc_indexes = no_loc_indexes
   )

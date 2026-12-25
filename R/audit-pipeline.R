@@ -31,30 +31,24 @@ deliver_rows <- function(delivery, rows, source) {
 # What takes each leaf of an index in a streamed audit, in expand_index()'s
 # place for them. `take()` hands the rows to the callback and checks them, and
 # nothing holds them after that. So a check of rows that a caller asks for has
-# to happen here. The protocol checks take one sitemap at a time and the
-# findings are sorted in the end, so the `parts` give the findings that all rows
-# together would give.
+# to happen here. Where the rows are kept, index_rows_parts() checks each leaf
+# in the same way. The findings are sorted in the end.
 leaf_consumer <- function(run) {
   leaves <- new.env(parent = emptyenv())
   leaves$parts <- list()
   leaves$layer_sink <- layer_sink_new()
-  leaves$take <- function(rows, source, feeds) {
+  leaves$take <- function(rows, source, variant) {
     deliver_rows(run$delivery, rows, source)
-    leaf <- stream_leaf_ref(source)
-    parts <- with_phase(
-      "validate",
-      leaf,
-      index_protocol_parts(
+    leaves$parts <- c(
+      leaves$parts,
+      index_leaf_parts(
         rows,
-        sitemap_subject_ref(leaf),
-        run$checks$robots_ctx,
-        run$checks$ruleset,
-        run$checks$page_sink,
-        leaves$layer_sink,
-        feeds
+        stream_leaf_ref(source),
+        variant,
+        run$checks,
+        leaves$layer_sink
       )
     )
-    leaves$parts <- c(leaves$parts, parts)
   }
   leaves
 }

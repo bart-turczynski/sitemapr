@@ -1158,18 +1158,9 @@ test_that("an unsupported feed dialect falls through to the XML branch", {
   expect_identical(unique(out$code), "UNSUPPORTED_ROOT")
 })
 
-test_that("index_protocol_parts is empty without rows", {
-  expect_identical(index_protocol_parts(NULL, "https://x"), list())
-})
-
-test_that("rows with no known source sitemap validate against the fallback", {
-  rows <- sitemap_rows(
-    loc = "https://example.com/a",
-    source_sitemap = NA_character_
-  )
-  parts <- index_protocol_parts(rows, "https://example.com/s.xml")
-  # One ungrouped protocol part, anchored on the fallback base.
-  expect_length(parts, 1L)
+test_that("an index child without rows gives no findings", {
+  none <- index_leaf_parts(sitemap_rows(), "https://x", NULL, list(), NULL)
+  expect_identical(none, list())
 })
 
 test_that("the page sink is inert when absent or given nothing", {
