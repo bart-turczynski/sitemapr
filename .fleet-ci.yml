@@ -58,10 +58,14 @@ host_gates:
 # and skips when the locale is missing. The gate runs as the invoking user
 # and reads compiled locales from its own LOCPATH only (fleet-ci README, "A
 # known local/CI difference: locales"), so it is built here; t2-locale
-# builds the same list. No locale_legs: t2-locale runs its default C leg,
-# and the gate none (design/ci.md, "Gaps accepted").
+# builds the same list. test-unreadable-text.R reads text in the encodings of
+# the others. No locale_legs: t2-locale runs its default C leg, and the gate
+# none (design/ci.md, "Gaps accepted").
 locales:
   - tr_TR.UTF-8
+  - ru_RU.CP1251
+  - ja_JP.SHIFT_JIS
+  - en_US.ISO8859-1
 
 # The gate runs R CMD check with NOT_CRAN=true, so skip_on_cran() no longer
 # keeps these out of it. T2 runs both, as osv-audit and security-audit.

@@ -207,7 +207,8 @@ request_auth_value <- function(auth) {
   if (identical(auth$scheme, "bearer")) {
     return(paste("Bearer", auth$token))
   }
-  paste("Basic", base64_encode(paste0(auth$username, ":", auth$password)))
+  login <- readable_text(c(auth$username, auth$password))
+  paste("Basic", base64_encode(paste(login, collapse = ":")))
 }
 
 base64_alphabet <- c(LETTERS, letters, 0:9, "+", "/")

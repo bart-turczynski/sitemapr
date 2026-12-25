@@ -8,6 +8,30 @@ marked <- function(text, encoding) {
   text
 }
 
+# The first of `locales` that this machine has, or skip the test: the names of
+# one encoding differ between systems. From pslr's helper-locale.R.
+local_first_ctype <- function(locales, env = parent.frame()) {
+  for (locale in locales) {
+    active <- suppressWarnings(
+      withr::with_locale(c(LC_CTYPE = locale), Sys.getlocale("LC_CTYPE"))
+    )
+    if (identical(active, locale)) {
+      # R on Windows warns about every encoding but UTF-8.
+      suppressWarnings(
+        withr::local_locale(c(LC_CTYPE = locale), .local_envir = env)
+      )
+      return(invisible(locale))
+    }
+  }
+  skip(paste("none of these is available:", toString(locales)))
+}
+
+latin1_ctype <- c(
+  "en_US.ISO8859-1",
+  "en_US.ISO-8859-1",
+  "English_United States.1252"
+)
+
 error_of <- function(expr) {
   tryCatch(
     {
@@ -148,4 +172,142 @@ test_that("a redirect to an address that is not UTF-8 is refused", {
   found <- audit_sitemap("https://site.test/s.xml")$findings
   expect_true(all(validUTF8(unlist(found$message))))
   expect_match(found$message[[1L]], "caf%E9.xml?q=%FF", fixed = TRUE)
+})
+
+# In the C locale no byte above 7f is text of the session. Windows drops its top
+# bit in a conversion, other systems write it as `<c3>` (#129).
+test_that("a session in the C locale keeps text in UTF-8 as it is", {
+  withr::local_locale(LC_CTYPE = "C")
+  cafe <- marked("caf\xc3\xa9", "unknown")
+  bytes <- charToRaw("caf\xc3\xa9")
+  expect_identical(charToRaw(check_robots_txt(cafe)), bytes)
+  expect_identical(charToRaw(readable_text(cafe)), bytes)
+  auth <- request_auth_basic("me", cafe)
+  expect_identical(request_auth_value(auth), "Basic bWU6Y2Fmw6k=")
+  token <- request_auth_value(request_auth_bearer(cafe))
+  expect_identical(charToRaw(token), c(charToRaw("Bearer "), bytes))
+  expect_identical(charToRaw(check_user_agent_arg(cafe, "a")), bytes)
+
+  for (bad in c("caf\xb1", "caf\x80")) {
+    bad <- marked(bad, "unknown")
+    expect_identical(readable_text(bad), NA_character_)
+    expect_s3_class(error_of(check_robots_txt(bad)), "sitemapr_bad_input")
+  }
+  expect_identical(
+    charToRaw(enc2utf8(readable_text(marked("caf\xe9", "latin1")))),
+    bytes
+  )
+})
+
+test_that("a rule outside ASCII holds in the C locale too", {
+  skip_if_not_installed("robotstxtr")
+  withr::local_locale(LC_CTYPE = "C")
+  scripted_net(list(
+    "https://site.test/s.xml" = net_sitemap("https://site.test/caf%C3%A9")
+  ))
+  robots <- c(
+    "User-agent: *",
+    "Disallow: /caf\xc3\xa9",
+    "Sitemap: https://site.test/s.xml"
+  )
+  audit <- audit_sitemap(
+    "https://site.test/",
+    from = "root",
+    use_known_paths = FALSE,
+    robots_txt = marked(robots, "unknown"),
+    checks = "robots"
+  )
+  expect_true("ROBOTS_DISALLOWED" %in% audit$findings$code)
+})
+
+test_that("the C locale still opens a file by the bytes of its name", {
+  skip_on_os("windows")
+  withr::local_locale(LC_CTYPE = "C")
+  path <- file.path(
+    withr::local_tempdir(),
+    marked("caf\xc3\xa9.txt", "unknown")
+  )
+  writeLines("https://site.test/1", path)
+  skip_if_not(file.exists(path))
+  expect_identical(nrow(read_sitemap(path)), 1L)
+})
+
+test_that("an address outside ASCII gives no warning in the C locale", {
+  withr::local_locale(LC_CTYPE = "C")
+  for (x in c("https://site.test/caf\xc3\xa9", "caf\xc3\xa9.test/s.xml")) {
+    expect_no_warning(
+      record <- create_source_records(marked(x, "unknown"))
+    )
+    expect_false(record$is_local_file)
+  }
+})
+
+# Windows has this fault in the C locale, where "b\xb1.test" became the other
+# host "b1.test" (#129).
+test_that("a byte is refused where the session drops its top bit", {
+  local_mocked_bindings(session_drops_top_bit = function() TRUE)
+  expect_identical(
+    readable_text(marked(c("b\xb1.test", "caf\xc3\xa9", "a"), "unknown")),
+    c(NA, "caf\u00e9", "a")
+  )
+})
+
+test_that("text in a Latin-1 session is read as R reads it", {
+  # As Windows-1252: \x9a is an s with a caron, not a control character.
+  local_first_ctype(latin1_ctype)
+  host <- marked("\x9akoda.\xe9.test", "unknown")
+  expect_identical(readable_text(host), "\u0161koda.\u00e9.test")
+  record <- create_source_records("\x9akoda.test/s.xml")
+  expect_identical(record$normalized_url, "https://xn--koda-f6a.test/s.xml")
+  # A byte that has no character there is no text.
+  expect_identical(readable_text(marked("b\x81", "unknown")), NA_character_)
+  # Text in UTF-8 is read as such in every session.
+  expect_identical(readable_text(marked("\xc3\xa9", "unknown")), "\u00e9")
+})
+
+test_that("text in a Russian or Japanese session is read in its encoding", {
+  # They have no Latin letters with accents, but they are not ASCII either.
+  local({
+    local_first_ctype(c("ru_RU.CP1251", "ru_RU.cp1251", "Russian_Russia.1251"))
+    text <- readable_text(marked("\xec\xe8\xf0", "unknown"))
+    expect_identical(text, "\u043c\u0438\u0440")
+    # This byte has no character there.
+    text <- readable_text(marked("b\x98", "unknown"))
+    expect_identical(text, NA_character_)
+  })
+  local_first_ctype(c("ja_JP.SJIS", "ja_JP.SHIFT_JIS", "Japanese_Japan.932"))
+  text <- readable_text(marked("\x93\xfa", "unknown"))
+  expect_identical(text, "\u65e5")
+  # R stops there at UTF-8 text without its mark.
+  record <- create_source_records("https://site.test/\u65e5\u672c.xml")
+  expect_identical(
+    record$normalized_url,
+    "https://site.test/%E6%97%A5%E6%9C%AC.xml"
+  )
+  expect_true(create_source_records("/no/\u65e5\u672c.xml")$is_local_file)
+})
+
+test_that("a session in Latin-1 finds a file by either name", {
+  dir <- withr::local_tempdir()
+  writeLines("https://site.test/1", file.path(dir, "caf\u00e9.txt"))
+  local_first_ctype(latin1_ctype)
+  # The name on the disk is in UTF-8, and has no mark in the listing. Windows
+  # lists it in the encoding of the session.
+  path <- list.files(dir, full.names = TRUE)
+  utf8 <- if (validUTF8(path)) marked(path, "UTF-8") else enc2utf8(path)
+  found <- function(path) nrow(read_sitemap(path))
+  expect_identical(found(path), 1L)
+  expect_identical(found(utf8), 1L)
+  expect_identical(found(paste0("file://", path)), 1L)
+  expect_identical(found(paste0("file://", utf8)), 1L)
+  # Beside it one whose name is in Latin-1, where the system allows that.
+  other <- file.path(dir, marked("caf\xe9.txt", "unknown"))
+  try(
+    suppressWarnings(writeLines(sprintf("https://b.test/%d", 1:2), other)),
+    silent = TRUE
+  )
+  if (length(list.files(dir)) == 2L) {
+    expect_identical(found(other), 2L)
+    expect_identical(found(path), 1L)
+  }
 })

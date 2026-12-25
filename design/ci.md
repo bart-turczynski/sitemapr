@@ -91,14 +91,16 @@ would inherit it.
   dated snapshot, and sitemapr's floor closure cannot come from one: rurl
   (>= 3.0.1) and the other fleet packages postdate the last snapshot whose
   curl builds against R 4.1.3's libcurl. `x-floor` (on `.t2-job`) keeps the
-  former `floor-check`, with robotstxtr from CRAN; `.gitlab-ci.yml` has the
-  detail.
+  former `floor-check`, with ssrfr and robotstxtr at the commits `Remotes`
+  names; `.gitlab-ci.yml` has the detail.
 - **No sanitizer leg (`FLEET_SANITIZERS: "false"`).** sitemapr has no
   compiled code; the former CI had none either.
-- **The Turkish-locale test runs in T1 and `t2-locale` only.**
-  `test-ascii.R` switches `LC_CTYPE` to `tr_TR.UTF-8` and skips without it.
-  `.fleet-ci.yml`'s `locales` builds it for the local gate and `t2-locale`;
-  the other T2 legs skip that test, as the former CI's legs all did.
+- **The tests in other locales run in T1 and `t2-locale` only.**
+  `test-ascii.R` switches `LC_CTYPE` to `tr_TR.UTF-8`, and
+  `test-unreadable-text.R` to a Latin-1, a Russian and a Japanese encoding;
+  they skip without them. `.fleet-ci.yml`'s `locales` builds them for the local
+  gate and `t2-locale`; the other T2 legs skip these tests, as the former CI's
+  legs all did.
 - **`t2-locale`'s leg runs under `LC_ALL=C`**, the template's default, which
   the former CI never ran. It passed, tests included, when run once through
   the gate on a throwaway commit (`locale_legs: [C]`, SEOR-stasqeuk). That

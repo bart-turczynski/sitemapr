@@ -45,6 +45,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Each warning of the XML parser, such as an undeclared prefix, is now given once per read, validation or audit, not up to four times (#109).
 * An address or setting that is not valid UTF-8 now stops with one error on every R version, which does not quote it (#126).
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
+* In a session in the C locale, text in UTF-8 that you pass, such as `robots_txt`, keeps its characters outside ASCII (#129).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
