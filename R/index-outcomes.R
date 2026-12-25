@@ -224,6 +224,13 @@ message_not_fetched <- function(url, outcome, detail) {
       detail$refusal
     ))
   }
+  if (rlang::is_string(detail$undecoded)) {
+    return(sprintf(
+      "Child sitemap %s could not be read, as the answer%s; skipped.",
+      url,
+      detail$undecoded
+    ))
+  }
   sprintf("Child sitemap %s could not be fetched; skipped.", url)
 }
 

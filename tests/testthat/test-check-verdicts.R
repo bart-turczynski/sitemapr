@@ -704,7 +704,7 @@ test_that("a sitemap that discovery could not read is a gap", {
   expect_identical(got$FETCH_FAILED$verdict, "partial")
   expect_identical(
     got$FETCH_FAILED$missed[[1L]],
-    "A usual sitemap address gave no answer"
+    "A usual sitemap address gave no answer that can be read"
   )
 })
 

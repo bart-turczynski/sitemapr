@@ -331,18 +331,27 @@ probe_error_record <- function(
 }
 
 # Turn a caught fetch abort (SSRF / timeout / redirect / ceiling) into a
-# fetch_error record rather than propagating it — probe is diagnostic.
+# fetch_error record rather than propagating it — probe is diagnostic. An answer
+# that could not be decoded has a status, and needs advice of its own.
 probe_fetch_error <- function(url, cnd) {
   final_url <- if (!is.null(cnd$url)) cnd$url else url
-  probe_error_record(
+  undecoded <- inherits(cnd, "sitemapr_content_coding")
+  out <- probe_error_record(
     url,
     final_url,
-    NA_integer_,
+    if (undecoded) cnd$status else NA_integer_,
     NA_character_,
     "fetch_error",
     sprintf("fetch failed: %s", conditionMessage(cnd)),
     fetch_reason_code(cnd)
   )
+  if (undecoded) {
+    out$suggested_next <- paste(
+      "check the Content-Encoding header that the server sends, and that a",
+      "gzip body is complete"
+    )
+  }
+  out
 }
 
 # Assemble a probe record from a successful fetch_source() metadata record. A

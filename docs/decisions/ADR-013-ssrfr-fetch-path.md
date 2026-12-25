@@ -101,7 +101,11 @@ which `fetch_failure_code()` (`R/validate-sitemap.R`) reports as
 ssrfr's limits (its field count or bytes) raises `sitemapr_header_ceiling`, a
 subclass of `sitemapr_transport_error`, so it is `FETCH_FAILED` too; unlike
 the other transport causes, it does not start the inferred-https retry on
-http, since a response did arrive (`fetch_connection_failure()`).
+http, since a response did arrive (`fetch_connection_failure()`). A body that
+does not fit its `Content-Encoding` (ssrfr's check `content-coding`) raises
+`sitemapr_content_coding`, which is treated the same way and carries the HTTP
+status where ssrfr gives it. With a status of 400 or above it is that error
+answer and no condition, as nothing reads its body (#143).
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): a downgrade refusal is reported as refused.
 `sitemapr_scheme_downgrade` inherits from `sitemapr_ssrf_blocked`

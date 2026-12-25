@@ -1382,7 +1382,7 @@ discovery_evidence <- function(
   for (i in seq_along(rejected)) {
     record(rejected[[i]], stage_evidence("fetch", "stopped", codes[[i]]))
   }
-  reason <- "A usual sitemap address gave no answer"
+  reason <- "A usual sitemap address gave no answer that can be read"
   record(unanswered, stage_evidence("fetch", "stopped", reason))
   sink_evidence(sink, "strict")
 }

@@ -29,6 +29,8 @@
 #   sitemapr_transport_error  abort  url, cause
 #   sitemapr_header_ceiling   abort  url, cause, limit (also
 #                                    sitemapr_transport_error)
+#   sitemapr_content_coding   abort  url, cause, status (also
+#                                    sitemapr_transport_error)
 #   sitemapr_http_error       warn   status, url, error_class (non-abort)
 
 # ---- the ssrfr boundary ------------------------------------------------------
@@ -431,10 +433,9 @@ fetch_chain_settle <- function(chain, result) {
   chain$wait <- 0
   if (inherits(chain$prepared, "ssrfr_binding")) {
     chain$used <- chain$used + fetch_hop_took(chain$prepared)
-    result <- fetch_text_headers(result)
+    result <- fetch_text_headers(fetch_error_answer(result))
   }
-  too_large <- identical(result$cause, "response-too-large")
-  if (inherits(result, "ssrfr_response") || too_large) {
+  if (fetch_answered(result)) {
     # Before a retry, which may give no answer (#123).
     chain <- fetch_chain_withhold(chain)
   }
@@ -445,7 +446,7 @@ fetch_chain_settle <- function(chain, result) {
   chain$attempt <- 1L
   failed <- catch_source_failure(fetch_chain_raise(result, chain))
   if (!is.null(failed)) {
-    chain$hops <- c(chain$hops, fetch_oversized_hop(result, chain$current))
+    chain$hops <- c(chain$hops, fetch_answered_hop(result, chain$current))
     return(fetch_chain_end(chain, failed))
   }
   next_url <- fetch_redirect_target(result, chain$prepared, chain$current)
@@ -490,6 +491,12 @@ fetch_chain_retry <- function(chain, result) {
   chain$attempt <- chain$attempt + 1L
   chain$wait <- delay
   chain
+}
+
+fetch_answered <- function(result) {
+  inherits(result, "ssrfr_response") ||
+    identical(result$cause, "response-too-large") ||
+    is_undecoded(result)
 }
 
 # Go on to `next_url`, or end the chain at the redirect limit.
@@ -608,11 +615,40 @@ fetch_abort_body_ceiling <- function(limits, observed) {
   )
 }
 
+# What is wrong with an answer whose body ssrfr could not decode, after the
+# words that name it. ssrfr reads a body that is plain or gzip (its ADR 0010),
+# and does not say which of these faults it was. An ssrfr from before its #40
+# gives no status, and then the text has none.
+undecoded_text <- function(status) {
+  sprintf(
+    paste0(
+      "%s cannot be decoded: its Content-Encoding header is wrong, or its ",
+      "data is damaged or in a form that is not read"
+    ),
+    if (is.na(status)) "" else sprintf(" (HTTP %d)", status)
+  )
+}
+
+# About the hop that failed, not about the address the chain started from.
+fetch_abort_content_coding <- function(chain, failure) {
+  url <- refused_source_ref(chain$current)
+  status <- failure_status(failure)
+  abort(
+    sprintf("The answer for %s%s.", url, undecoded_text(status)),
+    class = c("sitemapr_content_coding", "sitemapr_transport_error"),
+    url = url,
+    cause = failure$cause,
+    status = status
+  )
+}
+
 # Re-raise an ssrfr failure (SITE-nqjznbyx, Mapping): a body over
 # `max_response_size` as `sitemapr_body_ceiling`, a header section over
 # ssrfr's limits (its field count or bytes) as `sitemapr_header_ceiling`, the
-# `timeout` cause as `sitemapr_timeout` (FETCH_TIMEOUT), and every other cause
-# as `sitemapr_transport_error` (FETCH_FAILED, as is the header ceiling).
+# `timeout` cause as `sitemapr_timeout` (FETCH_TIMEOUT), a body that does not
+# fit its Content-Encoding as `sitemapr_content_coding`, and every other cause
+# as `sitemapr_transport_error` (FETCH_FAILED, as are the header ceiling and the
+# content coding).
 fetch_abort_failure <- function(failure, chain, limits) {
   cause <- failure$cause
   detail <- failure$detail
@@ -645,6 +681,9 @@ fetch_abort_failure <- function(failure, chain, limits) {
       timeout = limits$timeout,
       cause = cause
     )
+  }
+  if (is_undecoded(failure)) {
+    fetch_abort_content_coding(chain, failure)
   }
   abort(
     sprintf(
@@ -715,17 +754,45 @@ fetch_chain_outcome <- function(chain) {
   )
 }
 
-# The record, in a list, of a hop whose body went over `max_bytes`: it still
-# arrived, with the status ssrfr observed. Any other failure has none.
-fetch_oversized_hop <- function(result, url) {
-  detail <- result$detail
+# The record, in a list, of a hop whose body went over `max_bytes` or could not
+# be decoded: it still arrived, with the status ssrfr observed. Any other
+# failure has none, nor has a body that could not be decoded from an ssrfr that
+# gives no status.
+fetch_answered_hop <- function(result, url) {
+  status <- failure_status(result)
   too_large <- identical(result$cause, "response-too-large") &&
-    !identical(detail$check, "header")
-  if (!too_large) {
+    !identical(result$detail$check, "header")
+  if (!too_large && (!is_undecoded(result) || is.na(status))) {
     return(list())
   }
-  status <- if (is.numeric(detail$status)) detail$status else NA_integer_
   list(page_hop_record(url, status, NA_character_))
+}
+
+# Whether an answer arrived whose body ssrfr could not decode.
+is_undecoded <- function(result) {
+  inherits(result, "ssrfr_failure") &&
+    identical(result$detail$check, "content-coding")
+}
+
+# The HTTP status of the answer that a failure is about, or NA.
+failure_status <- function(failure) {
+  status <- failure$detail$status
+  if (is.numeric(status)) as.integer(status)[1L] else NA_integer_
+}
+
+# An error answer, such as a 404, whose body could not be decoded, as that
+# answer without a body: nothing reads the body of an error. It has no headers
+# either, as ssrfr gives none, so a retry waits as if there was no Retry-After.
+# Any other `result` as it is.
+fetch_error_answer <- function(result) {
+  status <- failure_status(result)
+  if (!is_undecoded(result) || is.na(status) || status < 400L) {
+    return(result)
+  }
+  structure(
+    list(status = status, headers = character(), body = raw()),
+    class = "ssrfr_response"
+  )
 }
 
 # The redirect past sitemapr's budget. A downgrade is refused first, by ssrfr,
@@ -772,9 +839,9 @@ fetch_source_input <- function(url, scheme_inferred) {
 
 # A connection-level failure of an inferred-https URL, or its redirect down to
 # http, starts a new chain on http. Its origin stays the https URL, so the
-# cleartext retry carries no credentials. A header ceiling is re-raised: a
-# response arrived. Any other failure, and any failure of an explicit https
-# URL, is re-raised.
+# cleartext retry carries no credentials. A header ceiling and a content coding
+# are re-raised: a response arrived. Any other failure, and any failure of an
+# explicit https URL, is re-raised.
 fetch_connection_failure <- function(
   cnd,
   url_str,
@@ -786,7 +853,8 @@ fetch_connection_failure <- function(
 ) {
   inferred <- isTRUE(scheme_inferred) &&
     startsWith(ascii_lower(url_str), "https://")
-  if (inferred && !inherits(cnd, "sitemapr_header_ceiling")) {
+  answered <- c("sitemapr_header_ceiling", "sitemapr_content_coding")
+  if (inferred && !inherits(cnd, answered)) {
     http_url <- sub("^https://", "http://", url_str, ignore.case = TRUE)
     return(fetch_follow(
       url = http_url,

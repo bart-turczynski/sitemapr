@@ -428,6 +428,7 @@ test_that("every class of error that the package raises is sorted", {
       # Never leave the step that raises them.
       "sitemapr_sparse_error",
       # Come with a class that is listed.
+      "sitemapr_content_coding",
       "sitemapr_header_ceiling",
       "sitemapr_scheme_downgrade",
       # Bugs, if they are ever raised.

@@ -147,6 +147,18 @@ try_discovery_fetch <- function(url, ...) {
   ))
 }
 
+# The word for an address that a fetch ending in the condition `cnd` got
+# nothing from.
+unread_reason <- function(cnd) {
+  if (fetch_policy_refusal(cnd)) {
+    "blocked"
+  } else if (inherits(cnd, "sitemapr_content_coding")) {
+    "undecodable"
+  } else {
+    "unreachable"
+  }
+}
+
 # Fetch one candidate, and turn a transport/SSRF/timeout ABORT into a rejected
 # outcome instead of letting it fail the whole discovery.
 # Returns list(rec, status, reason, reason_code, http_status, final_url, cnd);
@@ -175,7 +187,7 @@ fetch_candidate <- function(
     return(list(
       rec = NULL,
       status = "rejected",
-      reason = if (fetch_policy_refusal(rec)) "blocked" else "unreachable",
+      reason = unread_reason(rec),
       reason_code = fetch_reason_code(rec),
       http_status = NA_integer_,
       final_url = NA_character_,
@@ -330,8 +342,9 @@ assemble_candidates <- function(
 #' Assembles the candidate set for `root` from the enabled discovery sources
 #' (`assemble_candidates()`) and fetches each one, classifying it as `accepted`
 #' (a 2xx response) or `rejected` (a 404 becomes reason `not-found`; other
-#' non-2xx become `http-<status>`; a refused request becomes `blocked`; a
-#' timeout, a transport failure or an address that cannot be read becomes
+#' non-2xx become `http-<status>`; a refused request becomes `blocked`;
+#' an answer whose body cannot be decoded becomes `undecodable`; a timeout,
+#' another transport failure or an address that cannot be read becomes
 #' `unreachable`). A missing guess is a rejected
 #' candidate, never a finding, and one unreachable guess never fails discovery.
 #'

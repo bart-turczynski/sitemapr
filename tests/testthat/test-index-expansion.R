@@ -1081,3 +1081,37 @@ test_that("an index of 50,000 sitemaps is read with a few parses", {
   expect_identical(kept$locs, c(locs, odd[c(3L, 6L, 8L:10L)]))
   expect_identical(index_loc_key(character()), character())
 })
+
+test_that("an index child with a wrong Content-Encoding says so (#143)", {
+  child <- "https://example.com/child-1.xml"
+  sender <- "https://cdn.example.com/bad.xml"
+  root <- index_xml(child, "https://example.com/child-2.xml")
+  httr2::local_mocked_responses(function(req) {
+    if (identical(req$url, child)) {
+      return(httr2::response(
+        status_code = 302,
+        url = child,
+        headers = list(Location = sender)
+      ))
+    }
+    if (identical(req$url, sender)) {
+      return(fake_failure(
+        "protocol-error",
+        check = "content-coding",
+        status = 200L
+      ))
+    }
+    httr2::response(
+      url = req$url,
+      body = charToRaw(urlset_xml("https://example.com/b"))
+    )
+  })
+  res <- expand_root("https://example.com/sitemap.xml", root)
+  expect_identical(res$rows$loc, "https://example.com/b")
+  expect_match(
+    res$problems$message,
+    paste(sender, "could not be read, as the answer (HTTP 200) cannot be"),
+    fixed = TRUE
+  )
+  expect_match(res$problems$message, "Content-Encoding header", fixed = TRUE)
+})

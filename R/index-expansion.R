@@ -575,12 +575,16 @@ fetch_index_child <- function(child, acc) {
       stop(crec)
     }
     code <- fetch_reason_code(crec)
+    undecoded <- inherits(crec, "sitemapr_content_coding")
     record_outcome(
       acc,
       fetch_failure_kind(crec),
       child,
+      # As for an HTTP error: the address that sent the answer.
+      if (undecoded) crec$url else NA_character_,
       reason_code = if (!is.na(code)) code,
       refusal = if (!is.na(code)) fetch_refusal_text(crec),
+      undecoded = if (undecoded) undecoded_text(crec$status),
       max_redirects = crec$max_redirects,
       chain = crec$redirect_chain
     )

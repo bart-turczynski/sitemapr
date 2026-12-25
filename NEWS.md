@@ -58,6 +58,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A limit set with `setTimeLimit()` now ends the call in every step of sitemapr's; some took it for a fault of the sitemap and went on (#133).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 * In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).
+* A sitemap sent with a wrong `Content-Encoding` header is now reported as that, not as a failed connection (RFC 9110 §8.4, #143).
 
 ## Validation
 
