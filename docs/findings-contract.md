@@ -35,7 +35,7 @@ the `inst/` one** or the check fails.
 | `layer` | `character` | Which processing layer produced this finding (see layer vocabulary). |
 | `subject_type` | `character` | What the finding refers to (`"document"`, `"entry"`, `"field"`, `"index-child"`, `"archive-member"`, `"page-url"`, `"source"`, `"report"`). |
 | `subject_ref` | `character` | Stable reference within the subject (e.g. `"https://example.com/sitemap.xml"`, `"https://…#entry:42"`, `"https://…#field:loc"`). Never a raw integer offset; always anchored to a stable identifier. |
-| `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. |
+| `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. An address that a sitemap, a robots.txt or a page gives can be quoted as it stands there, a login in it included. |
 | `evidence` | `list` | Named list: `excerpt` (character ≤ 500 chars; ≤ 200 chars for text-sitemap lines), `line` (integer or `NA`), `column` (integer or `NA`). Always a normalized snippet, never raw parser output. |
 | `mode` | `character` | The mode under which the finding was produced: `"strict"` or `"non-strict"`. |
 | `is_strict_only` | `logical` | `TRUE` if the rule only fires in `strict` mode and is suppressed in `non-strict`. |

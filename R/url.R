@@ -582,14 +582,15 @@ build_fetch_key <- function(parsed, site = FALSE) {
 # The text decides for one without "scheme://": a version of rurl can read
 # "user:pw/x@a.test/" as an address with the scheme "user".
 refused_source_ref <- function(url) {
-  if (is.na(url) || !grepl("@|%40", url)) {
+  if (is.na(url) || !grepl(at_sign, url)) {
     return(url)
   }
   if (!has_explicit_scheme(url)) {
     return(hide_login(url))
   }
   parsed <- parse_url_adapter(url)
-  if (!url_parse_usable(parsed$parse_status)) {
+  # A comma in the host is between two addresses (is_host_and_port()).
+  if (!url_parse_usable(parsed$parse_status) || grepl("[,;]", parsed$host)) {
     return(hide_unreadable_login(url))
   }
   userinfo <- parsed$has_password || !is.na(parsed$user) && nzchar(parsed$user)

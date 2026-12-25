@@ -39,8 +39,9 @@ has_explicit_scheme <- function(x) {
 #' exist (the acceptance spec submits a non-existent one); existence is checked
 #' later by the read layer, never here.
 #'
-#' `//user:pw@host/` is an address without its scheme, unless there is such a
-#' file, so that no message quotes it as a path.
+#' With a login, `file://user:pw@host/` is an address, and so are
+#' `//user:pw@host/` and `\\\\user:pw@host\\` unless there is such a file. So no
+#' message quotes them as a path.
 #'
 #' @param x Character vector of raw inputs.
 #' @param names The same as `system_names()` has them.
@@ -48,10 +49,15 @@ has_explicit_scheme <- function(x) {
 #' @keywords internal
 #' @noRd
 is_local_file_input <- function(x, names = system_names(x)) {
-  file_url <- grepl("^file://", x, ignore.case = TRUE)
-  absolute <- grepl("^/(?!/.*@)", x, perl = TRUE) |
-    grepl("^[A-Za-z]:[/\\\\]", x) |
-    startsWith(x, "\\\\")
+  # By bytes: the name of a file need not be text in this locale.
+  begins <- function(root, login) {
+    pattern <- paste0("(?s)^", root, "(?!", login, at_sign, ")")
+    grepl(pattern, x, perl = TRUE, useBytes = TRUE)
+  }
+  file_url <- begins("(?i)file://", "[^/\\\\:]*:[^/\\\\].*")
+  absolute <- begins("/", "/([^/:]*:.*|[^/]*)") |
+    begins("\\\\\\\\", "[^\\\\:]*:.*") |
+    grepl("^[A-Za-z]:[/\\\\]", x)
   has_scheme <- has_explicit_scheme(x)
   # A schemeless, non-absolute input is a bare-host candidate (a site/sitemap
   # host) unless it already exists on disk as a file.
@@ -293,27 +299,51 @@ normalize_one <- function(raw, as, provenance) {
   if (is_local_file_input(raw)) {
     return(local_source_record(raw, provenance))
   }
-
+  parsed <- parse_input_url(raw)
   scheme_inferred <- !has_explicit_scheme(raw)
-  to_parse <- if (scheme_inferred) paste0("https://", raw) else raw
-
-  parsed <- parse_url_adapter(to_parse)
-
-  # A usable parse includes `ok-ftp` and a host warning (`localhost`), so the
-  # input must also be http(s), as only a plain "ok" was before.
-  scheme <- ascii_lower(as.character(parsed$scheme[[1L]]))
-  usable <- url_parse_usable(parsed$parse_status[[1L]])
-  if (!usable || !scheme %in% c("http", "https")) {
-    # Without a login or a query, which may hold a key (#126).
-    shown <- sub("[?#].*$", "", hide_unreadable_login(trim_space(raw)))
-    rlang::abort(
-      sprintf("Could not parse input as a URL: %s", shown),
-      class = "sitemapr_input_parse_error",
-      input = shown
-    )
-  }
-
   parsed_url_source_record(raw, as, provenance, parsed, scheme_inferred)
+}
+
+# The parsed address `raw`, which gets "https://" when it has no scheme, or an
+# error. A usable parse includes `ok-ftp` and a host warning (`localhost`), so
+# the address must also be http(s).
+parse_input_url <- function(raw) {
+  explicit <- has_explicit_scheme(raw)
+  parsed <- parse_url_adapter(if (explicit) raw else paste0("https://", raw))
+  usable <- url_parse_usable(parsed$parse_status[[1L]]) &&
+    ascii_lower(as.character(parsed$scheme[[1L]])) %in% c("http", "https")
+  if (usable && !scheme_mistyped(raw)) {
+    return(parsed)
+  }
+  # Without a login or a query, which may hold a key (#126).
+  shown <- hide_unreadable_login(trim_space(raw))
+  hidden <- if (!identical(shown, trim_space(raw))) {
+    " (all before the last \"@\" is hidden, as it may hold a login)"
+  }
+  shown <- sub("[?#].*$", "", shown)
+  rlang::abort(
+    paste0("Could not parse input as a URL: ", shown, hidden),
+    class = "sitemapr_input_parse_error",
+    input = shown
+  )
+}
+
+# Is the scheme of `raw` one with a slip in it, as in "https:/site.test/",
+# "https//site.test/", "https://https://site.test/" and an address in quotes?
+# Read as it stands, it names the host "https", which would get the login meant
+# for the site (#126). A tab or a line break counts as nothing, as the parser
+# drops both. Two addresses in one text are a slip too.
+scheme_mistyped <- function(raw) {
+  explicit <- has_explicit_scheme(raw)
+  rest <- gsub("[\t\r\n]", "", raw)
+  if (explicit) {
+    rest <- sub("^[^/]*//", "", rest)
+  }
+  http <- "^\\s*https?(:|[^a-z0-9.-]{0,2}[/\\\\]{2})"
+  no_port <- "^[^/\\\\?#:@]*:[/\\\\]"
+  two_addresses(raw) ||
+    grepl(http, rest, ignore.case = TRUE, perl = TRUE) ||
+    !explicit && grepl(no_port, rest, perl = TRUE)
 }
 
 #' Construct one source-record row with a stable column set and types

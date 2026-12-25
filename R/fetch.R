@@ -323,16 +323,35 @@ fetch_redirect_target <- function(result, binding, base) {
     ),
     error = function(e) if (is_time_limit(e)) stop(e) else NA_character_
   )
-  target <- resolved
   if (length(resolved) != 1L || is.na(resolved)) {
-    target <- location
-  } else {
-    # A malformed query escape keeps its case as the Location wrote it, under
-    # any rurl (SITE-ufnqdmck).
-    target <- url_serialized_keep_malformed(resolved, location, base)
+    # Whole, as a "#" in it can be part of a password (hide_login()).
+    return(escape_controls(location))
   }
+  # A malformed query escape keeps its case as the Location wrote it, under any
+  # rurl (SITE-ufnqdmck).
+  target <- url_serialized_keep_malformed(resolved, location, base)
   # The URL ssrfr requests: the fragment is never sent.
   sub("#.*$", "", target)
+}
+
+# An address that cannot be read, as a message can show it: a server could
+# otherwise write words of its own into it, control a terminal, or turn the
+# direction of the text. That takes spaces, the control characters (C0, DEL and
+# C1) and the marks of bidirectional text.
+escape_controls <- function(url) {
+  marks <- "\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+  pattern <- paste0("[\\x01-\\x20\\x7f", marks, "]")
+  at <- gregexpr(pattern, url, perl = TRUE)
+  regmatches(url, at) <- lapply(regmatches(url, at), function(found) {
+    vapply(
+      found,
+      function(char) {
+        paste(sprintf("%%%02X", as.integer(charToRaw(char))), collapse = "")
+      },
+      ""
+    )
+  })
+  url
 }
 
 # A Location header's text, for the record of the chain. ssrfr refuses one that
@@ -543,7 +562,12 @@ fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
     class = "sitemapr_redirect_limit",
     url = url,
     max_redirects = limits$max_redirects,
-    redirect_chain = redirect_chain
+    redirect_chain = vapply(
+      redirect_chain,
+      refused_source_ref,
+      "",
+      USE.NAMES = FALSE
+    )
   )
 }
 
@@ -555,18 +579,19 @@ fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
 fetch_abort_refusal <- function(refusal, chain, limits) {
   code <- refusal$code
   if (identical(code, "downgrade")) {
-    from_url <- utils::tail(chain$chain, 1L)
+    from_url <- refused_source_ref(utils::tail(chain$chain, 1L))
+    to_url <- refused_source_ref(chain$current)
     rlang::abort(
       sprintf(
         "Refused an HTTPS to HTTP downgrade redirect from %s to %s.",
         from_url,
-        chain$current
+        to_url
       ),
       class = c("sitemapr_scheme_downgrade", "sitemapr_ssrf_blocked"),
       reason = code,
       url = chain$url,
       from_url = from_url,
-      to_url = chain$current,
+      to_url = to_url,
       hop = refusal$hop
     )
   }
@@ -579,6 +604,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
   if (!rlang::is_string(url) || is.na(url) || !validUTF8(url)) {
     url <- chain$current
   }
+  url <- refused_source_ref(url)
   rlang::abort(
     sprintf("SSRF guard blocked %s (%s).", url, code),
     class = "sitemapr_ssrf_blocked",
@@ -1050,12 +1076,13 @@ fetch_policy_refusal <- function(cnd) {
 # performed so far in its field `hops`.
 
 # One captured hop record: the requested url, the HTTP status, and the resolved
-# redirect Location (NA when the response is terminal, i.e. not a followed 3xx).
+# redirect Location (NA when the response is terminal, i.e. not a followed 3xx),
+# without a login that the server put into it, as conditions carry the record.
 page_hop_record <- function(url, status, location) {
   list(
     url = as.character(url)[[1L]],
     status = as.integer(status)[[1L]],
-    location = as.character(location)[[1L]]
+    location = refused_source_ref(as.character(location)[[1L]])
   )
 }
 

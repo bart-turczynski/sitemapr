@@ -106,6 +106,15 @@ found_reason <- function(findings) {
   )
 }
 
+# The message and the fields of a condition, without its backtrace, which quotes
+# the caller's own call.
+condition_fields <- function(cnd) {
+  c(
+    conditionMessage(cnd),
+    unclass(cnd)[setdiff(names(cnd), c("trace", "call"))]
+  )
+}
+
 # Everything a caller can see of `x` as text: its values, attributes and print.
 shown_text <- function(x) {
   file <- tempfile()

@@ -128,22 +128,54 @@ internal_error_source <- function(source) {
   sub("[?#].*$", "", hide_login(source))
 }
 
+# The "@" after a login, as people type it and as it may be encoded: the
+# full-width and the small one are refused by the parser, and so stay visible.
+at_sign <- "(@|\uff20|\ufe6b|%(25)*40)"
+
+# The colon in a login, written in the same ways.
+login_colon <- "(:|\uff1a|%(25)*3[Aa])"
+
 # `url`, one address, without its login. This looks at the text alone. Where a
-# host or a port is none, the login may be anywhere.
+# host or a port is none, the login may be anywhere. Without a scheme, a name
+# such as "sitemap@2x.xml" has no login, as no colon is before its "@".
 hide_login <- function(url) {
   scheme <- regmatches(url, regexpr("^([A-Za-z][A-Za-z0-9+.-]*://)?", url))
   rest <- substring(url, nchar(scheme) + 1L)
-  if (!is_host_and_port(sub("^.*@", "", sub("[/?#].*$", "", rest)))) {
+  host <- sub("^.*@", "", sub("[/?#].*$", "", rest))
+  if (two_addresses(url) || !is_host_and_port(host)) {
     return(hide_unreadable_login(url))
   }
-  paste0(scheme, sub("^[^/?#]*@", "", rest))
+  colon <- if (nzchar(scheme)) "" else paste0(login_colon, "[^/?#]*")
+  paste0(scheme, sub(paste0("^[^/?#]*", colon, "@"), "", rest))
 }
 
-# Not "https", which is a scheme with its colon or a slash missing.
+# Does another address with a login follow in `url`, as in
+# "https://a.test/, https://user:pw@b.test/"? It reads as one address of the
+# first site, which would get the login in the path. After a space, the second
+# one needs no scheme. A colon before a port is no login.
+two_addresses <- function(url) {
+  login <- regmatches(url, regexpr(paste0("^.*", at_sign), url))
+  space <- "\\s\u00a0\u3000"
+  second <- paste0(
+    "(?i)([,;|\u3001\uff0c",
+    space,
+    "][\"'<(]*[a-z][a-z0-9+.-]*(:[/\\\\]+|[/\\\\]{2,})|[",
+    space,
+    "][\"'<(]*)(?!\\[)[^]/?#@\\\\:,;|",
+    space,
+    "]*",
+    login_colon,
+    "(?![/\\\\]|[0-9]{1,5}[/?#\\\\])"
+  )
+  length(login) == 1L && grepl(second, login, perl = TRUE)
+}
+
+# Not "https", which is a scheme with its colon or a slash missing. The parser
+# takes a comma for part of a host, but it separates two addresses.
 is_host_and_port <- function(x) {
   port <- suppressWarnings(as.integer(sub("^.*:", "", x)))
-  grepl("^([^][@:[:space:]]+|\\[[^]]*\\])(:[0-9]{1,5})?$", x) &&
-    !grepl("%40|%3A|^https?$", x, ignore.case = TRUE) &&
+  grepl("^([^][@:,;|[:space:]]+|\\[[^]]*\\])(:[0-9]{1,5})?$", x) &&
+    !grepl("%(25)*(40|3A)|^https?$", x, ignore.case = TRUE) &&
     (is.na(port) || port <= 65535L)
 }
 
@@ -155,8 +187,12 @@ hide_unreadable_login <- function(url) {
   # Also a word before the address, which has no colon and so no password.
   scheme <- regmatches(url, regexpr("^([^:@]*://)?", url))
   rest <- substring(url, nchar(scheme) + 1L)
-  login <- regmatches(rest, regexpr("^.*(@|%40)", rest))
-  if (length(login) == 0L || !grepl("^[^/?#]*(@|%40)|:|%3[Aa]", login)) {
+  login <- regmatches(rest, regexpr(paste0("^.*", at_sign), rest))
+  secret <- login_colon
+  if (nzchar(scheme)) {
+    secret <- paste0("^[^/?#]*", at_sign, "|", login_colon)
+  }
+  if (length(login) == 0L || !grepl(secret, login)) {
     return(url)
   }
   paste0(scheme, "redacted:@", substring(rest, nchar(login) + 1L))

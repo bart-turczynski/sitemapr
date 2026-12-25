@@ -29,7 +29,9 @@ robots_is_http_url <- function(url) {
     return(FALSE)
   }
   parsed <- parse_url_adapter(url)
-  url_parse_usable(parsed$parse_status[[1L]]) &&
+  # As create_source_records() has it: an audit reads the address again.
+  !scheme_mistyped(url) &&
+    url_parse_usable(parsed$parse_status[[1L]]) &&
     !is.na(parsed$host[[1L]]) &&
     nzchar(parsed$host[[1L]])
 }
@@ -50,6 +52,8 @@ parse_robots_sitemaps <- function(text) {
 
   valid <- vapply(vals, robots_is_http_url, logical(1L), USE.NAMES = FALSE)
   if (!all(valid)) {
+    # As text of the server's, which goes to the terminal.
+    shown <- vapply(vals[!valid], hide_login, "", USE.NAMES = FALSE)
     from_caller(rlang::warn(
       sprintf(
         paste(
@@ -57,7 +61,7 @@ parse_robots_sitemaps <- function(text) {
           "absolute http(s) URLs: %s"
         ),
         sum(!valid),
-        toString(vals[!valid])
+        toString(shown_value(escape_controls(shown)))
       ),
       class = "sitemapr_robots_bad_directive"
     ))

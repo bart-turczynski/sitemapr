@@ -145,6 +145,22 @@ test_that("the text of an address without a scheme says what to hide", {
   )
 })
 
+test_that("an error says that a part of the address is hidden", {
+  cnd <- error_of(read_sitemap("https://a.test:99999/s.xml?mail=a@b.test"))
+  expect_identical(
+    conditionMessage(cnd),
+    paste(
+      "Could not parse input as a URL: https://redacted:@b.test",
+      "(all before the last \"@\" is hidden, as it may hold a login)"
+    )
+  )
+  cnd <- error_of(read_sitemap("https://a.test:99999/s.xml?key=secret"))
+  expect_identical(
+    conditionMessage(cnd),
+    "Could not parse input as a URL: https://a.test:99999/s.xml"
+  )
+})
+
 test_that("hide_login() leaves an address without a login alone", {
   same <- c(
     "https://a.test/@b?c=d@e",
@@ -381,6 +397,20 @@ test_that("text in a Russian or Japanese session is read in its encoding", {
     "https://site.test/%E6%97%A5%E6%9C%AC.xml"
   )
   expect_true(create_source_records("/no/\u65e5\u672c.xml")$is_local_file)
+})
+
+test_that("a missing file whose name is not text here is still a file", {
+  paths <- marked(
+    c("/tmp/missing/caf\u00e9.xml", "file:///tmp/missing/caf\u00e9.xml"),
+    "unknown"
+  )
+  for (ctype in list("C", latin1_ctype)) {
+    local({
+      local_first_ctype(ctype)
+      expect_silent(local <- is_local_file_input(paths))
+      expect_identical(local, c(TRUE, TRUE))
+    })
+  }
 })
 
 test_that("a session in Latin-1 finds a file by either name", {

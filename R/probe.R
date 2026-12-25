@@ -469,7 +469,7 @@ probe_url <- function(
     return(probe_local(source$normalized_url[[1L]]))
   }
   policy <- held_back_log(policy)
-  probe <- probe_remote(url, source, limits, user_agent, policy)
+  probe <- probe_remote(hide_login(url), source, limits, user_agent, policy)
   probe$problems <- rbind(probe$problems, held_back_problems(policy))
   probe
 }

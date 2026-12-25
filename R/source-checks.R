@@ -137,10 +137,8 @@ record_index_checks <- function(sink, ex, base) {
   for (i in which(missing)) {
     url <- tree$sitemap_url[i]
     if (!accepted[i]) {
-      if (tree$reason[i] %in% c("blocked", "cycle", "depth-exceeded")) {
-        url <- refused_source_ref(url)
-      }
-      record_blocked_checks(sink, url, tree$reason[i])
+      # As the finding about it has it (index_outcome_subject()).
+      record_blocked_checks(sink, refused_source_ref(url), tree$reason[i])
       next
     }
     checks <- source_check_rows(url, "not-applicable", "No page rows")

@@ -155,7 +155,16 @@ seed_source_url_input <- function(source_url) {
       nzchar(source_url)
   ) {
     class <- "sitemapr_input_parse_error"
-    return(check_readable(source_url, "source_url", class = class))
+    source_url <- check_readable(source_url, "source_url", class = class)
+    if (is_local_file_input(source_url)) {
+      return(source_url)
+    }
+    # A slip in the scheme names another site, whose children would get the
+    # headers of `policy`. Any other text serves as a name.
+    if (scheme_mistyped(source_url)) {
+      parse_input_url(source_url)
+    }
+    return(hide_login(source_url))
   }
   rlang::abort(
     "`source_url` must be a single non-empty URL.",

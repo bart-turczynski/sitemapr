@@ -1355,6 +1355,12 @@ report_source_input <- function(x) {
   )
 }
 
+# `x` as the page shows it: an address without its login. With `audit`, or with
+# `urls` and `findings`, nothing is read that would refuse one.
+report_source_label <- function(x) {
+  if (is_local_file_input(x)) x else hide_login(x)
+}
+
 # Reattach the `sources`/`problems` companion attributes an audit stores as
 # first-class components onto its `urls` tibble, so the object populates the
 # report exactly like a `read_sitemap()` result (the per-source table reads
@@ -1424,7 +1430,7 @@ report_title_input <- function(title, x) {
   if (!is.null(title)) {
     return(if (is.character(title)) check_readable(title, "title") else title)
   }
-  paste0("Sitemap report \u2014 ", x)
+  paste0("Sitemap report \u2014 ", report_source_label(x))
 }
 
 # `output`, a file to write to, under the name that system_names() gives it.
@@ -1595,7 +1601,7 @@ report_sitemap <- function(
   )
 
   html <- report_render_html(
-    source_label = x,
+    source_label = report_source_label(x),
     urls = urls,
     findings = findings,
     mode = mode,

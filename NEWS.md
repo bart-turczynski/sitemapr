@@ -46,7 +46,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Each warning of the XML parser, such as an undeclared prefix, is now given once per read, validation or audit, not up to four times (#109).
 * An address or setting that is not valid UTF-8 now stops with one error on every R version, which does not quote it (#126).
 * A local file whose name from `list.files()` has characters outside ASCII no longer ends a validation or an audit in an internal error (#126).
-* An error or a failed fetch of an address that cannot be read no longer shows a login in it (#126).
+* An error, a probe, a report title or a failed fetch no longer shows the login in an address that was refused or cannot be read (#126).
+* An address with a slip in its scheme, such as `https:/example.com`, is now an error; it was read as the host `https` (#126).
 * In a session in the C locale, text in UTF-8 that you pass, such as `robots_txt`, keeps its characters outside ASCII (#129).
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).

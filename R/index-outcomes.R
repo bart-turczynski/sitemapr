@@ -194,7 +194,7 @@ index_outcome_problems <- function(outcomes) {
 }
 
 # The URL a problem is about. A limit concerns the index it stopped. A URL that
-# was refused, or not followed, is shown without credentials.
+# was refused, not followed or not readable is shown without credentials.
 index_outcome_subject <- function(outcome) {
   if (outcome$kind %in% c("child-cap", "sitemap-budget")) {
     return(outcome$parent)
@@ -202,7 +202,7 @@ index_outcome_subject <- function(outcome) {
   if (outcome$kind %in% c("cycle", "depth-exceeded", "refused")) {
     return(refused_source_ref(outcome$listed))
   }
-  outcome_url(list(outcome))
+  refused_source_ref(outcome_url(list(outcome)))
 }
 
 index_outcome_message <- function(outcome) {
