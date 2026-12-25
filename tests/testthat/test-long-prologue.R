@@ -279,6 +279,30 @@ test_that("the scan past the preview steps over every kind of prologue", {
   expect_identical(kind(many, "<urlset>"), "xml")
 })
 
+test_that("the scan reads one declaration, however many there are", {
+  seen <- new.env(parent = emptyenv())
+  window <- sniff_window
+  testthat::local_mocked_bindings(
+    sniff_window = function(...) {
+      seen$windows <- seen$windows + 1L
+      window(...)
+    }
+  )
+  long <- lp_comment(5000L)
+  # Each window is 4,096 bytes long, so many of them cost seconds (#112).
+  for (body in c(strrep("<!a> ", 12000L), paste0(long, strrep("<!a>", 99L)))) {
+    seen$windows <- 0L
+    expect_identical(sniff_format(charToRaw(body)), "xml")
+    expect_identical(seen$windows, 1L)
+  }
+  # Comments beside the one DOCTYPE that XML allows are no declarations.
+  seen$windows <- 0L
+  body <- paste0(long, "<!DOCTYPE urlset>", strrep("<!-- a -->", 99L))
+  body <- charToRaw(paste0(body, "<urlset>"))
+  expect_identical(sniff_format(body), "xml-urlset")
+  expect_identical(seen$windows, 2L)
+})
+
 test_that("a DOCTYPE the scan cannot read is left to the parser", {
   entities <- paste(sprintf("<!ENTITY e%d 'v'>", 1:400), collapse = "")
   doctypes <- c(
@@ -328,7 +352,7 @@ test_that("only a real opening bracket makes content XML", {
   )
 })
 
-test_that("a sitemap behind <!DOCTYPE html> is read, however long the prologue", {
+test_that("a sitemap behind <!DOCTYPE html> is read after a long prologue", {
   long <- lp_comment(5000L)
   subset <- '<!DOCTYPE html [<!ENTITY a "b">]>'
   sitemaps <- list(

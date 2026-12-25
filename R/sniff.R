@@ -374,27 +374,50 @@ sniff_window <- function(ascii, at) {
 # steps from one construct to the next without copying what remains, unlike
 # sniff_strip_prologue(), so a long document is read once. A prologue of more
 # than `max_tokens` constructs is given up on, and so is a DOCTYPE that has an
-# internal subset, is longer than the preview or leaves text behind.
+# internal subset, is longer than the preview or leaves text behind. So is a
+# second declaration: XML allows one DOCTYPE (XML 1.0 section 2.8 [22]), and
+# each costs a preview of its own (#112).
 sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
   at <- 1L
+  declared <- FALSE
   for (i in seq_len(max_tokens)) {
-    at <- grepRaw("[^ \t\r\n]", ascii, offset = at)
-    if (length(at) == 0L) {
+    found <- sniff_next_opening(ascii, at)
+    if (found$kind == "root") {
+      return(found$at)
+    }
+    declares <- found$kind == "declaration"
+    if (found$kind == "none" || (declares && declared)) {
       return(NA_integer_)
     }
-    opening <- rawToChar(ascii[seq.int(at, min(length(ascii), at + 3L))])
-    if (grepl("^<[^!?]", opening, useBytes = TRUE)) {
-      return(at)
-    }
-    if (!startsWith(opening, "<")) {
-      return(NA_integer_)
-    }
-    at <- at + sniff_token_length(ascii, at, opening)
-    if (is.na(at) || at > length(ascii)) {
-      return(NA_integer_)
-    }
+    declared <- declared || declares
+    at <- found$at + sniff_token_length(ascii, found$at, found$opening)
   }
   NA_integer_
+}
+
+# The first thing in `ascii` from position `at` that is no space: its position,
+# its first four characters, and what they open. That is the "root" or another
+# element, a "declaration", a comment or processing instruction ("other"), or
+# "none" for text or the end.
+sniff_next_opening <- function(ascii, at) {
+  if (is.na(at) || at > length(ascii)) {
+    return(list(kind = "none"))
+  }
+  at <- grepRaw("[^ \t\r\n]", ascii, offset = at)
+  if (length(at) == 0L) {
+    return(list(kind = "none"))
+  }
+  opening <- rawToChar(ascii[seq.int(at, min(length(ascii), at + 3L))])
+  kind <- if (!startsWith(opening, "<")) {
+    "none"
+  } else if (grepl("^<[^!?]", opening, useBytes = TRUE)) {
+    "root"
+  } else if (startsWith(opening, "<!") && opening != "<!--") {
+    "declaration"
+  } else {
+    "other"
+  }
+  list(at = at, opening = opening, kind = kind)
 }
 
 # The length of the comment, processing instruction or declaration at `at`, NA

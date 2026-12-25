@@ -10,6 +10,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A sitemap is no longer refused when a comment before its root has a non-ASCII character between dashes (XML 1.0 §2.5, #90).
 * A sitemap behind a comment that starts with `<!-->`, or a DOCTYPE with a `>` in its identifier, is no longer misread, which left an index's children unread (XML 1.0 §2.5, #102).
 * A sitemap behind `<!DOCTYPE html>` and a long comment or an entity declaration is now read instead of refused as a web page (#107).
+* A small document of many `<!...>` declarations no longer keeps a read busy for seconds (XML 1.0 §2.8, #112).
 * A sitemap with the letters "ustar" at byte 258, as in a URL that ends in "mustard", is no longer taken for a tar archive (#106).
 * A sitemap that holds only whitespace is now reported as unsupported instead of read as empty (#64).
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
