@@ -302,8 +302,8 @@ index_feed_format_parts <- function(feeds, rulesets) {
       validate_engine_format(feed$variant, base, ruleset)
     })
     if (nrow(found) > 0L) {
-      # Only Google documents that an index submits what it lists, and it takes
-      # every feed (ADR-009 §1). So this child has a context of its own.
+      # Only Google documents that an index submits what it lists, and no feed
+      # is unsupported there (ADR-009 §1). So this child has its own context.
       context <- unclass(ruleset_context_for_child())
       found$context <- rep(list(context), nrow(found))
       found

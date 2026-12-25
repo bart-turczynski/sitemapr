@@ -635,14 +635,15 @@ implicitly.** Explicit rules:
 - *Conflict* — when a child's evidence is missing or disagrees with the parent's
   (e.g. different host, no own evidence), that child's `authority_evidence` is
   `absent` or `conflicting`; report per child via `subject_ref` (§8;
-  `findings-contract.md`), never a single index-wide authority result.
+  `findings-contract.md`), never a single index-wide authority result. Google is
+  the exception here too.
 - *Google* — an index that was submitted submits the sitemaps it lists ("a way to
   submit many sitemaps at once", §12.9), and the one that a robots.txt names
   stands for them too ("You don't need to list each individual Sitemap listed in
-  the index file", sitemaps.org). So under `google` all four facts given for an
-  index hold for what it lists, and `property_scope` still bounds the authority.
-  The other engines document no such rule, and none of their rules depends on
-  these facts (ADR-009 §1, amended by #118).
+  the index file", sitemaps.org). So under `google` the submission and authority
+  facts given for an index hold for what it lists, and `property_scope` still
+  bounds the authority. Bing and Yandex document no such rule, and none of their
+  rules depends on these facts (ADR-009 §1, amended by #118).
 
 Sources: Google "Submit your sitemap" / "How to cross-submit" / GSC report
 (`https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap`,

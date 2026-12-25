@@ -109,15 +109,17 @@ only by that child's own evidence, or by such a rule.
 **Google: an index that was submitted submits what it lists** (amended 2026-12-25, #118). Google
 calls an index "a way to submit many sitemaps at once", and has sites cross-submit sitemaps by
 listing them in an index and submitting that (quotes in `docs/sitemap-spec.md` §12.9). So under
-`google` the `context` that a call gives for an index holds for the sitemaps it lists: their pages
-may be outside their folder after a Search Console submission, and on another site as far as
-`property_scope` or a robots.txt reference covers it. A listed sitemap that is checked alone was not
-submitted by that, and takes the context of its own call.
+`google` the `context` that a call gives for an index holds for the sitemaps it lists: after a Search
+Console submission their pages may be outside their folder, and on another site as far as
+`property_scope` covers it. With a robots.txt reference every page is accepted, which is more than
+Google documents (#121). A listed sitemap that is checked alone takes the context of its own call:
+that of the index, if the index was submitted.
 
 - This is an explicit rule for one engine. Bing and Yandex document no such rule, and none of their
   rules depends on the context. The one finding whose rule is about a listed feed itself
   (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`, Yandex) still has the context of a child.
-- Where a listed file may be (spec §12.2b) is a rule of its own. The submission does not change it.
+- Where a listed file may be (spec §12.2b) is a rule of its own. Google waives its same-site part for
+  a cross-site submission, which sitemapr does not apply yet (#120).
 
 ### 2. Outcome fields (five independent namespaces; nullability defined)
 

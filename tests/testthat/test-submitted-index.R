@@ -21,6 +21,10 @@ test_that("Google takes the sitemaps of a submitted index as submitted", {
     found <- validate_sitemap_ruleset(index, engine, context = context)
     audit <- audit_sitemap(index, checks = engine, ruleset_context = context)
     expect_identical(audit_findings(audit, engine), found)
+    # The column names the context that the rules were applied with.
+    for (named in found$context) {
+      expect_identical(named, unclass(context))
+    }
     si_scope(found)
   }
 
@@ -28,7 +32,8 @@ test_that("Google takes the sitemaps of a submitted index as submitted", {
   # The folder does not count, and another site only with proof for it.
   expect_identical(scope("google", gsc_submission(op_site)), pages[[2L]])
   expect_identical(scope("google", gsc_submission(rs_other)), character())
-  expect_identical(scope("google", robots_cross_submission()), character())
+  # So does a robots.txt that names the index (#121: also for the folder).
+  expect_false(pages[[2L]] %in% scope("google", robots_cross_submission()))
   # No other engine documents this.
   expect_identical(scope("bing", gsc_submission(op_site)), pages)
   expect_identical(scope("yandex", gsc_submission(op_site)), pages)

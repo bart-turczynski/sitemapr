@@ -40,16 +40,17 @@ the sitemap's own evidence with the arguments.
 }
 \details{
 When you check a whole index, give the index's own context with
-\code{\link[=ruleset_context]{ruleset_context()}} or \code{\link[=gsc_submission]{gsc_submission()}}: it holds for the sitemaps the index
-lists too. This is the pure data layer; it does \strong{not} evaluate scope or
-authority.
+\code{\link[=ruleset_context]{ruleset_context()}} or \code{\link[=gsc_submission]{gsc_submission()}}: it holds for the sitemaps the
+index lists too. This is the pure data layer; it does \strong{not} evaluate scope
+or authority.
 }
 \examples{
 # A listed sitemap with no evidence of its own.
 ruleset_context_for_child()
 
-# A child that carries its own verified-property evidence.
+# A child that was submitted to a verified property of its own.
 ruleset_context_for_child(
+  submission_channel = "search_console_api",
   property_scope = "https://cdn.example.com/",
   authority_evidence = "verified_property_set"
 )

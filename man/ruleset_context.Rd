@@ -52,10 +52,10 @@ that establishes cross-site authority for this source.
 
 These are facts about the source you pass. For a sitemap index they hold for
 the sitemaps it lists too, because Google takes them as submitted with it: an
-index is
-\href{https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps}{a way to submit many sitemaps at once}.
-No rule of another engine depends on them. To check a listed sitemap as one
-that was not submitted, pass it alone, with \code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}}.
+index is "a way to submit many sitemaps at once", as Google's page "Manage
+your sitemaps with sitemap index files" has it. No rule of Bing or Yandex
+depends on them. To check a listed sitemap as one that was not submitted,
+pass it alone, with \code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}}.
 This constructor is the pure data layer; it does not evaluate scope or
 authority.
 }

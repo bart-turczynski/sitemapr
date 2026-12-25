@@ -588,8 +588,8 @@ Emitted under `layer = "classification"`.
   (sitemap-spec §12.2b): every engine requires the child on the same authority
   as the index, and google additionally requires it in the same-or-lower
   directory. The index-child scope axis is separate from the (a) page-scope
-  axis and has no authority suppression — a submitted or verified parent index
-  confers nothing on a cross-site child (§12.1). One row per out-of-scope child.
+  axis, and no context suppresses it, although Google waives the same-site part
+  for a cross-site submission (§12.9, #120). One row per out-of-scope child.
 
 ### Page codes (`PAGE_*`)
 Emitted under `layer = "page"` by the opt-in per-URL live page inspection
@@ -721,7 +721,7 @@ additional columns:
 |---|---|---|
 | `ruleset` | `character` | The `sitemap_ruleset` the finding was produced under: `"sitemaps.org"` / `"google"` / `"bing"` / `"yandex"`. Value set owned by `docs/sitemap-spec.md` §12.0; extensible. |
 | `ruleset_revision` | `character` | The published revision string of that ruleset (ADR-009 §1/§7), so cross-repo consumers can pin a compatible version. |
-| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope`, and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the source of the call; under `google` it holds for the sitemaps that an index lists too. |
+| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope`, and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the call, also on the findings of the sitemaps that an index lists; only `ENGINE_UNSUPPORTED_SITEMAP_FORMAT` on a listed feed has that of a child without evidence. |
 | `provenance` | `character` | Exactly **one** of the seven ADR-009 §0 tags for the rule that produced this finding (see below). One fact, one tag. |
 
 `ruleset` is promoted to a top-level column (the most-filtered axis); the

@@ -153,10 +153,10 @@ check_property_scope <- function(property_scope) {
 #'
 #' These are facts about the source you pass. For a sitemap index they hold for
 #' the sitemaps it lists too, because Google takes them as submitted with it: an
-#' index is
-#' [a way to submit many sitemaps at once](https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps).
-#' No rule of another engine depends on them. To check a listed sitemap as one
-#' that was not submitted, pass it alone, with [ruleset_context_for_child()].
+#' index is "a way to submit many sitemaps at once", as Google's page "Manage
+#' your sitemaps with sitemap index files" has it. No rule of Bing or Yandex
+#' depends on them. To check a listed sitemap as one that was not submitted,
+#' pass it alone, with [ruleset_context_for_child()].
 #' This constructor is the pure data layer; it does not evaluate scope or
 #' authority.
 #'
@@ -219,9 +219,9 @@ ruleset_context <- function(
 #' the sitemap's own evidence with the arguments.
 #'
 #' When you check a whole index, give the index's own context with
-#' [ruleset_context()] or [gsc_submission()]: it holds for the sitemaps the index
-#' lists too. This is the pure data layer; it does **not** evaluate scope or
-#' authority.
+#' [ruleset_context()] or [gsc_submission()]: it holds for the sitemaps the
+#' index lists too. This is the pure data layer; it does **not** evaluate scope
+#' or authority.
 #'
 #' @inheritParams ruleset_context
 #' @return An object of class `sitemapr_ruleset_context` built solely from the
@@ -232,8 +232,9 @@ ruleset_context <- function(
 #' # A listed sitemap with no evidence of its own.
 #' ruleset_context_for_child()
 #'
-#' # A child that carries its own verified-property evidence.
+#' # A child that was submitted to a verified property of its own.
 #' ruleset_context_for_child(
+#'   submission_channel = "search_console_api",
 #'   property_scope = "https://cdn.example.com/",
 #'   authority_evidence = "verified_property_set"
 #' )
