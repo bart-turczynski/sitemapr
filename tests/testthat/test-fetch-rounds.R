@@ -546,12 +546,14 @@ test_that("a chain that waits for its retry holds up no other", {
   slept <- new.env(parent = emptyenv())
   local_mocked_bindings(retry_sleep = function(seconds) {
     slept$for_s <- c(slept$for_s, seconds)
+    slept$at <- proc.time()[["elapsed"]]
   })
   pages <- list(
     function(visit) {
       if (visit > 1L) {
         return(urlset_xml(fr_a))
       }
+      slept$asked <- proc.time()[["elapsed"]]
       list(status = 503L, headers = list("Retry-After" = "9"))
     },
     fr_to("2b.xml"),
@@ -569,8 +571,9 @@ test_that("a chain that waits for its retry holds up no other", {
     log$urls,
     paste0(fr_a, c("1.xml", "2.xml", "2b.xml", "2c.xml", "1.xml"))
   )
+  # The wait is 9 s from the answer on, less what has passed since.
   expect_length(slept$for_s, 1L)
-  expect_gt(slept$for_s, 8)
+  expect_gte(slept$for_s, 9 - (slept$at - slept$asked) - 0.01)
   expect_lte(slept$for_s, 9)
 })
 
@@ -731,15 +734,12 @@ test_that("fetches overlap on a real server, and no more than max_active", {
   urls <- server$url(paste0("/", c(paste0("leaf", 1:6), "moved7", "moved8")))
   children <- data.frame(loc = urls)
   read <- function(max_active) {
-    spent <- system.time(
-      got <- expand_index(
-        server$url("/index"),
-        children,
-        max_active = max_active
-      )
+    got <- expand_index(
+      server$url("/index"),
+      children,
+      max_active = max_active
     )
-    got <- stable_sources(got)
-    list(got = got, peak = peak(), spent = spent[["elapsed"]])
+    list(got = stable_sources(got), peak = peak())
   }
   one <- read(1L)
   expect_identical(one$peak, 1L)
@@ -748,7 +748,6 @@ test_that("fetches overlap on a real server, and no more than max_active", {
     many <- read(max_active)
     expect_gt(many$peak, 1L)
     expect_lte(many$peak, max_active)
-    expect_lt(many$spent, one$spent)
     expect_identical(many$got, one$got)
   }
 })

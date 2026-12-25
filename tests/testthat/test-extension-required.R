@@ -251,19 +251,28 @@ test_that("two addresses that cannot be compared are two addresses", {
 
 test_that("comparing two addresses stays quick on hostile ones", {
   start <- "https://example.com/"
-  end <- c(
-    strrep(" ", 1e5),
-    strrep("../", 5e4),
+  pairs <- function(end) {
+    list(
+      a = rep(paste0(start, end, "a"), each = 200L),
+      b = rep(paste0(start, end, "b"), each = 200L)
+    )
+  }
+  same <- function(x) same_loc(x$a, x$b)
+  # Long ones, which are read once and never parsed.
+  long <- function(n) pairs(c(strrep(" ", n), strrep("../", n %/% 2)))
+  expect_false(any(expect_linear_time(same, long, 1e5)))
+  # Short ones, which the parser is slow on, take no longer than as many plain
+  # addresses of that length, give or take a pause of R's own.
+  short <- pairs(c(
     strrep(" ", 490L),
     strrep("../", 160L),
     strrep("%2e%2E/", 70L),
     strrep("\u00e9", 480L),
     strrep("@", 480L)
-  )
-  a <- rep(paste0(start, end, "a"), each = 200L)
-  b <- rep(paste0(start, end, "b"), each = 200L)
-  expect_lt(system.time(same <- same_loc(a, b))[["elapsed"]], 5)
-  expect_false(any(same))
+  ))
+  usual <- cpu_time(same(pairs(paste0(strrep("p", 480L), 1:5))))
+  spent <- cpu_time(expect_false(any(same(short))))
+  expect_lt(spent, max(2 * usual, 1))
   host <- c("https://example.com/", "https://EXAMPLE.com/")
   known <- paste0(host, ".well-known/x")
   expect_true(same_loc(known[1L], known[2L]))

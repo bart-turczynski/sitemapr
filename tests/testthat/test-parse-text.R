@@ -185,10 +185,10 @@ test_that("split_lines() agrees with the PCRE engine it replaced", {
 
 test_that("a large text document splits without the PCRE cliff", {
   # Regression guard for the hot path: 50k lines took ~17s per split under
-  # PCRE. Timing is machine-dependent, so this asserts a generous ceiling that
-  # only a return to the quadratic engine could breach.
-  s <- paste(sprintf("https://example.com/p%d", 1:50000), collapse = "\n")
-  elapsed <- system.time(lines <- split_lines(s))[["elapsed"]]
+  # PCRE, whose time grows with the square of the lines.
+  make <- function(n) {
+    paste(sprintf("https://example.com/p%d", seq_len(n)), collapse = "\n")
+  }
+  lines <- expect_linear_time(split_lines, make, 50000L)
   expect_length(lines, 50000L)
-  expect_lt(elapsed, 5)
 })
