@@ -18,7 +18,8 @@
 # The depth-0 seed root row (accepted) plus its recursive expansion. An index
 # seed contributes deeper `child-of-index` rows; a urlset/text seed is a single
 # row. `root_url` is the seed's own URL (redirect-resolved for a fetched URL,
-# the caller-supplied source URL for bytes) and seeds the expansion cycle set.
+# the caller-supplied source URL for bytes) and seeds the expansion cycle set,
+# as do the `redirects` that led to it.
 seed_accepted_tree <- function(
   parsed,
   root_url,
@@ -26,7 +27,8 @@ seed_accepted_tree <- function(
   user_agent,
   index_limits,
   net_limits,
-  policy
+  policy,
+  redirects = NULL
 ) {
   root_row <- sitemap_tree_rows(
     depth = 0L,
@@ -51,7 +53,8 @@ seed_accepted_tree <- function(
       user_agent = user_agent,
       limits = index_limits,
       net_limits = net_limits,
-      policy = policy
+      policy = policy,
+      redirects = redirects
     )
   )
   rbind(root_row, ex$tree)
@@ -120,7 +123,8 @@ seed_tree_from_url <- function(
     user_agent,
     index_limits,
     net_limits,
-    policy
+    policy,
+    redirects = unlist(rec$redirect_chain)
   )
 }
 

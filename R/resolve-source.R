@@ -275,7 +275,8 @@ expand_document <- function(src, run) {
     sink = src$leaves$take,
     evidence = run$evidence,
     encoding = !is.null(run$checks),
-    from_file = src$is_local
+    from_file = src$is_local,
+    redirects = unlist(src$meta$redirect_chain)
   )
   src
 }

@@ -179,18 +179,6 @@ source_page_count <- function(src) {
   as.integer(count_pages(decoded))
 }
 
-# The audit expands an index under the URL it resolved to; sitemap_tree() names
-# the children's parent by the candidate URL. Re-parent the direct children of a
-# redirected candidate so the two trees agree.
-audit_reparent_tree <- function(tree, final_url, candidate_url) {
-  if (nrow(tree) == 0L || is.na(final_url) || final_url == candidate_url) {
-    return(tree)
-  }
-  moved <- tree$depth == 1L & tree$parent_sitemap %in% final_url
-  tree$parent_sitemap[moved] <- candidate_url
-  tree
-}
-
 audit_sitemap_root <- function(
   x,
   run,
@@ -347,7 +335,7 @@ audit_candidate <- function(candidate, run, site) {
   done$page_count <- source_page_count(src)
   if (declared || audit_guess_qualifies(rec$format, src$decoded$lines)) {
     out <- among_several(audit_one_source(source, run, src))
-    out$tree <- audit_reparent_tree(
+    out$tree <- reparent_tree(
       out$tree,
       candidate$final_url,
       candidate$ref

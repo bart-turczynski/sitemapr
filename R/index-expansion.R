@@ -101,6 +101,12 @@ index_loc_key <- function(url, hostless = NA_character_) {
   build_fetch_key(parsed)
 }
 
+# The keys of the addresses of a root index.
+root_index_keys <- function(urls) {
+  keys <- lapply(unique(urls), index_loc_key, hostless = character(0))
+  as.character(unlist(keys))
+}
+
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
 # advertised child sitemaps fall outside the index's child scope? baseline /
 # bing / yandex require the child on the SAME SITE (same authority) as the
@@ -867,7 +873,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 # sits at `depth` (0 from `read_sitemap()`; the discovery candidate's depth from
 # `sitemap_tree()`), so its children land at `depth + 1`. The root's own
 # identity key seeds the visited set, so a child pointing back at the root is a
-# cycle.
+# cycle. So do the addresses in `redirects`, the chain of its fetch, which all
+# lead to it (#116).
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
 # feeds, leaves, missing_locs, encoding, no_loc_indexes)`:
@@ -905,7 +912,7 @@ expand_index <- function(
   limits = index_limits(),
   net_limits = fetch_limits(),
   policy = request_policy(),
-  visited = NULL,
+  redirects = NULL,
   sink = NULL,
   throttle_state = NULL,
   max_active = policy_max_active(policy),
@@ -931,15 +938,9 @@ expand_index <- function(
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
   acc$root_depth <- depth
-  acc$visited <- if (!is.null(visited)) {
-    visited
-  } else if (from_file) {
-    # The path of a file can look like an address (`example.com/sitemap.xml`),
-    # but the copy on the web is another document (ADR-015).
-    character(0)
-  } else {
-    index_loc_key(root_url, hostless = character(0))
-  }
+  # The path of a file can look like an address (`example.com/sitemap.xml`), but
+  # the copy on the web is another document (ADR-015).
+  acc$visited <- if (!from_file) root_index_keys(c(root_url, redirects))
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
   acc$total_urls <- 0L

@@ -113,6 +113,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Candidates come from robots.txt `Sitemap:` directives, explicit seeds, and an ordered catalog of guessed paths; `sitemap_tree_from_bytes()` classifies an already-fetched document (ADR-006).
 * `audit_sitemap(from = "root")` audits a site from its root: a robots-declared sitemap that fails becomes a finding naming the robots.txt, and a recognized guess is audited (ADR-012).
 * An invalid UTF-8 line in a site's `robots.txt` no longer hides its `Sitemap:` directives (#54).
+* `sitemap_tree()` now reads an index that lists itself once, not twice, when its address redirects (#116).
 * Root audits keep the declaring `robots.txt` in fetch failures even when an index also lists the sitemap (#31).
 * Set `coverage = TRUE` when capturing and comparing audits to distinguish confirmed absence from unobserved URLs.
 * `DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST` (info) notes a robots.txt that declares a sitemap on another host.

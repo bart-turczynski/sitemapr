@@ -230,3 +230,65 @@ test_that("sitemap_tree threads the policy through a candidate redirect hop", {
   expect_true(candidate %in% sink$urls)
   expect_true(target %in% sink$urls)
 })
+
+test_that("an index behind a redirect that lists itself is read once (#116)", {
+  named <- op_url("sitemap.xml")
+  final <- op_url("en/sitemap.xml")
+  pages <- list(
+    "robots.txt" = sprintf("Sitemap: %s", named),
+    "sitemap.xml" = list(status = 301L, headers = list(Location = final)),
+    "en/sitemap.xml" = op_index("en/sitemap.xml", "a.xml"),
+    "a.xml" = op_urlset("1")
+  )
+  seen <- op_serve(pages)
+  tree <- sitemap_tree(op_site, use_known_paths = FALSE)
+  asked <- seen$urls
+  expect_identical(sum(asked == final), 1L)
+  expect_identical(tree$sitemap_url, c(named, final, op_url("a.xml")))
+  expect_identical(tree$depth, c(0L, 1L, 1L))
+  expect_identical(tree$parent_sitemap, c(NA, named, named))
+  expect_identical(tree$reason, c("robots", "cycle", NA))
+  # An audit makes the same tree of the same requests.
+  seen <- op_serve(pages)
+  audit <- op_quiet(
+    audit_sitemap(op_site, from = "root", use_known_paths = FALSE)
+  )
+  expect_identical(audit_tree(audit), tree)
+  expect_identical(seen$urls, asked)
+})
+
+test_that("an index that lists the address it was asked for at is no other", {
+  chain <- op_url(c("sitemap.xml", "old/sitemap.xml", "en/sitemap.xml"))
+  moved <- function(to) list(status = 301L, headers = list(Location = to))
+  for (listed in c("sitemap.xml", "old/sitemap.xml", "en/sitemap.xml")) {
+    pages <- list(
+      "robots.txt" = sprintf("Sitemap: %s", chain[[1L]]),
+      "sitemap.xml" = moved(chain[[2L]]),
+      "old/sitemap.xml" = moved(chain[[3L]]),
+      "en/sitemap.xml" = op_index(listed, "a.xml"),
+      "a.xml" = op_urlset("1")
+    )
+    run <- function(call, ...) {
+      seen <- op_serve(pages)
+      out <- op_quiet(call(...))
+      urls <- setdiff(chain, op_url("robots.txt"))
+      # Every address once: the index was not read again.
+      expect_identical(sum(seen$urls %in% urls), 3L)
+      expect_identical(sum(seen$urls == op_url("a.xml")), 1L)
+      out
+    }
+    expect_tree <- function(tree, root) {
+      expect_identical(tree$sitemap_url, c(root, op_url(c(listed, "a.xml"))))
+      expect_identical(tree$depth, c(0L, 1L, 1L))
+      expect_identical(tree$reason[2:3], c("cycle", NA))
+    }
+    root <- run(sitemap_tree, op_site, use_known_paths = FALSE)
+    expect_tree(root, chain[[1L]])
+    expect_tree(run(sitemap_tree, chain[[1L]], from = "sitemap"), chain[[3L]])
+    audit <- run(audit_sitemap, op_site, from = "root", use_known_paths = FALSE)
+    expect_identical(audit_tree(audit), root)
+    codes <- audit_findings(run(audit_sitemap, chain[[1L]]))$code
+    expect_identical(sum(codes == "INDEX_CYCLE_DETECTED"), 1L)
+    expect_disjoint(codes, "SITEMAP_INDEX_NESTED")
+  }
+})
