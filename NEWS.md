@@ -22,6 +22,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
 * Sitemaps with many image, video, news or hreflang entries no longer take quadratic time to read (#61).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
+* An entry or element inside an XML entity is now reported as not read, not passed over or taken for a missing `<loc>` (#103).
 * A sitemap whose DTD has an entity that refers to another entity is now read instead of stopping with an error (XML 1.0 §4.4, #96).
 * `read_sitemap()` and `audit_sitemap()` now read the `<pubDate>` of RSS items into `lastmod`, which was empty (RFC 822 §5, #93).
 * `audit_sitemap()` no longer lists the URLs of a file compressed twice, which `read_sitemap()` refuses (#98).

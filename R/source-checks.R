@@ -152,6 +152,30 @@ record_index_checks <- function(sink, ex, base) {
   }
 }
 
+# Dates and addresses inside an XML entity were not read, so a check that found
+# nothing around them has not passed. `hidden` is that of layer_sink_new().
+block_hidden_checks <- function(checks, hidden) {
+  sources <- ls(hidden, all.names = TRUE)
+  if (length(sources) == 0L) {
+    return(checks)
+  }
+  address <- sources[vapply(sources, function(x) hidden[[x]], NA)]
+  unread <- ifelse(
+    checks$code == "PROTOCOL_URL_OUT_OF_SCOPE",
+    checks$source %in% address,
+    checks$source %in% sources
+  )
+  open <- checks$state == "passed" |
+    (checks$state == "not-applicable" &
+      checks$reason != source_check_index_reason)
+  checks[which(unread & open), c("state", "reason", "complete")] <- list(
+    "blocked",
+    evidence_hidden,
+    FALSE
+  )
+  checks
+}
+
 # The four checks' states on one source. `findings` are the source's own, after
 # the mode was applied: the first code explains a source that recorded nothing.
 source_checks_table <- function(findings, src, mode) {
@@ -177,6 +201,7 @@ source_checks_table <- function(findings, src, mode) {
     checks <- do.call(rbind, checks)
     checks <- checks[order(checks$source, method = "radix"), ]
     rownames(checks) <- NULL
+    checks <- block_hidden_checks(checks, src$layer_sink$hidden)
     if (identical(mode, "non-strict")) {
       strict <- checks$code == "PROTOCOL_LASTMOD_DATE_ONLY" &
         checks$state %in% c("passed", "fired")

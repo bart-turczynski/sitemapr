@@ -124,7 +124,12 @@ validate_feed_parts <- function(src, run) {
   if (identical(parsed$failure, "unsupported-feed")) {
     return(unsupported_root_parts(parsed, src))
   }
-  record_evidence(src$layer_sink, src$base, document_evidence("feed"))
+  record_evidence(
+    src$layer_sink,
+    src$base,
+    document_evidence("feed")
+  )
+  record_lost_entries(src$layer_sink, src$base, parsed$missing_locs)
   append_robots_part(
     list(
       check_doc_size(src),
@@ -174,9 +179,9 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
       stage_evidence("schema", "missed", unknown)
     } else {
       stage_evidence("schema", "checked")
-    },
-    lost_entry_evidence(xml$missing_locs)
+    }
   )
+  record_lost_entries(src$layer_sink, src$base, xml$missing_locs)
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
   size <- check_doc_size(src)
   if (identical(xml$kind, "sitemapindex")) {

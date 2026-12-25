@@ -199,7 +199,7 @@ expand_document <- function(src, run) {
   }
   src$ex <- expand_index(
     src$final_url,
-    decoded$children,
+    followed_children(decoded),
     depth = 0L,
     user_agent = run$user_agent,
     limits = run$index_limits,

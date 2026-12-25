@@ -126,7 +126,7 @@ sitemap_tree_expansions <- function(
         candidate_url,
         expand_index(
           candidate_url,
-          parsed$children,
+          followed_children(parsed),
           depth = 0L,
           user_agent = user_agent,
           limits = index_limits,

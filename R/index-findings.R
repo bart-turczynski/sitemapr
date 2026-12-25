@@ -50,6 +50,7 @@ index_outcome_rules <- rbind(
   ),
   outcome_rule("url-budget", "INDEX_TOTAL_URLS_EXCEEDED", "info", "report"),
   outcome_rule("missing-loc", "SCHEMA_INVALID", "warning", "index"),
+  outcome_rule("hidden-loc", NA_character_),
   outcome_rule("refused", "FETCH_SSRF_BLOCKED", "fatal", "source"),
   outcome_rule("timeout", "FETCH_TIMEOUT", "fatal", "source"),
   outcome_rule("too-large", "FETCH_BODY_CEILING_EXCEEDED", "fatal", "source"),

@@ -209,8 +209,9 @@ parse_feed_atom <- function(root, source_sitemap, date_local) {
 #' @param source_sitemap Provenance value written to the `source_sitemap`
 #'   column of every row. Defaults to `NA`.
 #' @return A list with `kind` (`"feed"`), `variant` (the classified dialect),
-#'   `rows` (the faithful row tibble; one row per item/entry), and `children`
-#'   (`NULL`; feeds never nest like a sitemap index).
+#'   `rows` (the faithful row tibble; one row per item/entry), `children`
+#'   (`NULL`; feeds never nest like a sitemap index), and `missing_locs` (the
+#'   elements inside an entity, R/missing-loc.R).
 #' @keywords internal
 #' @noRd
 parse_feed <- function(x, source_sitemap = NA_character_) {
@@ -230,6 +231,24 @@ feed_content <- function(doc, source_sitemap) {
     kind = "feed",
     variant = variant,
     rows = rows,
-    children = NULL
+    children = NULL,
+    missing_locs = feed_hidden_rows(root, variant)
+  )
+}
+
+# The items or entries inside an entity, whole or in part. RSS has its items in
+# a `<channel>`, which can be in one itself.
+feed_hidden_rows <- function(root, variant) {
+  if (!identical(variant, "rss2.0")) {
+    ns <- c(atom = xml2::xml_find_chr(root, "namespace-uri(.)"))
+    entries <- xml2::xml_find_all(root, "./atom:entry", ns = ns)
+    return(hidden_rows(root, root, entries, "entry", "link"))
+  }
+  items <- xml2::xml_find_all(root, "./channel/item")
+  channels <- xml2::xml_find_all(root, "./channel")
+  none <- xml2::xml_find_all(root, "./*[false()]")
+  rbind(
+    hidden_rows(root, root, none, "channel"),
+    hidden_rows(root, channels, items, "item", "link")
   )
 }

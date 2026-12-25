@@ -37,6 +37,8 @@ layer_sink_new <- function() {
   sink$evidence <- new.env(parent = emptyenv())
   sink$count <- 0L
   sink$profiles <- list()
+  # By source with elements inside an XML entity: may one hold an address?
+  sink$hidden <- new.env(parent = emptyenv())
   sink
 }
 

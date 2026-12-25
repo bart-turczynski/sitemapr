@@ -846,7 +846,8 @@ when their findings tables have zero rows. The report uses these states.
   an index lists child files, so its dates are checked but page scope does
   not apply. The lastmod heuristic needs at least two valid page dates.
 * `missing-context` means the check needed a sitemap origin.
-* `blocked` records a source failure or a gap in index traversal.
+* `blocked` records a source failure, a gap in index traversal, or dates and
+  addresses inside an XML entity, which are not read.
 
 The last two states are incomplete: for the verdict, both are something
 missed. The other checks have their evidence in the manifest alone. A

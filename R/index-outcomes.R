@@ -51,6 +51,9 @@ index_outcome_kinds <- rbind(
   outcome_kind("url-budget", "index-expansion", "rejected", "url-budget"),
   # An entry without a usable <loc>.
   outcome_kind("missing-loc", "fetch", "rejected", "unfetchable"),
+  # An entry whose <loc> is inside an XML entity (followed_children()). The
+  # document's own problems name it (R/missing-loc.R).
+  outcome_kind("hidden-loc", NA_character_, "rejected", "unfetchable"),
   # The fetch policy refused it.
   outcome_kind("refused", "fetch", "rejected", "blocked"),
   # The fetch gave no document.

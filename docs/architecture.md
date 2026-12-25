@@ -208,9 +208,14 @@ expressive power are implemented in Layer D.
 
 XXE safety: `xml2::read_xml()` does not expand external entities without
 `NOENT`/`DTDLOAD`. These options are never passed in `sitemapr` code. Neither is
-`HUGE`, so libxml2 refuses a document whose internal entities multiply. An
-internal entity within that limit reads as if written out
-(`R/parse-entities.R`).
+`HUGE`, so libxml2 refuses a document whose internal entities multiply. Within
+that limit, the text of an internal entity and what it adds to an extension
+element read as if written out (`R/parse-entities.R`).
+
+An element that an entity puts directly under the root or in an entry is not
+read. The read has a problem for it, and every check it matters to records it
+as missed, so none passes in full (#103). Such an entry is not reported as one
+without a `<loc>`, unless its entity surely holds none.
 
 ---
 

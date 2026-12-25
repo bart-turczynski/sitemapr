@@ -228,6 +228,6 @@ parse_dispatch <- function(decoded) {
       format = decoded$format
     )
   }
-  fields <- c("kind", "variant", "rows", "children", "problems")
+  fields <- c("kind", "variant", "rows", "children", "missing_locs", "problems")
   decoded[intersect(fields, names(decoded))]
 }

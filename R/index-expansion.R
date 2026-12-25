@@ -275,8 +275,7 @@ index_missing_loc_child <- function(parent_url, child_depth, acc) {
 # `stripped`. Kept on `acc` by index URL until its entries are reported;
 # nothing is kept for an index with none.
 index_note_missing_locs <- function(acc, final_url, decoded) {
-  loc <- decoded$children$loc
-  if (!any(is.na(loc) | !nzchar(loc))) {
+  if (length(no_loc_entries(decoded)) == 0L) {
     return(invisible(NULL))
   }
   acc$missing_loc_docs[[final_url]] <- index_missing_loc_docs(decoded)
@@ -304,8 +303,7 @@ index_missing_loc_docs <- function(decoded) {
     xml2::xml_root(stripped),
     xpath_child_core("sitemap")
   )
-  entry_loc <- core_child_text(entries, "loc")
-  xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
+  xml2::xml_remove(entries[no_loc_entries(decoded)])
   list(full = decoded$doc, stripped = stripped)
 }
 
@@ -608,7 +606,8 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
     cut = isTRUE(crec$status == 206L)
   )
   note_missing_locs(acc, crec$final_url, decoded$missing_locs)
-  expand_index_node(crec$final_url, decoded$children, child$depth, acc)
+  children <- followed_children(decoded)
+  expand_index_node(crec$final_url, children, child$depth, acc)
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
@@ -751,7 +750,14 @@ expand_index_child <- function(child, acc) {
 # `parent_depth + 1`).
 expand_index_node <- function(parent_url, children, parent_depth, acc) {
   child_depth <- parent_depth + 1L
-  capped <- dedup_and_cap_children(children$loc, parent_url, child_depth, acc)
+  listed <- children$loc
+  if (any(children[["hidden"]])) {
+    # Once for all of them, as for entries without a loc.
+    child <- index_child(NA_character_, parent_url, child_depth)
+    record_outcome(acc, "hidden-loc", child)
+    listed <- listed[!children$hidden]
+  }
+  capped <- dedup_and_cap_children(listed, parent_url, child_depth, acc)
   locs <- capped$locs
   keys <- capped$keys
 

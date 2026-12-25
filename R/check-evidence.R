@@ -239,6 +239,7 @@ evidence_no_children <- "The index lists no sitemaps"
 evidence_nested <- "The entries of nested indexes are not checked"
 evidence_children <- "Not checked in index children"
 evidence_members <- "Not checked in archive members"
+evidence_hidden <- "Elements inside an XML entity are not read"
 evidence_unread_member <- "A sitemap in the archive was not read"
 
 # The file as a whole, up to knowing what kind of document it is. `end` is the
@@ -690,7 +691,7 @@ record_member_ends <- function(sink, members, base) {
   )
   for (member in members) {
     if (!is.null(member$missing_locs)) {
-      record_evidence(sink, base, lost_entry_evidence(member$missing_locs))
+      record_lost_entries(sink, base, member$missing_locs)
     }
   }
   seen <- archive_member_facts(members)
@@ -763,8 +764,7 @@ record_index_evidence <- function(sink, base, children, ex = NULL) {
     )
   }
   for (document in ex$missing_locs) {
-    lost <- lost_entry_evidence(document$entries)
-    record_evidence(sink, document$url, lost)
+    record_lost_entries(sink, document$url, document$entries)
   }
 }
 
@@ -802,8 +802,9 @@ traversal_evidence <- function(limits) {
 # fared alike share their evidence, so it is worked out once for each case.
 record_child_evidence <- function(sink, ex, base) {
   kinds <- outcome_field(ex$outcomes, "kind")
-  # A cycle leads to a sitemap that is read elsewhere in the run.
-  outcomes <- ex$outcomes[kinds != "cycle"]
+  # A cycle leads to a sitemap that is read elsewhere in the run. The index's
+  # own evidence says that entries are hidden (hidden_evidence()).
+  outcomes <- ex$outcomes[!kinds %in% c("cycle", "hidden-loc")]
   if (length(outcomes) == 0L) {
     return(invisible(NULL))
   }
@@ -889,6 +890,65 @@ accepted_child_evidence <- function(document, empty, lost) {
 # (R/missing-loc.R): a second <loc>, and an entry outside the sitemap namespace.
 # In an index that is a sitemap nobody fetched.
 lost_entry_evidence <- function(entries) {
+  hidden <- !is.na(entries$hidden)
+  join_evidence(
+    lost_loc_evidence(entries[!hidden, , drop = FALSE]),
+    if (any(hidden)) hidden_evidence(entries[hidden, , drop = FALSE])
+  )
+}
+
+# Record them for `source`. The page scope and lastmod checks have a record of
+# their own, by source (block_hidden_checks()).
+record_lost_entries <- function(sink, source, entries) {
+  if (is.null(sink)) {
+    return(invisible(NULL))
+  }
+  record_evidence(sink, source, lost_entry_evidence(entries))
+  if (!all(is.na(entries$hidden))) {
+    address <- any(entries$hides_loc) || isTRUE(sink$hidden[[source]])
+    assign(source, address, envir = sink$hidden)
+  }
+  invisible(NULL)
+}
+
+# What needs the fields of an entry: all of it for a `<url>`, the date alone for
+# a sitemap of an index and an entry of a feed.
+entry_field_stages <- function(tag) {
+  if (tag != "url") {
+    return(check_stage_lastmod)
+  }
+  c(
+    check_stage_lastmod,
+    "priority",
+    "changefreq",
+    "tag-limits",
+    "images",
+    "video",
+    "news",
+    check_stage_groups$hreflang,
+    "page-hreflang"
+  )
+}
+
+# Elements inside an XML entity. An entity can hold a whole entry, a `<loc>`, or
+# other fields alone.
+hidden_evidence <- function(entries) {
+  reason <- evidence_hidden
+  tag <- entries$tag[[1L]]
+  if (tag == "sitemap" && any(entries$hides_loc)) {
+    return(stage_evidence("fetch", "stopped", reason))
+  }
+  stages <- c(
+    entry_field_stages(tag),
+    if (anyNA(entries$entry)) "url-count",
+    if (any(entries$hides_loc)) {
+      c(check_entry_address, if (tag == "url") "missing-loc")
+    }
+  )
+  stage_evidence(stages, "missed", reason)
+}
+
+lost_loc_evidence <- function(entries) {
   codes <- c(
     if (anyNA(entries$entry)) "PROTOCOL_LOC_MISSING",
     if (!all(is.na(entries$lost))) "PROTOCOL_LOC_MULTIPLE"
@@ -901,17 +961,7 @@ lost_entry_evidence <- function(entries) {
     return(do.call(join_evidence, parts))
   }
   address <- check_entry_address
-  fields <- c(
-    check_stage_lastmod,
-    "url-count",
-    "priority",
-    "changefreq",
-    "tag-limits",
-    "images",
-    "video",
-    "news",
-    check_stage_groups$hreflang
-  )
+  fields <- c("url-count", entry_field_stages("url"))
   join_evidence(
     stage_evidence(address, "missed", codes[[1L]]),
     if (length(codes) > 1L) stage_evidence(address, "missed", codes[[2L]]),

@@ -46,7 +46,7 @@ seed_accepted_tree <- function(
     root_url,
     expand_index(
       root_url,
-      parsed$children,
+      followed_children(parsed),
       depth = 0L,
       user_agent = user_agent,
       limits = index_limits,

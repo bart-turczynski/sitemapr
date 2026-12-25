@@ -41,6 +41,7 @@ sample_outcomes <- function() {
     index,
     docs = list(full = doc(paste0(ok, "<sitemap/>")), stripped = doc(ok))
   )
+  add("hidden-loc", index)
   add("refused", child, reason = "private address")
   add("timeout", child)
   add("too-large", child)
