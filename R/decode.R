@@ -27,7 +27,6 @@
 #   cause    the condition of the parser that failed, where one did
 #   root     the name of the root element of an XML document
 #   doc      its tree
-#   warnings what the XML parser warned of, see replay_xml_warnings()
 #   rows, children, missing_locs, problems, variant, lines
 #            what the parser of its kind returns
 
@@ -141,32 +140,19 @@ decode_text <- function(opened, source_sitemap, problem_ref, lines_only) {
   c(opened, parsed)
 }
 
-# Parse the bytes as XML, once. The parser's warnings are signaled as usual, and
-# kept for replay_xml_warnings(), also when it fails after them.
+# Parse the bytes as XML, once. The parser's warnings are signaled here and
+# nowhere else, so a caller sees each of them once (#109).
 decode_tree <- function(opened) {
-  parsed <- record_warnings(tryCatch(
+  doc <- tryCatch(
     read_sitemap_xml(opened$bytes),
     sitemapr_xml_parse_error = function(cnd) cnd
-  ))
-  opened$warnings <- parsed$warnings
-  doc <- parsed$value
+  )
   if (inherits(doc, "condition")) {
     return(decode_failed(opened, "not-well-formed", doc))
   }
   opened$doc <- doc
   opened$root <- xml2::xml_name(xml2::xml_root(doc))
   opened
-}
-
-# The `value` of `expr` and the `warnings` it gave, which are signaled as usual.
-record_warnings <- function(expr) {
-  seen <- new.env(parent = emptyenv())
-  seen$warnings <- list()
-  value <- withCallingHandlers(
-    expr,
-    warning = function(w) seen$warnings <- c(seen$warnings, list(w))
-  )
-  list(value = value, warnings = seen$warnings)
 }
 
 decode_xml <- function(opened, source_sitemap) {
@@ -204,14 +190,6 @@ decode_feed <- function(opened, source_sitemap) {
 decode_release <- function(decoded) {
   decoded[c("bytes", "doc")] <- NULL
   decoded
-}
-
-# The XML parser's warnings again, in order, for a projection that used to parse
-# the document itself. The first parse signals them as they come.
-replay_xml_warnings <- function(decoded) {
-  for (w in decoded$warnings) {
-    warning(w)
-  }
 }
 
 # The decoded document, or the error of the parser that could not read it. An

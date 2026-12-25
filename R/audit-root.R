@@ -326,8 +326,7 @@ discovered_candidate <- function(disc, refs, i) {
 #   own               discovery's findings on it
 #   out               its audit, where it has one
 # A function of its own, so that its document is let go of before the next
-# candidate is read. Parser warnings come out for every accepted candidate, and
-# once only.
+# candidate is read.
 audit_candidate <- function(candidate, run, site) {
   rec <- candidate$rec
   accepted <- identical(candidate$status, "accepted")
@@ -346,7 +345,7 @@ audit_candidate <- function(candidate, run, site) {
   src <- open_source(source, run, rec)
   done$page_count <- source_page_count(src)
   if (declared || audit_guess_qualifies(rec$format, src$decoded$lines)) {
-    out <- suppressWarnings(audit_one_source(source, run, src))
+    out <- among_several(audit_one_source(source, run, src))
     out$tree <- audit_reparent_tree(
       out$tree,
       candidate$final_url,

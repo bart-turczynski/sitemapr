@@ -36,6 +36,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
+* Each warning of the XML parser, such as an undeclared prefix, is now given once per read, validation or audit, not up to four times (#109).
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).

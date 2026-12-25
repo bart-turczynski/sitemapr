@@ -214,11 +214,3 @@ expand_document <- function(src, run) {
 resolve_source <- function(source, run) {
   expand_source(open_source(source, run), run)
 }
-
-# An audit has the XML parser's warnings once more for each step that used to
-# parse the document itself.
-replay_in_audit <- function(decoded, run) {
-  if (run$rows && !is.null(run$checks)) {
-    replay_xml_warnings(decoded)
-  }
-}

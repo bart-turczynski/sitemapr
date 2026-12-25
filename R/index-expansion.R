@@ -273,21 +273,13 @@ index_missing_loc_child <- function(parent_url, child_depth, acc) {
 # parse_sitemapindex() matches them. index_missing_loc_schema_findings()
 # (R/index-findings.R) keeps what the XSD check gives `full` and not
 # `stripped`. Kept on `acc` by index URL until its entries are reported;
-# nothing is kept for an index with none, or whose bytes fail to parse again,
-# as they do when a session makes errors of warnings (no finding, no abort).
+# nothing is kept for an index with none.
 index_note_missing_locs <- function(acc, final_url, decoded) {
   loc <- decoded$children$loc
   if (!any(is.na(loc) | !nzchar(loc))) {
     return(invisible(NULL))
   }
-  docs <- tryCatch(
-    index_missing_loc_docs(decoded),
-    sitemapr_xml_parse_error = function(cnd) NULL,
-    sitemapr_caller_error = function(cnd) NULL
-  )
-  if (!is.null(docs)) {
-    acc$missing_loc_docs[[final_url]] <- docs
-  }
+  acc$missing_loc_docs[[final_url]] <- index_missing_loc_docs(decoded)
   invisible(NULL)
 }
 
@@ -305,15 +297,15 @@ note_missing_locs <- function(acc, url, entries) {
 
 # The `full` and `stripped` documents of index_note_missing_locs(). A tree
 # cannot be copied, so the bytes are parsed again for the one that is changed.
+# The first parse gave the parser's warnings.
 index_missing_loc_docs <- function(decoded) {
-  stripped <- read_sitemap_xml(decoded$bytes)
+  stripped <- suppressWarnings(read_sitemap_xml(decoded$bytes))
   entries <- xml2::xml_find_all(
     xml2::xml_root(stripped),
     xpath_child_core("sitemap")
   )
   entry_loc <- core_child_text(entries, "loc")
   xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
-  replay_xml_warnings(decoded)
   list(full = decoded$doc, stripped = stripped)
 }
 

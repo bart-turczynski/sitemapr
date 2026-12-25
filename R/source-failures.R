@@ -66,6 +66,13 @@ catch_source_failure <- function(expr) {
   })
 }
 
+# Work on one of several sources. Our own warnings stay quiet there: what they
+# tell, an HTTP status above all, is in the result of that source. The XML
+# parser's come out, as for a single source (#109).
+among_several <- function(expr) {
+  suppressWarnings(expr, classes = "rlang_warning")
+}
+
 # ---- errors nobody foresaw ---------------------------------------------------
 
 # Run one phase of the work on `source`, a URL or a path, NA for work on the

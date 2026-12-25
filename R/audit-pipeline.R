@@ -86,7 +86,7 @@ audit_one_source <- function(source, run, src = open_source(source, run)) {
 # The rows side of an audit. A streamed one keeps none: the leaves of an index
 # were delivered as they were read, and a single document is delivered here.
 audit_rows <- function(src, run) {
-  out <- source_rows(src, run)
+  out <- source_rows(src)
   if (is.null(run$delivery)) {
     return(out)
   }
@@ -331,7 +331,7 @@ audit_result <- function(combined, run, root) {
 # validations do.
 audit_sitemap_batch <- function(sources, run) {
   audit_combine_outputs(lapply(seq_len(nrow(sources)), function(i) {
-    suppressWarnings(audit_one_source(sources[i, , drop = FALSE], run))
+    among_several(audit_one_source(sources[i, , drop = FALSE], run))
   }))
 }
 

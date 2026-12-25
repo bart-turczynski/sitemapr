@@ -69,7 +69,6 @@ checked_findings <- function(src, run) {
 # The findings that depend on what the source is.
 source_parts <- function(src, run) {
   if (!is.null(src$archive)) {
-    replay_in_audit(src$archive, run)
     return(validate_archive_parts(src, run$checks$ruleset))
   }
   decoded <- src$decoded
@@ -121,10 +120,8 @@ validate_text_parts <- function(src) {
 # checked like those of a `urlset`. Another gets the UNSUPPORTED_ROOT finding.
 validate_feed_parts <- function(src, run) {
   ruleset <- run$checks$ruleset
-  replay_in_audit(src$decoded, run)
   parsed <- decoded_or_abort(src$decoded)
   if (identical(parsed$failure, "unsupported-feed")) {
-    replay_xml_warnings(parsed)
     return(unsupported_root_parts(parsed, src))
   }
   record_evidence(src$layer_sink, src$base, document_evidence("feed"))
@@ -186,7 +183,6 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
     return(list(schema, no_loc, size))
   }
 
-  replay_xml_warnings(xml)
   record_evidence(
     src$layer_sink,
     src$base,
@@ -210,7 +206,6 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
 
 # An XML document, by its root.
 validate_xml_parts <- function(src, run) {
-  replay_in_audit(src$decoded, run)
   xml <- decoded_or_abort(src$decoded)
   parts <- validate_xml_document(xml, src, run$checks$ruleset)
   if (identical(xml$kind, "urlset")) {
@@ -674,7 +669,7 @@ validate_sitemap_batch <- function(sources, run) {
   parts <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
     out <- catch_source_failure(
-      suppressWarnings(validate_one_source(source, run))
+      among_several(validate_one_source(source, run))
     )
     if (inherits(out, "condition")) {
       out <- failed_source_findings(source, out, checks$mode, checks$ruleset)

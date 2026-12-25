@@ -51,14 +51,14 @@ combine_source_metadata <- function(parts) {
 # the faithful `rows` (typed later, ADR-004), the `sources` table, the
 # `problems` and the `tree` of an expanded index. A source that cannot be read
 # raises its condition.
-source_rows <- function(src, run) {
+source_rows <- function(src) {
   if (!is.null(src$failure)) {
     rlang::cnd_signal(src$failure)
   }
-  with_phase("rows", src$base, document_rows(src, run))
+  with_phase("rows", src$base, document_rows(src))
 }
 
-document_rows <- function(src, run) {
+document_rows <- function(src) {
   archive <- src$archive
   if (!is.null(archive$failure)) {
     rlang::cnd_signal(archive$failure)
@@ -68,9 +68,6 @@ document_rows <- function(src, run) {
   }
   if (!is.null(src$ex)) {
     return(index_row_output(src))
-  }
-  if (src$decoded$format %in% xml_sitemap_formats) {
-    replay_in_audit(src$decoded, run)
   }
   parsed <- parse_dispatch(src$decoded)
   problems <- document_problems(parsed, src$base)
@@ -179,14 +176,14 @@ failed_row_output <- function(source, cnd) {
 }
 
 read_one_source <- function(source, run) {
-  source_rows(resolve_source(source, run), run)
+  source_rows(resolve_source(source, run))
 }
 
 # Read several sources, continuing after one that fails.
 read_sitemap_batch <- function(sources, run) {
   outs <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
-    out <- catch_source_failure(suppressWarnings(read_one_source(source, run)))
+    out <- catch_source_failure(among_several(read_one_source(source, run)))
     if (inherits(out, "condition")) failed_row_output(source, out) else out
   })
   combine_row_outputs(outs)

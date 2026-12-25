@@ -81,7 +81,7 @@ test_that("schema mutation cannot change raw evidence or typed rows", {
   expect_identical(audit_sitemap(path), expected)
 })
 
-test_that("parser warnings retain their order around schema validation", {
+test_that("parser warnings come once, before those of schema validation", {
   path <- test_path("fixtures", "corpus", "xml", "valid-core.xml")
   read_xml <- sitemapr_test_internal("read_sitemap_xml")
   schema <- sitemapr_test_internal("validate_schema")
@@ -100,12 +100,9 @@ test_that("parser warnings retain their order around schema validation", {
   expect_identical(capture_warnings(read_sitemap(path)), pair)
   expect_identical(
     capture_warnings(validate_sitemap(path)),
-    c(pair, "schema", pair)
+    c(pair, "schema")
   )
-  expect_identical(
-    capture_warnings(audit_sitemap(path)),
-    c(pair, pair, pair, "schema", pair)
-  )
+  expect_identical(capture_warnings(audit_sitemap(path)), c(pair, "schema"))
 })
 
 test_that("malformed XML remains a read error and an audit problem", {
