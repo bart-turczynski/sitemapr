@@ -157,6 +157,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `sitemap_contract()$registry_revision` may carry a `.N` suffix (`2026-12-15.2`) for a second registry change on one day; compare the suffix numerically.
 * Three Yandex-only codes ship: `PROTOCOL_URL_DECODED_TOO_LONG`, `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, and `ENGINE_UNSUPPORTED_SITEMAP_FORMAT`.
 * Under `google`, a listed sitemap on another site, in or below the index's folder, that your cross-site submission covers is no longer `INDEX_CHILD_OUT_OF_SCOPE` (Google, "large sitemaps", #120).
+* Under `google`, `robots_cross_submission()` no longer lets a sitemap list pages above its own folder on its own site (Google, "build a sitemap", #121).
 
 ## Reporting
 

@@ -33,12 +33,17 @@ loc_authority_established <- function(ruleset) {
   )
 }
 
-# Does established (c) authority cover each page's host (the §12.2c combining
+# Does established (c) authority cover each page's site (the §12.2c combining
 # rule)? verified_property_set covers only pages whose authority equals the
-# bound property's authority (context$property_scope); a target-host robots.txt
-# reference / the baseline cross-submit mechanism cover the cross-submitted
-# host. Returns a per-page logical vector aligned with `page_authority`.
-loc_authority_covers <- function(ruleset, page_authority) {
+# bound property's authority (context$property_scope). A target-host robots.txt
+# reference covers pages on another site than `own`, that of the sitemap: it is
+# how Google and sitemaps.org let a sitemap be on another host than its pages,
+# and neither says that it lifts the directory rule on the sitemap's own site
+# (#121). The context does not say which robots.txt it is, so every other site
+# counts; robots_cross_submission() tells the caller. A same-location default
+# proves nothing about another site. Returns a per-page logical vector aligned
+# with `page_authority`.
+loc_authority_covers <- function(ruleset, page_authority, own) {
   n <- length(page_authority)
   if (!loc_authority_established(ruleset)) {
     return(rep(FALSE, n))
@@ -51,7 +56,10 @@ loc_authority_covers <- function(ruleset, page_authority) {
     }
     return(page_authority == url_origin(parse_url_adapter(scope)))
   }
-  rep(TRUE, n)
+  if (identical(ev, "target_host_robots_reference")) {
+    return(page_authority != own)
+  }
+  rep(FALSE, n)
 }
 
 # Per-ruleset (a) sitemap -> listed-page scope evaluator (sitemap-spec §12.2a)
@@ -59,9 +67,10 @@ loc_authority_covers <- function(ruleset, page_authority) {
 # same mechanics: same authority (scheme+host+port) AND same-or-lower directory.
 # google waives the directory dimension under the Search Console API. The (c)
 # authority result then GOVERNS: a hard out-of-scope is suppressed to
-# engine-accepted for any page whose host is covered by established authority
-# (verified cross-submission or an exact target-host robots.txt reference);
-# absent authority evidence, the out-of-scope finding stands.
+# engine-accepted for any page whose site is covered by established authority
+# (verified cross-submission, or for another site than the sitemap's a
+# target-host robots.txt reference); absent authority evidence, the
+# out-of-scope finding stands.
 loc_out_of_scope <- function(parsed, path, applies, self, ruleset) {
   out <- rep(FALSE, length(path))
   if (is.na(self$authority)) {
@@ -74,5 +83,5 @@ loc_out_of_scope <- function(parsed, path, applies, self, ruleset) {
     identical(ruleset$context$submission_channel, "search_console_api")
   in_scope <- if (waive_dir) host_ok else host_ok & dir_ok
   oos <- applies & !(!is.na(in_scope) & in_scope)
-  oos & !loc_authority_covers(ruleset, auth)
+  oos & !loc_authority_covers(ruleset, auth, self$authority)
 }

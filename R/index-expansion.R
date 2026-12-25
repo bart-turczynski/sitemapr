@@ -143,8 +143,8 @@ index_child_cross_submitted <- function(index_url, child_locs, ruleset) {
     return(rep(FALSE, length(child_locs)))
   }
   site <- url_origin(parse_url_adapter(child_locs))
-  site != url_origin(parse_url_adapter(index_url)) &
-    loc_authority_covers(ruleset, site)
+  own <- url_origin(parse_url_adapter(index_url))
+  site != own & loc_authority_covers(ruleset, site, own)
 }
 
 # (b) index-child scope finding producer (sitemap-spec §12.2b), the SEPARATE

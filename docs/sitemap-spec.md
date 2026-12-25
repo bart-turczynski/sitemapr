@@ -698,8 +698,11 @@ same file; they stay independent.
 but a hard page-scope failure from (a) (`PROTOCOL_URL_OUT_OF_SCOPE`) MUST be
 suppressed to an engine-accepted result when (c) establishes authority for that
 page's host (Google verified cross-submission; an exact target-host robots.txt
-reference; the baseline cross-submit mechanism). Absent authority evidence, (a)'s
-out-of-scope finding stands. This keeps the relations independent while preventing
+reference; the baseline cross-submit mechanism). A robots.txt reference does so
+only for a page on another site than the sitemap: both Google and sitemaps.org
+describe it as the way to host a sitemap elsewhere, and neither says that it
+lifts the directory rule on the sitemap's own site (#121). Absent authority
+evidence, (a)'s out-of-scope finding stands. This keeps the relations independent while preventing
 a legitimate cross-site GSC (or robots.txt-cross-submitted) sitemap from emitting a
 false hard failure — the authority result governs, it does not merely downgrade
 severity. Sources: sitemaps.org "Sitemap file location";

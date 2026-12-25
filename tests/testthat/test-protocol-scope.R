@@ -122,6 +122,31 @@ test_that("google target-host robots.txt reference suppresses out-of-scope", {
   expect_false("PROTOCOL_URL_OUT_OF_SCOPE" %in% out$code)
 })
 
+test_that("a robots.txt reference does not lift the folder rule", {
+  # "Unless you submit your sitemap through Search Console, a sitemap affects
+  # only descendants of the parent directory" (Google, build-sitemap; #121).
+  scope <- function(context) {
+    out <- validate_protocol(
+      rows_for(c(
+        "https://example.com/deep/a",
+        "https://example.com/up",
+        "https://other.com/up",
+        "http://example.com/up"
+      )),
+      sitemap_url = "https://example.com/deep/sitemap.xml",
+      rulesets = ruleset_specs("google", context)
+    )
+    out$subject_ref[out$code == "PROTOCOL_URL_OUT_OF_SCOPE"]
+  }
+  entry <- paste0("https://example.com/deep/sitemap.xml#entry:", 1:4)
+  expect_identical(scope(ruleset_context()), entry[2:4])
+  # Another scheme is another site, with a robots.txt of its own (RFC 9309
+  # section 2.3).
+  expect_identical(scope(robots_cross_submission()), entry[[2L]])
+  # Search Console lifts it.
+  expect_identical(scope(gsc_submission("https://example.com/")), entry[3:4])
+})
+
 test_that("yandex never suppresses a cross-site out-of-scope", {
   out <- validate_protocol(
     rows_for("https://other.com/a"),
@@ -167,6 +192,14 @@ test_that("the baseline establishes authority from its own evidence set", {
     context = list(authority_evidence = "same_location_default")
   )
   expect_true(loc_authority_established(spec))
+  # The robots.txt of another site vouches for that site's pages alone ("you
+  # have implicitly proven that you own www.host1.com"), and the location of the
+  # sitemap for none. No call reaches this: the baseline has no context.
+  sites <- c("https://a.example", "https://b.example")
+  covers <- function() loc_authority_covers(spec, sites, own = sites[[1L]])
+  expect_identical(covers(), c(FALSE, FALSE))
+  spec$context$authority_evidence <- "target_host_robots_reference"
+  expect_identical(covers(), c(FALSE, TRUE))
 })
 
 test_that("a verified property set with no scope covers nothing", {
@@ -181,7 +214,11 @@ test_that("a verified property set with no scope covers nothing", {
     )
   )
   expect_identical(
-    loc_authority_covers(spec, c("https://a.example", "https://b.example")),
+    loc_authority_covers(
+      spec,
+      c("https://a.example", "https://b.example"),
+      own = "https://a.example"
+    ),
     c(FALSE, FALSE)
   )
 })

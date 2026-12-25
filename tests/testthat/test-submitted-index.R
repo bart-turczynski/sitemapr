@@ -32,8 +32,9 @@ test_that("Google takes the sitemaps of a submitted index as submitted", {
   # The folder does not count, and another site only with proof for it.
   expect_identical(scope("google", gsc_submission(op_site)), pages[[2L]])
   expect_identical(scope("google", gsc_submission(rs_other)), character())
-  # So does a robots.txt that names the index (#121: also for the folder).
-  expect_false(pages[[2L]] %in% scope("google", robots_cross_submission()))
+  # A robots.txt that names the index is proof for another site, and does not
+  # lift the folder rule (#121).
+  expect_identical(scope("google", robots_cross_submission()), pages[[1L]])
   # No other engine documents this.
   expect_identical(scope("bing", gsc_submission(op_site)), pages)
   expect_identical(scope("yandex", gsc_submission(op_site)), pages)
