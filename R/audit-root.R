@@ -206,16 +206,10 @@ audit_reparent_tree <- function(tree, final_url, candidate_url) {
 
 audit_sitemap_root <- function(
   x,
-  mode,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  strm,
+  run,
   use_robots,
   use_known_paths,
-  robots_txt,
-  evidence = NULL
+  robots_txt
 ) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
     rlang::abort(
@@ -225,7 +219,9 @@ audit_sitemap_root <- function(
   }
   site <- create_source_records(x, as = "site")
   origin <- site$normalized_url[[1L]]
-  policy <- request_policy_pin(policy, site)
+  # Every source of this call is pinned to the site, not to its own origin.
+  run$policy <- request_policy_pin(run$policy, site)
+  evidence <- run$evidence
   site_host <- audit_url_host(origin)
 
   discovery_bound <- discovery_limits()
@@ -233,9 +229,9 @@ audit_sitemap_root <- function(
   disc <- discover_candidates(
     x,
     limits = discovery_bound,
-    user_agent = user_agent,
-    net_limits = limits,
-    policy = policy,
+    user_agent = run$user_agent,
+    net_limits = run$limits,
+    policy = run$policy,
     use_known_paths = use_known_paths,
     use_robots = use_robots,
     robots_txt = robots_txt,
@@ -320,17 +316,9 @@ audit_sitemap_root <- function(
         next
       }
     }
-    out <- suppressWarnings(audit_one_source(
-      src,
-      mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      strm = strm,
-      rec = rec,
-      evidence = evidence
-    ))
+    out <- suppressWarnings(
+      audit_one_source(src, run, open_source(src, run, rec))
+    )
     out$tree <- audit_reparent_tree(out$tree, final_url, url)
     outs[[length(outs) + 1L]] <- out
   }
@@ -357,7 +345,7 @@ audit_sitemap_root <- function(
   combined$findings <- combine_findings_contracts(list(
     combined$findings,
     run_manifest_stamp(
-      assemble_findings(Filter(Negate(is.null), own), mode),
+      assemble_findings(Filter(Negate(is.null), own), run$checks$mode),
       audit_discovery_manifest(
         disc,
         refs,

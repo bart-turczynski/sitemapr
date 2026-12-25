@@ -160,7 +160,7 @@ record_index_checks <- function(sink, ex, base) {
 source_checks_table <- function(findings, src, mode) {
   checks <- src$layer_sink$checks
   if (length(checks) == 0L) {
-    if (identical(src$format, "text")) {
+    if (identical(src$decoded$format, "text")) {
       checks <- source_check_rows(
         src$base,
         "not-applicable",
@@ -169,7 +169,7 @@ source_checks_table <- function(findings, src, mode) {
     } else {
       codes <- findings$code
       # A member's encoding does not explain why an archive gave no rows.
-      if (identical(src$kind, "archive")) {
+      if (!is.null(src$archive)) {
         codes <- codes[order(startsWith(codes, "ENCODING_"))]
       }
       reason <- if (length(codes)) codes[1L] else "No document checks"

@@ -62,12 +62,34 @@ source_rows <- function(src, run) {
   if (!is.null(src$ex)) {
     return(index_row_output(src))
   }
-  parsed <- parse_dispatch(src$decoded)
+  audit <- !is.null(run$checks)
+  parsed <- parse_dispatch(decoded_for_rows(src, run))
   problems <- document_problems(parsed, src$base)
-  if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
+  unread <- identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L
+  if (unread && !audit) {
     problems <- rbind(unread_children_problem(src$base), problems)
   }
   row_output(parsed$rows, src$meta, problems)
+}
+
+# The document, as the rows are made of it. An audit differs from a read in two
+# ways: it inflates a gzip stream inside another once more (#98), and names a
+# fetched tar.gz by what is in it, not as an archive (#101).
+decoded_for_rows <- function(src, run) {
+  decoded <- src$decoded
+  if (decoded$format %in% xml_sitemap_formats) {
+    replay_in_audit(decoded, run)
+  }
+  if (is.null(run$checks)) {
+    return(decoded)
+  }
+  if (identical(decoded$format, "gzip")) {
+    return(decode_document(decoded$bytes, src$base))
+  }
+  if (identical(decoded$format, "tar")) {
+    decoded$gzip <- FALSE
+  }
+  decoded
 }
 
 row_output <- function(

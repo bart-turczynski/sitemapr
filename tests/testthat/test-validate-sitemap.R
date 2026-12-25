@@ -769,17 +769,9 @@ test_that("a duplicate child is reported BEFORE expansion dedupes it", {
   )
 })
 
-test_that("validation_target handles a raw character target", {
-  out <- sitemapr_test_ns$validation_target(fixture("valid-minimal.xml"))
-
-  expect_identical(out$target, fixture("valid-minimal.xml"))
-  expect_true(out$is_local)
-  expect_identical(out$source, fixture("valid-minimal.xml"))
-})
-
 test_that("archive gzip errors are mapped inside archive validation", {
   src <- list(
-    opened = list(),
+    archive = list(),
     base = "https://archive.tar.gz",
     final_url = NA_character_
   )

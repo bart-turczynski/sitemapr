@@ -57,10 +57,11 @@ open_source <- function(source, run, rec = NULL) {
   src <- catch_source_failure(
     decode_source(obtain_source(source, run, rec), run)
   )
-  if (!inherits(src, "condition")) {
-    return(src)
-  }
-  list(source = source, is_local = is_local_source(source), failure = src)
+  if (inherits(src, "condition")) failed_source(source, src) else src
+}
+
+failed_source <- function(source, cnd) {
+  list(source = source, is_local = is_local_source(source), failure = cnd)
 }
 
 is_local_source <- function(source) {
@@ -139,9 +140,18 @@ decode_source <- function(src, run) {
 
 # ---- second step: the children of an index -----------------------------------
 
-# A local index has no origin to fetch its children from.
+# A local index has no origin to fetch its children from. A streamed audit takes
+# each child's rows as they land (leaf_consumer()).
 expand_source <- function(src, run) {
+  if (!is.null(src$failure)) {
+    return(src)
+  }
+  origin <- if (src$is_local) NA_character_ else src$policy$origin_url
+  page_sink_set_origin(run$checks$page_sink, origin)
   decoded <- src$decoded
+  if (any(decoded$format %in% xml_sitemap_formats)) {
+    audit_record_locations(run$evidence, decoded, src$base)
+  }
   if (src$is_local || !identical(decoded$kind, "sitemapindex")) {
     return(src)
   }
@@ -157,6 +167,9 @@ expand_source <- function(src, run) {
     # A read needs no more than what the index lists.
     src$decoded <- decode_release(decoded)
   }
+  if (!is.null(run$delivery)) {
+    src$leaves <- leaf_consumer(run)
+  }
   src$ex <- expand_index(
     src$final_url,
     decoded$children,
@@ -164,13 +177,23 @@ expand_source <- function(src, run) {
     user_agent = run$user_agent,
     limits = run$index_limits,
     net_limits = run$limits,
-    policy = src$policy
+    policy = src$policy,
+    sink = src$leaves$take,
+    evidence = run$evidence
   )
   src
 }
 
 resolve_source <- function(source, run) {
   expand_source(open_source(source, run), run)
+}
+
+# An audit has the XML parser's warnings once more for each step that used to
+# parse the document itself.
+replay_in_audit <- function(decoded, run) {
+  if (run$rows && !is.null(run$checks)) {
+    replay_xml_warnings(decoded)
+  }
 }
 
 # ---- failures ----------------------------------------------------------------

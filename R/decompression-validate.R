@@ -220,7 +220,7 @@ archive_limit_part <- function(cnd, src) {
 # guard behavior.
 validate_archive_parts <- function(src, ruleset = NULL) {
   result <- tryCatch(
-    list(ok = parse_sitemap_archive(src$opened, source_ref = src$base)),
+    list(ok = parse_sitemap_archive(src$archive, source_ref = src$base)),
     sitemapr_decompression_error = function(cnd) {
       archive_gzip_error_part(cnd, src)
     },

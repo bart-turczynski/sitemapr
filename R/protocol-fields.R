@@ -106,7 +106,7 @@ validate_doc_size <- function(size, base, limits = protocol_limits()) {
 # The rule on a source that is one document, with its record.
 check_doc_size <- function(src) {
   record_evidence(src$layer_sink, src$base, size_evidence())
-  validate_doc_size(src$byte_size, src$base)
+  validate_doc_size(src$decoded$size, src$base)
 }
 
 # The message for each bad `<priority>`: a present value that will not parse as

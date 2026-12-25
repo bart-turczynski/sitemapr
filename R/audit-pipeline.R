@@ -1,641 +1,103 @@
-# audit_sitemap(): the single-pass audit pipeline (SITE-zkjoglmx).
+# audit_sitemap(): rows and findings from one pass (SITE-zkjoglmx, #68).
 #
-# read_sitemap() and validate_sitemap() each fetch and parse a source
-# INDEPENDENTLY, so producing both a URL table and a findings contract for the
-# same source (as report_sitemap() does) fetches every remote root — and every
-# index child — TWICE. audit_sitemap() resolves each source ONCE into a shared
-# "resolved-source artifact" and projects BOTH the typed URL rows (read_sitemap
-# semantics) AND the findings (validate_sitemap semantics) from it.
+# Calling read_sitemap() and then validate_sitemap() fetches and parses every
+# source twice. An audit resolves each source once (R/resolve-source.R) and puts
+# both projections on the result: the URL rows (source_rows()) and the findings
+# (source_findings()). They are the functions the two single calls use, so on
+# any source they read, an audit has the same rows and the same findings.
 #
-# It does NOT modify or call read_sitemap()/validate_sitemap(); it builds a
-# PARALLEL single-pass path that reuses their low-level machinery
-# (fetch_source(), the decoder in R/decode.R, expand_index(), and validate's
-# projection layers). The output is the existing `sitemap_audit` container,
-# assembled with `sitemap_audit()`.
-#
-# Equivalence is the acceptance bar: on any source where read_sitemap()
-# succeeds, audit_urls() matches its rows; on any source where
-# validate_sitemap() succeeds, audit_findings() matches its findings. This holds
-# because the artifact shares the fetch, decoded document and index expansion.
+# This file joins the two, over one source or several, and delivers the rows of
+# a streamed audit.
 
-# The single fetch/read of one source, decompressed and sniffed once. For a URL
-# `sitemapindex` the bounded `expand_index()` is run ONCE here and its result is
-# stashed on `ex`, so both projections consume the same expansion (children are
-# fetched once, not twice). `kind` routes the two projections:
-#   "malformed-gzip" a corrupt outer gzip stream (records a decompression
-#                    problem for the read side, UNSUPPORTED_MALFORMED_GZIP for
-#                    the findings side)
-#   "archive"        a local `.tar.gz` (extracted per projection, local-only)
-#   "document"       `decoded` holds the decoded document and `ex` any
-#                    URL-index expansion.
-audit_resolve_source <- function(
-  source,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  strm = NULL,
-  rec = NULL,
-  evidence = NULL
-) {
-  policy <- request_policy_pin(policy, source)
-  is_local <- isTRUE(source$is_local_file[[1L]])
-  target <- source$normalized_url[[1L]]
+# ---- streaming ---------------------------------------------------------------
 
-  read_bytes <- audit_fetch_bytes(
-    source,
-    is_local,
-    user_agent,
-    limits,
-    policy,
-    rec = rec
-  )
-  bytes_raw <- read_bytes$bytes
-  final_url <- read_bytes$final_url
-  root_meta <- read_bytes$root_meta
-
-  base <- sitemap_subject_ref(if (is.na(final_url)) target else final_url)
-
-  # Opened ONCE, so the local-`.tar.gz` check, the archive extractor and the
-  # document parse all reuse the same decompression.
-  opened <- open_document(bytes_raw)
-  if (!is.null(opened$failure)) {
-    return(audit_artifact_malformed_gzip(source, base, opened$cause))
-  }
-
-  # A local `.tar.gz` (gzip whose inner stream is tar) is handed to the bounded
-  # archive extractor (tar.gz is local-only, PRD SS1).
-  if (is_local && is_local_archive(opened)) {
-    return(audit_artifact_archive(source, target, opened, base))
-  }
-
-  audit_artifact_document(
-    source = source,
-    is_local = is_local,
-    target = target,
-    final_url = final_url,
-    base = base,
-    root_meta = root_meta,
-    opened = opened,
-    user_agent = user_agent,
-    limits = limits,
-    index_limits = index_limits,
-    policy = policy,
-    strm = strm,
-    evidence = evidence
-  )
+# Where a streamed audit's rows go: the user callback (or NULL), and how many
+# rows went, over all sources of the call. The empty `urls` component carries
+# that number as its `streamed_row_count` attribute.
+stream_delivery <- function(on_urls) {
+  delivery <- new.env(parent = emptyenv())
+  delivery$on_urls <- on_urls
+  delivery$n_rows <- 0
+  delivery
 }
 
-# Fetch (URL) or read (local) the source bytes ONCE, returning the bytes, the
-# validate-side `final_url` (NA for a local file, so the protocol scope check is
-# skipped), and the read-side root source-metadata record. A non-2xx terminal
-# status raises `sitemapr_entrypoint_error`, mirroring read_sitemap()/
-# validate_sitemap(); the pipeline catches it per source so the failure is
-# attributable rather than fatal to the whole audit. `rec`, a 2xx fetch record
-# root discovery already made (R/audit-root.R), stands in for the fetch.
-audit_fetch_bytes <- function(
-  source,
-  is_local,
-  user_agent,
-  limits,
-  policy,
-  rec = NULL
-) {
-  if (is_local) {
-    target <- source$normalized_url[[1L]]
-    assert_local_readable(target)
-    size <- file.info(target)$size
-    bytes <- readBin(target, what = "raw", n = size)
-    # The read-side `sources` format for the document path is the raw sniff,
-    # exactly as read_sitemap_local() records it. The archive and malformed-gzip
-    # branches build/skip their own metadata, so no tar-aware sniff is needed
-    # here (and eagerly decompressing would crash on a corrupt `.gz`).
-    meta <- source_metadata(
-      requested_url = target,
-      final_url = target,
-      bytes = as.integer(size),
-      format = sniff_format(bytes)
-    )
-    return(list(bytes = bytes, final_url = NA_character_, root_meta = meta))
+deliver_rows <- function(delivery, rows, source) {
+  if (!is.null(delivery$on_urls)) {
+    stream_emit_leaf(delivery$on_urls, rows, source)
   }
-
-  if (is.null(rec)) {
-    rec <- fetch_source(
-      source,
-      user_agent = user_agent,
-      limits = limits,
-      policy = policy
-    )
-  }
-  if (!is.na(rec$error_class)) {
-    rlang::abort(
-      sprintf(
-        "Entry-point fetch of %s failed with HTTP %s.",
-        rec$final_url,
-        rec$status
-      ),
-      class = "sitemapr_entrypoint_error",
-      url = rec$final_url,
-      status = rec$status
-    )
-  }
-  list(bytes = attr(rec, "body"), final_url = rec$final_url, root_meta = rec)
+  delivery$n_rows <- delivery$n_rows + nrow(rows)
 }
 
-audit_artifact_malformed_gzip <- function(source, base, cnd) {
-  list(kind = "malformed-gzip", source = source, base = base, cnd = cnd)
-}
-
-audit_artifact_archive <- function(source, target, opened, base) {
-  list(
-    kind = "archive",
-    source = source,
-    path = target,
-    opened = opened,
-    base = base,
-    final_url = NA_character_
-  )
-}
-
-# Assemble a "document" artifact: the source is decoded here, for both
-# projections. For a URL `sitemapindex` the bounded expansion is run ONCE here
-# so both projections share it (children fetched once).
-audit_artifact_document <- function(
-  source,
-  is_local,
-  target,
-  final_url,
-  base,
-  root_meta,
-  opened,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  strm = NULL,
-  evidence = NULL
-) {
-  art <- list(
-    kind = "document",
-    source = source,
-    is_local = is_local,
-    target = target,
-    final_url = final_url,
-    base = base,
-    root_meta = root_meta,
-    gzip = opened$gzip,
-    bytes = opened$bytes,
-    format = opened$format,
-    byte_size = opened$size,
-    # Local validation has no origin URL. Only the read projection puts the
-    # file path in row provenance (audit_read_document()).
-    decoded = decode_opened(
-      opened,
-      final_url,
-      problem_ref = if (is_local) target else final_url
-    ),
-    ex = NULL,
-    stream = NULL
-  )
-
-  # A document with no usable tree is left to each projection to classify (a
-  # read problem and an UNSUPPORTED_FORMAT finding).
-  if (!(art$format %in% xml_sitemap_formats)) {
-    return(art)
-  }
-  audit_record_locations(evidence, art$decoded, base)
-
-  # A URL sitemapindex is expanded ONCE; both projections read `ex`. A local
-  # index has no origin to fetch children from (read does not expand it and
-  # validate returns schema only), so expansion is skipped.
-  if (identical(art$decoded$kind, "sitemapindex") && !is.na(final_url)) {
-    # Streaming: install a per-source sink so leaf rows are consumed as they
-    # land (never accumulated into one combined tibble) while still deriving
-    # each leaf's protocol findings incrementally.
-    sink <- NULL
-    if (!is.null(strm)) {
-      art$stream <- audit_index_sink(strm)
-      sink <- art$stream$sink
-    }
-    art$ex <- expand_index(
-      final_url,
-      art$decoded$children,
-      depth = 0L,
-      user_agent = user_agent,
-      limits = index_limits,
-      net_limits = limits,
-      policy = policy,
-      sink = sink,
-      evidence = evidence
-    )
-  }
-  art
-}
-
-# Streaming state shared across every source of one audit: the user callback (or
-# NULL) and the running count of rows streamed out (reported on the empty `urls`
-# component as the `streamed_row_count` attribute).
-audit_stream_context <- function(on_urls) {
-  strm <- new.env(parent = emptyenv())
-  strm$on_urls <- on_urls
-  strm$n_rows <- 0
-  strm
-}
-
-# Build a per-source index row sink. On each completed leaf it (1) streams the
-# rows to the user callback, (2) counts them, and (3) derives that leaf's
-# `validate_protocol` finding parts INCREMENTALLY. Because index protocol
-# findings are already per-child-sitemap groups and the assembler sorts
-# deterministically, the streamed parts reassemble to the SAME findings the
-# whole-`ex$rows` derivation produces — streaming loses no findings.
-audit_index_sink <- function(strm) {
-  sst <- new.env(parent = emptyenv())
-  sst$parts <- list()
-  sst$layer_sink <- layer_sink_new()
-  sst$sink <- function(rows, source, feeds) {
-    if (!is.null(strm$on_urls)) {
-      stream_emit_leaf(strm$on_urls, rows, source)
-    }
-    strm$n_rows <- strm$n_rows + nrow(rows)
-    base <- sitemap_subject_ref(stream_leaf_ref(source))
-    sst$parts <- c(
-      sst$parts,
+# What takes each leaf of an index in a streamed audit, in expand_index()'s
+# place for them. `take()` hands the rows to the callback and checks them, and
+# nothing holds them after that. So a check of rows that a caller asks for has
+# to happen here. The protocol checks take one sitemap at a time and the
+# findings are sorted in the end, so the `parts` give the findings that all rows
+# together would give.
+leaf_consumer <- function(run) {
+  leaves <- new.env(parent = emptyenv())
+  leaves$parts <- list()
+  leaves$layer_sink <- layer_sink_new()
+  leaves$take <- function(rows, source, feeds) {
+    deliver_rows(run$delivery, rows, source)
+    leaves$parts <- c(
+      leaves$parts,
       index_protocol_parts(
         rows,
-        base,
-        layer_sink = sst$layer_sink,
-        feeds = feeds
+        sitemap_subject_ref(stream_leaf_ref(source)),
+        run$checks$robots_ctx,
+        run$checks$ruleset,
+        run$checks$page_sink,
+        leaves$layer_sink,
+        feeds
       )
     )
   }
-  sst
+  leaves
 }
 
-# ---- read-side projection (read_sitemap() semantics) -------------------------
+# ---- one source --------------------------------------------------------------
 
-# Project the read_sitemap() outputs from the artifact: the FAITHFUL rows (not
-# yet typed), the per-source metadata, the non-fatal problems, and the discovery
-# tree. Mirrors read_sitemap_source()/read_sitemap_url()/read_sitemap_local(),
-# reusing the shared bytes and the single expand_index() result.
-audit_read_projection <- function(artifact, strm = NULL) {
-  res <- switch(
-    artifact$kind,
-    "malformed-gzip" = audit_read_failed(artifact),
-    "archive" = audit_read_archive(artifact),
-    "document" = audit_read_document(artifact),
-    audit_read_failed(artifact)
-  )
-  if (is.null(strm)) {
-    return(res)
-  }
-  audit_stream_read(res, artifact, strm)
-}
-
-# Apply streaming to a source's read projection: return the empty row schema so
-# the combined `urls` tibble never retains rows. Index leaves were already
-# streamed to the callback during expansion (the artifact carries a `stream`
-# sink), so only their rows are dropped here. A non-index single-document leaf
-# has no expansion sink, so it is streamed here: its one row batch is handed to
-# the callback and counted before being dropped.
-audit_stream_read <- function(res, artifact, strm) {
-  already_streamed <- !is.null(artifact$stream)
-  if (!already_streamed && nrow(res$rows) > 0L) {
-    if (!is.null(strm$on_urls)) {
-      stream_emit_leaf(strm$on_urls, res$rows, res$sources)
-    }
-    strm$n_rows <- strm$n_rows + nrow(res$rows)
-  }
-  res$rows <- empty_sitemap_rows()
-  res
-}
-
-audit_read_empty <- function(problems = empty_problems()) {
-  list(
-    rows = empty_sitemap_rows(),
-    sources = NULL,
-    problems = problems,
-    tree = empty_sitemap_tree()
-  )
-}
-
-audit_read_failed <- function(artifact) {
-  audit_read_empty(
-    read_source_failure_problem(artifact$source, artifact$cnd)
-  )
-}
-
-audit_read_archive <- function(artifact) {
-  meta <- source_metadata(
-    requested_url = artifact$path,
-    final_url = artifact$path,
-    bytes = as.integer(file.info(artifact$path)$size),
-    format = "tar"
-  )
-  res <- parse_sitemap_archive(artifact$opened, source_ref = artifact$path)
-  list(
-    rows = res$rows,
-    sources = meta,
-    problems = res$problems,
-    tree = empty_sitemap_tree()
-  )
-}
-
-audit_read_document <- function(artifact) {
-  source_sitemap <- if (artifact$is_local) {
-    artifact$target
+# Rows and findings of one source. read_sitemap() and validate_sitemap() differ
+# in what is fatal: an unsupported root is an error for the one and a finding
+# for the other. So each side fails for itself, and what fails is recorded, as a
+# problem or as a finding. `src` is given for a source that is open already.
+audit_one_source <- function(source, run, src = open_source(source, run)) {
+  checks <- run$checks
+  expanded <- catch_source_failure(expand_source(src, run))
+  src <- if (inherits(expanded, "condition")) {
+    failed_source(source, expanded)
   } else {
-    artifact$final_url
+    expanded
   }
-
-  if (!is.null(artifact$ex)) {
-    ex <- artifact$ex
-    sources <- if (is.null(ex$sources)) {
-      artifact$root_meta
-    } else {
-      rbind(artifact$root_meta, ex$sources)
-    }
-    return(list(
-      rows = ex$rows,
-      sources = sources,
-      problems = rbind(
-        ex$problems,
-        expanded_missing_loc_problems(
-          artifact$decoded$missing_locs,
-          source_sitemap,
-          ex$no_loc_indexes
-        )
-      ),
-      tree = ex$tree
-    ))
+  out <- catch_source_failure(audit_rows(src, run))
+  if (inherits(out, "condition")) {
+    out <- failed_row_output(source, out)
   }
-
-  parsed <- parse_dispatch(audit_read_decoded(artifact, source_sitemap))
-  if (artifact$is_local && nrow(parsed$rows) > 0L) {
-    parsed$rows$source_sitemap <- source_sitemap
-  }
-  list(
-    rows = parsed$rows,
-    sources = artifact$root_meta,
-    problems = document_problems(parsed, source_sitemap),
-    tree = empty_sitemap_tree()
-  )
-}
-
-# The decoded document as this projection reads it. A gzip stream inside another
-# is inflated once more here, though read_sitemap() and the findings refuse such
-# a file: an audit has always listed its URLs. A fetched tar.gz is named by what
-# is in it, not as an archive.
-audit_read_decoded <- function(artifact, source_sitemap) {
-  if (identical(artifact$format, "gzip")) {
-    return(decode_document(artifact$bytes, source_sitemap))
-  }
-  decoded <- artifact$decoded
-  if (artifact$format %in% xml_sitemap_formats) {
-    replay_xml_warnings(decoded)
-  }
-  if (identical(artifact$format, "tar")) {
-    decoded$gzip <- FALSE
-  }
-  decoded
-}
-
-# ---- findings-side projection (validate_sitemap() semantics) -----------------
-
-# Project the validate_sitemap() findings contract from the artifact. Mirrors
-# validate_sitemap_source(), reusing the shared bytes and the single
-# expand_index() result instead of re-fetching/re-parsing.
-audit_findings_projection <- function(artifact, mode) {
-  # The run manifest rides the artifact here exactly as it rides `src` on the
-  # validate path (R/run-manifest.R). audit_sitemap() has no `check_robots` and
-  # no `inspect_pages`, so `schema` is the only layer this branch can record.
-  layer_sink <- layer_sink_new()
-  artifact$layer_sink <- layer_sink
-  if (identical(artifact$kind, "malformed-gzip")) {
-    record_end(layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
-  }
-  parts <- switch(
-    artifact$kind,
-    "malformed-gzip" = list(decompression_source_finding(
-      "UNSUPPORTED_MALFORMED_GZIP",
-      artifact$base,
-      conditionMessage(artifact$cnd)
-    )),
-    "archive" = validate_archive_parts(artifact),
-    "document" = audit_findings_document(artifact),
-    list(validate_failure_finding(artifact$source, artifact$cnd))
-  )
-  # Mirrors append_encoding_part() on the validate path: the encoding signals
-  # come from the bytes, so they are appended once per document artifact rather
-  # than inside the per-format branches. The HTTP charset rides on the shared
-  # root_meta record (NA for a local file, which has no response).
-  if (identical(artifact$kind, "document")) {
-    parts[[length(parts) + 1L]] <- encoding_findings(
-      artifact$bytes,
-      charset_for_document(
-        artifact$root_meta$charset[[1L]],
-        artifact$root_meta$content_type[[1L]],
-        artifact$gzip
-      ),
-      artifact$base
-    )
-  }
-  artifact$cut <- isTRUE(artifact$root_meta$status == 206L)
-  record_opening(artifact, isTRUE(artifact$source$is_local_file[[1L]]))
-  stamp_source_manifest(assemble_findings(parts, mode), artifact, mode)
-}
-
-audit_findings_document <- function(artifact) {
-  fmt <- artifact$format
-  if (identical(fmt, "html")) {
-    record_end(artifact$layer_sink, "UNSUPPORTED_HTML_MASQUERADE")
-    return(list(validate_classification(
-      source_meta(html_masquerade = TRUE),
-      artifact$base
-    )))
-  }
-  if (identical(fmt, "text")) {
-    lines <- decoded_or_abort(artifact$decoded)$lines
-    return(list(
-      check_doc_size(artifact),
-      validate_text_lines(
-        lines,
-        artifact$base,
-        layer_sink = artifact$layer_sink
-      )
-    ))
-  }
-  if (identical(fmt, "feed")) {
-    return(xml_parts_or_format_finding(
-      audit_validate_feed_parts(artifact),
-      artifact$base,
-      artifact$layer_sink
-    ))
-  }
-  xml_parts_or_format_finding(
-    if (fmt %in% xml_sitemap_formats) {
-      audit_validate_xml_parts(artifact)
-    } else {
-      refuse_format(artifact$bytes, fmt)
-    },
-    artifact$base,
-    artifact$layer_sink
-  )
-}
-
-# Mirror validate_feed_parts() off the shared decoded document: a supported feed
-# is protocol-validated; an unsupported dialect falls through to the XML path
-# (UNSUPPORTED_ROOT).
-audit_validate_feed_parts <- function(artifact) {
-  replay_xml_warnings(artifact$decoded)
-  parsed <- decoded_or_abort(artifact$decoded)
-  if (identical(parsed$failure, "unsupported-feed")) {
-    return(audit_validate_xml_parts(artifact))
-  }
-  record_evidence(artifact$layer_sink, artifact$base, document_evidence("feed"))
-  list(
-    check_doc_size(artifact),
-    validate_protocol(
-      parsed$rows,
-      sitemap_url = artifact$final_url,
-      feed = parsed$variant,
-      layer_sink = artifact$layer_sink,
-      subject_ref = artifact$base,
-      source_meta = NULL
-    )
-  )
-}
-
-# Reuse the decoded document and the single expand_index() result.
-audit_validate_xml_parts <- function(artifact) {
-  replay_xml_warnings(artifact$decoded)
-  xml <- decoded_or_abort(artifact$decoded)
-  parts <- validate_xml_document(xml, artifact)
-  if (!identical(xml$kind, "sitemapindex")) {
-    return(parts)
-  }
-
-  # sitemapindex. A local index has no origin URL, so children are never
-  # fetched — but its own <lastmod> and <loc> values are document-local and
-  # stay reportable either way (matching validate_index_parts()). The <loc>
-  # pass reads the PRE-dedup child table, as it does there.
-  children <- xml$children
-  parts <- c(
-    parts,
-    list(
-      checked_index_lastmod(children, artifact),
-      validate_index_locs(children, artifact$base, sink = artifact$layer_sink)
-    )
-  )
-  if (is.null(artifact$ex)) {
-    record_index_evidence(artifact$layer_sink, artifact$base, children)
-    return(parts)
-  }
-
-  ex <- artifact$ex
-  parts[[length(parts) + 1L]] <- index_outcome_findings(
-    ex$outcomes,
-    artifact$base
-  )
-  parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  parts[[length(parts) + 1L]] <- index_child_size_findings(ex$outcomes)
-  record_index_evidence(artifact$layer_sink, artifact$base, children, ex)
-  # Streaming derived each leaf's protocol parts incrementally (rows were not
-  # retained); the default path derives them from the full `ex$rows`. Both yield
-  # the same assembled findings.
-  if (!is.null(artifact$stream)) {
-    parts <- c(parts, artifact$stream$parts)
-    layer_sink_join(artifact$layer_sink, artifact$stream$layer_sink)
-  } else if (nrow(ex$rows) > 0L) {
-    parts <- c(
-      parts,
-      index_protocol_parts(
-        ex$rows,
-        artifact$base,
-        layer_sink = artifact$layer_sink,
-        feeds = ex$feeds
-      )
-    )
-  }
-  record_index_checks(artifact$layer_sink, ex, artifact$base)
-  parts
-}
-
-# ---- orchestration -----------------------------------------------------------
-
-# Resolve one source ONCE, then project the read and findings sides
-# INDEPENDENTLY from the shared artifact. Independence matters because the two
-# public functions disagree on what is fatal: read_sitemap() raises on an
-# unsupported root/format, whereas validate_sitemap() turns the same case into a
-# classification finding. A shared-fetch failure (transport/SSRF/timeout) fails
-# both sides identically; a read-only or findings-only failure is confined to
-# that side and recorded as a per-source problem / fetch finding, so the source
-# stays attributable and each side still matches its standalone function.
-audit_one_source <- function(
-  source,
-  mode,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  strm = NULL,
-  rec = NULL,
-  evidence = NULL
-) {
-  # A streaming-callback failure is a caller error, not a source failure: let it
-  # abort cleanly (with its source context) rather than being demoted to a
-  # per-source problem/finding by the projection catches below.
-  artifact <- tryCatch(
-    audit_resolve_source(
+  findings <- catch_source_failure(source_findings(src, run))
+  if (inherits(findings, "condition")) {
+    findings <- failed_source_findings(
       source,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      strm = strm,
-      rec = rec,
-      evidence = evidence
-    ),
-    error = function(cnd) {
-      if (inherits(cnd, "sitemapr_stream_callback_error")) {
-        stop(cnd)
-      }
-      list(kind = "resolve-error", cnd = cnd)
-    }
-  )
-
-  if (identical(artifact$kind, "resolve-error")) {
-    return(list(
-      rows = empty_sitemap_rows(),
-      sources = NULL,
-      problems = read_source_failure_problem(source, artifact$cnd),
-      tree = empty_sitemap_tree(),
-      findings = failed_source_findings(source, artifact$cnd, mode)
-    ))
+      findings,
+      checks$mode,
+      checks$ruleset
+    )
   }
+  c(out, list(findings = findings))
+}
 
-  read <- tryCatch(
-    audit_read_projection(artifact, strm),
-    error = function(cnd) {
-      if (inherits(cnd, "sitemapr_stream_callback_error")) {
-        stop(cnd)
-      }
-      audit_read_empty(read_source_failure_problem(source, cnd))
-    }
-  )
-  findings <- tryCatch(
-    audit_findings_projection(artifact, mode),
-    error = function(cnd) {
-      failed_source_findings(source, cnd, mode)
-    }
-  )
-
-  list(
-    rows = read$rows,
-    sources = read$sources,
-    problems = read$problems,
-    tree = read$tree,
-    findings = findings
-  )
+# The rows side of an audit. A streamed one keeps none: the leaves of an index
+# were delivered as they were read, and a single document is delivered here.
+audit_rows <- function(src, run) {
+  out <- source_rows(src, run)
+  if (is.null(run$delivery)) {
+    return(out)
+  }
+  if (is.null(src$leaves) && nrow(out$rows) > 0L) {
+    deliver_rows(run$delivery, out$rows, out$sources)
+  }
+  out$rows <- empty_sitemap_rows()
+  out
 }
 
 # Combine already-assembled discovery trees, preserving the empty schema.
@@ -805,66 +267,39 @@ audit_sitemap <- function(
   }
   # Streaming mode: bound retained row memory to a single leaf. Active when the
   # caller opts out of collection or supplies a per-leaf callback.
-  strm <- if (!isTRUE(collect) || !is.null(on_urls)) {
-    audit_stream_context(on_urls)
-  } else {
-    NULL
+  delivery <- if (!isTRUE(collect) || !is.null(on_urls)) {
+    stream_delivery(on_urls)
   }
+  run <- source_run(
+    user_agent,
+    limits,
+    index_limits,
+    policy,
+    rows = TRUE,
+    checks = list(mode = mode),
+    delivery = delivery,
+    evidence = evidence
+  )
 
   # Mirror read_sitemap()/validate_sitemap(): a scalar source is projected
   # directly (so the outputs are byte-for-byte the scalar read/validate output),
   # while a submitted vector is combined the same way the batch paths combine.
   combined <- if (identical(from, "root")) {
-    audit_sitemap_root(
-      x,
-      mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      strm = strm,
-      use_robots = use_robots,
-      use_known_paths = use_known_paths,
-      robots_txt = robots_txt,
-      evidence = evidence
-    )
-  } else if (length(x) == 1L) {
-    sources <- sitemap_public_source_records(x)
-    out <- audit_one_source(
-      sources[1L, , drop = FALSE],
-      mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      strm = strm,
-      evidence = evidence
-    )
-    list(
-      rows = out$rows,
-      findings = out$findings,
-      sources = out$sources,
-      problems = out$problems,
-      tree = out$tree
-    )
+    audit_sitemap_root(x, run, use_robots, use_known_paths, robots_txt)
   } else {
-    audit_sitemap_batch(
-      sitemap_public_source_records(x),
-      mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      strm = strm,
-      evidence = evidence
-    )
+    sources <- sitemap_public_source_records(x)
+    if (length(x) == 1L) {
+      audit_one_source(sources[1L, , drop = FALSE], run)
+    } else {
+      audit_sitemap_batch(sources, run)
+    }
   }
 
   # In streaming mode the rows were consumed per leaf, so `urls` is the empty
   # schema; the count of rows streamed out is recorded as an attribute.
   urls <- project_typed_rows(combined$rows)
-  if (!is.null(strm)) {
-    attr(urls, "streamed_row_count") <- strm$n_rows
+  if (!is.null(delivery)) {
+    attr(urls, "streamed_row_count") <- delivery$n_rows
   }
 
   audit <- sitemap_audit(
@@ -890,47 +325,19 @@ audit_sitemap <- function(
   audit
 }
 
-# Resolve every source once and combine the per-source projections the same way
-# read_sitemap_batch()/validate_sitemap_batch() combine theirs.
-audit_sitemap_batch <- function(
-  sources,
-  mode,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  strm = NULL,
-  evidence = NULL
-) {
-  outs <- lapply(seq_len(nrow(sources)), function(i) {
-    suppressWarnings(audit_one_source(
-      sources[i, , drop = FALSE],
-      mode = mode,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      strm = strm,
-      evidence = evidence
-    ))
-  })
-  audit_combine_outputs(outs)
+# Audit several sources, and join what they give as the batched reads and
+# validations do.
+audit_sitemap_batch <- function(sources, run) {
+  audit_combine_outputs(lapply(seq_len(nrow(sources)), function(i) {
+    suppressWarnings(audit_one_source(sources[i, , drop = FALSE], run))
+  }))
 }
 
-# Combine per-source audit outputs the way read_sitemap_batch() and
-# validate_sitemap_batch() combine theirs. Shared by the batch path and root
-# discovery (R/audit-root.R); an empty list yields every empty schema.
+# Shared with root discovery (R/audit-root.R). An empty list gives every empty
+# table.
 audit_combine_outputs <- function(outs) {
-  rows <- if (length(outs) == 0L) {
-    empty_sitemap_rows()
-  } else {
-    do.call(rbind, lapply(outs, `[[`, "rows"))
-  }
-  list(
-    rows = rows,
-    findings = combine_findings_contracts(lapply(outs, `[[`, "findings")),
-    sources = combine_source_metadata(lapply(outs, `[[`, "sources")),
-    problems = combine_problems(lapply(outs, `[[`, "problems")),
-    tree = audit_combine_trees(lapply(outs, `[[`, "tree"))
+  c(
+    combine_row_outputs(outs),
+    list(findings = combine_findings_contracts(lapply(outs, `[[`, "findings")))
   )
 }
