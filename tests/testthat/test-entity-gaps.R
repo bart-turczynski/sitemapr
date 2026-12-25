@@ -121,10 +121,8 @@ test_that("an extension in an entity leaves the checks of the loc whole", {
   )
   seen <- eg_views(op_file(doc))
   expect_in("PROTOCOL_IMAGE_FIELD_INVALID", seen$gaps)
-  expect_disjoint(
-    c("PROTOCOL_LOC_MULTIPLE", "PROTOCOL_URL_NOT_ABSOLUTE"),
-    seen$gaps
-  )
+  wrong <- c("PROTOCOL_LOC_MULTIPLE", "PROTOCOL_URL_NOT_ABSOLUTE")
+  expect_length(intersect(wrong, seen$gaps), 0L)
   # The entity surely holds no loc, so the second entry has none.
   expect_identical(sum(seen$codes == eg_missing), 1L)
   expect_length(seen$problems, 3L)
@@ -454,7 +452,7 @@ test_that("a page is not compared with half a set of links", {
   some <- eg_links(en = "1", "x-default" = "1")
   expect_in(hreflang, codes(NULL, some))
   rest <- eg_entity("s", eg_link("fr", "9"))
-  expect_disjoint(hreflang, codes(rest, some, "&s;"))
+  expect_length(intersect(hreflang, codes(rest, some, "&s;")), 0L)
 })
 
 test_that("dates in an entity count against identical ones", {

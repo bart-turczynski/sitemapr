@@ -391,7 +391,7 @@ test_that("engine rules cost no request, and robots.txt one per site", {
   plain <- requests(NULL)
   expect_identical(requests(ac_engines), plain)
   robots <- paste0(c(op_site, rs_other), "robots.txt")
-  expect_disjoint(robots, plain)
+  expect_length(intersect(robots, plain), 0L)
   expect_identical(sort(setdiff(requests("robots"), plain)), sort(robots))
   for (checks in list("robots", "all")) {
     got <- requests(checks)

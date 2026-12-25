@@ -289,6 +289,6 @@ test_that("an index that lists the address it was asked for at is no other", {
     expect_identical(audit_tree(audit), root)
     codes <- audit_findings(run(audit_sitemap, chain[[1L]]))$code
     expect_identical(sum(codes == "INDEX_CYCLE_DETECTED"), 1L)
-    expect_disjoint(codes, "SITEMAP_INDEX_NESTED")
+    expect_false("SITEMAP_INDEX_NESTED" %in% codes)
   }
 })

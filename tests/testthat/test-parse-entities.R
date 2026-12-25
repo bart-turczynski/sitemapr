@@ -166,10 +166,12 @@ test_that("entities that multiply are refused, not expanded", {
 })
 
 test_that("entities within the parser's limit are read whole", {
-  body <- "<image:image><image:loc>/&e4;</image:loc></image:image>"
-  rows <- en_rows(en_file(en_laughs(4L), en_doc(body)))
+  # The limit differs between versions of libxml2; each reads this much.
+  dtd <- en_dtd(e0 = "lolololo", e1 = strrep("&e0;", 100L))
+  body <- "<image:image><image:loc>/&e1;</image:loc></image:image>"
+  rows <- en_rows(en_file(dtd, en_doc(body)))
   text <- unlist(rows$images[[1L]])
-  expect_identical(unname(text), paste0("/", strrep("lolololo", 1e4)))
+  expect_identical(unname(text), paste0("/", strrep("lolololo", 100L)))
 })
 
 test_that("many declarations take time in proportion", {
