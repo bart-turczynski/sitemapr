@@ -225,9 +225,9 @@ leaves out is read as the first one: `2024` is 2024-01-01 at midnight UTC.
 
 The official XSD is narrower than the W3C note: it refuses `YYYY`, `YYYY-MM` and
 a time without seconds. Such a date is read and gets no
-`PROTOCOL_LASTMOD_INVALID`, but does get `SCHEMA_INVALID`, which reports what the
-schema says. A year or a month alone is also `PROTOCOL_LASTMOD_DATE_ONLY` in
-strict mode.
+`PROTOCOL_LASTMOD_INVALID`, but does get `SCHEMA_INVALID`, whose message says that
+the date is valid in the W3C format and what the schema wants. A year or a month
+alone is also `PROTOCOL_LASTMOD_DATE_ONLY` in strict mode.
 
 ### 4.1 `lastmod` quality heuristics (Bing-driven) — corpus-level findings
 

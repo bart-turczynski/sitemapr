@@ -332,6 +332,14 @@ about that entry, in `audit_urls()` and in a tree.
   (same `subject_ref`, message and evidence), so submitting both gives one
   finding. The index's other faults are left to its own check, and nothing
   is added when that check stops at an unknown namespace either way.
+
+  The message ends with the reason: a tag at the wrong place, a missing tag, a
+  value that is too long, and so on. The words are sitemapr's own and quote
+  neither the document nor libxml2 (`schema_error_words` in
+  `R/schema-validate.R`). Where libxml2 says something that isn't known, the
+  message has no reason. One tag with two different faults gives two findings,
+  and so does a value that holds a tag instead of text: "holds tags" and "is
+  empty". A fault that many entries share gives one, without a number.
 - `SCHEMA_UNKNOWN_NAMESPACE` — namespace not recognized and not imported into
   the runtime-generated profile
 

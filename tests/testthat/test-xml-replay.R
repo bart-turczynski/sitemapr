@@ -505,7 +505,7 @@ rp_extensions_expected <- rp_expected(
       "2.0",
       "sometimes"
     ),
-    detail = "23437fad"
+    detail = "5fe4bba8"
   ),
   state = "1/0/0 189d6bb2"
 )
@@ -691,7 +691,7 @@ test_that("prefixed and unprefixed core namespaces replay the same fields", {
         code = c("SCHEMA_INVALID", "PROTOCOL_LASTMOD_DATE_ONLY"),
         subject_ref = c("<src>", "<src>#entry:1"),
         excerpt = c(NA, "2024-01-15"),
-        detail = "62350cd8"
+        detail = "2a25eca5"
       ),
       state = "1/0/0 528cb114"
     )
@@ -743,7 +743,7 @@ test_that("empty urlset and a local index file replay as zero rows", {
         code = "SCHEMA_INVALID",
         subject_ref = "<src>#field:urlset",
         excerpt = paste0("{", rp_ns, "}urlset"),
-        detail = "7fcf7e4b"
+        detail = "3b69e10c"
       ),
       state = "1/0/0 47f3d9e6"
     )
@@ -990,7 +990,7 @@ cdtaemxi_intended_xml <- rp_found(
     cdtaemxi_later,
     substr(cdtaemxi_long, 1L, 500L)
   ),
-  detail = "184b107a"
+  detail = "1c6214e3"
 )
 cdtaemxi_intended_text <- rp_found(
   code = c("PROTOCOL_URL_NOT_ABSOLUTE", "PROTOCOL_TEXT_URL_TOO_LONG"),
@@ -1062,7 +1062,7 @@ cdtaemxi_intended_index <- rp_found(
     cdtaemxi_later,
     substr(cdtaemxi_long, 1L, 500L)
   ),
-  detail = "0ac66992"
+  detail = "1a9fb32e"
 )
 
 test_that("SITE-cdtaemxi: a 10,001-byte index child is reported on read", {

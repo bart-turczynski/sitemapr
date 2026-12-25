@@ -75,6 +75,8 @@ sl_expected <- sort(c(
   "warning PROTOCOL_URL_OUT_OF_SCOPE #entry:8",
   "error PROTOCOL_URL_INVALID_ESCAPE #entry:9",
   "error PROTOCOL_LOC_MISSING #entry:10",
+  # An empty <loc>, and one with a bad escape.
+  "warning SCHEMA_INVALID #field:loc",
   "warning SCHEMA_INVALID #field:loc",
   "error PROTOCOL_IMAGE_FIELD_INVALID #entry:11:image:1",
   "warning SCHEMA_INVALID #field:image",
