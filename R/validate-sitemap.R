@@ -843,7 +843,8 @@ validate_sitemap_core <- function(
         page_mode = page_mode,
         user_agent = page_user_agent,
         limits = run$limits,
-        policy = run$policy
+        policy = run$policy,
+        throttle_state = run$throttle_state
       )
     }
     findings <- add_held_back_findings(findings, run, ruleset)

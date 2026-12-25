@@ -568,9 +568,10 @@ request_retry_check_statuses <- function(statuses) {
 #' consecutive requests to one host (`min_interval`, seconds) OR a request
 #' budget per time window (`requests` per `window` seconds, evenly paced at
 #' `window / requests`). Pacing is shared across every hop of one logical
-#' operation (roots, redirects, robots, discovery candidates, and index
-#' children), so an index traversal's many children pace against one set of host
-#' buckets. `NULL` (the default policy field) means no pacing.
+#' operation (roots, redirects, a robots.txt read for its sitemaps, discovery
+#' candidates, index children and inspected pages), so an index traversal's many
+#' children pace against one set of host buckets. The requests of the robots
+#' check are not paced. `NULL` (the default policy field) means no pacing.
 #'
 #' @param min_interval Minimum seconds between consecutive requests to one host.
 #' @param requests,window A request budget: at most `requests` requests per

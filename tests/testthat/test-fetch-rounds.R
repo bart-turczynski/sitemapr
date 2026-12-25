@@ -372,6 +372,70 @@ test_that("a throttled round holds one hop for each host", {
   )
 })
 
+test_that("one wait between requests holds for the whole call", {
+  index <- paste0(fr_a, "index.xml")
+  leaves <- paste0(fr_a, 1:2, ".xml")
+  pages <- list(do.call(index_xml, as.list(leaves)), urlset_xml(fr_a))
+  pages[[3L]] <- urlset_xml(paste0(fr_a, "p"))
+  names(pages) <- c(index, leaves)
+  robots <- stats::setNames(
+    list(list(
+      body = paste("Sitemap:", index),
+      headers = list("Content-Type" = "text/plain")
+    )),
+    paste0(fr_a, "robots.txt")
+  )
+  page <- list(
+    body = "<html><head></head></html>",
+    headers = list("Content-Type" = "text/html")
+  )
+  html <- stats::setNames(list(page, page), paste0(fr_a, c("", "p")))
+  slow <- request_policy(throttle = request_throttle(min_interval = 5))
+  build <- throttle_state_new
+
+  # The seconds at which `call` sent its requests. Each part of a call that
+  # builds a state of its own starts without a wait.
+  sent <- function(call, pages) {
+    clock <- fr_clock(5, pages, env = parent.frame())
+    local_mocked_bindings(throttle_state_new = function(throttle, ...) {
+      if (!is.null(throttle)) {
+        build(throttle, now = clock$state$now, sleep = clock$state$sleep)
+      }
+    })
+    suppressWarnings(call())
+    sort(unlist(clock$sent, use.names = FALSE))
+  }
+  three <- c(0, 5, 10)
+  expect_identical(sent(\() read_sitemap(index, policy = slow), pages), three)
+  expect_identical(
+    sent(\() validate_sitemap(index, policy = slow), pages),
+    three
+  )
+  expect_identical(sent(\() audit_sitemap(index, policy = slow), pages), three)
+  expect_identical(
+    sent(\() sitemap_tree(index, from = "sitemap", policy = slow), pages),
+    three
+  )
+  # From one source to the next.
+  expect_identical(
+    sent(\() read_sitemaps(leaves, policy = slow), pages),
+    c(0, 5)
+  )
+  # From robots.txt to the index and its children.
+  root <- \() {
+    audit_sitemap(
+      fr_a,
+      from = "root",
+      use_known_paths = FALSE,
+      policy = slow
+    )
+  }
+  expect_identical(sent(root, c(pages, robots)), c(0, 5, 10, 15))
+  # From the last sitemap to the first page.
+  inspect <- \() validate_sitemap(index, inspect_pages = TRUE, policy = slow)
+  expect_identical(sent(inspect, c(pages, html)), c(0, 5, 10, 15, 20))
+})
+
 test_that("a host's interval counts from when its hop started", {
   # Three hosts, at most two hops at once. In the first round each hop starts a
   # second after the one before it, later ones start together.

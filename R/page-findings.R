@@ -335,7 +335,8 @@ page_inspection_finalize <- function(
   page_mode,
   user_agent,
   limits,
-  policy
+  policy,
+  throttle_state = NULL
 ) {
   run <- page_inspection_run(
     locs = sink$loc,
@@ -345,7 +346,8 @@ page_inspection_finalize <- function(
     mode = page_mode,
     user_agent = user_agent,
     limits = limits,
-    policy = policy
+    policy = policy,
+    throttle_state = throttle_state
   )
   subjects <- list(loc = sink$loc, base = sink$base, alt = sink$alt)
   # Sibling producers over the same run: transport (this file) on the failed /

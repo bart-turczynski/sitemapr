@@ -277,6 +277,7 @@ discover_site <- function(x, run, use_robots, use_known_paths, robots_txt) {
     policy = run$policy,
     use_known_paths = use_known_paths,
     use_robots = use_robots,
+    throttle_state = run$throttle_state,
     robots_txt = robots_txt,
     evidence = noted
   )

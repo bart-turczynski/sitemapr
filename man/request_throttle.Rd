@@ -24,9 +24,10 @@ that host's pace, not the origin's. Supply EITHER a minimum interval between
 consecutive requests to one host (\code{min_interval}, seconds) OR a request
 budget per time window (\code{requests} per \code{window} seconds, evenly paced at
 \code{window / requests}). Pacing is shared across every hop of one logical
-operation (roots, redirects, robots, discovery candidates, and index
-children), so an index traversal's many children pace against one set of host
-buckets. \code{NULL} (the default policy field) means no pacing.
+operation (roots, redirects, a robots.txt read for its sitemaps, discovery
+candidates, index children and inspected pages), so an index traversal's many
+children pace against one set of host buckets. The requests of the robots
+check are not paced. \code{NULL} (the default policy field) means no pacing.
 }
 \examples{
 # At most one request per host every 2 seconds.
