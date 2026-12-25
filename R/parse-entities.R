@@ -72,8 +72,10 @@ expanded_list <- function(node, entities) {
 }
 
 # XML attributes as as_list() names them: one that R keeps for itself gets a
-# leading dot.
+# leading dot. libxml2 2.9.14 puts an empty declaration of its prefix on
+# an element in an entity's value, which reads as NA and is no attribute.
 list_attributes <- function(attrs) {
+  attrs <- attrs[!is.na(attrs)]
   own <- c("class", "comment", "dim", "dimnames", "names", "row.names", "tsp")
   at <- names(attrs) %in% own
   names(attrs)[at] <- paste0(".", names(attrs)[at])
