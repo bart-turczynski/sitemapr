@@ -225,7 +225,10 @@ audit_sitemap <- function(
   coverage = FALSE,
   offline = FALSE
 ) {
-  audit_check_coverage_flag(coverage)
+  check_switch(collect, "collect")
+  check_switch(use_robots, "use_robots")
+  check_switch(use_known_paths, "use_known_paths")
+  check_switch(coverage, "coverage")
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
   evidence <- if (coverage) {
@@ -247,7 +250,7 @@ audit_sitemap <- function(
   offline <- check_offline(offline, sources, root)
   # Streaming mode: bound retained row memory to a single leaf. Active when the
   # caller opts out of collection or supplies a per-leaf callback.
-  delivery <- if (!isTRUE(collect) || !is.null(on_urls)) {
+  delivery <- if (!collect || !is.null(on_urls)) {
     stream_delivery(on_urls)
   }
   run <- source_run(
@@ -284,7 +287,7 @@ audit_sitemap <- function(
 # Where the robots.txt of an audit from a site root came from. The hash tells
 # two supplied ones apart, without keeping their text.
 robots_txt_setting <- function(use_robots, robots_txt) {
-  if (!isTRUE(use_robots)) {
+  if (!use_robots) {
     return("off")
   }
   if (is.null(robots_txt)) {

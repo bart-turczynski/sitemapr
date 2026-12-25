@@ -615,13 +615,16 @@ request_retry <- function(
 ) {
   request_retry_check_tries(max_tries)
   request_retry_check_statuses(statuses)
+  if (!rlang::is_bool(retry_on_failure)) {
+    request_policy_reject("`retry_on_failure` must be TRUE or FALSE.")
+  }
   structure(
     list(
       max_tries = as.integer(max_tries)[[1L]],
       statuses = as.integer(statuses),
       backoff_min = request_retry_check_backoff(backoff_min, "backoff_min"),
       backoff_max = request_retry_check_backoff(backoff_max, "backoff_max"),
-      retry_on_failure = isTRUE(retry_on_failure)
+      retry_on_failure = retry_on_failure
     ),
     class = "sitemapr_request_retry"
   )

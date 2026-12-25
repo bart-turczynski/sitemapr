@@ -67,7 +67,7 @@ source_run <- function(
 # (ADR-015 §2). `sources` are its source records. `asks` names, by argument,
 # what else it wants that has to be fetched.
 check_offline <- function(offline, sources, asks = logical()) {
-  check_offline_arg(offline)
+  check_switch(offline, "offline")
   if (!offline) {
     return(FALSE)
   }
@@ -91,10 +91,12 @@ check_offline <- function(offline, sources, asks = logical()) {
   TRUE
 }
 
-check_offline_arg <- function(offline) {
-  if (!rlang::is_bool(offline)) {
+# Refuse a switch that is neither TRUE nor FALSE. Read with isTRUE() alone, a
+# "TRUE" or a 1 turned its option off without a word (#111).
+check_switch <- function(value, arg) {
+  if (!rlang::is_bool(value)) {
     rlang::abort(
-      "`offline` must be TRUE or FALSE.",
+      sprintf("`%s` must be TRUE or FALSE.", arg),
       class = "sitemapr_bad_input"
     )
   }

@@ -471,7 +471,7 @@ as_robots_context <- function(x) {
 # The context is built only AFTER those gates, so its axis validation reads the
 # installed sibling's published value sets rather than being skipped.
 resolve_robots_context <- function(check_robots, robots) {
-  if (!isTRUE(check_robots)) {
+  if (!check_robots) {
     return(NULL)
   }
   if (!robotstxtr_available()) {
@@ -766,9 +766,11 @@ validate_sitemap_core <- function(
 ) {
   # Refuse a bad cap before any fetch, and the arguments that would otherwise be
   # looked at only when a source has been read.
+  check_switch(check_robots, "check_robots")
+  check_switch(inspect_pages, "inspect_pages")
   findings_per_code_cap()
   force(mode)
-  if (isTRUE(inspect_pages)) {
+  if (inspect_pages) {
     if (identical(page_mode, "sample")) {
       check_limit(page_sample, "page_sample")
     }
@@ -783,19 +785,19 @@ validate_sitemap_core <- function(
   offline <- check_offline(
     offline,
     sources,
-    c(
-      check_robots = isTRUE(check_robots),
-      inspect_pages = isTRUE(inspect_pages)
+    stats::setNames(
+      c(check_robots, inspect_pages),
+      c("check_robots", "inspect_pages")
     )
   )
   robots_ctx <- resolve_robots_context(check_robots, robots)
   optional <- join_evidence(
     option_evidence(
-      robots = isTRUE(check_robots),
-      pages = isTRUE(inspect_pages),
+      robots = check_robots,
+      pages = inspect_pages,
       root = FALSE
     ),
-    if (isTRUE(check_robots) && is.null(robots_ctx)) {
+    if (check_robots && is.null(robots_ctx)) {
       stage_evidence(
         c("robots-sitemap", check_stage_groups$robots),
         "not-requested",
@@ -806,7 +808,7 @@ validate_sitemap_core <- function(
   # The page-inspection sink is created ONLY when inspect_pages is on; it stays
   # NULL otherwise so the loc-gathering plumbing is a strict no-op and the
   # result is byte-identical to a call without page inspection.
-  page_sink <- if (isTRUE(inspect_pages)) page_sink_new() else NULL
+  page_sink <- if (inspect_pages) page_sink_new() else NULL
 
   run <- source_run(
     user_agent,
@@ -827,7 +829,7 @@ validate_sitemap_core <- function(
     } else {
       validate_sitemap_batch(sources, run)
     }
-    if (isTRUE(inspect_pages)) {
+    if (inspect_pages) {
       # The page-layer findings are assembled + combined under the SAME
       # `ruleset` as the base result, so an engine overlay's provenance /
       # context columns (ADR-009 §5.2/§5.3) engage over the transport /
@@ -848,7 +850,7 @@ validate_sitemap_core <- function(
     }
     findings <- findings_cap_per_code(findings, ruleset)
     findings <- add_call_evidence(findings, call_evidence(optional))
-    pages <- if (isTRUE(inspect_pages)) {
+    pages <- if (inspect_pages) {
       sample <- if (identical(page_mode, "sample")) page_sample
       c(list(page_mode = page_mode), page_sample = sample, page_budget)
     } else {
@@ -1220,6 +1222,7 @@ validate_sitemap_ruleset <- function(
       "`context` must be a `ruleset_context()` object."
     )
   }
+  check_switch(check_robots, "check_robots")
   robots <- resolve_ruleset_robots_axis(robots_context, robots_user_agent)
   findings <- validate_sitemap_core(
     x,

@@ -1,12 +1,3 @@
-audit_check_coverage_flag <- function(coverage) {
-  if (!rlang::is_bool(coverage)) {
-    rlang::abort(
-      "`coverage` must be TRUE or FALSE.",
-      class = "sitemapr_bad_input"
-    )
-  }
-}
-
 # Check the original tree before projection hides skipped wrappers or extra
 # locations. Count only direct candidates of the expected kind. A namespace
 # mismatch prevents confirmation but never contributes a row or a fetch.

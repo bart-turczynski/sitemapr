@@ -268,7 +268,6 @@ discover_site <- function(x, run, use_robots, use_known_paths, robots_txt) {
     robots_txt = robots_txt,
     evidence = noted
   )
-  use_robots <- isTRUE(use_robots)
   full <- nrow(disc) >= bound$max_candidates
   fetched_robots <- use_robots && is.null(robots_txt)
   note_discovery_coverage(run$evidence, disc, full, fetched_robots)

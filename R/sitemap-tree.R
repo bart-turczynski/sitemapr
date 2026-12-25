@@ -324,6 +324,8 @@ sitemap_tree <- function(
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   from <- match.arg(from)
+  check_switch(use_robots, "use_robots")
+  check_switch(use_known_paths, "use_known_paths")
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
@@ -331,7 +333,7 @@ sitemap_tree <- function(
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)
-  check_tree_call(x, use_robots, use_known_paths)
+  check_tree_source(x)
 
   with_phase("combine", NA, {
     if (identical(from, "sitemap")) {
@@ -358,15 +360,9 @@ sitemap_tree <- function(
   })
 }
 
-# The arguments nothing else checks. They are looked at before the work starts,
-# so that an error in the caller's own argument is not called an internal one.
-check_tree_call <- function(x, use_robots, use_known_paths) {
-  if (!rlang::is_bool(use_robots) || !rlang::is_bool(use_known_paths)) {
-    rlang::abort(
-      "`use_robots` and `use_known_paths` must be TRUE or FALSE.",
-      class = "sitemapr_bad_input"
-    )
-  }
+# Nothing else checks `x`. It is looked at before the work starts, so that an
+# error in the caller's own argument is not called an internal one.
+check_tree_source <- function(x) {
   if (length(x) > 1L) {
     rlang::abort("`x` must be a single URL.", class = "sitemapr_bad_input")
   }

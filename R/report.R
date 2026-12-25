@@ -1492,7 +1492,7 @@ report_sitemap <- function(
   offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
-  check_offline_arg(offline)
+  check_switch(offline, "offline")
   mode <- match.arg(mode)
   x <- report_source_input(x)
   index_limits <- resolve_index_limits(index_limits)

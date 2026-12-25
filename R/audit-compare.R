@@ -398,7 +398,7 @@ audit_diff_counts <- function(x) {
 compare_sitemap_audits <- function(old, new, coverage = FALSE) {
   audit_diff_require_audit(old, "old")
   audit_diff_require_audit(new, "new")
-  audit_check_coverage_flag(coverage)
+  check_switch(coverage, "coverage")
 
   specs <- audit_diff_specs()
   names_v <- audit_component_names()
