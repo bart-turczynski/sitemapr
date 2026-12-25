@@ -241,12 +241,35 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   list(locs = locs, keys = keys)
 }
 
+# The addresses read so far, by index_loc_key(), are the names of an
+# environment: an index can list 50,000 children, and searching a vector for
+# each of them takes the square of that (#117).
+visit <- function(keys, acc) {
+  for (name in env_name(keys[!is.na(keys)])) {
+    assign(name, TRUE, envir = acc$visited)
+  }
+}
+
+# Which of `keys` were visited. NA, the key of a loc without a host, never is.
+is_visited <- function(keys, acc) {
+  known <- !is.na(keys)
+  known[known] <- vapply(
+    env_name(keys[known]),
+    exists,
+    logical(1L),
+    envir = acc$visited,
+    inherits = FALSE,
+    USE.NAMES = FALSE
+  )
+  known
+}
+
 # Pre-fetch reject gates for one child, evaluated in order. Returns TRUE, with
 # the outcome recorded, when the child must not be fetched. Cycle detection runs
 # first and before any fetch, so a self-reference or A -> B -> A loop never
 # recurses.
 index_child_rejected <- function(child, key, acc) {
-  if (!is.na(key) && key %in% acc$visited) {
+  if (is_visited(key, acc)) {
     record_outcome(acc, "cycle", child)
     return(TRUE)
   }
@@ -378,7 +401,7 @@ inflight_probe_note <- function(n) {
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   entry <- waiting_child(child_url, policy, acc)
   if (!is.null(entry)) {
-    rm(list = fetch_cache_name(child_url), envir = acc$fetch_cache)
+    rm(list = env_name(child_url), envir = acc$fetch_cache)
     add_held_back_sites(policy, attr(entry$crec, "held_back"))
     attr(entry$crec, "held_back") <- NULL
     return(entry$crec)
@@ -397,7 +420,7 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
 # been fetched ahead with the credentials that only the file's own entry gets:
 # that answer is not the index's, unless both are on one site (answer_home()).
 waiting_child <- function(child_url, policy, acc) {
-  entry <- acc$fetch_cache[[fetch_cache_name(child_url)]]
+  entry <- acc$fetch_cache[[env_name(child_url)]]
   if (is.null(entry)) {
     return(NULL)
   }
@@ -425,7 +448,7 @@ answer_home <- function(policy, child_url) {
 # `urls` is reordered by the completion-order seam before dispatch, so a test
 # can force children to be requested (and therefore to complete) in a permuted
 # order and prove the committed output is unchanged. Cache keys are derived
-# from the URLs alone (fetch_cache_name()), so the cache the commit loop reads
+# from the URLs alone (env_name()), so the cache the commit loop reads
 # is order-independent.
 fetch_batch_into_cache <- function(
   urls,
@@ -449,7 +472,7 @@ fetch_batch_into_cache <- function(
     max_active = max_active
   )
   for (k in seq_along(ordered)) {
-    acc$fetch_cache[[fetch_cache_name(ordered[[k]])]] <- list(
+    acc$fetch_cache[[env_name(ordered[[k]])]] <- list(
       crec = records[[k]],
       home = answer_home(policy, ordered[[k]])
     )
@@ -457,17 +480,18 @@ fetch_batch_into_cache <- function(
   invisible()
 }
 
-# R translates binding names to the native encoding before applying its
-# 10,000-byte limit. Even a short IRI can exceed it when characters expand
-# to <U+XXXX> in the C locale. Keep only short ASCII URLs as literal names.
-fetch_cache_name <- function(url) {
-  if (
-    nchar(url, type = "bytes") <= 4096L &&
-      !grepl("[\\x80-\\xff]", url, perl = TRUE, useBytes = TRUE)
-  ) {
-    return(url)
-  }
-  paste0("\001oversize:", rlang::hash(enc2utf8(url)))
+# The names under which an environment keeps `urls`. R translates binding names
+# to the native encoding before applying its 10,000-byte limit. Even a short IRI
+# can exceed it when characters expand to <U+XXXX> in the C locale. Keep only
+# short ASCII URLs as literal names.
+env_name <- function(urls) {
+  hashed <- nchar(urls, type = "bytes") > 4096L |
+    grepl("[\\x80-\\xff]", urls, perl = TRUE, useBytes = TRUE)
+  urls[hashed] <- paste0(
+    rep("\001oversize:", sum(hashed)),
+    vapply(enc2utf8(urls[hashed]), rlang::hash, "", USE.NAMES = FALSE)
+  )
+  urls
 }
 
 # Warm the concurrent fetch cache for one index node's children. Dispatches
@@ -491,24 +515,11 @@ prefetch_index_children <- function(
   if (child_depth > limits$max_depth) {
     return(invisible())
   }
-  remaining <- limits$max_total_sitemaps - acc$total_sitemaps
-  if (!is.finite(remaining)) {
-    remaining <- length(locs)
-  }
-  dispatch <- character(0)
-  for (i in seq_along(locs)) {
-    if (length(dispatch) >= remaining) {
-      break
-    }
-    if (!is.na(keys[[i]]) && keys[[i]] %in% acc$visited) {
-      next
-    }
-    # A blank or NA loc has no URL to fetch; the commit loop reports it.
-    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
-      next
-    }
-    dispatch <- c(dispatch, locs[[i]])
-  }
+  # A blank or NA loc has no URL to fetch; the commit loop reports it.
+  readable <- !is.na(locs) & nzchar(trim_space(locs)) & !is_visited(keys, acc)
+  slots <- max(0, ceiling(limits$max_total_sitemaps - acc$total_sitemaps))
+  dispatch <- locs[readable]
+  dispatch <- dispatch[seq_len(min(length(dispatch), slots))]
   waiting <- vapply(
     dispatch,
     function(url) !is.null(waiting_child(url, policy, acc)),
@@ -578,7 +589,7 @@ fetch_index_child <- function(child, acc) {
   acc$sources[[length(acc$sources) + 1L]] <- drop_body(crec)
   acc$total_sitemaps <- acc$total_sitemaps + 1L
   final_key <- index_loc_key(crec$final_url, hostless = character(0))
-  acc$visited <- c(acc$visited, final_key)
+  visit(final_key, acc)
 
   if (!is.na(crec$error_class)) {
     record_outcome(
@@ -881,9 +892,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
     if (index_child_rejected(child, keys[[i]], acc)) {
       next
     }
-    if (!is.na(keys[[i]])) {
-      acc$visited <- c(acc$visited, keys[[i]])
-    }
+    visit(keys[[i]], acc)
     expand_index_child(child, acc)
   }
 
@@ -964,7 +973,10 @@ expand_index <- function(
   acc$root_depth <- depth
   # The path of a file can look like an address (`example.com/sitemap.xml`), but
   # the copy on the web is another document (ADR-015).
-  acc$visited <- if (!from_file) root_index_keys(c(root_url, redirects))
+  acc$visited <- new.env(parent = emptyenv())
+  if (!from_file) {
+    visit(root_index_keys(c(root_url, redirects)), acc)
+  }
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
   acc$total_urls <- 0L

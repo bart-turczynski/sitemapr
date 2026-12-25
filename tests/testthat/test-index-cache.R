@@ -4,7 +4,7 @@ test_that("prefetched IRI children have distinct, reusable ASCII keys", {
   path <- intToUtf8(rep(0x0100L, 1500L))
   urls <- paste0("https://example.org/", path, c("a.xml", "b.xml"))
   expect_true(all(nchar(urls, type = "bytes") <= 4096L))
-  keys <- vapply(urls, fetch_cache_name, character(1), USE.NAMES = FALSE)
+  keys <- env_name(urls)
   expect_length(unique(keys), 2L)
   expect_false(any(grepl("[\\x80-\\xff]", keys, perl = TRUE, useBytes = TRUE)))
 
