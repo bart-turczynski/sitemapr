@@ -80,7 +80,8 @@ takes the rows of each leaf as they land (`leaf_consumer()` in
 
 `source_run()` says what a call wants, and a new option goes there: whether it
 wants rows, which checks (mode, ruleset, robots, page inspection), and where
-streamed rows go.
+streamed rows go. It also checks the call's `limits`, `index_limits` and
+`policy`, so that a bad one ends the call before its first source.
 
 ### What a call recovers from
 

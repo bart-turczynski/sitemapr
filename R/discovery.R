@@ -34,8 +34,7 @@
 discovery_limits <- function(
   max_candidates = getOption("sitemapr.max_candidates", 50L)
 ) {
-  check_limit(max_candidates, "max_candidates")
-  list(max_candidates = as.integer(max_candidates))
+  list(max_candidates = count_limit(max_candidates, "max_candidates"))
 }
 
 #' Build the ordered, deduplicated candidate set for a site root
@@ -262,8 +261,8 @@ guessed_path_candidates <- function(root, catalog, limits) {
     catalog_path = g$catalog_path,
     kind = g$kind,
     source = g$source,
-    provenance = "guessed-path",
-    robots_url = NA_character_,
+    provenance = rep("guessed-path", nrow(g)),
+    robots_url = rep(NA_character_, nrow(g)),
     loc_key = g$loc_key,
     stringsAsFactors = FALSE
   )

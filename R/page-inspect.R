@@ -109,7 +109,7 @@ page_inspection_select <- function(keys, sample_size, mode) {
   if (identical(mode, "full")) {
     return(ordered)
   }
-  ordered[seq_len(min(as.integer(sample_size), length(ordered)))]
+  ordered[seq_len(as.integer(min(sample_size, length(ordered))))]
 }
 
 # Which run-wide cap (if any) is already reached BEFORE the next fetch starts.
@@ -148,8 +148,8 @@ page_inspection_cap_hit <- function(st, budget, clock, start) {
 # Fetch one page with failure isolation. page_fetch() already captures
 # safety_refused / transport_fail / http_status / redirect_over_budget etc. as a
 # per-URL artifact WITHOUT throwing, so the loop continues on any such outcome.
-# Another known failure, such as a bad `limits`, gives a transport_fail artifact
-# here. An unforeseen error ends the call (R/source-failures.R).
+# Another known failure (R/source-failures.R) gives a transport_fail artifact
+# here. An unforeseen error ends the call.
 page_inspection_fetch_one <- function(
   url,
   budget,

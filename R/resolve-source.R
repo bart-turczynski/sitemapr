@@ -28,15 +28,14 @@
 #   ex         what expand_index() returned, for a remote index
 #   leaves     what a streamed audit made of its leaves (leaf_consumer())
 
-# What one call wants of its sources.
+# What one call wants of its sources. Bad settings end the call here, before its
+# first source, whether or not one of them is fetched (#104).
 #   rows      whether URL rows are wanted. Without, a text document stays a list
 #             of lines, which take a fraction of the memory.
 #   checks    NULL, or the checks that are wanted: a list of `mode`, `ruleset`,
 #             `robots_ctx` and `page_sink`
 #   delivery  NULL, or where a streamed audit's rows go (stream_delivery())
 #   evidence  NULL, or the recorder of audit_sitemap(coverage = TRUE)
-# An environment and not a list, because a list would evaluate `limits`. Bad
-# limits are an error only for a call that fetches something.
 source_run <- function(
   user_agent,
   limits,
@@ -47,7 +46,16 @@ source_run <- function(
   delivery = NULL,
   evidence = NULL
 ) {
-  environment()
+  list(
+    user_agent = user_agent,
+    limits = check_limits_arg(limits, "limits", fetch_limits),
+    index_limits = resolve_index_limits(index_limits),
+    policy = check_policy_arg(policy),
+    rows = rows,
+    checks = checks,
+    delivery = delivery,
+    evidence = evidence
+  )
 }
 
 # ---- first step: the document ------------------------------------------------
@@ -72,7 +80,7 @@ is_local_source <- function(source) {
 
 # The source with its stored `bytes`, not looked at yet.
 obtain_source <- function(source, run, rec = NULL) {
-  policy <- request_policy_pin(from_caller(run$policy), source)
+  policy <- request_policy_pin(run$policy, source)
   url <- source$normalized_url[[1L]]
   if (is_local_source(source)) {
     return(with_phase("read", url, read_local_source(source, policy)))

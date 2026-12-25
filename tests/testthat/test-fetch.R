@@ -772,7 +772,7 @@ test_that("request_policy normalizes max_active to an integer", {
 })
 
 test_that("request_policy rejects a non-positive or non-whole max_active", {
-  for (bad in list(0L, -1L, 2.5, c(2L, 3L), NA_integer_, "6")) {
+  for (bad in list(0L, -1L, 2.5, c(2L, 3L), NA_integer_, "6", 3e9, Inf)) {
     expect_error(
       request_policy(max_active = bad),
       class = "sitemapr_invalid_request_policy"

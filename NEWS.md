@@ -35,6 +35,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
+* A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
+* `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 * In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).

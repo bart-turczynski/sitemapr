@@ -248,20 +248,169 @@ test_that("an attribute name that R cannot hold is refused", {
   expect_identical(nrow(read(sprintf(image, strrep("a", 10000L)))), 1L)
 })
 
-test_that("a call's own bad settings are recorded for every source", {
-  op_serve(list("a.xml" = op_urlset("a")))
-  url <- op_url("a.xml")
-  local <- op_file(op_urlset("a"))
-  bad <- function() fetch_limits(timeout = -1)
+# Every way to start a fetch, on a URL and, where it reads one, on a file. Each
+# takes the settings: `limits`, `index_limits`, `policy`.
+settings_calls <- function(url, local) {
+  one <- list(
+    read = read_sitemap,
+    validate = validate_sitemap,
+    ruleset = function(x, ...) validate_sitemap_ruleset(x, "google", ...),
+    audit = audit_sitemap,
+    stream = function(...) audit_sitemap(..., collect = FALSE)
+  )
+  many <- list(
+    reads = read_sitemaps,
+    validates = validate_sitemaps,
+    audits = audit_sitemap
+  )
+  on <- function(calls, x) lapply(calls, function(f) function(...) f(x, ...))
+  c(
+    on(one, url),
+    on(one, local),
+    on(many, c(url, local)),
+    list(
+      root = function(...) audit_sitemap(op_site, from = "root", ...),
+      tree = function(limits = fetch_limits(), ...) {
+        sitemap_tree(op_site, net_limits = limits, ...)
+      },
+      "tree of one" = function(limits = fetch_limits(), ...) {
+        sitemap_tree(url, from = "sitemap", net_limits = limits, ...)
+      },
+      "tree of bytes" = function(limits = fetch_limits(), ...) {
+        bytes <- op_index("a.xml")
+        sitemap_tree_from_bytes(bytes, url, net_limits = limits, ...)
+      }
+    )
+  )
+}
+
+test_that("bad settings end every call before its first source (#104)", {
+  seen <- op_serve(list("a.xml" = op_urlset("a"), "index.xml" = op_index("a")))
+  calls <- settings_calls(op_url("a.xml"), op_file(op_urlset("a")))
+  expect_refused <- function(class, message, ...) {
+    for (i in seq_along(calls)) {
+      cnd <- rlang::catch_cnd(calls[[i]](...), "error")
+      expect_s3_class(cnd, class)
+      label <- paste(names(calls)[[i]], i)
+      expect_match(conditionMessage(cnd), message, fixed = TRUE, label = label)
+    }
+  }
+  limits <- "sitemapr_invalid_limits"
+  fields <- "must be a list with `timeout`, `max_redirects`, `max_bytes`."
+  for (call in calls) {
+    bad <- quote(call(limits = fetch_limits(timeout = -1)))
+    expect_error(eval(bad), "`timeout` must be", class = limits)
+  }
+  for (bad in list(5, "a", list(), list(timeout = 5), NULL)) {
+    expect_refused(limits, fields, limits = bad)
+  }
+  edited <- fetch_limits()
+  edited$max_bytes <- "large"
+  expect_refused(limits, "`max_bytes` must be", limits = edited)
+
+  policy <- "sitemapr_invalid_request_policy"
+  for (bad in list("strict", list(), NULL)) {
+    expect_refused(policy, "must be a sitemapr_request_policy", policy = bad)
+  }
+  edited <- request_policy()
+  edited$safety_level <- "none"
+  expect_refused(policy, "`safety_level` must be", policy = edited)
+  edited <- request_policy()
+  edited$retry <- 5
+  expect_refused(policy, "`retry` must be", policy = edited)
+  edited <- request_policy(retry = request_retry())
+  edited$retry$backoff_min <- NA_real_
+  expect_refused(policy, "`backoff_min` must be", policy = edited)
+
+  depth <- "must be a list with `max_depth`"
+  for (bad in list(5, list(), list(max_depth = 2))) {
+    expect_refused(limits, depth, index_limits = bad)
+  }
+  # The two that differ: a tree has discovery limits, and a probe no index.
+  expect_error(
+    sitemap_tree(op_site, limits = fetch_limits()),
+    "`limits` must be a list with `max_candidates`.",
+    fixed = TRUE,
+    class = limits
+  )
+  for (source in list(op_url("a.xml"), op_file(op_urlset("a")))) {
+    expect_error(probe_url(source, limits = 5), class = limits)
+    expect_error(probe_url(source, policy = "strict"), class = policy)
+  }
+  expect_identical(seen$urls, character(0))
+})
+
+test_that("bad settings of a page inspection end the call first (#104)", {
+  seen <- op_serve(list("a.xml" = op_urlset("a"), "a" = "<html/>"))
+  inspect <- function(...) {
+    validate_sitemap(op_url("a.xml"), inspect_pages = TRUE, ...)
+  }
   class <- "sitemapr_invalid_limits"
-  expect_error(read_sitemap(url, limits = bad()), class = class)
-  expect_error(validate_sitemap(url, limits = bad()), class = class)
-  audit <- op_quiet(audit_sitemap(url, limits = bad()))
-  expect_identical(audit_findings(audit)$code, "FETCH_FAILED")
-  # Limits are read only for a fetch.
-  expect_identical(nrow(read_sitemap(local, limits = bad())), 1L)
-  expect_identical(nrow(audit_urls(audit_sitemap(local, limits = bad()))), 1L)
-  expect_no_error(validate_sitemap(local, limits = bad()))
+  for (bad in list(-1, "a", NA, NULL, Inf, 1:2)) {
+    expect_error(inspect(page_sample = bad), "`page_sample`", class = class)
+  }
+  for (bad in list(5, NULL, list(), list(max_pages = 2))) {
+    expect_error(inspect(page_budget = bad), "`page_budget`", class = class)
+  }
+  expect_identical(seen$urls, character(0))
+  # A full inspection has no sample, and a sample may be large.
+  full <- inspect(page_mode = "full", page_sample = NULL)
+  large <- inspect(page_sample = 1e10)
+  expect_identical(attr(full, "page_coverage")$attempted, 1L)
+  expect_identical(attr(large, "page_coverage")$attempted, 1L)
+})
+
+test_that("a retry or throttle that cannot run is refused (#104)", {
+  refused <- list(
+    quote(request_retry(max_tries = 1e15)),
+    quote(request_retry(max_tries = NA_real_)),
+    quote(request_retry(backoff_min = NA_real_)),
+    quote(request_retry(backoff_max = "soon")),
+    quote(request_retry(backoff_max = NULL)),
+    quote(request_throttle(min_interval = Inf)),
+    quote(request_throttle(requests = 1, window = Inf))
+  )
+  for (call in refused) {
+    expect_error(eval(call), class = "sitemapr_invalid_request_policy")
+  }
+  expect_identical(request_retry(backoff_min = -1)$backoff_min, 0)
+  expect_identical(request_retry(backoff_max = Inf)$backoff_max, Inf)
+  expect_identical(request_throttle(requests = Inf, window = 1)$min_interval, 0)
+
+  # What the constructors give passes unchanged.
+  policy <- request_policy(
+    headers = c("X-Env" = "a"),
+    auth = request_auth_bearer("t"),
+    retry = request_retry(4, 500, 0.5, 2, TRUE),
+    throttle = request_throttle(requests = 3, window = 2),
+    max_active = 2,
+    carry = "X-Env",
+    safety_level = "crawler",
+    fetch_allow_ranges = "10.0.0.0/8"
+  )
+  expect_identical(check_policy_arg(policy), policy)
+  expect_identical(check_policy_arg(request_policy()), request_policy())
+})
+
+test_that("odd but valid limits work in every call (#104)", {
+  op_serve(list("a.xml" = op_urlset("a"), "sitemap.xml" = op_urlset("a")))
+  url <- op_url("a.xml")
+  # A fraction of a byte, as in a share of some budget, counts as none.
+  limits <- fetch_limits(timeout = 0.5, max_redirects = 0, max_bytes = 5000.7)
+  expect_identical(limits$max_bytes, 5000)
+  limits$note <- "mine"
+  expect_identical(read_sitemap(url, limits = limits)$loc, op_url("a"))
+  expect_no_error(validate_sitemap(url, limits = limits))
+  # No guess at all is a tree without rows.
+  withr::local_options(sitemapr.max_candidates = 0)
+  root <- audit_sitemap(op_site, from = "root", use_robots = FALSE)
+  expect_identical(nrow(audit_tree(root)), 0L)
+})
+
+test_that("a user agent may be longer than an R name (#104)", {
+  op_serve(list("a.xml" = op_urlset("a")))
+  read <- read_sitemap(op_url("a.xml"), user_agent = strrep("a", 20000L))
+  expect_identical(read$loc, op_url("a"))
 })
 
 test_that("a header that is not UTF-8 or no number fails no source", {

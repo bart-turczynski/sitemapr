@@ -302,9 +302,6 @@ read_sitemap <- function(
   findings_per_code_cap()
   policy <- policy_set_max_active(policy, max_active)
   sources <- sitemap_public_source_records(x)
-  if (is.null(index_limits)) {
-    index_limits <- index_limits()
-  }
 
   run <- source_run(user_agent, limits, index_limits, policy, rows = TRUE)
   with_phase("combine", NA, {

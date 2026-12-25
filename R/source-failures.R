@@ -28,10 +28,7 @@ source_failures <- c(
   sitemapr_body_ceiling = "fetch",
   sitemapr_local_read_error = "fetch",
   sitemapr_xml_content_error = "fetch",
-  # Settings are looked at only when something is fetched, so a bad one is
-  # recorded for each source that needs it.
-  sitemapr_invalid_limits = "fetch",
-  sitemapr_invalid_request_policy = "fetch",
+  # Our warning about an HTTP status, under `options(warn = 2)`.
   sitemapr_caller_error = "fetch"
 )
 
@@ -43,6 +40,8 @@ call_errors <- c(
   "sitemapr_input_empty_error",
   "sitemapr_input_parse_error",
   "sitemapr_submitted_list_cap_error",
+  "sitemapr_invalid_limits",
+  "sitemapr_invalid_request_policy",
   "sitemapr_invalid_robots_context",
   "sitemapr_invalid_ruleset_context",
   "sitemapr_robotstxtr_contract",
@@ -123,16 +122,13 @@ internal_error_source <- function(source) {
 
 # ---- errors of the caller's --------------------------------------------------
 
-# Run code of the caller's inside ours: a lazily evaluated argument, or a
-# warning that `options(warn = 2)` makes an error of. That error is no bug of
-# the package, so it keeps its message, and gets the class that says so. (An
-# error from the caller's own warning handler never comes by here: R looks for
-# its handlers outside of ours.)
-from_caller <- function(expr) {
-  tryCatch(expr, error = function(cnd) {
-    if (!is_source_failure(cnd)) {
-      class(cnd) <- c("sitemapr_caller_error", class(cnd))
-    }
+# Give one of our warnings. Where `options(warn = 2)` makes an error of it, that
+# is no bug of the package, so the error keeps its message and gets the class
+# that says so. (An error from the caller's own warning handler never comes by
+# here: R looks for its handlers outside of ours.)
+from_caller <- function(warn) {
+  tryCatch(warn, error = function(cnd) {
+    class(cnd) <- c("sitemapr_caller_error", class(cnd))
     stop(cnd)
   })
 }

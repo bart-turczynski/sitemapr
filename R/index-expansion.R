@@ -73,23 +73,22 @@ index_limits <- function(
   max_total_sitemaps = getOption("sitemapr.max_total_sitemaps", 50000L),
   max_total_urls = getOption("sitemapr.max_total_urls", 25e6)
 ) {
-  check_limit(max_depth, "max_depth")
-  check_limit(max_children, "max_children")
   check_limit(max_total_sitemaps, "max_total_sitemaps", allow_inf = TRUE)
   check_limit(max_total_urls, "max_total_urls", allow_inf = TRUE)
   list(
-    max_depth = as.integer(max_depth),
-    max_children = as.integer(max_children),
+    max_depth = count_limit(max_depth, "max_depth"),
+    max_children = count_limit(max_children, "max_children"),
     max_total_sitemaps = as.numeric(max_total_sitemaps),
     max_total_urls = as.numeric(max_total_urls)
   )
 }
 
+# An entry point's `index_limits`, where NULL means the defaults.
 resolve_index_limits <- function(limits) {
   if (is.null(limits)) {
     return(index_limits())
   }
-  limits
+  check_limits_arg(limits, "index_limits", index_limits)
 }
 
 # Use discovery's canonical URL identity for cycle detection. A hostless

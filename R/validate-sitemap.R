@@ -731,15 +731,17 @@ validate_sitemap_core <- function(
   findings_per_code_cap()
   force(mode)
   if (isTRUE(inspect_pages)) {
-    force(page_sample)
-    force(page_mode)
-    force(page_budget)
+    if (identical(page_mode, "sample")) {
+      check_limit(page_sample, "page_sample")
+    }
+    page_budget <- check_limits_arg(
+      page_budget,
+      "page_budget",
+      page_inspection_budget
+    )
     force(page_user_agent)
   }
   sources <- sitemap_public_source_records(x)
-  if (is.null(index_limits)) {
-    index_limits <- index_limits()
-  }
   robots_ctx <- resolve_robots_context(check_robots, robots)
   optional <- join_evidence(
     option_evidence(
@@ -793,8 +795,8 @@ validate_sitemap_core <- function(
         sample_size = page_sample,
         page_mode = page_mode,
         user_agent = page_user_agent,
-        limits = from_caller(limits),
-        policy = from_caller(policy)
+        limits = run$limits,
+        policy = policy
       )
     }
     findings <- findings_cap_per_code(findings, ruleset)

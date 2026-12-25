@@ -82,21 +82,16 @@ fetch_ssrf_policy <- function(
   total = fetch_total_timeout(limits$timeout),
   policy = NULL
 ) {
-  redirects <- as.integer(limits$max_redirects) + 1L
+  redirects <- min(limits$max_redirects, .Machine$integer.max - 1L) + 1L
   size <- max(1, as.numeric(limits$max_bytes))
   # Checked again here, not only in request_policy(): a policy edited after it
   # was built must not take an unchecked value to ssrfr.
   level <- request_policy_check_safety_level(policy_safety_level(policy))
   downgrade <- identical(level, "crawler")
   ranges <- fetch_checked_allow_ranges(policy_allow_ranges(policy))
-  key <- paste(
-    user_agent,
-    redirects,
-    total,
-    format(size, scientific = FALSE),
-    downgrade,
-    paste(ranges, collapse = "\r"),
-    sep = "\r"
+  # Hashed, for a name in an environment may not exceed 10,000 bytes.
+  key <- rlang::hash(
+    list(user_agent, redirects, total, size, downgrade, ranges)
   )
   hit <- fetch_ssrf_cache[[key]]
   if (!is.null(hit)) {
@@ -471,7 +466,7 @@ request_policy_check_retry <- function(retry) {
   if (!inherits(retry, "sitemapr_request_retry")) {
     request_policy_reject("`retry` must be NULL or a request_retry() object.")
   }
-  retry
+  rebuild_setting(retry, request_retry)
 }
 
 request_policy_check_throttle <- function(throttle) {
@@ -483,7 +478,7 @@ request_policy_check_throttle <- function(throttle) {
       "`throttle` must be NULL or a request_throttle() object."
     )
   }
-  throttle
+  rebuild_setting(throttle, request_throttle)
 }
 
 # `max_active` is the ADR-008 global worker cap. NULL (default) means
@@ -495,12 +490,11 @@ policy_check_max_active <- function(max_active) {
   }
   ok <- is.numeric(max_active) &&
     length(max_active) == 1L &&
-    is.finite(max_active) &&
-    max_active >= 1 &&
-    max_active == as.integer(max_active)
+    isTRUE(max_active >= 1 && max_active <= .Machine$integer.max) &&
+    max_active == trunc(max_active)
   if (!ok) {
     request_policy_reject(
-      "`max_active` must be NULL or a single positive whole number."
+      "`max_active` must be NULL or a single positive whole number below 2^31."
     )
   }
   as.integer(max_active)
@@ -525,8 +519,25 @@ policy_set_max_active <- function(policy, max_active) {
   if (is.null(max_active)) {
     return(policy)
   }
+  policy <- check_policy_arg(policy)
   policy$max_active <- policy_check_max_active(max_active)
   policy
+}
+
+# The policy a call was given, checked before its first source, as
+# check_limits_arg() does.
+check_policy_arg <- function(policy) {
+  if (!inherits(policy, "sitemapr_request_policy")) {
+    request_policy_refuse()
+  }
+  rebuild_setting(policy, request_policy)
+}
+
+# `x` built again from its fields by `constructor`, which checks them: a setting
+# can be edited after it was built.
+rebuild_setting <- function(x, constructor) {
+  fields <- intersect(names(formals(constructor)), names(x))
+  do.call(constructor, unclass(x)[fields])
 }
 
 #' Basic-authentication credentials for a request-policy
@@ -599,8 +610,8 @@ request_retry <- function(
     list(
       max_tries = as.integer(max_tries)[[1L]],
       statuses = as.integer(statuses),
-      backoff_min = max(0, as.numeric(backoff_min)[[1L]]),
-      backoff_max = max(0, as.numeric(backoff_max)[[1L]]),
+      backoff_min = request_retry_check_backoff(backoff_min, "backoff_min"),
+      backoff_max = request_retry_check_backoff(backoff_max, "backoff_max"),
       retry_on_failure = isTRUE(retry_on_failure)
     ),
     class = "sitemapr_request_retry"
@@ -608,11 +619,24 @@ request_retry <- function(
 }
 
 request_retry_check_tries <- function(max_tries) {
-  ok <- is.numeric(max_tries) && length(max_tries) == 1L && max_tries >= 1
+  ok <- is.numeric(max_tries) &&
+    length(max_tries) == 1L &&
+    isTRUE(max_tries >= 1 && max_tries <= .Machine$integer.max)
   if (!ok) {
-    request_policy_reject("`max_tries` must be a single number >= 1.")
+    request_policy_reject(
+      "`max_tries` must be a single number >= 1 and below 2^31."
+    )
   }
   invisible(max_tries)
+}
+
+# Seconds of at least 0. `backoff_max` may be Inf.
+request_retry_check_backoff <- function(value, name) {
+  value <- suppressWarnings(as.numeric(value))
+  if (length(value) == 0L || is.na(value[[1L]])) {
+    request_policy_reject(sprintf("`%s` must be a number of seconds.", name))
+  }
+  max(0, value[[1L]])
 }
 
 request_retry_check_statuses <- function(statuses) {
@@ -654,6 +678,9 @@ request_throttle <- function(
   window = NULL
 ) {
   interval <- request_throttle_interval(min_interval, requests, window)
+  if (!is.finite(interval)) {
+    request_policy_reject("The time between two requests must be finite.")
+  }
   structure(
     list(min_interval = interval),
     class = "sitemapr_request_throttle"
@@ -1408,8 +1435,6 @@ fetch_source <- function(
   throttle_state = NULL
 ) {
   input <- fetch_source_input(url, scheme_inferred)
-  # A call evaluates its limits for the first time here.
-  from_caller(limits)
   url_str <- input$url
   scheme_inferred <- input$scheme_inferred
   requested_url <- url_str

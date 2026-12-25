@@ -261,9 +261,6 @@ audit_sitemap <- function(
     )
   }
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
-  if (is.null(index_limits)) {
-    index_limits <- index_limits()
-  }
   # Streaming mode: bound retained row memory to a single leaf. Active when the
   # caller opts out of collection or supplies a per-leaf callback.
   delivery <- if (!isTRUE(collect) || !is.null(on_urls)) {

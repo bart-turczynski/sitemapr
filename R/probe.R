@@ -451,6 +451,8 @@ probe_url <- function(
 ) {
   findings_per_code_cap()
   check_user_agent_arg(user_agent, "user_agent")
+  limits <- check_limits_arg(limits, "limits", fetch_limits)
+  policy <- check_policy_arg(policy)
   probe_check_url(url)
   source <- create_source_records(url, as = "sitemap")[1L, , drop = FALSE]
   if (isTRUE(source$is_local_file[[1L]])) {

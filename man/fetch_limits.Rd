@@ -21,8 +21,8 @@ chain, which does not count the failed attempts or the waits.}
 
 \item{max_redirects}{Maximum number of redirects to follow (integer).}
 
-\item{max_bytes}{Per-resource safety ceiling in bytes (integer): the hard cap
-on the body read into memory. Exceeding it discards the body and raises a
+\item{max_bytes}{Per-resource safety ceiling in bytes: the hard cap on the
+body read into memory. Exceeding it discards the body and raises a
 \code{sitemapr_body_ceiling} condition. Default 500 MB.}
 }
 \value{
