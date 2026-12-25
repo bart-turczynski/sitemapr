@@ -448,7 +448,8 @@ archive_open_member <- function(content, name, limits = archive_limits()) {
   # ceiling as the outer archive stream.
   doc <- open_document(content, limits$max_decompressed_bytes)
   if (!is.null(doc$failure)) {
-    stop(doc$cause) # a corrupt inner stream fails the whole archive
+    # A corrupt inner stream fails the whole archive.
+    rlang::cnd_signal(doc$cause)
   }
   if (doc$gzip) {
     name <- sub("\\.gz$", "", name, ignore.case = TRUE)
@@ -516,8 +517,8 @@ archive_outcomes <- c(
 #   format   what the document sniffs as
 #   encoding its encoding facts (archive_member_encoding())
 #   maybe_xml_sitemap  whether it is, or may be, an XML sitemap
-#   kind, entries, missing_locs, problems  of a member that was read:
-#            "urlset" or "text", how many entries it lists, those without a
+#   kind, has_entries, missing_locs, problems  of a member that was read:
+#            "urlset" or "text", whether it lists any entry, those without a
 #            usable <loc> (NULL for text), and its non-fatal problems
 # A member that was not looked into has no `size`, `format` or `encoding`.
 archive_member <- function(outcome, path, ref, ...) {
@@ -708,7 +709,7 @@ archive_read_document <- function(doc, name, path, source_ref) {
       path,
       ref,
       kind = parsed$kind,
-      entries = NROW(parsed$rows) + NROW(parsed$missing_locs),
+      has_entries = NROW(parsed$rows) + NROW(parsed$missing_locs) > 0L,
       missing_locs = parsed$missing_locs,
       problems = document_problems(parsed, problem_ref)
     ),

@@ -93,11 +93,13 @@ is_local_archive <- function(opened) {
 # ---- second step: parse ------------------------------------------------------
 
 # `source_sitemap` goes into the rows, `problem_ref` into the refs of
-# undecodable text lines. They differ for an archive member.
+# undecodable text lines. They differ for an archive member. `lines_only` leaves
+# the rows and problems of a text document out (parse_text_document()).
 decode_opened <- function(
   opened,
   source_sitemap,
-  problem_ref = source_sitemap
+  problem_ref = source_sitemap,
+  lines_only = FALSE
 ) {
   if (!is.null(opened$failure)) {
     return(opened)
@@ -107,7 +109,7 @@ decode_opened <- function(
   }
   switch(
     opened$format,
-    text = decode_text(opened, source_sitemap, problem_ref),
+    text = decode_text(opened, source_sitemap, problem_ref, lines_only),
     feed = decode_feed(opened, source_sitemap),
     html = decode_failed(opened, "html-page"),
     decode_failed(opened, "other-format")
@@ -118,9 +120,14 @@ decode_document <- function(bytes, source_sitemap) {
   decode_opened(open_document(bytes), source_sitemap)
 }
 
-decode_text <- function(opened, source_sitemap, problem_ref) {
+decode_text <- function(opened, source_sitemap, problem_ref, lines_only) {
   parsed <- tryCatch(
-    parse_text_document(opened$bytes, source_sitemap, problem_ref),
+    parse_text_document(
+      opened$bytes,
+      source_sitemap,
+      problem_ref,
+      lines_only
+    ),
     sitemapr_text_parse_error = function(cnd) cnd
   )
   if (inherits(parsed, "condition")) {
@@ -203,7 +210,7 @@ replay_xml_warnings <- function(decoded) {
 # unsupported root or feed is no such error: validation reports it by its name.
 decoded_or_abort <- function(decoded) {
   if (any(decoded$failure %in% c("not-well-formed", "undecodable-text"))) {
-    stop(decoded$cause)
+    rlang::cnd_signal(decoded$cause)
   }
   decoded
 }
@@ -213,7 +220,7 @@ decoded_or_abort <- function(decoded) {
 # (PRD §1).
 parse_dispatch <- function(decoded) {
   if (!is.null(decoded$cause)) {
-    stop(decoded$cause)
+    rlang::cnd_signal(decoded$cause)
   }
   if (decoded$format %in% xml_sitemap_formats) {
     return(xml_read_result(decoded))

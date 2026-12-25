@@ -385,15 +385,20 @@ audit_read_document <- function(artifact) {
 
 # The decoded document as this projection reads it. A gzip stream inside another
 # is inflated once more here, though read_sitemap() and the findings refuse such
-# a file: an audit has always listed its URLs.
+# a file: an audit has always listed its URLs. A fetched tar.gz is named by what
+# is in it, not as an archive.
 audit_read_decoded <- function(artifact, source_sitemap) {
   if (identical(artifact$format, "gzip")) {
     return(decode_document(artifact$bytes, source_sitemap))
   }
+  decoded <- artifact$decoded
   if (artifact$format %in% xml_sitemap_formats) {
-    replay_xml_warnings(artifact$decoded)
+    replay_xml_warnings(decoded)
   }
-  artifact$decoded
+  if (identical(artifact$format, "tar")) {
+    decoded$gzip <- FALSE
+  }
+  decoded
 }
 
 # ---- findings-side projection (validate_sitemap() semantics) -----------------

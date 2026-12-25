@@ -507,6 +507,11 @@ fetch_failure_kind <- function(cnd) {
   }
 }
 
+drop_body <- function(rec) {
+  attr(rec, "body") <- NULL
+  rec
+}
+
 # Fetch one child sitemap and keep its source metadata. Returns its fetch
 # record, or NULL when it gave no document, with that outcome recorded. The
 # caller records the requested URL as visited when it has a host. Record the
@@ -523,7 +528,8 @@ fetch_index_child <- function(child, acc) {
     record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
     return(NULL)
   }
-  acc$sources[[length(acc$sources) + 1L]] <- crec
+  # Without its body: the records are kept until the whole index is read.
+  acc$sources[[length(acc$sources) + 1L]] <- drop_body(crec)
   acc$total_sitemaps <- acc$total_sitemaps + 1L
   final_key <- index_loc_key(crec$final_url, hostless = character(0))
   acc$visited <- c(acc$visited, final_key)
@@ -724,6 +730,7 @@ expand_index_child <- function(child, acc) {
   add <- add_leaf_index_child
   if (identical(read$decoded$kind, "sitemapindex")) {
     add <- add_nested_index_child
+    crec <- drop_body(crec)
     index_note_missing_locs(acc, crec$final_url, read$decoded)
   }
   # Released before the rows are handed on and before its own children are read.

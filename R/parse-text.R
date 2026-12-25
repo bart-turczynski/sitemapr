@@ -136,12 +136,18 @@ text_sitemap_locs <- function(lines) {
 # What a text document lists, with its `lines`, NA for one that is not UTF-8.
 # `problem_ref` is the base of the line references. An archive member passes its
 # percent-encoded ref there, while its rows keep the member path as written.
+# With `lines_only`, for validation, there are no rows and no problems: a line
+# of either takes many times the memory of the line itself.
 parse_text_document <- function(
   bytes,
   source_sitemap,
-  problem_ref = source_sitemap
+  problem_ref = source_sitemap,
+  lines_only = FALSE
 ) {
   lines <- text_sitemap_lines(bytes)
+  if (lines_only) {
+    return(list(kind = "text", lines = lines))
+  }
   bad <- which(is.na(lines))
   problems <- empty_problems()
   if (length(bad)) {

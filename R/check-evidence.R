@@ -552,17 +552,17 @@ archive_member_facts <- function(members) {
   }
   read <- has("outcome", "read")
   text <- has("kind", "text")
-  entries <- vapply(members, function(m) sum(m$entries), numeric(1L))
+  entries <- has("has_entries", TRUE)
   feed <- !read & has("format", "feed")
   sitemap <- !read & has("maybe_xml_sitemap", TRUE)
   unlooked <- has("encoding", NULL)
   lossy <- vapply(members, function(m) NROW(m$problems), integer(1L)) > 0L
   list(
-    # How many entries the members of each kind that was read have.
+    # Whether the members of each kind that was read have entries.
     entries = tapply(
       entries[read],
       factor(ifelse(text, "text", "urlset")[read], c("urlset", "text")),
-      sum
+      any
     ),
     skipped = !all(read),
     looked = !all(unlooked),
@@ -608,13 +608,13 @@ archive_evidence <- function(res) {
   )
 }
 
-# `entries` are the entries of the members read, named by kind.
+# `entries` says whether the members read have entries, named by kind.
 archive_kinds_evidence <- function(entries, none) {
   if (length(entries) > 0L) {
     return(do.call(
       join_evidence,
       lapply(names(entries), function(kind) {
-        document_evidence(kind, evidence_members, entries[[kind]] > 0L)
+        document_evidence(kind, evidence_members, entries[[kind]])
       })
     ))
   }

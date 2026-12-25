@@ -169,6 +169,7 @@ test_that("an index child's tree and bytes are released before the next step", {
   local_mocked_bindings(
     add_leaf_index_child = function(child, crec, decoded, gzip, acc) {
       seen$leaf <- names(decoded)
+      seen$bodies <- lapply(acc$sources, attr, "body")
       leaf(child, crec, decoded, gzip, acc)
     },
     add_nested_index_child = function(child, crec, decoded, gzip, acc) {
@@ -177,11 +178,38 @@ test_that("an index child's tree and bytes are released before the next step", {
     }
   )
   suppressWarnings(read_sitemap(root))
-  expect_named(seen, c("nested", "leaf"), ignore.order = TRUE)
-  for (fields in as.list(seen)) {
+  # Nor does the list of fetched sources keep a body.
+  expect_identical(seen$bodies, list(NULL, NULL))
+  for (fields in list(seen$nested, seen$leaf)) {
     expect_true("rows" %in% fields)
     expect_false(any(c("doc", "bytes") %in% fields))
   }
+})
+
+test_that("validation takes only the lines of a text sitemap", {
+  bad <- c(charToRaw("https://ex.com/a\n"), as.raw(0xff))
+  decoded <- decode_opened(open_document(bad), "https://ex.com/s")
+  expect_identical(nrow(decoded$rows), 1L)
+  expect_identical(nrow(decoded$problems), 1L)
+  lines <- decode_opened(
+    open_document(bad),
+    "https://ex.com/s",
+    lines_only = TRUE
+  )
+  expect_identical(lines$lines, decoded$lines)
+  expect_null(lines$rows)
+  expect_null(lines$problems)
+})
+
+test_that("an audit names a fetched tar.gz by its content", {
+  tar <- charToRaw(strrep("x", 512))
+  tar[258:262] <- charToRaw("ustar")
+  body <- dc_gz(c(tar, raw(1024)))
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(200L, url = req$url, body = body)
+  })
+  audit <- audit_sitemap("https://ex.com/s.tar.gz")
+  expect_match(audit$problems$message, "sniffed format: tar", fixed = TRUE)
 })
 
 test_that("an audit lists the URLs of a file compressed twice", {
@@ -191,9 +219,101 @@ test_that("an audit lists the URLs of a file compressed twice", {
   audit <- audit_sitemap(path)
   expect_identical(
     audit$urls,
-    parse_dispatch(decode_document(dc_bodies$urlset, path))$rows,
-    ignore_attr = TRUE
+    project_typed_rows(
+      parse_dispatch(decode_document(dc_bodies$urlset, path))$rows
+    )
   )
   expect_true("UNSUPPORTED_FORMAT" %in% audit$findings$code)
   expect_identical(nrow(audit$problems), 0L)
+})
+
+# The stages from `namespace` on: what a sitemap says, which a source that was
+# not read cannot answer.
+dc_later <- check_source_stages[
+  match("namespace", check_source_stages):length(check_source_stages)
+]
+
+# A source that stopped early misses each of them, and none counts as checked.
+expect_stopped <- function(findings, source, label) {
+  rows <- findings_evidence(findings)
+  rows <- rows[rows$source %in% source, ]
+  missed <- rows$stage[rows$state == "missed"]
+  # What a call does not ask for has a state of its own.
+  asked <- setdiff(dc_later, rows$stage[rows$state == "not-requested"])
+  expect_identical(setdiff(asked, missed), character(), label = label)
+  checked <- rows$stage[rows$state == "checked"]
+  expect_identical(intersect(asked, checked), character(), label = label)
+}
+
+test_that("a file that cannot be read is never shown as checked", {
+  broken <- c(dc_broken, list("malformed-gzip" = head(dc_gz(dc_urlset), -9L)))
+  expect_setequal(names(broken), decode_failures)
+  root <- "https://ex.com/i.xml"
+  url <- "https://ex.com/s"
+  index <- charToRaw(index_xml(url, "https://ex.com/ok.xml"))
+  for (kind in names(broken)) {
+    body <- broken[[kind]]
+    bodies <- list(body, if (kind != "malformed-gzip") dc_gz(body))
+    for (bytes in Filter(Negate(is.null), bodies)) {
+      path <- withr::local_tempfile()
+      writeBin(bytes, path)
+      httr2::local_mocked_responses(function(req) {
+        body <- switch(basename(req$url), s = bytes, i.xml = index, dc_urlset)
+        httr2::response(200L, url = req$url, body = body)
+      })
+      for (run in list(validate_sitemap, function(x) {
+        audit_sitemap(x)$findings
+      })) {
+        # In a batch: validation of one text file that is not UTF-8 raises.
+        # The sitemap beside it does not speak for it.
+        ok <- "https://ex.com/ok.xml"
+        expect_stopped(suppressWarnings(run(c(path, ok))), path, kind)
+        expect_stopped(suppressWarnings(run(c(url, ok))), url, kind)
+        expect_stopped(suppressWarnings(run(root)), url, kind)
+      }
+    }
+  }
+})
+
+test_that("a child over the decompression ceiling is never shown as checked", {
+  root <- "https://ex.com/i.xml"
+  url <- "https://ex.com/s"
+  httr2::local_mocked_responses(function(req) {
+    body <- if (req$url == root) charToRaw(index_xml(url)) else dc_gz(dc_urlset)
+    httr2::response(200L, url = req$url, body = body)
+  })
+  withr::local_options(sitemapr.max_decompressed = 10)
+  expect_stopped(suppressWarnings(validate_sitemap(root)), url, "ceiling")
+})
+
+test_that("an archive member that cannot be read is never shown as checked", {
+  bad <- list(
+    "cut.xml" = dc_broken[["not-well-formed"]],
+    "late.txt" = c(
+      charToRaw(strrep("https://ex.com/a\n", 300)),
+      raw(1),
+      as.raw(1)
+    )
+  )
+  for (name in names(bad)) {
+    path <- withr::local_tempfile(fileext = ".tar.gz")
+    withr::with_tempdir({
+      writeBin(dc_urlset, "ok.xml")
+      writeBin(bad[[name]], name)
+      utils::tar(path, c("ok.xml", name), "gzip", tar = "internal")
+    })
+    for (run in list(validate_sitemap, function(x) audit_sitemap(x)$findings)) {
+      f <- run(path)
+      expect_true("UNSUPPORTED_FORMAT" %in% f$code, label = name)
+      expect_stopped(f, paste0(path, "#archive-member:", name), name)
+    }
+  }
+  # A corrupt gzip member fails the whole archive.
+  path <- withr::local_tempfile(fileext = ".tar.gz")
+  withr::with_tempdir({
+    writeBin(dc_urlset, "ok.xml")
+    writeBin(head(dc_gz(dc_urlset), -9L), "cut.xml.gz")
+    utils::tar(path, c("ok.xml", "cut.xml.gz"), "gzip", tar = "internal")
+  })
+  expect_stopped(validate_sitemap(path), path, "inner gzip")
 })

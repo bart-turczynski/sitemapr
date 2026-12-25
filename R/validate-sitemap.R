@@ -129,7 +129,7 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
 
   list(
     kind = "document",
-    decoded = decode_opened(opened, final_url),
+    decoded = decode_opened(opened, final_url, lines_only = TRUE),
     bytes = opened$bytes,
     gzip = opened$gzip,
     format = opened$format,

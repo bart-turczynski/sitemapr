@@ -1859,7 +1859,7 @@ test_that("each member has one record, in archive order", {
     )
   )
   expect_identical(unlist(field("kind")), c("urlset", "urlset", "text"))
-  expect_identical(unlist(field("entries")), c(3L, 3L, 1L))
+  expect_identical(unlist(field("has_entries")), c(TRUE, TRUE, TRUE))
   expect_identical(NROW(members[[1L]]$missing_locs), 1L)
   # The rows are the result's, not kept a second time.
   expect_true(all(vapply(field("rows"), is.null, NA)))
