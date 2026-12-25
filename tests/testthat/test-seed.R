@@ -199,25 +199,17 @@ test_that("from = 'sitemap' returns a rejected row on transport failure", {
 })
 
 test_that("seed fetch maps SSRF blocks to a rejected seed", {
-  rec <- sitemapr_test_ns$create_source_records(
-    "https://ex.com/sitemap.xml",
-    as = "sitemap"
-  )
   testthat::local_mocked_bindings(
     fetch_source = function(...) {
       rlang::abort("blocked", class = "sitemapr_ssrf_blocked")
     }
   )
 
-  out <- sitemapr_test_ns$seed_fetch(
-    rec,
-    sitemapr_test_ns$default_user_agent(),
-    sitemapr_test_ns$fetch_limits()
-  )
+  tree <- sitemap_tree("https://ex.com/sitemap.xml", from = "sitemap")
 
-  expect_identical(out$status, "rejected")
-  expect_identical(out$reason, "blocked")
-  expect_null(out$rec)
+  expect_identical(tree$status, "rejected")
+  expect_identical(tree$reason, "blocked")
+  expect_identical(tree$sitemap_url, "https://ex.com/sitemap.xml")
 })
 
 test_that("from = 'sitemap' rejects accepted bytes that fail parsing", {

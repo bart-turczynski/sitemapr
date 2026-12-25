@@ -18,7 +18,8 @@ audit_sitemap(
   use_robots = TRUE,
   use_known_paths = TRUE,
   robots_txt = NULL,
-  coverage = FALSE
+  coverage = FALSE,
+  offline = FALSE
 )
 }
 \arguments{
@@ -74,6 +75,12 @@ robots.txt text instead of fetching it, so the findings name
 \item{coverage}{Set to \code{TRUE} on both captures to retain XML location and
 discovery evidence for \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}. Defaults to \code{FALSE}.
 The optional \code{url_coverage} attribute adds no requests or component rows.}
+
+\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
+What a file refers to on the web, such as the children of an index, is
+then left out and reported as not read. A source that is not a local file
+stops the call with a \code{sitemapr_offline} error, and so does another
+argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the components
@@ -114,8 +121,9 @@ fetched, and the result also carries discovery's own findings (ADR-012):
 \itemize{
 \item a robots-declared sitemap is always audited. One that fails to fetch
 is the fetch finding a submitted sitemap would get (\code{FETCH_TIMEOUT},
-\code{FETCH_SSRF_BLOCKED} for a fetch the policy refused, or \code{FETCH_FAILED}
-for a non-2xx status or an unreachable host), and its source-level
+\code{FETCH_REDIRECT_LIMIT}, \code{FETCH_SSRF_BLOCKED} for a fetch the policy
+refused, or \code{FETCH_FAILED} for a non-2xx status or an unreachable host),
+and its source-level
 findings (those, and \code{UNSUPPORTED_HTML_MASQUERADE}, \code{UNSUPPORTED_ROOT},
 \code{UNSUPPORTED_FORMAT}, \code{UNSUPPORTED_MALFORMED_GZIP}) name the robots.txt
 that declared it;

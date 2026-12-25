@@ -131,8 +131,9 @@ robots_declared <- function(text, evidence) {
 }
 
 # The fetch record of a robots.txt, NULL when nothing answered.
-robots_record <- function(url, ...) {
-  rec <- try_discovery_fetch(url, ...)
+robots_record <- function(url, limits, ...) {
+  limits$max_redirects <- min(limits$max_redirects, robots_max_redirects)
+  rec <- try_discovery_fetch(url, limits = limits, ...)
   if (inherits(rec, "condition")) NULL else rec
 }
 

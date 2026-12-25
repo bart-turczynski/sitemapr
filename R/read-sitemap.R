@@ -14,7 +14,7 @@
 # `sitemapr_entrypoint_error` identifying the URL and HTTP status; unsupported
 # content becomes `sitemapr_unsupported_format`.
 #
-# A remote sitemapindex is expanded recursively by the index-expansion engine
+# A sitemapindex is expanded recursively by the index-expansion engine
 # (R/index-expansion.R): each child is fetched and parsed so its rows carry
 # per-child provenance, with cycle detection, a depth cap, a child-count cap,
 # and child deduplication. Bounded-traversal events (cycles, depth/count caps,
@@ -51,14 +51,14 @@ combine_source_metadata <- function(parts) {
 # the faithful `rows` (typed later, ADR-004), the `sources` table, the
 # `problems` and the `tree` of an expanded index. A source that cannot be read
 # raises its condition.
-source_rows <- function(src, run) {
+source_rows <- function(src) {
   if (!is.null(src$failure)) {
     rlang::cnd_signal(src$failure)
   }
-  with_phase("rows", src$base, document_rows(src, run))
+  with_phase("rows", src$base, document_rows(src))
 }
 
-document_rows <- function(src, run) {
+document_rows <- function(src) {
   archive <- src$archive
   if (!is.null(archive$failure)) {
     rlang::cnd_signal(archive$failure)
@@ -69,13 +69,13 @@ document_rows <- function(src, run) {
   if (!is.null(src$ex)) {
     return(index_row_output(src))
   }
-  if (src$decoded$format %in% xml_sitemap_formats) {
-    replay_in_audit(src$decoded, run)
-  }
   parsed <- parse_dispatch(src$decoded)
   problems <- document_problems(parsed, src$base)
-  if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
-    problems <- rbind(unread_children_problem(src$base), problems)
+  if (count_listed_sitemaps(parsed$children) > 0L) {
+    problems <- rbind(
+      unread_children_problem(parsed$children, src$base),
+      problems
+    )
   }
   row_output(
     parsed$rows,
@@ -128,15 +128,32 @@ index_row_output <- function(src) {
   )
 }
 
-unread_children_problem <- function(path) {
+# How many sitemaps an index lists. An entry without a loc names none, and one
+# listed twice counts once, as an online call fetches it once. NULL, for a
+# document that is no index, gives 0.
+count_listed_sitemaps <- function(children) {
+  loc <- as.character(children$loc)
+  named <- !is.na(loc) & nzchar(trim_space(loc))
+  length(distinct_children(loc[named])$locs)
+}
+
+# The notice of an offline call, for a problem and a finding alike.
+unread_children_message <- function(children) {
+  n <- count_listed_sitemaps(children)
+  sprintf(
+    "Offline: the %d %s this index lists %s not read.",
+    n,
+    if (n == 1L) "sitemap" else "sitemaps",
+    if (n == 1L) "was" else "were"
+  )
+}
+
+unread_children_problem <- function(children, path) {
   parse_problems(
     severity = "warning",
     category = "index-expansion",
     subject_ref = path,
-    message = paste(
-      "Local indexes are not expanded,",
-      "so child sitemaps were not read."
-    )
+    message = unread_children_message(children)
   )
 }
 
@@ -179,14 +196,14 @@ failed_row_output <- function(source, cnd) {
 }
 
 read_one_source <- function(source, run) {
-  source_rows(resolve_source(source, run), run)
+  source_rows(resolve_source(source, run))
 }
 
 # Read several sources, continuing after one that fails.
 read_sitemap_batch <- function(sources, run) {
   outs <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
-    out <- catch_source_failure(suppressWarnings(read_one_source(source, run)))
+    out <- catch_source_failure(among_several(read_one_source(source, run)))
     if (inherits(out, "condition")) failed_row_output(source, out) else out
   })
   combine_row_outputs(outs)
@@ -225,12 +242,16 @@ combine_row_outputs <- function(outs) {
 #' never returns a validation findings tibble; use `validate_sitemap()` for
 #' that.
 #'
-#' For a sitemap index supplied by URL, `read_sitemap()` follows child
-#' sitemaps recursively, detects cycles and applies the depth and count
-#' limits in `index_limits`. Each row identifies its source sitemap.
-#' A local index contributes no URL rows. If it lists children, [problems()]
-#' records one warning for the index file because its children were neither
-#' fetched nor opened locally.
+#' For a sitemap index, `read_sitemap()` follows child sitemaps recursively,
+#' detects cycles and applies the depth and count limits in `index_limits`.
+#' Each row identifies its source sitemap, and [sources()] lists the address
+#' each one was read from. An index in a local file is followed in the same
+#' way: its `<loc>`s are addresses on the web, so its children are fetched, even
+#' when a file with the same name lies next to it. Pass such files as sources
+#' of their own to read them instead.
+#'
+#' With `offline = TRUE` nothing is fetched. The children of an index are then
+#' not read, and [problems()] has a warning that says so.
 #'
 #' A `<url>` with an empty or missing `<loc>` stays a row without a URL. A
 #' `<url>` or `<sitemap>` outside the sitemap's namespace, such as
@@ -270,6 +291,11 @@ combine_row_outputs <- function(outs) {
 #'   time. A larger value is accepted, but child sitemaps are still fetched
 #'   one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
 #'   result is the same whatever the value.
+#' @param offline Set to `TRUE` to read local files only and fetch nothing.
+#'   What a file refers to on the web, such as the children of an index, is
+#'   then left out and reported as not read. A source that is not a local file
+#'   stops the call with a `sitemapr_offline` error, and so does another
+#'   argument that needs the web, such as `inspect_pages = TRUE`.
 #' @return A tibble of URL rows with `sources` and `problems` attributes.
 #'   An entry-point fetch failure or unsupported content raises a classed error
 #'   condition.
@@ -287,6 +313,15 @@ combine_row_outputs <- function(outs) {
 #' writeLines(xml, path)
 #' read_sitemap(path)
 #'
+#' # Check an index on disk without fetching the sitemaps it lists.
+#' index <- paste0(
+#'   '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+#'   '<sitemap><loc>https://example.com/news.xml</loc></sitemap>',
+#'   '</sitemapindex>'
+#' )
+#' writeLines(index, path)
+#' problems(read_sitemap(path, offline = TRUE))
+#'
 #' # Read directly from a sitemap URL; a top-level index expands recursively.
 #' # read_sitemap("https://example.com/sitemap.xml")
 read_sitemap <- function(
@@ -295,7 +330,8 @@ read_sitemap <- function(
   limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  max_active = NULL
+  max_active = NULL,
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   # Refuse a bad cap before any fetch.
@@ -303,7 +339,14 @@ read_sitemap <- function(
   policy <- policy_set_max_active(policy, max_active)
   sources <- sitemap_public_source_records(x)
 
-  run <- source_run(user_agent, limits, index_limits, policy, rows = TRUE)
+  run <- source_run(
+    user_agent,
+    limits,
+    index_limits,
+    policy,
+    rows = TRUE,
+    offline = check_offline(offline, sources)
+  )
   with_phase("combine", NA, {
     out <- if (length(x) == 1L) {
       read_one_source(sources[1L, , drop = FALSE], run)
@@ -325,7 +368,8 @@ read_sitemaps <- function(
   limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  max_active = NULL
+  max_active = NULL,
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   read_sitemap(
@@ -334,6 +378,7 @@ read_sitemaps <- function(
     limits = limits,
     index_limits = index_limits,
     policy = policy,
-    max_active = max_active
+    max_active = max_active,
+    offline = offline
   )
 }

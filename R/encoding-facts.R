@@ -155,14 +155,22 @@ charset_for_document <- function(charset, content_type, was_gzip) {
   charset
 }
 
-# The classification-layer encoding findings for one source: the three facts,
-# bundled into a `source_meta()` and handed to the D.6 producer. `bytes` are the
-# DECOMPRESSED source bytes (a gzip's BOM and declaration live in the inflated
-# stream); `http_charset` is NA for a local file, which has no response, and for
-# a compressed body whose Content-Type named a binary container (see
-# `charset_for_document()`).
-encoding_findings <- function(bytes, http_charset, base) {
-  validate_encoding(encoding_meta(bytes, http_charset), base)
+# The classification-layer encoding findings for one document, submitted or
+# listed by an index (#70): the three facts, bundled into a `source_meta()` and
+# handed to the D.6 producer. `decoded` is the document with its DECOMPRESSED
+# bytes (a gzip's BOM and declaration live in the inflated stream); one that did
+# not inflate has none, and no findings. `record` is its row of the `sources`
+# table. A local file has no response there, and so no HTTP charset.
+encoding_findings <- function(decoded, record, base) {
+  if (is.null(decoded$bytes)) {
+    return(empty_findings())
+  }
+  charset <- charset_for_document(
+    record$charset[[1L]],
+    record$content_type[[1L]],
+    decoded$gzip
+  )
+  validate_encoding(encoding_meta(decoded$bytes, charset), base)
 }
 
 # The facts alone. The archive extractor reads them per member and leaves the

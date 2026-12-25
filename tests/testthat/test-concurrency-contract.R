@@ -423,8 +423,8 @@ test_that("a redirect is followed across rounds, chain recorded", {
 
 test_that("a redirect loop is retired at the redirect limit", {
   # Exceeding max_redirects aborts fetch_source(); the batch path retires that
-  # URL with its condition, which the caller reads as unfetchable
-  # (FETCH_FAILED), not as refused.
+  # URL with its condition, which the caller reads as too many redirects, not as
+  # refused.
   httr2::local_mocked_responses(function(req) {
     httr2::response(
       status_code = 302L,
@@ -442,7 +442,7 @@ test_that("a redirect loop is retired at the redirect limit", {
 
   expect_s3_class(records[[1]], "condition")
   expect_false(fetch_policy_refusal(records[[1]]))
-  expect_identical(fetch_failure_code(records[[1]]), "FETCH_FAILED")
+  expect_identical(fetch_failure_code(records[[1]]), "FETCH_REDIRECT_LIMIT")
 })
 
 test_that("a transport failure retires its URL without a record", {

@@ -12,7 +12,8 @@
   second look (SITE-jtluuybg, SITE-trviouoh); amended 2026-10-23 — §2
   credentials stay on the origin of the URL the caller passed, across the
   fetch chains one call starts (SITE-ylpbrfyo), inspected pages included
-  (SITE-ksiytozz))
+  (SITE-ksiytozz); amended 2026-12-25 — §2 what a file names gets everything
+  (#69, #115), §3 20 redirects, and an error above 10 (#81))
 - Date: 2026-06-28
 - Deciders: Bart Turczyński
 - Related: `docs/PRD.md` (§2 scope — fetch & safety, §9 open decisions);
@@ -259,6 +260,18 @@ the first, so a page carries credentials only when some advertising source's
 entry is on its origin. A page a local file advertised keeps them: the caller
 chose the file's contents, and no remote party picked the destination.
 
+**What a file names gets everything** (amended 2026-12-25, #69, #115, Bart). A
+file has no origin, so what the caller adds can only be meant for what the file
+lists. The children of a local index get the whole policy, `auth`, credential
+headers and every custom header, as the pages of a local `urlset` do, whatever
+hosts they are on. The help says so, and to use it only with a file one trusts.
+Each address the file names is then the origin for what it leads to
+(`child_home()`): a redirect to another origin drops credentials and every
+header not in `carry`, and the children of an online index that the file lists,
+and their pages, get credentials on that address's origin alone. A sitemap that
+the file lists, and that such an index or a redirect led to before, is read
+once, as what it was first: without credentials if on another origin.
+
 ### 3. Configurable limits and hard caps
 
 All limits are configurable via arguments to `read_sitemap()`,
@@ -269,7 +282,7 @@ the §28 (PRD) values:
 | Limit | Default | Notes |
 |---|---|---|
 | Request timeout | 30 s | Per request, not per session |
-| Max redirects | 5 | Per URL, applied before SSRF recheck |
+| Max redirects | 20 | Per URL, applied before SSRF recheck; 5 at most for a robots.txt |
 | Max discovery candidates | 25 | Guessed-path discovery only |
 | Max index children | 50 000 | Per `sitemapindex` file |
 | Sitemap uncompressed size | 50 MB | **Protocol conformance, not a fetch abort.** Measured on uncompressed bytes. Exceeding it is a non-fatal Layer D finding (`PROTOCOL_SIZE_EXCEEDED`); the body is still read so other findings surface. |
@@ -282,6 +295,16 @@ There are **no non-overridable hard caps** — every limit can be raised by the
 caller if they accept the consequences. The library does not enforce CRAN
 policy on the caller. Documentation should note the memory implications of
 raising the safety ceiling or the archive decompressed limit.
+
+**Redirects (amended 2026-12-25, #81).** The default was 5, which reported pages
+as out of reach that Google reaches. It is now 20, where the Fetch standard and
+ssrfr give up too. Google's crawlers follow 10 (`crawler_max_redirects`), so a
+page, submitted sitemap or index child behind more gets an error, whether or not
+we reached it (`PAGE_REDIRECT_CHAIN`, `FETCH_REDIRECT_LIMIT`), and what was
+reached is still checked. A loop is followed to the limit, and the message names
+it. When a caller's own limit below 10 ends a chain, the message says so and
+claims nothing about Google. A robots.txt gets 5 at most (RFC 9309 §2.3.1.2),
+also under a higher limit of the caller's; a lower one holds.
 
 **Body-limit model (amended).** Fetch is **buffered** in v1, not streaming: the
 body is read into memory up to the per-resource safety ceiling. The 50 MB

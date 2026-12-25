@@ -70,11 +70,14 @@ with_size_limit <- function(limit, code) {
 # The refs of the size findings, the same from validation and from an audit,
 # whether or not that keeps its rows.
 size_refs <- function(x, limit) {
+  offline <- file.exists(x)
   found <- with_size_limit(limit, {
     list(
-      suppressWarnings(validate_sitemap(x)),
-      suppressWarnings(audit_sitemap(x))$findings,
-      suppressWarnings(audit_sitemap(x, collect = FALSE))$findings
+      suppressWarnings(validate_sitemap(x, offline = offline)),
+      suppressWarnings(audit_sitemap(x, offline = offline))$findings,
+      suppressWarnings(
+        audit_sitemap(x, collect = FALSE, offline = offline)
+      )$findings
     )
   })
   refs <- lapply(found, function(f) {

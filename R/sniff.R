@@ -318,11 +318,11 @@ sniff_doctype_subset <- paste0("<!doctype", sniff_declaration_head, "\\[")
 # generic XML — or NA_character_ when the bytes are not recognizable markup.
 # Builds a lowercase ASCII preview of the content from `start`
 # (sniff_content_start()), drops the XML prologue, then classifies the root
-# element. A bare `<!doctype html ...>` with no separate root (one the prologue
-# stripping would have eaten) is also HTML. Content that opens with "<" but
-# whose root the preview does not settle (a long comment, a truncated document,
-# a DOCTYPE with an internal subset) is looked at further, and is "xml" at
-# least (#64).
+# element. Content that opens with "<" but whose root the preview does not
+# settle (a long comment, a truncated document, a DOCTYPE with an internal
+# subset) is looked at further, and is "xml" at least (#64). Behind
+# `<!doctype html ...>` it is HTML instead, unless the root is a sitemap's or a
+# feed's (#107).
 sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   end <- min(length(bytes), start$at + 4095)
   preview <- sniff_markup_preview(
@@ -337,16 +337,11 @@ sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   whole <- end == length(bytes) || grepl("^<[^[:space:]>/]+[[:space:]>/]", root)
   whole <- whole && !grepl(sniff_doctype_subset, trimmed, perl = TRUE)
   fmt <- if (whole) sniff_classify_root(root) else NA_character_
-  if (!fmt %in% c("xml", NA)) {
-    return(fmt)
+  if (is.na(fmt) && start$markup) {
+    fmt <- sniff_deep_root(bytes, start)
   }
-  if (startsWith(trimmed, "<!doctype html")) {
-    return("html")
-  }
-  if (!is.na(fmt)) {
-    return(fmt)
-  }
-  if (start$markup) sniff_deep_root(bytes, start) else NA_character_
+  html <- fmt %in% c("xml", NA) && startsWith(trimmed, "<!doctype html")
+  if (html) "html" else fmt
 }
 
 # The format of markup whose root the preview does not show, "xml" when none is
@@ -379,27 +374,50 @@ sniff_window <- function(ascii, at) {
 # steps from one construct to the next without copying what remains, unlike
 # sniff_strip_prologue(), so a long document is read once. A prologue of more
 # than `max_tokens` constructs is given up on, and so is a DOCTYPE that has an
-# internal subset, is longer than the preview or leaves text behind.
+# internal subset, is longer than the preview or leaves text behind. So is a
+# second declaration: XML allows one DOCTYPE (XML 1.0 section 2.8 [22]), and
+# each costs a preview of its own (#112).
 sniff_prologue_end <- function(ascii, max_tokens = 10000L) {
   at <- 1L
+  declared <- FALSE
   for (i in seq_len(max_tokens)) {
-    at <- grepRaw("[^ \t\r\n]", ascii, offset = at)
-    if (length(at) == 0L) {
+    found <- sniff_next_opening(ascii, at)
+    if (found$kind == "root") {
+      return(found$at)
+    }
+    declares <- found$kind == "declaration"
+    if (found$kind == "none" || (declares && declared)) {
       return(NA_integer_)
     }
-    opening <- rawToChar(ascii[seq.int(at, min(length(ascii), at + 3L))])
-    if (grepl("^<[^!?]", opening, useBytes = TRUE)) {
-      return(at)
-    }
-    if (!startsWith(opening, "<")) {
-      return(NA_integer_)
-    }
-    at <- at + sniff_token_length(ascii, at, opening)
-    if (is.na(at) || at > length(ascii)) {
-      return(NA_integer_)
-    }
+    declared <- declared || declares
+    at <- found$at + sniff_token_length(ascii, found$at, found$opening)
   }
   NA_integer_
+}
+
+# The first thing in `ascii` from position `at` that is no space: its position,
+# its first four characters, and what they open. That is the "root" or another
+# element, a "declaration", a comment or processing instruction ("other"), or
+# "none" for text or the end.
+sniff_next_opening <- function(ascii, at) {
+  if (is.na(at) || at > length(ascii)) {
+    return(list(kind = "none"))
+  }
+  at <- grepRaw("[^ \t\r\n]", ascii, offset = at)
+  if (length(at) == 0L) {
+    return(list(kind = "none"))
+  }
+  opening <- rawToChar(ascii[seq.int(at, min(length(ascii), at + 3L))])
+  kind <- if (!startsWith(opening, "<")) {
+    "none"
+  } else if (grepl("^<[^!?]", opening, useBytes = TRUE)) {
+    "root"
+  } else if (startsWith(opening, "<!") && opening != "<!--") {
+    "declaration"
+  } else {
+    "other"
+  }
+  list(at = at, opening = opening, kind = kind)
 }
 
 # The length of the comment, processing instruction or declaration at `at`, NA

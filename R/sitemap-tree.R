@@ -78,6 +78,17 @@ count_pages <- function(parsed) {
   }
 }
 
+# The content of a candidate's or a seed's `body`, or NULL when it is no sitemap
+# that can be read. Any other error is a bug, and ends the call (#108).
+parse_candidate <- function(body, url) {
+  parsed <- catch_source_failure(with_phase(
+    "decode",
+    url,
+    parse_dispatch(decode_document(body, url))
+  ))
+  if (!inherits(parsed, "condition")) parsed
+}
+
 sitemap_tree_expansions <- function(
   disc,
   records,
@@ -103,25 +114,26 @@ sitemap_tree_expansions <- function(
     }
 
     candidate_url <- disc$candidate_url[[i]]
-    parsed <- tryCatch(
-      parse_dispatch(decode_document(attr(rec, "body"), candidate_url)),
-      error = function(e) NULL
-    )
+    parsed <- parse_candidate(attr(rec, "body"), candidate_url)
     if (is.null(parsed)) {
       next
     }
     page_count[i] <- count_pages(parsed)
 
     if (identical(parsed$kind, "sitemapindex")) {
-      ex <- expand_index(
+      ex <- with_phase(
+        "expand",
         candidate_url,
-        parsed$children,
-        depth = 0L,
-        user_agent = user_agent,
-        limits = index_limits,
-        net_limits = net_limits,
-        policy = policy,
-        throttle_state = throttle_state
+        expand_index(
+          candidate_url,
+          followed_children(parsed),
+          depth = 0L,
+          user_agent = user_agent,
+          limits = index_limits,
+          net_limits = net_limits,
+          policy = policy,
+          throttle_state = throttle_state
+        )
       )
       expansion_parts[[length(expansion_parts) + 1L]] <- ex$tree
     }
@@ -152,17 +164,22 @@ sitemap_tree_from_root <- function(
   }
   # Credentials stay on the site's origin, through discovery and every
   # expansion of what it finds.
-  policy <- request_policy_pin(policy, create_source_records(x, as = "site"))
-  disc <- discover_candidates(
-    x,
-    limits = limits,
-    user_agent = user_agent,
-    net_limits = net_limits,
-    policy = policy,
-    use_known_paths = use_known_paths,
-    use_robots = use_robots,
-    throttle_state = throttle_state,
-    robots_txt = robots_txt
+  site <- create_source_records(x, as = "site")
+  policy <- request_policy_pin(policy, site)
+  disc <- with_phase(
+    "discover",
+    site$normalized_url[[1L]],
+    discover_candidates(
+      x,
+      limits = limits,
+      user_agent = user_agent,
+      net_limits = net_limits,
+      policy = policy,
+      use_known_paths = use_known_paths,
+      use_robots = use_robots,
+      throttle_state = throttle_state,
+      robots_txt = robots_txt
+    )
   )
   records <- attr(disc, "records")
   expanded <- sitemap_tree_expansions(
@@ -248,6 +265,12 @@ sitemap_tree_from_root <- function(
 #' @param net_limits Network limits for the per-candidate fetches, as from
 #'   `fetch_limits()`.
 #' @inheritParams read_sitemap
+#' @section Internal errors:
+#' A sitemap that cannot be fetched or read is a `rejected` row, or one without
+#' a page count. An error that sitemapr did not foresee is a bug in the package
+#' instead. It ends the call with a condition of class
+#' `sitemapr_internal_error`, as described in [read_sitemap()], and no tree is
+#' returned.
 #' @return A tibble with one row per evaluated sitemap (and per expanded index
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
 #'   `gzip`, `status`, `reason`, and `provenance`. Accepted rows carry a
@@ -293,26 +316,46 @@ sitemap_tree <- function(
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)
+  check_tree_call(x, use_robots, use_known_paths)
 
-  if (identical(from, "sitemap")) {
-    return(seed_tree_from_url(
-      x,
-      user_agent = user_agent,
-      net_limits = net_limits,
-      index_limits = index_limits,
-      policy = policy
-    ))
+  with_phase("combine", NA, {
+    if (identical(from, "sitemap")) {
+      seed_tree_from_url(
+        x,
+        user_agent = user_agent,
+        net_limits = net_limits,
+        index_limits = index_limits,
+        policy = policy
+      )
+    } else {
+      sitemap_tree_from_root(
+        x,
+        use_robots,
+        use_known_paths,
+        user_agent,
+        limits,
+        net_limits,
+        index_limits,
+        policy,
+        robots_txt = robots_txt
+      )
+    }
+  })
+}
+
+# The arguments nothing else checks. They are looked at before the work starts,
+# so that an error in the caller's own argument is not called an internal one.
+check_tree_call <- function(x, use_robots, use_known_paths) {
+  if (!rlang::is_bool(use_robots) || !rlang::is_bool(use_known_paths)) {
+    rlang::abort(
+      "`use_robots` and `use_known_paths` must be TRUE or FALSE.",
+      class = "sitemapr_bad_input"
+    )
   }
-
-  sitemap_tree_from_root(
-    x,
-    use_robots,
-    use_known_paths,
-    user_agent,
-    limits,
-    net_limits,
-    index_limits,
-    policy,
-    robots_txt = robots_txt
-  )
+  if (length(x) > 1L) {
+    rlang::abort("`x` must be a single URL.", class = "sitemapr_bad_input")
+  }
+  if (length(x) == 1L && is.na(x)) {
+    rlang::abort("`x` must not be NA.", class = "sitemapr_bad_input")
+  }
 }

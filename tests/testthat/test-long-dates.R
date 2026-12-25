@@ -11,7 +11,7 @@ long_date_file <- function(..., env = parent.frame()) {
 
 # The finding a date gets, without its text.
 date_finding <- function(path, code = "PROTOCOL_LASTMOD_INVALID") {
-  f <- validate_sitemap(path)
+  f <- validate_sitemap(path, offline = TRUE)
   f <- f[f$code == code, ]
   list(f$severity, f$layer, f$subject_type, sub("^[^#]*", "", f$subject_ref))
 }
@@ -58,7 +58,7 @@ test_that("an index with an over-long lastmod is read and reported", {
   )
   after <- "</lastmod></sitemap></sitemapindex>"
   path <- long_date_file(before, long_date, after)
-  expect_identical(nrow(suppressWarnings(read_sitemap(path))), 0L)
+  expect_identical(nrow(read_sitemap(path, offline = TRUE)), 0L)
   expect_long_like_short(before, after)
 })
 

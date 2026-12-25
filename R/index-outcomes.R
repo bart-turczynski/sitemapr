@@ -51,11 +51,15 @@ index_outcome_kinds <- rbind(
   outcome_kind("url-budget", "index-expansion", "rejected", "url-budget"),
   # An entry without a usable <loc>.
   outcome_kind("missing-loc", "fetch", "rejected", "unfetchable"),
+  # An entry whose <loc> is inside an XML entity (followed_children()). The
+  # document's own problems name it (R/missing-loc.R).
+  outcome_kind("hidden-loc", NA_character_, "rejected", "unfetchable"),
   # The fetch policy refused it.
   outcome_kind("refused", "fetch", "rejected", "blocked"),
   # The fetch gave no document.
   outcome_kind("timeout", "fetch", "rejected", "unfetchable"),
   outcome_kind("too-large", "fetch", "rejected", "unfetchable"),
+  outcome_kind("redirect-limit", "fetch", "rejected", "unfetchable"),
   outcome_kind("fetch-failed", "fetch", "rejected", "unfetchable"),
   outcome_kind("http-error", "fetch", "rejected", "http-error"),
   # Fetched, but not readable as a sitemap.
@@ -86,8 +90,10 @@ record_outcome <- function(acc, kind, child, final = NA_character_, ...) {
   invisible(NULL)
 }
 
-index_child <- function(listed, parent, depth) {
-  list(listed = listed, parent = parent, depth = depth)
+# `home` is the URL whose origin gets the policy's credentials (child_home()):
+# "" is no URL's.
+index_child <- function(listed, parent, depth, home = "") {
+  list(listed = listed, parent = parent, depth = depth, home = home)
 }
 
 outcomes_of_kind <- function(outcomes, kinds) {
@@ -210,7 +216,11 @@ index_outcome_messages <- list(
   },
   "child-cap" = function(url, outcome, detail) {
     sprintf(
-      "Sitemap index %s lists %d children; expanding the first %d (cap).",
+      if (isTRUE(detail$unread)) {
+        "Sitemap index %s lists %d children, more than the limit of %d."
+      } else {
+        "Sitemap index %s lists %d children; expanding the first %d (cap)."
+      },
       url,
       detail$listed,
       detail$max_children
@@ -255,6 +265,13 @@ index_outcome_messages <- list(
   },
   "timeout" = message_not_fetched,
   "too-large" = message_not_fetched,
+  "redirect-limit" = function(url, outcome, detail) {
+    sprintf(
+      "Child sitemap %s could not be fetched: %s; skipped.",
+      url,
+      redirect_limit_reason(detail$max_redirects, detail$chain)
+    )
+  },
   "fetch-failed" = message_not_fetched,
   "http-error" = function(url, outcome, detail) {
     sprintf(

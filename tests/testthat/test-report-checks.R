@@ -107,7 +107,7 @@ test_that("findings without a manifest show nothing but what fired", {
 
 test_that("the ruleset note names what the run used", {
   path <- test_path("fixtures", "index-simple.xml")
-  baseline <- checks_section(validate_sitemap(path))
+  baseline <- checks_section(validate_sitemap(path, offline = TRUE))
   expect_match(
     baseline,
     "Gated on a ruleset this run did not select",
@@ -116,7 +116,8 @@ test_that("the ruleset note names what the run used", {
   expect_match(baseline, "run used the sitemaps.org baseline", fixed = TRUE)
   expect_match(baseline, "applying under: any engine, yandex", fixed = TRUE)
 
-  google <- checks_section(validate_sitemap_ruleset(path, "google"))
+  google <- validate_sitemap_ruleset(path, "google", offline = TRUE)
+  google <- checks_section(google)
   expect_match(google, "This run used the google", fixed = TRUE)
   # Only Yandex's remain gated; the overlay tier is reachable under Google.
   expect_match(google, "applying under: yandex", fixed = TRUE)

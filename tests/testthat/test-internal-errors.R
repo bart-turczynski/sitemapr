@@ -111,6 +111,64 @@ test_that("a fault at a local file names the file", {
   expect_fault("findings_cap_per_code", "combine", none, one[-1L], file)
 })
 
+test_that("a fault ends a sitemap tree, whatever it started from (#108)", {
+  serve_two_children()
+  index <- op_url("index.xml")
+  seed <- list(seed = function(x) sitemap_tree(x, from = "sitemap"))
+  declared <- list(
+    robots = function(x) sitemap_tree(op_site, use_known_paths = FALSE)
+  )
+  bytes <- list(
+    bytes = function(x) sitemap_tree_from_bytes(op_index("a.xml"), x)
+  )
+  expect_fault("fetch_follow", "fetch", index, seed, index)
+  # robots.txt comes before the sitemap it names.
+  expect_fault("fetch_follow", "fetch", index, declared, index, at = 2L)
+  expect_fault("decode_xml", "decode", index, c(seed, declared, bytes), index)
+  a <- op_url("a.xml")
+  expect_fault("fetch_follow", "fetch", a, seed, index, at = 2L)
+  expect_fault("fetch_follow", "fetch", a, bytes, index)
+  expect_fault(
+    "expand_index_node",
+    "expand",
+    index,
+    c(seed, declared, bytes),
+    index
+  )
+  expect_fault("count_pages", "combine", NA_character_, seed, index)
+
+  # A guessed path, the first one of the catalog.
+  op_serve(list("sitemap.xml" = op_urlset("a")))
+  guessed <- list(guessed = function(x) {
+    sitemap_tree(op_site, use_robots = FALSE)
+  })
+  first <- op_url("sitemap.xml")
+  expect_fault("fetch_follow", "fetch", first, guessed, NULL)
+  expect_fault("decode_xml", "decode", first, guessed, NULL)
+})
+
+test_that("a candidate that is no sitemap is still a row of the tree", {
+  op_serve(list(
+    "sitemap.xml" = "<foo/>",
+    "robots.txt" = paste(
+      "Sitemap:",
+      op_url(c("cut.xml", "page")),
+      collapse = "\n"
+    ),
+    "cut.xml" = "<urlset><url>",
+    page = "<!DOCTYPE html><html></html>"
+  ))
+  tree <- sitemap_tree(op_site)
+  read <- match(op_url(c("cut.xml", "page", "sitemap.xml")), tree$sitemap_url)
+  expect_identical(tree$status[read], rep("accepted", 3L))
+  expect_identical(tree$page_count[read], rep(NA_integer_, 3L))
+  for (path in c("cut.xml", "page", "sitemap.xml")) {
+    seed <- sitemap_tree(op_url(path), from = "sitemap")
+    expect_identical(seed$reason, "unparseable")
+  }
+  expect_error(sitemap_tree(nowhere), "object 'nowhere' not found")
+})
+
 test_that("a validator that fails ends an audit in the same way in each mode", {
   serve_two_children()
   index <- op_url("index.xml")
@@ -371,4 +429,28 @@ test_that("every class of error that the package raises is sorted", {
     )
   )
   expect_length(intersect(names(source_failures), call_errors), 0L)
+})
+
+test_that("a mistake in the arguments of sitemap_tree() is the caller's", {
+  for (from in c("root", "sitemap")) {
+    for (x in list(NA, NA_character_)) {
+      expect_error(sitemap_tree(x, from = from), class = "sitemapr_bad_input")
+    }
+    # Not the first of two alone.
+    two <- c(op_site, "https://other.example")
+    expect_error(
+      sitemap_tree(two, from = from, use_known_paths = FALSE),
+      class = "sitemapr_bad_input"
+    )
+  }
+  expect_error(
+    sitemap_tree(op_site, use_robots = "yes"),
+    class = "sitemapr_bad_input"
+  )
+  own <- tryCatch(
+    sitemap_tree(op_site, use_robots = stop("mine")),
+    error = identity
+  )
+  expect_identical(conditionMessage(own), "mine")
+  expect_false(inherits(own, "sitemapr_internal_error"))
 })

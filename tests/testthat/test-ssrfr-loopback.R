@@ -131,7 +131,7 @@ test_that("the redirect limit keeps the chain (real ssrfr)", {
   )
   expect_s3_class(cnd, "sitemapr_redirect_limit")
   expect_identical(cnd$max_redirects, 2L)
-  # As before ssrfr: the hops before the last one fetched, then the
-  # over-budget target.
-  expect_length(cnd$redirect_chain, 3L)
+  # The first URL, the two redirects that were followed, and the target past
+  # the limit.
+  expect_length(cnd$redirect_chain, 4L)
 })

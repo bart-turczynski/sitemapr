@@ -796,18 +796,10 @@ archive_rows <- function(rows_parts) {
 }
 
 # An archive read once, for every projection of it: what parse_sitemap_archive()
-# returns, or the `failure` that ended it, and the `warnings` of the XML parser
-# (replay_xml_warnings()). The tar itself is not kept.
+# returns, or the `failure` that ended it. The tar itself is not kept.
 extract_archive <- function(opened, source_ref) {
-  read <- record_warnings(
-    catch_source_failure(parse_sitemap_archive(opened, source_ref))
-  )
-  archive <- if (inherits(read$value, "condition")) {
-    list(failure = read$value)
-  } else {
-    read$value
-  }
-  c(archive, list(warnings = read$warnings))
+  read <- catch_source_failure(parse_sitemap_archive(opened, source_ref))
+  if (inherits(read, "condition")) list(failure = read) else read
 }
 
 #' Extract and parse a local `.tar.gz` sitemap archive into rows

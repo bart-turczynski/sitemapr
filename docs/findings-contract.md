@@ -135,7 +135,8 @@ A `report`-subject finding still anchors to the traversal root so the run is
 identifiable, but takes a `#report:<scope>` fragment rather than pointing at a
 document member. The aggregate traversal budgets
 (`INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED`) use
-`#report:traversal-budget`. Anchoring a run-level event to whichever child was
+`#report:traversal-budget`, and the notice of an offline call
+(`INDEX_CHILDREN_NOT_READ`) uses `#report:offline`. Anchoring a run-level event to whichever child was
 in hand when a budget ran out would read as an accusation against a document
 that is not at fault; the child URL is carried as `evidence` instead.
 
@@ -172,6 +173,9 @@ A level says what is lost, not how bad the mistake looks (#80):
 
 `findings-registry.csv` records the general level. The exceptions are:
 
+- **`FETCH_REDIRECT_LIMIT`** is an `error` even where the sitemap was not
+  reached, so a source we could not read is not always `fatal`. The address is
+  the same mistake either way: Google does not follow it to the end.
 - **Yandex and `priority`.** Google and Bing ignore the tag, so
   `PROTOCOL_PRIORITY_OUT_OF_RANGE` is `info`. Yandex orders its crawl by it, so
   there it is a `warning`, and so is a schema finding on that tag.
@@ -251,8 +255,15 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   lets other submitted sources continue. An index child with an absolute URL
   that fails to fetch (a non-2xx status, a transport failure, a URL `ssrfr`
   cannot parse) gets one too, on the child, and its siblings are still read;
-  a sitemap that failed as both is one finding. A child that times out or
-  exceeds the body ceiling gets the specific code below instead. `fatal`.
+  a sitemap that failed as both is one finding. A child that times out, exceeds
+  the body ceiling or has too many redirects gets the specific code below
+  instead. `fatal`.
+- `FETCH_REDIRECT_LIMIT` — a submitted sitemap or an index child is behind more
+  redirects than Google follows (10), or than `max_redirects` allows (default
+  20). Between the two limits the sitemap is read and checked, and this comes on
+  top. The message says which limit it was, and names a loop. `subject_ref` is
+  the address that was asked for, as two of them can lead to one sitemap.
+  `error`. (See ADR-003 §3.)
 - `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
   guard refused an address, a scheme or an embedded credential, or an
   `https` to `http` redirect under `safety_level = "strict"`. The sitemap
@@ -459,7 +470,8 @@ Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`
 
 A robots-declared sitemap that fails during root discovery reuses the codes a
 submitted sitemap would get, at their registered severity and layer:
-`FETCH_TIMEOUT` for a timeout, `FETCH_SSRF_BLOCKED` for a refused fetch,
+`FETCH_TIMEOUT` for a timeout, `FETCH_REDIRECT_LIMIT` for too many redirects,
+`FETCH_SSRF_BLOCKED` for a refused fetch,
 `FETCH_FAILED` for a non-2xx status or an unreachable host;
 `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
 `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. `subject_ref`
@@ -535,6 +547,8 @@ Emitted under `layer = "classification"`.
   `info` → `warning` in strict
 - `ENCODING_CONFLICT` — HTTP charset, BOM, and XML declaration are
   inconsistent; `info`
+- A sitemap that an index lists, at any level, gets the encoding findings it
+  gets when it is submitted alone, on its own URL
 - In an archive, each sitemap member gets the encoding findings the same file
   gets alone, on that member (`subject_type = source`, `subject_ref`
   `<base>#archive-member:<path>`, the path percent-encoded). Sitemap members are
@@ -554,6 +568,9 @@ Emitted under `layer = "classification"`.
   (`subject_type = "report"`; report-scoped truncation, not a child error)
 - `INDEX_TOTAL_URLS_EXCEEDED` — traversal-wide URL budget reached
   (`subject_type = "report"`)
+- `INDEX_CHILDREN_NOT_READ` — the call has `offline = TRUE`, so the sitemaps
+  the index lists were not read (`subject_type = "report"`; the message says how
+  many; ADR-015)
 - `INDEX_CHILD_OUT_OF_SCOPE` — **per-engine ruleset code** (`ruleset = overlay`,
   `active`; emitted under *any* engine overlay, never on a baseline call). An
   advertised child sitemap falls outside the index's child scope
@@ -585,10 +602,12 @@ Fetch outcome — one row per page at most, since these are terminal:
 - `PAGE_STATUS_ERROR` — the page terminates on a 4xx/5xx (`error`). A sitemap
   should advertise URLs that resolve.
 - `PAGE_STATUS_REDIRECT` — the page resolves (2xx) but at a *different* final
-  URL than the advertised `loc` (`warning`). Advertising the pre-redirect
-  address wastes crawl budget and splits signals.
-- `PAGE_REDIRECT_CHAIN` — the redirect budget was exhausted before a terminal
-  response (`info`)
+  URL than the advertised `loc`, after at most 10 redirects (`warning`; the
+  message has the number). Advertising the pre-redirect address wastes crawl
+  budget and splits signals.
+- `PAGE_REDIRECT_CHAIN` — the page is behind more than the 10 redirects Google
+  follows, or `max_redirects` (default 20) ran out before a terminal response
+  (`error`)
 
 Canonical (`rel=canonical`, read from both the HTML `<link>` element and the
 HTTP `Link` header):
@@ -846,7 +865,8 @@ when their findings tables have zero rows. The report uses these states.
   an index lists child files, so its dates are checked but page scope does
   not apply. The lastmod heuristic needs at least two valid page dates.
 * `missing-context` means the check needed a sitemap origin.
-* `blocked` records a source failure or a gap in index traversal.
+* `blocked` records a source failure, a gap in index traversal, or dates and
+  addresses inside an XML entity, which are not read.
 
 The last two states are incomplete: for the verdict, both are something
 missed. The other checks have their evidence in the manifest alone. A
@@ -911,7 +931,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-24.3` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-25` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-12-24` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
@@ -1096,15 +1116,16 @@ status to sit in:
 
 Every registry row reconciles or is documented below, except these:
 
-- **Severity levels** (`reconcile = open` on 14 rows). sitemapr defined its
-  levels by what is lost and moved these codes (#80); the sibling validator still
-  has the old ones. sitemapr is the reference if that project is picked up again.
+- **Severity levels** (`reconcile = open` on 15 rows). sitemapr defined its
+  levels by what is lost and moved these codes (#80, #81); the sibling validator
+  still has the old ones. sitemapr is the reference if that project is picked up again.
   Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
   `PAGE_META_ROBOTS_NOINDEX`, `PAGE_XROBOTSTAG_NOINDEX`, `SITEMAP_INDEX_NESTED`.
   Now `warning`, there `error`: `PROTOCOL_LASTMOD_INVALID`, `SCHEMA_INVALID`,
   `INDEX_CYCLE_DETECTED`, `ENCODING_NOT_UTF8`. Now `info`, there `error`:
   `PROTOCOL_PRIORITY_OUT_OF_RANGE`, `PROTOCOL_CHANGEFREQ_INVALID`. Now `info`,
   there `warning`: `PROTOCOL_DUPLICATE_LOC`, `PROTOCOL_URL_EQUIVALENT`.
+  `PAGE_REDIRECT_CHAIN` is now an `error`, there `info`.
   `PROTOCOL_VIDEO_FIELD_INVALID` is now a `warning` for an optional field; there
   it is always an `error`.
 - **`PROTOCOL_IMAGE_FIELD_INVALID`, `PROTOCOL_LOC_MULTIPLE`**

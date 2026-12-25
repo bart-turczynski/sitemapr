@@ -224,7 +224,7 @@ test_that("what cannot be read fails with a finding on every route", {
     expect_identical(nrow(problems(read_sitemap(lp_root))), 1L, info = name)
     child <- validate_sitemap(lp_root)
     expect_identical(lp_codes(child), "UNSUPPORTED_FORMAT", info = name)
-    expect_identical(child$subject_ref, lp_child, info = name)
+    expect_identical(unique(child$subject_ref), lp_child, info = name)
   }
 })
 
@@ -279,6 +279,30 @@ test_that("the scan past the preview steps over every kind of prologue", {
   expect_identical(kind(many, "<urlset>"), "xml")
 })
 
+test_that("the scan reads one declaration, however many there are", {
+  seen <- new.env(parent = emptyenv())
+  window <- sniff_window
+  testthat::local_mocked_bindings(
+    sniff_window = function(...) {
+      seen$windows <- seen$windows + 1L
+      window(...)
+    }
+  )
+  long <- lp_comment(5000L)
+  # Each window is 4,096 bytes long, so many of them cost seconds (#112).
+  for (body in c(strrep("<!a> ", 12000L), paste0(long, strrep("<!a>", 99L)))) {
+    seen$windows <- 0L
+    expect_identical(sniff_format(charToRaw(body)), "xml")
+    expect_identical(seen$windows, 1L)
+  }
+  # Comments beside the one DOCTYPE that XML allows are no declarations.
+  seen$windows <- 0L
+  body <- paste0(long, "<!DOCTYPE urlset>", strrep("<!-- a -->", 99L))
+  body <- charToRaw(paste0(body, "<urlset>"))
+  expect_identical(sniff_format(body), "xml-urlset")
+  expect_identical(seen$windows, 2L)
+})
+
 test_that("a DOCTYPE the scan cannot read is left to the parser", {
   entities <- paste(sprintf("<!ENTITY e%d 'v'>", 1:400), collapse = "")
   doctypes <- c(
@@ -326,4 +350,39 @@ test_that("only a real opening bracket makes content XML", {
     sniff_format(charToRaw(paste0("<!doctype html>", lp_comment(5000L)))),
     "html"
   )
+})
+
+test_that("a sitemap behind <!DOCTYPE html> is read after a long prologue", {
+  long <- lp_comment(5000L)
+  subset <- '<!DOCTYPE html [<!ENTITY a "b">]>'
+  sitemaps <- list(
+    short = paste0("<!DOCTYPE html>", lp_urlset()),
+    comment = paste0("<!DOCTYPE html>", long, lp_urlset()),
+    subset = paste0(subset, lp_urlset()),
+    both = paste0(subset, long, lp_urlset())
+  )
+  for (name in names(sitemaps)) {
+    path <- op_file(sitemaps[[name]])
+    expect_identical(read_sitemap(path)$loc, lp_locs, info = name)
+    found <- validate_sitemap(path)$code
+    expect_false("UNSUPPORTED_HTML_MASQUERADE" %in% found, info = name)
+  }
+  root <- function(prologue) {
+    sniff_format(charToRaw(paste0(prologue, lp_index(lp_child))))
+  }
+  expect_identical(root(paste0("<!DOCTYPE html>", long)), "xml-sitemapindex")
+  expect_identical(root(subset), "xml-sitemapindex")
+})
+
+test_that("a page with a long prologue is still a page", {
+  long <- lp_comment(5000L)
+  subset <- '<!DOCTYPE html [<!ENTITY a "b">]>'
+  page <- "<html><body>x</body></html>"
+  # Neither has a root that says so: a tag of its own, and none at all.
+  for (rest in c(page, "<my-app/>", "404", "")) {
+    for (prologue in c(paste0("<!DOCTYPE html>", long), subset)) {
+      body <- charToRaw(paste0(prologue, rest))
+      expect_identical(sniff_format(body), "html", info = rest)
+    }
+  }
 })

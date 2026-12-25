@@ -89,17 +89,15 @@ test_that("RSS items with their own namespaces read by expanded name", {
 test_that("lookups on entries pass no namespaces to xml2", {
   urlset <- en_doc("urlset", "<url>", en_fields, '</url><url xmlns=""/>')
   item <- '<item xmlns:q="urn:q"><link>https://e.com/a</link></item>'
-  index <- decode_document(charToRaw(en_index), NA)
   calls <- list(
     urlset = en_lookups(parse_sitemap_xml(urlset)),
     index = en_lookups(parse_sitemap_xml(en_index)),
-    unread = en_lookups(index_missing_loc_docs(index)),
     probe = en_lookups(probe_xml_details(charToRaw(urlset), "xml-urlset")),
     rss = en_lookups(parse_feed(sub("<item.*</item>", item, en_rss)))
   )
   expect_identical(
     lengths(calls),
-    c(urlset = 4L, index = 2L, unread = 1L, probe = 1L, rss = 2L)
+    c(urlset = 4L, index = 2L, probe = 1L, rss = 2L)
   )
   for (path in names(calls)) {
     expect_identical(unique(calls[[path]]), list(character()), label = path)

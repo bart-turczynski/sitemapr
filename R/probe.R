@@ -164,7 +164,7 @@ probe_xml_details <- function(bytes, fmt) {
     NA_character_
   )
   count <- NA_integer_
-  no_loc <- NULL
+  no_loc <- if (fmt == "feed") probe_feed_gaps(root)
   if (!is.na(child)) {
     entries <- xml2::xml_find_all(root, xpath_child_core(child))
     count <- length(entries)
@@ -175,6 +175,14 @@ probe_xml_details <- function(bytes, fmt) {
     count = count,
     missing_locs = no_loc,
     ok = TRUE
+  )
+}
+
+# What an entity hides in a feed, NULL for a dialect that is not read.
+probe_feed_gaps <- function(root) {
+  tryCatch(
+    feed_hidden_rows(root, feed_variant(root)),
+    sitemapr_unsupported_feed = function(cnd) NULL
   )
 }
 

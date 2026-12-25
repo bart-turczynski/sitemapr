@@ -30,6 +30,14 @@ component's columns, deterministically ordered by key). Use
 \code{\link[=audit_unchanged]{audit_unchanged()}} to test whether anything changed, and \code{summary()} for a
 per-component count table. Both use only the component differences.
 
+Its \code{settings} element is a tibble with a row per \code{setting} that decides
+which findings an audit has, its text in the \code{old} and the \code{new} audit, and
+whether it \code{differs}. A setting that an audit does not record, because it
+was saved by an earlier version or its findings were built or joined by
+hand, is \code{"unknown"}, and \code{differs} is \code{NA}. The settings come from the run
+that made the findings. The user agent and the request policy are not
+recorded.
+
 With \code{coverage = TRUE}, two extra tibbles accompany the components.
 \code{coverage} has one row with the \code{old} and \code{new} capture states and their
 \code{comparison}. Only complete captures with matching requests, redirects
@@ -59,13 +67,24 @@ Rows are matched by identity key. For repeated keys the component comparison
 compares the first matching row on each side for changes. Keys are \code{loc} for
 \code{urls};
 \code{requested_url} for \code{sources}; \code{sitemap_url} + \code{parent_sitemap} + \code{depth} for
-\code{tree}; and the whole row for \code{findings} and \code{problems} (a finding present in
-one audit and not the other is added/removed).
+\code{tree}; and the whole row for \code{problems}.
+
+A finding is identified by what the problem is and where: its \code{code},
+\code{subject_type}, \code{subject_ref} and \code{evidence}. The same problem with another
+\code{severity} is changed. Equal findings are counted, so one of two that is gone
+is removed. The other columns are not compared, as they depend on the
+settings too: a message can name the engine, for example. A \code{subject_ref} has
+the position of an entry, so a URL added at the top of a sitemap gives the
+problems below it as removed and added.
+
+When the audits were made with different settings, for example under stricter
+rules, a finding can be new or gone for that reason alone. The result
+therefore has the settings of both, and \code{print()} shows those that differ.
 
 Change detection ignores run-varying metadata so re-running the same audit
 does not show spurious diffs: the elapsed-fetch column \code{sources$timing} is
-excluded from the comparison. All other columns are deterministic content and
-are compared.
+excluded from the comparison. All other columns of \code{urls}, \code{sources},
+\code{problems} and \code{tree} are compared.
 }
 \examples{
 base <- paste0(

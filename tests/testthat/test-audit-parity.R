@@ -523,6 +523,7 @@ test_that("the shared path runs engine rules and robots checks for an audit", {
         findings_cap_per_code(out$findings, ruleset),
         call_evidence(option_evidence(TRUE, pages = FALSE, root = FALSE))
       )
+      got <- run_manifest_set_settings(got, run_settings(run))
       expect_identical(as.data.frame(got), as.data.frame(want))
     }
   }

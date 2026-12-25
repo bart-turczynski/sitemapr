@@ -11,7 +11,8 @@ read_sitemap(
   limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  max_active = NULL
+  max_active = NULL,
+  offline = FALSE
 )
 
 read_sitemaps(
@@ -20,7 +21,8 @@ read_sitemaps(
   limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  max_active = NULL
+  max_active = NULL,
+  offline = FALSE
 )
 }
 \arguments{
@@ -46,6 +48,12 @@ Defaults to the no-op policy.}
 time. A larger value is accepted, but child sitemaps are still fetched
 one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
 result is the same whatever the value.}
+
+\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
+What a file refers to on the web, such as the children of an index, is
+then left out and reported as not read. A source that is not a local file
+stops the call with a \code{sitemapr_offline} error, and so does another
+argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 A tibble of URL rows with \code{sources} and \code{problems} attributes.
@@ -73,12 +81,16 @@ read as the first one, so \code{2024} becomes 2024-01-01. In an RSS feed,
 never returns a validation findings tibble; use \code{validate_sitemap()} for
 that.
 
-For a sitemap index supplied by URL, \code{read_sitemap()} follows child
-sitemaps recursively, detects cycles and applies the depth and count
-limits in \code{index_limits}. Each row identifies its source sitemap.
-A local index contributes no URL rows. If it lists children, \code{\link[=problems]{problems()}}
-records one warning for the index file because its children were neither
-fetched nor opened locally.
+For a sitemap index, \code{read_sitemap()} follows child sitemaps recursively,
+detects cycles and applies the depth and count limits in \code{index_limits}.
+Each row identifies its source sitemap, and \code{\link[=sources]{sources()}} lists the address
+each one was read from. An index in a local file is followed in the same
+way: its \verb{<loc>}s are addresses on the web, so its children are fetched, even
+when a file with the same name lies next to it. Pass such files as sources
+of their own to read them instead.
+
+With \code{offline = TRUE} nothing is fetched. The children of an index are then
+not read, and \code{\link[=problems]{problems()}} has a warning that says so.
 
 A \verb{<url>} with an empty or missing \verb{<loc>} stays a row without a URL. A
 \verb{<url>} or \verb{<sitemap>} outside the sitemap's namespace, such as
@@ -115,6 +127,15 @@ xml <- paste0(
 path <- tempfile(fileext = ".xml")
 writeLines(xml, path)
 read_sitemap(path)
+
+# Check an index on disk without fetching the sitemaps it lists.
+index <- paste0(
+  '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  '<sitemap><loc>https://example.com/news.xml</loc></sitemap>',
+  '</sitemapindex>'
+)
+writeLines(index, path)
+problems(read_sitemap(path, offline = TRUE))
 
 # Read directly from a sitemap URL; a top-level index expands recursively.
 # read_sitemap("https://example.com/sitemap.xml")

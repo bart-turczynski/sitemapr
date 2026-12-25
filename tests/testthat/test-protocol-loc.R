@@ -172,11 +172,16 @@ test_that("a loc with an escape that is not UTF-8 stops no ruleset (#94)", {
   good <- document("urlset", "url", "a")
   long <- document("urlset", "url", strrep("%E9", 1010L))
   too_long <- "PROTOCOL_URL_DECODED_TOO_LONG"
+  run <- function(...) validate_sitemap_ruleset(..., offline = TRUE)
   for (ruleset in sitemap_rulesets()) {
     for (path in c(pages, index)) {
-      expect_no_warning(alone <- validate_sitemap_ruleset(path, ruleset))
+      expect_no_warning(alone <- run(path, ruleset))
       expect_false(any(alone$severity %in% c("fatal", "error")))
-      batch <- validate_sitemaps_ruleset(c(path, good), ruleset)
+      batch <- validate_sitemaps_ruleset(
+        c(path, good),
+        ruleset,
+        offline = TRUE
+      )
       expect_identical(batch$code, alone$code)
     }
     expect_identical(

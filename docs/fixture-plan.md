@@ -273,7 +273,7 @@ Seven behaviors were wanted as corpus rows. Their disposition:
 | 4 | Binary input | **Out of scope.** No corpus file is a binary blob; needs a new shared file |
 | 5 | A real UTF-16 document | **Out of scope.** `encoding/utf16-le-bom.xml` is a UTF-16LE BOM over an ASCII body declaring UTF-8 — genuinely malformed, and its golden row is correct as-is. A real one is built in `test-encoding-facts.R` (SITE-zarjabyz, SITE-kqnnnvyr) |
 | 6 | Decompression bomb | **Case rows.** Lowering the inflated-size ceiling over the real 280-byte `compressed/valid.xml.gz` reaches the same guard a committed expansion blob would — no blob fighting the 5 MB commit hook, and no generated-fixture convention the sibling never agreed to. The `.tar.gz` ceiling is a second case (it raises a classed condition rather than reporting a finding) |
-| 7 | Aggregate traversal budgets | **Case rows.** Both need the index **served**: a local index is never traversed, so `INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED` cannot trip from a file at any limit |
+| 7 | Aggregate traversal budgets | **Case rows.** Both need the index **served**: the corpus is validated offline, where no index is traversed, so `INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED` cannot trip from a file at any limit |
 
 Four of the seven are shared-fixture-content wants and stay out until the corpus
 divergence is reconciled with the sibling (see `fixtures/COPYRIGHTS`). Adding

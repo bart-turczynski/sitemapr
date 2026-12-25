@@ -53,17 +53,35 @@ fake_refusal <- function(code, ..., hop = 1L, url = NA_character_) {
   fake_outcome(list(code = code), hop, url, list(...), "ssrfr_refusal")
 }
 
+# What rurl and ssrfr say about a hop, which depends on these values only. It
+# takes 80 ms, and long redirect chains ask for the same hops again and again.
+fake_verdicts <- new.env(parent = emptyenv())
+fake_verdict <- function(url, base, policy) {
+  key <- rlang::hash(list(url, base, policy))
+  if (is.null(fake_verdicts[[key]])) {
+    target <- if (is.null(base)) {
+      url
+    } else {
+      rurl::resolve_url(
+        url,
+        base,
+        url_standard = "whatwg",
+        output = "serialized"
+      )
+    }
+    code <- ssrfr::ssrf_inspect_url(url, policy, base = base)$code
+    fake_verdicts[[key]] <- list(target = target, code = code)
+  }
+  fake_verdicts[[key]]
+}
+
 fake_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   base <- if (is.null(from)) NULL else from$url
   hop <- if (is.null(from)) 1L else from$hop + 1L
-  target <- if (is.null(base)) {
-    url
-  } else {
-    rurl::resolve_url(url, base, url_standard = "whatwg", output = "serialized")
-  }
-  inspection <- ssrfr::ssrf_inspect_url(url, policy, base = base)
-  if (!is.na(inspection$code)) {
-    return(fake_refusal(inspection$code, hop = hop, url = target))
+  verdict <- fake_verdict(url, base, policy)
+  target <- verdict$target
+  if (!is.na(verdict$code)) {
+    return(fake_refusal(verdict$code, hop = hop, url = target))
   }
   plan <- request
   if (!is.null(from)) {
@@ -167,6 +185,21 @@ fake_active_mock <- function() {
   getOption("httr2_mock", NULL)
 }
 
+# No test goes online: without a mock, only a URL that names an address, and no
+# host to look up, reaches the real ssrfr. It refuses all but the loopback ones
+# that a test opens (local_loopback_policy()). So does a URL that ssrfr refuses
+# as it is written.
+fake_refuse_online <- function(url, policy) {
+  host <- sub("^[a-z]+://([^/?#]*@)?([^/?#]*).*$", "\\2", ascii_lower(url))
+  address <- grepl("^(\\[.*\\]|[0-9.]+|localhost)(:[0-9]*)?$", host)
+  if (address || !grepl("^https?://", ascii_lower(url))) {
+    return(invisible())
+  }
+  if (is.na(fake_verdict(url, NULL, policy)$code)) {
+    stop("a test tried to go online: ", url)
+  }
+}
+
 # The bridge setup-fake-ssrfr.R installs: the fake while an httr2 mock is
 # active, the real ssrfr otherwise.
 bridge_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
@@ -175,6 +208,9 @@ bridge_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   }
   if (is.null(from) && !is.null(fake_active_mock())) {
     return(fake_prepare_hop(url, policy, request, from))
+  }
+  if (is.null(from)) {
+    fake_refuse_online(url, policy)
   }
   ssrfr::ssrf_prepare_hop(url, policy, request = request, from = from)
 }

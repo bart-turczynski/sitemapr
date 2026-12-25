@@ -95,7 +95,7 @@ test_that("every dated place accepts exactly the W3C forms", {
     news = "PROTOCOL_NEWS_FIELD_INVALID"
   )
   for (kind in names(codes)) {
-    out <- validate_sitemap(w3c_doc(kind, dates))
+    out <- validate_sitemap(w3c_doc(kind, dates), offline = TRUE)
     out <- out[out$code == codes[[kind]], ]
     entry <- sub(".*#(entry|index-child):([0-9]+).*", "\\2", out$subject_ref)
     expect_setequal(

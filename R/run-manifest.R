@@ -37,6 +37,8 @@ layer_sink_new <- function() {
   sink$evidence <- new.env(parent = emptyenv())
   sink$count <- 0L
   sink$profiles <- list()
+  # By source with elements inside an XML entity: may one hold an address?
+  sink$hidden <- new.env(parent = emptyenv())
   sink
 }
 
@@ -87,6 +89,10 @@ layer_sink_join <- function(sink, from) {
 #   layers            layers that ran and may have left no trace.
 #   page_coverage     page_coverage_attr() of the call, NULL without page
 #                     inspection.
+#   settings          what the call was asked to do, as text by name
+#                     (run_settings()), for compare_sitemap_audits(). It belongs
+#                     to the call, so run_manifest_set_settings() adds it once,
+#                     last, and joining drops it.
 #
 # `ruleset` is a name or the spec of findings_ruleset_spec(), whose NULL is the
 # baseline.
@@ -179,6 +185,66 @@ run_manifest_set_totals <- function(
   manifest
 }
 
+# ---- the settings of the call ------------------------------------------------
+
+# The settings that decide which findings a call gives, as text by name: of
+# `run`, a source_run(), and what its entry point passes as `from` and
+# `inspect_pages`. Every call has every name, so one that is missing was not
+# known to the version that recorded it. The request policy is left out, as it
+# holds credentials, and so is the user agent.
+run_settings <- function(run, from = "sitemap", inspect_pages = FALSE) {
+  checks <- run$checks
+  ruleset <- run_manifest_ruleset_name(checks$ruleset)
+  # A preset's name is no setting: its values are.
+  robots <- checks$robots_ctx[names(formals(robots_context))]
+  settings <- list(
+    mode = checks$mode,
+    sitemap_ruleset = ruleset,
+    ruleset_revision = ruleset_revision(ruleset),
+    context = checks$ruleset$context,
+    check_robots = if (is.null(robots)) FALSE else robots,
+    inspect_pages = inspect_pages,
+    from = from,
+    offline = run$offline,
+    max_findings_per_code = findings_per_code_cap()
+  )
+  limits <- c(limits = run$limits, index_limits = run$index_limits)
+  vapply(c(settings, limits, option_limits()), setting_text, "")
+}
+
+# The limits that only an option sets. A bad one warns where it is used.
+option_limits <- function() {
+  suppressWarnings(c(
+    protocol_limits = protocol_limits(),
+    archive_limits = archive_limits(),
+    max_decompressed = default_max_decompressed()
+  ))
+}
+
+# One setting as text. Numbers are written out in full, so 20 and 20L are the
+# same.
+setting_text <- function(x) {
+  if (length(x) == 0L) {
+    return("none")
+  }
+  if (is.list(x)) {
+    return(paste0(names(x), ": ", lapply(x, setting_text), collapse = ", "))
+  }
+  if (is.numeric(x)) {
+    x <- vapply(x, format, "", digits = 15L, scientific = FALSE)
+  }
+  paste(x, collapse = " ")
+}
+
+run_manifest_set_settings <- function(findings, settings) {
+  manifest <- findings_manifest(findings)
+  if (!is.null(manifest)) {
+    manifest$settings <- settings
+    attr(findings, "run_manifest") <- manifest
+  }
+  findings
+}
+
 # ---- the attribute -----------------------------------------------------------
 
 # Put `manifest` on a findings tibble and write the documented attributes from
@@ -255,6 +321,19 @@ findings_manifest_ruleset <- function(findings, ruleset = NULL) {
 findings_ruleset_run <- function(findings) {
   names <- names(findings_manifest(findings)$rulesets)
   setdiff(as.character(names), run_manifest_baseline)
+}
+
+# The settings of the run, NULL where they were not recorded. A table with more
+# rows of a code than the run gave was joined by hand from several, and has the
+# manifest of the first alone.
+findings_settings <- function(findings) {
+  manifest <- findings_manifest(findings)
+  rows <- findings_row_counts(findings)
+  known <- manifest$rows[names(rows)]
+  if (any(is.na(known) | rows > known)) {
+    return(NULL)
+  }
+  manifest$settings
 }
 
 findings_source_checks <- function(findings, ruleset = NULL) {

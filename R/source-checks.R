@@ -152,6 +152,30 @@ record_index_checks <- function(sink, ex, base) {
   }
 }
 
+# Dates and addresses inside an XML entity were not read, so a check that found
+# nothing around them has not passed. `hidden` is that of layer_sink_new().
+block_hidden_checks <- function(checks, hidden) {
+  sources <- ls(hidden, all.names = TRUE)
+  if (length(sources) == 0L) {
+    return(checks)
+  }
+  address <- sources[vapply(sources, function(x) hidden[[x]], NA)]
+  unread <- ifelse(
+    checks$code == "PROTOCOL_URL_OUT_OF_SCOPE",
+    checks$source %in% address,
+    checks$source %in% sources
+  )
+  open <- checks$state == "passed" |
+    (checks$state == "not-applicable" &
+      checks$reason != source_check_index_reason)
+  checks[which(unread & open), c("state", "reason", "complete")] <- list(
+    "blocked",
+    evidence_hidden,
+    FALSE
+  )
+  checks
+}
+
 # The four checks' states on one source. `findings` are the source's own, after
 # the mode was applied: the first code explains a source that recorded nothing.
 source_checks_table <- function(findings, src, mode) {
@@ -165,10 +189,13 @@ source_checks_table <- function(findings, src, mode) {
       )
     } else {
       codes <- findings$code
-      # A member's encoding does not explain why an archive gave no rows.
+      # Neither a member's encoding nor the redirects to a document that was
+      # read explain why there are no rows.
+      aside <- codes == "FETCH_REDIRECT_LIMIT"
       if (!is.null(src$archive)) {
-        codes <- codes[order(startsWith(codes, "ENCODING_"))]
+        aside <- aside | startsWith(codes, "ENCODING_")
       }
+      codes <- codes[order(aside)]
       reason <- if (length(codes)) codes[1L] else "No document checks"
       checks <- source_check_rows(src$base, "blocked", reason, FALSE)
     }
@@ -177,6 +204,7 @@ source_checks_table <- function(findings, src, mode) {
     checks <- do.call(rbind, checks)
     checks <- checks[order(checks$source, method = "radix"), ]
     rownames(checks) <- NULL
+    checks <- block_hidden_checks(checks, src$layer_sink$hidden)
     if (identical(mode, "non-strict")) {
       strict <- checks$code == "PROTOCOL_LASTMOD_DATE_ONLY" &
         checks$state %in% c("passed", "fired")
@@ -201,8 +229,18 @@ stamp_source_manifest <- function(findings, src, mode, ruleset = NULL) {
   )
 }
 
-failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
-  part <- validate_failure_finding(source, cnd)
+# `meta` is the source's fetch record, NULL where the fetch failed.
+failed_source_findings <- function(
+  source,
+  cnd,
+  mode,
+  ruleset = NULL,
+  meta = NULL
+) {
+  parts <- list(
+    validate_failure_finding(source, cnd),
+    redirect_chain_findings(meta)
+  )
   sink <- layer_sink_new()
   record_evidence(
     sink,
@@ -213,7 +251,7 @@ failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
     )
   )
   stamp_source_manifest(
-    assemble_findings(list(part), mode, ruleset),
+    assemble_findings(parts, mode, ruleset),
     list(base = source$normalized_url[[1L]], layer_sink = sink),
     mode,
     ruleset

@@ -90,7 +90,7 @@ exposed via a `sources` attribute and `sitemap_tree()`.
 
 **Fetch & safety.**
 - Limits (§28 defaults, configurable via args/`options()`, never hardcoded):
-  30 s timeout, ≤5 redirects, ≤25 candidates, ≤50,000 children, ≤50 MB on-wire.
+  30 s timeout, ≤20 redirects, ≤25 candidates, ≤50,000 children, ≤50 MB on-wire.
 - `httr2` retry-with-backoff + throttling; default UA
   `sitemapr/<version> (+<contact-url>)`.
 - A mid-stream timeout discards the partial body and never parses a truncated

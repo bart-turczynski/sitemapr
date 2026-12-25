@@ -37,7 +37,7 @@ leaf_consumer <- function(run) {
   leaves <- new.env(parent = emptyenv())
   leaves$parts <- list()
   leaves$layer_sink <- layer_sink_new()
-  leaves$take <- function(rows, source, variant) {
+  leaves$take <- function(rows, source, variant, home) {
     deliver_rows(run$delivery, rows, source)
     leaves$parts <- c(
       leaves$parts,
@@ -60,33 +60,18 @@ leaf_consumer <- function(run) {
 # for the other. So each side fails for itself, and what fails is recorded, as a
 # problem or as a finding. `src` is given for a source that is open already.
 audit_one_source <- function(source, run, src = open_source(source, run)) {
-  checks <- run$checks
-  expanded <- catch_source_failure(expand_source(src, run))
-  src <- if (inherits(expanded, "condition")) {
-    failed_source(source, expanded)
-  } else {
-    expanded
-  }
+  src <- resolve_or_fail(source, run, src)
   out <- catch_source_failure(audit_rows(src, run))
   if (inherits(out, "condition")) {
     out <- failed_row_output(source, out)
   }
-  findings <- catch_source_failure(source_findings(src, run))
-  if (inherits(findings, "condition")) {
-    findings <- failed_source_findings(
-      source,
-      findings,
-      checks$mode,
-      checks$ruleset
-    )
-  }
-  c(out, list(findings = findings))
+  c(out, list(findings = recorded_findings(src, run)))
 }
 
 # The rows side of an audit. A streamed one keeps none: the leaves of an index
 # were delivered as they were read, and a single document is delivered here.
 audit_rows <- function(src, run) {
-  out <- source_rows(src, run)
+  out <- source_rows(src)
   if (is.null(run$delivery)) {
     return(out)
   }
@@ -135,8 +120,9 @@ audit_combine_trees <- function(parts) {
 #' \itemize{
 #'   \item a robots-declared sitemap is always audited. One that fails to fetch
 #'     is the fetch finding a submitted sitemap would get (`FETCH_TIMEOUT`,
-#'     `FETCH_SSRF_BLOCKED` for a fetch the policy refused, or `FETCH_FAILED`
-#'     for a non-2xx status or an unreachable host), and its source-level
+#'     `FETCH_REDIRECT_LIMIT`, `FETCH_SSRF_BLOCKED` for a fetch the policy
+#'     refused, or `FETCH_FAILED` for a non-2xx status or an unreachable host),
+#'     and its source-level
 #'     findings (those, and `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT`,
 #'     `UNSUPPORTED_FORMAT`, `UNSUPPORTED_MALFORMED_GZIP`) name the robots.txt
 #'     that declared it;
@@ -242,7 +228,8 @@ audit_sitemap <- function(
   use_robots = TRUE,
   use_known_paths = TRUE,
   robots_txt = NULL,
-  coverage = FALSE
+  coverage = FALSE,
+  offline = FALSE
 ) {
   audit_check_coverage_flag(coverage)
   # Refuse a bad cap before any fetch.
@@ -261,6 +248,9 @@ audit_sitemap <- function(
     )
   }
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
+  sources <- if (identical(from, "sitemap")) sitemap_public_source_records(x)
+  root <- c("from = \"root\"" = identical(from, "root"))
+  offline <- check_offline(offline, sources, root)
   # Streaming mode: bound retained row memory to a single leaf. Active when the
   # caller opts out of collection or supplies a per-leaf callback.
   delivery <- if (!isTRUE(collect) || !is.null(on_urls)) {
@@ -274,24 +264,45 @@ audit_sitemap <- function(
     rows = TRUE,
     checks = list(mode = mode),
     delivery = delivery,
-    evidence = evidence
+    evidence = evidence,
+    offline = offline
   )
 
   with_phase("combine", NA, {
     combined <- if (identical(from, "root")) {
       audit_sitemap_root(x, run, use_robots, use_known_paths, robots_txt)
     } else {
-      audit_sources_of(x, run)
+      audit_sources_of(x, sources, run)
     }
-    audit_result(combined, run, root = identical(from, "root"))
+    if (identical(from, "root")) {
+      start <- list(
+        use_robots = use_robots,
+        use_known_paths = use_known_paths,
+        robots_txt = robots_txt_setting(use_robots, robots_txt),
+        max_candidates = discovery_limits()$max_candidates
+      )
+      from <- sprintf("root (%s)", setting_text(start))
+    }
+    audit_result(combined, run, from)
   })
+}
+
+# Where the robots.txt of an audit from a site root came from. The hash tells
+# two supplied ones apart, without keeping their text.
+robots_txt_setting <- function(use_robots, robots_txt) {
+  if (!isTRUE(use_robots)) {
+    return("off")
+  }
+  if (is.null(robots_txt)) {
+    return("fetched")
+  }
+  paste("supplied", substr(rlang::hash(robots_txt), 1L, 12L))
 }
 
 # Mirror read_sitemap()/validate_sitemap(): a scalar source is projected
 # directly (so the outputs are byte-for-byte the scalar read/validate output),
 # while a submitted vector is combined the same way the batch paths combine.
-audit_sources_of <- function(x, run) {
-  sources <- sitemap_public_source_records(x)
+audit_sources_of <- function(x, sources, run) {
   if (length(x) == 1L) {
     audit_one_source(sources[1L, , drop = FALSE], run)
   } else {
@@ -299,8 +310,9 @@ audit_sources_of <- function(x, run) {
   }
 }
 
-# The `sitemap_audit()` of what all sources gave together.
-audit_result <- function(combined, run, root) {
+# The `sitemap_audit()` of what all sources gave together. `from` is where the
+# audit started, "sitemap" or "root (<settings>)".
+audit_result <- function(combined, run, from) {
   # In streaming mode the rows were consumed per leaf, so `urls` is the empty
   # schema; the count of rows streamed out is recorded as an attribute.
   urls <- project_typed_rows(combined$rows, combined$rss)
@@ -308,12 +320,14 @@ audit_result <- function(combined, run, root) {
     attr(urls, "streamed_row_count") <- run$delivery$n_rows
   }
 
+  root <- !identical(from, "sitemap")
+  findings <- add_call_evidence(
+    findings_cap_per_code(combined$findings),
+    call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
+  )
   audit <- sitemap_audit(
     urls = urls,
-    findings = add_call_evidence(
-      findings_cap_per_code(combined$findings),
-      call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
-    ),
+    findings = run_manifest_set_settings(findings, run_settings(run, from)),
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree
@@ -331,7 +345,7 @@ audit_result <- function(combined, run, root) {
 # validations do.
 audit_sitemap_batch <- function(sources, run) {
   audit_combine_outputs(lapply(seq_len(nrow(sources)), function(i) {
-    suppressWarnings(audit_one_source(sources[i, , drop = FALSE], run))
+    among_several(audit_one_source(sources[i, , drop = FALSE], run))
   }))
 }
 

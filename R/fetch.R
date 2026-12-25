@@ -164,8 +164,17 @@ fetch_total_timeout <- function(timeout) {
 #' retry of a URL given without a scheme. The origin is the URL you passed, not
 #' where its redirects end. A page fetched for page inspection
 #' (`inspect_pages = TRUE`) carries them only when it shares an origin with the
-#' URL you passed whose sitemap, or one of its index children, lists it. A
-#' local sitemap file vouches for every page it lists.
+#' URL you passed whose sitemap, or one of its index children, lists it.
+#'
+#' **A file has no origin**, so what you add can only be meant for what the file
+#' lists: every site listed in a file receives all of it, credentials included.
+#' These are the sitemaps that a local sitemap index lists, and with
+#' `inspect_pages = TRUE` the pages that a local sitemap lists. Use a policy
+#' with credentials only with a file you trust. Each address in the file is then
+#' the origin for what it leads to: your credentials go no further, while other
+#' headers also go to the sitemaps that an online index there lists, and to
+#' their pages (ADR-003 §2). A sitemap that the file lists and that an address
+#' before it led to is not read again with your credentials.
 #'
 #' @param headers Optional named list or named character vector of HTTP
 #'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
@@ -845,13 +854,19 @@ request_policy_cross_origin <- function(policy) {
 # Pin `policy` to the origin of the URL the caller passed, so every chain the
 # call starts (an index child, a robots.txt `Sitemap:` line) carries
 # credentials on that origin only. A policy already pinned keeps its origin, so
-# a nested step never moves it.
+# a nested step never moves it. A local file has no origin: "" is none that a
+# URL can have. Each address the file names is pinned to itself where it is
+# fetched (child_home(), page_origin()); whatever is not carries no credentials.
 request_policy_pin <- function(policy, source) {
   if (!is.null(policy) && !is.list(policy)) {
     request_policy_refuse()
   }
   if (is.null(policy$origin_url)) {
-    policy$origin_url <- fetch_source_input(source, FALSE)$url
+    policy$origin_url <- if (is.list(source) && is_local_source(source)) {
+      ""
+    } else {
+      fetch_source_input(source, FALSE)$url
+    }
   }
   policy
 }
@@ -1103,9 +1118,9 @@ retry_time_left <- function(deadline, delay) {
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
   rlang::abort(
     sprintf(
-      "Exceeded the redirect limit of %d while fetching %s.",
-      limits$max_redirects,
-      url
+      "Exceeded the redirect limit while fetching %s: %s.",
+      url,
+      redirect_limit_reason(limits$max_redirects, redirect_chain)
     ),
     class = "sitemapr_redirect_limit",
     url = url,
@@ -1138,7 +1153,8 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     )
   }
   if (identical(code, "redirect-limit")) {
-    fetch_abort_redirect_limit(chain$url, limits, chain$chain)
+    urls <- c(chain$chain, chain$current)
+    fetch_abort_redirect_limit(chain$url, limits, urls)
   }
   url <- refusal$url
   if (!is.character(url) || length(url) != 1L || is.na(url)) {
@@ -1339,7 +1355,11 @@ fetch_chain_over_budget <- function(binding, next_url, ssrf, chain, limits) {
       fetch_chain_raise(refused, chain, limits)
     }
   }
-  fetch_abort_redirect_limit(chain$url, limits, c(chain$chain, next_url))
+  fetch_abort_redirect_limit(
+    chain$url,
+    limits,
+    c(chain$chain, chain$current, next_url)
+  )
 }
 
 # ---- one source --------------------------------------------------------------

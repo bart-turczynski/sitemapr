@@ -99,10 +99,10 @@ audit_cross_host_finding <- function(url, site_host, declared_in) {
 
 # The fetch finding for a robots-declared sitemap discovery rejected: the code a
 # submitted sitemap would get for the same outcome (fetch_failure_code()), so a
-# timeout is FETCH_TIMEOUT, an SSRF refusal FETCH_SSRF_BLOCKED, and a non-2xx
-# status or an unreachable host FETCH_FAILED, all `fatal` in the fetch layer.
-# The robots provenance
-# rides in the message and the evidence excerpt.
+# timeout is FETCH_TIMEOUT, too many redirects FETCH_REDIRECT_LIMIT, an SSRF
+# refusal FETCH_SSRF_BLOCKED, and a non-2xx status or an unreachable host
+# FETCH_FAILED, all in the fetch layer. The robots provenance rides in the
+# message and the evidence excerpt.
 audit_declared_fetch_finding <- function(
   url,
   reason,
@@ -119,9 +119,10 @@ audit_declared_fetch_finding <- function(
   } else {
     reason
   }
+  code <- fetch_failure_code(cnd)
   build_findings(
-    code = fetch_failure_code(cnd),
-    severity = "fatal",
+    code = code,
+    severity = fetch_failure_severity(code),
     layer = "fetch",
     subject_type = "source",
     subject_ref = sitemap_subject_ref(url),
@@ -326,8 +327,7 @@ discovered_candidate <- function(disc, refs, i) {
 #   own               discovery's findings on it
 #   out               its audit, where it has one
 # A function of its own, so that its document is let go of before the next
-# candidate is read. Parser warnings come out for every accepted candidate, and
-# once only.
+# candidate is read.
 audit_candidate <- function(candidate, run, site) {
   rec <- candidate$rec
   accepted <- identical(candidate$status, "accepted")
@@ -346,7 +346,7 @@ audit_candidate <- function(candidate, run, site) {
   src <- open_source(source, run, rec)
   done$page_count <- source_page_count(src)
   if (declared || audit_guess_qualifies(rec$format, src$decoded$lines)) {
-    out <- suppressWarnings(audit_one_source(source, run, src))
+    out <- among_several(audit_one_source(source, run, src))
     out$tree <- audit_reparent_tree(
       out$tree,
       candidate$final_url,

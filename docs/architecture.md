@@ -66,7 +66,8 @@ call:
 1. `open_source()` fetches the source or reads the file, inflates it, and
    decodes the document or extracts the archive. A root audit hands in the
    response that discovery fetched (ADR-012 §2).
-2. `expand_source()` reads the children of a remote index.
+2. `expand_source()` fetches the children of an index, wherever the index came
+   from, unless the call is offline (ADR-015).
 
 One exception: when a DTD hides the root element from the sniffer, it parses the
 document as well, to name the format.
@@ -79,8 +80,8 @@ takes the rows of each leaf as they land (`leaf_consumer()` in
 `R/audit-pipeline.R`): it delivers and checks them there, and keeps none.
 
 `source_run()` says what a call wants, and a new option goes there: whether it
-wants rows, which checks (mode, ruleset, robots, page inspection), and where
-streamed rows go. It also checks the call's `limits`, `index_limits` and
+wants rows, which checks (mode, ruleset, robots, page inspection), where
+streamed rows go, and whether it is offline. It also checks the call's `limits`, `index_limits` and
 `policy`, so that a bad one ends the call before its first source.
 
 ### What a call recovers from
@@ -208,9 +209,14 @@ expressive power are implemented in Layer D.
 
 XXE safety: `xml2::read_xml()` does not expand external entities without
 `NOENT`/`DTDLOAD`. These options are never passed in `sitemapr` code. Neither is
-`HUGE`, so libxml2 refuses a document whose internal entities multiply. An
-internal entity within that limit reads as if written out
-(`R/parse-entities.R`).
+`HUGE`, so libxml2 refuses a document whose internal entities multiply. Within
+that limit, the text of an internal entity and what it adds to an extension
+element read as if written out (`R/parse-entities.R`).
+
+An element that an entity puts directly under the root or in an entry is not
+read. The read has a problem for it, and every check it matters to records it
+as missed, so none passes in full (#103). Such an entry is not reported as one
+without a `<loc>`, unless its entity surely holds none.
 
 ---
 
@@ -266,6 +272,13 @@ which takes no parent context (ADR-009 §1; §12.1). A robots.txt reference used
 as cross-site *trust* (`authority_evidence = target_host_robots_reference`) is
 distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_reference`
 ≈ the `robots` provenance value).
+
+### Comparing findings and settings
+
+`compare_sitemap_audits()` matches findings by `code`, subject and `evidence`,
+and counts equal ones. The columns that record settings never make a finding new
+or changed. `settings` in the result has the settings of both audits, read from
+the run manifest, and `print()` shows those that differ (ADR-014 §10).
 
 ### Interpreting missing URLs in an audit comparison
 

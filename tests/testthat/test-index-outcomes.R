@@ -41,9 +41,11 @@ sample_outcomes <- function() {
     index,
     docs = list(full = doc(paste0(ok, "<sitemap/>")), stripped = doc(ok))
   )
+  add("hidden-loc", index)
   add("refused", child, reason = "private address")
   add("timeout", child)
   add("too-large", child)
+  add("redirect-limit", child, max_redirects = 20L, chain = c("a", "b", "a"))
   add("fetch-failed", child)
   add("http-error", child, final, http_status = 500L)
   add("not-well-formed", child, final, cause = "bad XML")
@@ -88,7 +90,12 @@ test_that("the finding of each kind is the one the table gives", {
 })
 
 test_that("a failed fetch has the code a submitted sitemap gets", {
-  classes <- c("sitemapr_timeout", "sitemapr_body_ceiling", "other_error")
+  classes <- c(
+    "sitemapr_timeout",
+    "sitemapr_body_ceiling",
+    "sitemapr_redirect_limit",
+    "other_error"
+  )
   for (class in classes) {
     cnd <- outcome_condition(class)
     rule <- index_outcome_rules$kind == fetch_failure_kind(cnd)

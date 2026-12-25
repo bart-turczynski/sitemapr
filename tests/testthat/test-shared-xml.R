@@ -81,7 +81,7 @@ test_that("schema mutation cannot change raw evidence or typed rows", {
   expect_identical(audit_sitemap(path), expected)
 })
 
-test_that("parser warnings retain their order around schema validation", {
+test_that("parser warnings come once, before those of schema validation", {
   path <- test_path("fixtures", "corpus", "xml", "valid-core.xml")
   read_xml <- sitemapr_test_internal("read_sitemap_xml")
   schema <- sitemapr_test_internal("validate_schema")
@@ -100,12 +100,9 @@ test_that("parser warnings retain their order around schema validation", {
   expect_identical(capture_warnings(read_sitemap(path)), pair)
   expect_identical(
     capture_warnings(validate_sitemap(path)),
-    c(pair, "schema", pair)
+    c(pair, "schema")
   )
-  expect_identical(
-    capture_warnings(audit_sitemap(path)),
-    c(pair, pair, pair, "schema", pair)
-  )
+  expect_identical(capture_warnings(audit_sitemap(path)), c(pair, "schema"))
 })
 
 test_that("malformed XML remains a read error and an audit problem", {
@@ -120,15 +117,15 @@ test_that("malformed XML remains a read error and an audit problem", {
   expect_equal(nrow(audit_urls(audit)), 0L)
 })
 
-test_that("local indexes keep document checks without expansion", {
+test_that("indexes read offline keep document checks without expansion", {
   path <- test_path("fixtures", "corpus", "xml", "valid-index.xml")
   local_mocked_bindings(expand_index = function(...) stop("unexpected fetch"))
-  rows <- read_sitemap(path)
+  rows <- read_sitemap(path, offline = TRUE)
   expect_equal(nrow(rows), 0L)
-  findings <- validate_sitemap(path)
-  audit <- audit_sitemap(path)
+  findings <- validate_sitemap(path, offline = TRUE)
+  audit <- audit_sitemap(path, offline = TRUE)
   expect_identical(attr(findings, "layers_run"), "schema")
-  expect_equal(nrow(findings), 0L)
+  expect_identical(findings$code, "INDEX_CHILDREN_NOT_READ")
   expect_identical(audit_findings(audit), findings)
   expect_equal(nrow(audit_urls(audit)), 0L)
   expect_equal(nrow(audit$tree), 0L)

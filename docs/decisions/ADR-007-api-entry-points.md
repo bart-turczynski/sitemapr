@@ -108,7 +108,7 @@ ship and by ADR-003 / ADR-006:
   off by default). Children are interpreted under the parent traversal's rules,
   not independently.
 - **Depth and count caps apply** (ADR-003 §3: max index children 50 000, max
-  discovery candidates 25, max redirects 5, request timeout 30 s). Nested
+  discovery candidates 25, max redirects 20, request timeout 30 s). Nested
   sitemap indexes are followed within those caps.
 - **Format and compression are handled, not gated.** Compressed children are
   transparently decompressed within the ADR-003 size ceilings; a differing

@@ -67,7 +67,7 @@ test_that("coverage is opt-in and does not change component semantics", {
   old <- coverage_capture()
   new <- coverage_capture(a = "twice")
   plain <- compare_sitemap_audits(old, new)
-  expect_named(plain, "components")
+  expect_named(plain, c("components", "settings"))
   expect_identical(plain, compare_sitemap_audits(old, new, coverage = FALSE))
   d <- coverage_diff(old, new)
   expect_identical(plain$components, d$components)
@@ -351,8 +351,8 @@ test_that("a depth rejection is truncation even without a retained finding", {
   expect_unobserved(old, new, "truncated")
 })
 
-test_that("a local index covers no URL, because its children were not read", {
+test_that("an index read offline covers no URL, as its children are not read", {
   index <- op_file(op_index("a.xml"))
-  audit <- audit_sitemap(index, coverage = TRUE)
+  audit <- audit_sitemap(index, coverage = TRUE, offline = TRUE)
   expect_identical(audit_capture_coverage(audit), "incomplete")
 })

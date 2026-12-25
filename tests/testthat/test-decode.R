@@ -98,12 +98,11 @@ test_that("the first step parses nothing", {
   )
 })
 
-test_that("parser warnings are kept when the parse then fails", {
+test_that("the parser warns also when the parse then fails", {
   # A prefix that is not declared, then a broken document.
   body <- charToRaw("<urlset><x:url/><url>")
   expect_warning(decoded <- decode_document(body, NA), "prefix x")
   expect_identical(decoded$failure, "not-well-formed")
-  expect_warning(replay_xml_warnings(decoded), "prefix x")
 })
 
 test_that("an index child is inflated and parsed once, whatever it is", {

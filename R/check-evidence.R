@@ -239,12 +239,19 @@ evidence_no_children <- "The index lists no sitemaps"
 evidence_nested <- "The entries of nested indexes are not checked"
 evidence_children <- "Not checked in index children"
 evidence_members <- "Not checked in archive members"
+evidence_hidden <- "Elements inside an XML entity are not read"
 evidence_unread_member <- "A sitemap in the archive was not read"
 
 # The file as a whole, up to knowing what kind of document it is. `end` is the
 # code of the finding that ended the source, NULL for one that was read.
 # `child` marks a sitemap an index lists.
-opening_evidence <- function(is_local, gzip, end = NULL, child = FALSE) {
+opening_evidence <- function(
+  is_local,
+  gzip,
+  end = NULL,
+  child = FALSE,
+  stop = "root"
+) {
   # Only a local file is read as an archive, so a broken one may be one.
   broken <- identical(end, "UNSUPPORTED_MALFORMED_GZIP")
   join_evidence(
@@ -256,15 +263,11 @@ opening_evidence <- function(is_local, gzip, end = NULL, child = FALSE) {
     if (child) {
       stage_evidence("robots-sitemap", "missed", evidence_children)
     },
-    if (broken) {
+    if (broken || stop == "encoding") {
       stage_evidence(if (is_local) "archive" else "encoding", "stopped", end)
     } else {
       join_evidence(
-        if (child) {
-          stage_evidence("encoding", "missed", evidence_children)
-        } else {
-          stage_evidence("encoding", "checked")
-        },
+        stage_evidence("encoding", "checked"),
         kind_evidence(end, child)
       )
     }
@@ -690,7 +693,7 @@ record_member_ends <- function(sink, members, base) {
   )
   for (member in members) {
     if (!is.null(member$missing_locs)) {
-      record_evidence(sink, base, lost_entry_evidence(member$missing_locs))
+      record_lost_entries(sink, base, member$missing_locs)
     }
   }
   seen <- archive_member_facts(members)
@@ -735,8 +738,14 @@ index_document_evidence <- function() {
 }
 
 # Record a submitted index: its own document, and the sitemaps it lists. `ex` is
-# expand_index()'s result, NULL for a local index, which is not expanded.
-record_index_evidence <- function(sink, base, children, ex = NULL) {
+# expand_index()'s result, NULL for an offline call, which does not expand it.
+record_index_evidence <- function(
+  sink,
+  base,
+  children,
+  ex = NULL,
+  is_local = TRUE
+) {
   if (is.null(sink)) {
     return(invisible(NULL))
   }
@@ -749,11 +758,12 @@ record_index_evidence <- function(sink, base, children, ex = NULL) {
     return(invisible(NULL))
   }
   if (is.null(ex)) {
-    reason <- "The sitemaps of a local index are not read"
-    record_evidence(sink, base, stage_evidence("fetch", "stopped", reason))
+    code <- "INDEX_CHILDREN_NOT_READ"
+    record_evidence(sink, base, stage_evidence("fetch", "stopped", code))
+    record_evidence(sink, base, stage_evidence("index-size", "checked"))
     return(invisible(NULL))
   }
-  record_evidence(sink, base, expansion_evidence(children, ex))
+  record_evidence(sink, base, expansion_evidence(children, ex, is_local))
   record_child_evidence(sink, ex, base)
   if (!is.null(ex$children_left)) {
     record_evidence(
@@ -763,21 +773,26 @@ record_index_evidence <- function(sink, base, children, ex = NULL) {
     )
   }
   for (document in ex$missing_locs) {
-    lost <- lost_entry_evidence(document$entries)
-    record_evidence(sink, document$url, lost)
+    record_lost_entries(sink, document$url, document$entries)
   }
 }
 
 # The outcomes that show that the sitemap behind a child was looked at.
 index_followed_kinds <- c("accepted", "nested", "cycle", "url-budget")
 
-expansion_evidence <- function(children, ex) {
+# Whether a sitemap may be listed by an index depends on the address of the
+# index, which one in a file does not say.
+expansion_evidence <- function(children, ex, is_local) {
   kinds <- outcome_field(ex$outcomes, "kind")
   absolute <- vapply(children$loc, index_child_absolute, logical(1L))
   join_evidence(
     index_children_evidence(any(kinds %in% index_followed_kinds)),
     traversal_evidence(ex$limits),
-    checked_or_excluded("index-scope", any(absolute), "No absolute URLs")
+    if (is_local && any(absolute)) {
+      stage_evidence("index-scope", "missed", "No sitemap origin")
+    } else {
+      checked_or_excluded("index-scope", any(absolute), "No absolute URLs")
+    }
   )
 }
 
@@ -802,8 +817,9 @@ traversal_evidence <- function(limits) {
 # fared alike share their evidence, so it is worked out once for each case.
 record_child_evidence <- function(sink, ex, base) {
   kinds <- outcome_field(ex$outcomes, "kind")
-  # A cycle leads to a sitemap that is read elsewhere in the run.
-  outcomes <- ex$outcomes[kinds != "cycle"]
+  # A cycle leads to a sitemap that is read elsewhere in the run. The index's
+  # own evidence says that entries are hidden (hidden_evidence()).
+  outcomes <- ex$outcomes[!kinds %in% c("cycle", "hidden-loc")]
   if (length(outcomes) == 0L) {
     return(invisible(NULL))
   }
@@ -859,7 +875,8 @@ child_evidence <- function(case, limits) {
   if (!startsWith(code, "UNSUPPORTED_")) {
     return(stage_evidence("fetch", "stopped", code))
   }
-  opening_evidence(FALSE, case$gzip, code, child = TRUE)
+  opening <- if (kind == "undecodable-text") "encoding" else "root"
+  opening_evidence(FALSE, case$gzip, code, child = TRUE, stop = opening)
 }
 
 # A child that was read, `code` being that of the budget it did not fit.
@@ -889,6 +906,65 @@ accepted_child_evidence <- function(document, empty, lost) {
 # (R/missing-loc.R): a second <loc>, and an entry outside the sitemap namespace.
 # In an index that is a sitemap nobody fetched.
 lost_entry_evidence <- function(entries) {
+  hidden <- !is.na(entries$hidden)
+  join_evidence(
+    lost_loc_evidence(entries[!hidden, , drop = FALSE]),
+    if (any(hidden)) hidden_evidence(entries[hidden, , drop = FALSE])
+  )
+}
+
+# Record them for `source`. The page scope and lastmod checks have a record of
+# their own, by source (block_hidden_checks()).
+record_lost_entries <- function(sink, source, entries) {
+  if (is.null(sink)) {
+    return(invisible(NULL))
+  }
+  record_evidence(sink, source, lost_entry_evidence(entries))
+  if (!all(is.na(entries$hidden))) {
+    address <- any(entries$hides_loc) || isTRUE(sink$hidden[[source]])
+    assign(source, address, envir = sink$hidden)
+  }
+  invisible(NULL)
+}
+
+# What needs the fields of an entry: all of it for a `<url>`, the date alone for
+# a sitemap of an index and an entry of a feed.
+entry_field_stages <- function(tag) {
+  if (tag != "url") {
+    return(check_stage_lastmod)
+  }
+  c(
+    check_stage_lastmod,
+    "priority",
+    "changefreq",
+    "tag-limits",
+    "images",
+    "video",
+    "news",
+    check_stage_groups$hreflang,
+    "page-hreflang"
+  )
+}
+
+# Elements inside an XML entity. An entity can hold a whole entry, a `<loc>`, or
+# other fields alone.
+hidden_evidence <- function(entries) {
+  reason <- evidence_hidden
+  tag <- entries$tag[[1L]]
+  if (tag == "sitemap" && any(entries$hides_loc)) {
+    return(stage_evidence("fetch", "stopped", reason))
+  }
+  stages <- c(
+    entry_field_stages(tag),
+    if (anyNA(entries$entry)) "url-count",
+    if (any(entries$hides_loc)) {
+      c(check_entry_address, if (tag == "url") "missing-loc")
+    }
+  )
+  stage_evidence(stages, "missed", reason)
+}
+
+lost_loc_evidence <- function(entries) {
   codes <- c(
     if (anyNA(entries$entry)) "PROTOCOL_LOC_MISSING",
     if (!all(is.na(entries$lost))) "PROTOCOL_LOC_MULTIPLE"
@@ -901,17 +977,7 @@ lost_entry_evidence <- function(entries) {
     return(do.call(join_evidence, parts))
   }
   address <- check_entry_address
-  fields <- c(
-    check_stage_lastmod,
-    "url-count",
-    "priority",
-    "changefreq",
-    "tag-limits",
-    "images",
-    "video",
-    "news",
-    check_stage_groups$hreflang
-  )
+  fields <- c("url-count", entry_field_stages("url"))
   join_evidence(
     stage_evidence(address, "missed", codes[[1L]]),
     if (length(codes) > 1L) stage_evidence(address, "missed", codes[[2L]]),

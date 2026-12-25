@@ -50,7 +50,11 @@ checked_findings <- function(src, run) {
   # Neither depends on how the document parsed: the encoding signals come from
   # its bytes, and a sitemap at a path its robots.txt disallows is a defect
   # whatever it holds (§0.6). The second costs one more robots.txt fetch.
-  parts <- append_encoding_part(parts, src)
+  # An archive has no document here: its encoding is a property of each member,
+  # reported by `archive_member_encoding_findings()`.
+  encoding <- encoding_findings(src$decoded, src$meta, src$base)
+  parts[[length(parts) + 1L]] <- encoding
+  parts[[length(parts) + 1L]] <- redirect_chain_findings(src$meta)
   parts <- append_robots_sitemap_part(
     parts,
     src$source$normalized_url[[1L]],
@@ -69,7 +73,6 @@ checked_findings <- function(src, run) {
 # The findings that depend on what the source is.
 source_parts <- function(src, run) {
   if (!is.null(src$archive)) {
-    replay_in_audit(src$archive, run)
     return(validate_archive_parts(src, run$checks$ruleset))
   }
   decoded <- src$decoded
@@ -121,13 +124,16 @@ validate_text_parts <- function(src) {
 # checked like those of a `urlset`. Another gets the UNSUPPORTED_ROOT finding.
 validate_feed_parts <- function(src, run) {
   ruleset <- run$checks$ruleset
-  replay_in_audit(src$decoded, run)
   parsed <- decoded_or_abort(src$decoded)
   if (identical(parsed$failure, "unsupported-feed")) {
-    replay_xml_warnings(parsed)
     return(unsupported_root_parts(parsed, src))
   }
-  record_evidence(src$layer_sink, src$base, document_evidence("feed"))
+  record_evidence(
+    src$layer_sink,
+    src$base,
+    document_evidence("feed")
+  )
+  record_lost_entries(src$layer_sink, src$base, parsed$missing_locs)
   append_robots_part(
     list(
       check_doc_size(src),
@@ -177,16 +183,15 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
       stage_evidence("schema", "missed", unknown)
     } else {
       stage_evidence("schema", "checked")
-    },
-    lost_entry_evidence(xml$missing_locs)
+    }
   )
+  record_lost_entries(src$layer_sink, src$base, xml$missing_locs)
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
   size <- check_doc_size(src)
   if (identical(xml$kind, "sitemapindex")) {
     return(list(schema, no_loc, size))
   }
 
-  replay_xml_warnings(xml)
   record_evidence(
     src$layer_sink,
     src$base,
@@ -210,7 +215,6 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
 
 # An XML document, by its root.
 validate_xml_parts <- function(src, run) {
-  replay_in_audit(src$decoded, run)
   xml <- decoded_or_abort(src$decoded)
   parts <- validate_xml_document(xml, src, run$checks$ruleset)
   if (identical(xml$kind, "urlset")) {
@@ -235,7 +239,7 @@ validate_index_parts <- function(src, run) {
   ruleset <- run$checks$ruleset
   children <- src$decoded$children
   # Every entry's <lastmod> and <loc>, before a child listed twice is read once.
-  # They need no child, so a local index has them too.
+  # They need no child, so an index read offline has them too.
   parts <- list(
     checked_index_lastmod(children, src),
     validate_index_locs(children, src$base, ruleset, src$layer_sink)
@@ -243,17 +247,31 @@ validate_index_parts <- function(src, run) {
   ex <- src$ex
   if (is.null(ex)) {
     record_index_evidence(src$layer_sink, src$base, children)
-    return(parts)
+    return(c(
+      parts,
+      list(
+        offline_child_cap_findings(src$decoded, src$base, run$index_limits),
+        offline_index_finding(children, src$base)
+      )
+    ))
   }
   parts <- c(
     parts,
     list(
       index_outcome_findings(ex$outcomes, src$base),
       index_missing_loc_findings(ex$missing_locs),
+      bind_findings(ex$encoding),
+      redirect_chain_findings(ex$sources),
       index_child_size_findings(ex$outcomes)
     )
   )
-  record_index_evidence(src$layer_sink, src$base, children, ex)
+  record_index_evidence(
+    src$layer_sink,
+    src$base,
+    children,
+    ex,
+    is_local = src$is_local
+  )
   parts <- c(
     parts,
     list(index_child_scope_findings(
@@ -301,6 +319,7 @@ index_rows_parts <- function(src, run) {
   parts <- lapply(order(as.factor(urls)), function(i) {
     leaf <- leaves[[i]]
     rows <- src$ex$rows[last[[i]] - leaf$n + seq_len(leaf$n), , drop = FALSE]
+    page_sink_set_origin(src$page_sink, leaf$home)
     index_leaf_parts(rows, leaf$url, leaf$variant, run$checks, src$layer_sink)
   })
   unlist(parts, recursive = FALSE)
@@ -364,7 +383,7 @@ validate_failure_finding <- function(source, cnd) {
   }
   build_findings(
     code = code,
-    severity = "fatal",
+    severity = fetch_failure_severity(code),
     layer = "fetch",
     subject_type = "source",
     subject_ref = ref,
@@ -382,8 +401,7 @@ validate_failure_finding <- function(source, cnd) {
 # a transport failure, a URL ssrfr could not parse). A fetch the policy
 # refused, a downgrade under "strict" included, is FETCH_SSRF_BLOCKED, never a
 # defect of the sitemap (ADR-013 §3; fetch_policy_refusal()). NULL, a fetch
-# that returned a non-2xx record without aborting, is FETCH_FAILED too. Every
-# one is `fatal`.
+# that returned a non-2xx record without aborting, is FETCH_FAILED too.
 fetch_failure_code <- function(cnd) {
   if (fetch_policy_refusal(cnd)) {
     "FETCH_SSRF_BLOCKED"
@@ -391,9 +409,37 @@ fetch_failure_code <- function(cnd) {
     "FETCH_TIMEOUT"
   } else if (inherits(cnd, "sitemapr_body_ceiling")) {
     "FETCH_BODY_CEILING_EXCEEDED"
+  } else if (inherits(cnd, "sitemapr_redirect_limit")) {
+    "FETCH_REDIRECT_LIMIT"
   } else {
     "FETCH_FAILED"
   }
+}
+
+# A chain of redirects that is too long is an `error`, reached or not
+# (redirect_chain_findings()). Every other one is `fatal`.
+fetch_failure_severity <- function(code) {
+  if (code == "FETCH_REDIRECT_LIMIT") "error" else "fatal"
+}
+
+# Each sitemap that was reached, but after more redirects than Google follows.
+# `records` are rows of the `sources` table, NULL for none. A file has no chain.
+# The address that was asked for is the one at fault: two of them can lead to
+# one sitemap. The message names the start of the chain, which differs from it
+# where an address without a scheme only worked with `http`.
+redirect_chain_findings <- function(records) {
+  n <- lengths(records$redirect_chain) - 1L
+  at <- which(n > crawler_max_redirects & is.na(records$error_class))
+  url <- vapply(records$redirect_chain[at], `[[`, "", 1L)
+  build_findings(
+    code = "FETCH_REDIRECT_LIMIT",
+    severity = "error",
+    layer = "fetch",
+    subject_type = "source",
+    subject_ref = records$requested_url[at],
+    message = sprintf("Sitemap %s %s.", url, redirect_chain_reason(n[at])),
+    excerpt = url
+  )
 }
 
 # Widen the public robots argument to a `robots_context()`. Two shapes reach
@@ -457,8 +503,9 @@ page_sink_new <- function() {
   # E.4 page-hreflang reconciliation; ignored by transport / canonical.
   sink$alt <- list()
   # Parallel to loc: the entry URL of the source that advertised it, NA for a
-  # local file. Set per source by page_sink_set_origin(); page inspection
-  # sends credentials only to a page on one of these origins (SITE-ksiytozz).
+  # local file. Set per source by page_sink_set_origin(), and per child of an
+  # index (child_home()); page inspection sends credentials only to a page on
+  # one of these origins (SITE-ksiytozz).
   # Until a source sets it, the origin is "", which matches no page: a loc
   # recorded without one fails closed.
   sink$origin <- character(0)
@@ -570,26 +617,20 @@ validate_one_source <- function(source, run) {
   source_findings(resolve_source(source, run), run)
 }
 
-# Append the encoding-conflict part for a resolved source. Only a document that
-# inflated has bytes to read. An archive's encoding is a per-member property,
-# reported by `archive_member_encoding_findings()`.
-append_encoding_part <- function(parts, src) {
-  decoded <- src$decoded
-  if (is.null(decoded$bytes)) {
-    return(parts)
+# The findings of `src`, or of the failure that ended it. A source that was
+# fetched keeps the finding on its redirects when its content cannot be read.
+recorded_findings <- function(src, run) {
+  findings <- catch_source_failure(source_findings(src, run))
+  if (!inherits(findings, "condition")) {
+    return(findings)
   }
-  # A local file has no response, and so no HTTP charset.
-  charset <- charset_for_document(
-    src$meta$charset[[1L]],
-    src$meta$content_type[[1L]],
-    decoded$gzip
+  failed_source_findings(
+    src$source,
+    findings,
+    run$checks$mode,
+    run$checks$ruleset,
+    src$meta
   )
-  parts[[length(parts) + 1L]] <- encoding_findings(
-    decoded$bytes,
-    charset,
-    src$base
-  )
-  parts
 }
 
 # Append the document-level robots part for the source's own url, or leave
@@ -670,18 +711,11 @@ combine_findings_rows <- function(parts, ruleset) {
 # Validate several sources. One that fails becomes a finding, and the others
 # still give theirs.
 validate_sitemap_batch <- function(sources, run) {
-  checks <- run$checks
   parts <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
-    out <- catch_source_failure(
-      suppressWarnings(validate_one_source(source, run))
-    )
-    if (inherits(out, "condition")) {
-      out <- failed_source_findings(source, out, checks$mode, checks$ruleset)
-    }
-    out
+    among_several(recorded_findings(resolve_or_fail(source, run), run))
   })
-  combine_findings_contracts(parts, checks$ruleset)
+  combine_findings_contracts(parts, run$checks$ruleset)
 }
 
 # Build the engine-aware ruleset spec threaded through the pipeline to the
@@ -724,7 +758,8 @@ validate_sitemap_core <- function(
   page_sample,
   page_mode,
   page_budget,
-  page_user_agent
+  page_user_agent,
+  offline = FALSE
 ) {
   # Refuse a bad cap before any fetch, and the arguments that would otherwise be
   # looked at only when a source has been read.
@@ -742,6 +777,14 @@ validate_sitemap_core <- function(
     force(page_user_agent)
   }
   sources <- sitemap_public_source_records(x)
+  offline <- check_offline(
+    offline,
+    sources,
+    c(
+      check_robots = isTRUE(check_robots),
+      inspect_pages = isTRUE(inspect_pages)
+    )
+  )
   robots_ctx <- resolve_robots_context(check_robots, robots)
   optional <- join_evidence(
     option_evidence(
@@ -772,7 +815,8 @@ validate_sitemap_core <- function(
       ruleset = ruleset,
       robots_ctx = robots_ctx,
       page_sink = page_sink
-    )
+    ),
+    offline = offline
   )
   with_phase("combine", NA, {
     findings <- if (length(x) == 1L) {
@@ -800,7 +844,17 @@ validate_sitemap_core <- function(
       )
     }
     findings <- findings_cap_per_code(findings, ruleset)
-    add_call_evidence(findings, call_evidence(optional))
+    findings <- add_call_evidence(findings, call_evidence(optional))
+    pages <- if (isTRUE(inspect_pages)) {
+      sample <- if (identical(page_mode, "sample")) page_sample
+      c(list(page_mode = page_mode), page_sample = sample, page_budget)
+    } else {
+      FALSE
+    }
+    run_manifest_set_settings(
+      findings,
+      run_settings(run, inspect_pages = pages)
+    )
   })
 }
 
@@ -864,7 +918,9 @@ validate_sitemap_core <- function(
 #'   `PAGE_FETCH_FAILED`, `PAGE_SSRF_BLOCKED`); the run's coverage rides the
 #'   `page_coverage` attribute (see Value). Network expansion is never
 #'   implicit. Page inspection is batch-wide: one budget over the union of the
-#'   call's deduped page URLs.
+#'   call's deduped page URLs. Every site whose pages a local sitemap file
+#'   lists receives all headers and credentials of `policy`, so use them only
+#'   with a file you trust (see [request_policy()]).
 #' @param page_sample Integer sample size for `page_mode = "sample"`: how many
 #'   of the deduplicated page URLs to inspect, chosen by a deterministic stable
 #'   hash order so re-runs pick the same set. Ignored when `page_mode = "full"`.
@@ -927,7 +983,8 @@ validate_sitemap <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -945,7 +1002,8 @@ validate_sitemap <- function(
     page_sample = page_sample,
     page_mode = match.arg(page_mode),
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
 }
 
@@ -964,7 +1022,8 @@ validate_sitemaps <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -981,7 +1040,8 @@ validate_sitemaps <- function(
     page_sample = page_sample,
     page_mode = page_mode,
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
 }
 
@@ -1140,7 +1200,8 @@ validate_sitemap_ruleset <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -1174,7 +1235,8 @@ validate_sitemap_ruleset <- function(
     page_sample = page_sample,
     page_mode = match.arg(page_mode),
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
   if (is.null(robots_context)) {
     return(findings)
@@ -1200,7 +1262,8 @@ validate_sitemaps_ruleset <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -1220,7 +1283,8 @@ validate_sitemaps_ruleset <- function(
     page_sample = page_sample,
     page_mode = page_mode,
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
 }
 

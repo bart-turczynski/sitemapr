@@ -61,9 +61,10 @@ test_that("every code a baseline call emits is marked ruleset=baseline", {
   battery <- battery[!dir.exists(battery)]
 
   codes_for <- function(path, mode) {
-    tryCatch(validate_sitemap(path, mode = mode)$code, error = function(e) {
-      character(0)
-    })
+    tryCatch(
+      validate_sitemap(path, mode = mode, offline = TRUE)$code,
+      error = function(e) character(0)
+    )
   }
   seen <- unique(unlist(lapply(battery, function(f) {
     c(codes_for(f, "strict"), codes_for(f, "non-strict"))

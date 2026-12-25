@@ -31,7 +31,8 @@ check_stages <- rbind(
       "FETCH_FAILED",
       "FETCH_TIMEOUT",
       "FETCH_SSRF_BLOCKED",
-      "FETCH_BODY_CEILING_EXCEEDED"
+      "FETCH_BODY_CEILING_EXCEEDED",
+      "FETCH_REDIRECT_LIMIT"
     )
   ),
   check_stage("robots-sitemap", "ROBOTS_SITEMAP_DISALLOWED"),
@@ -125,7 +126,12 @@ check_stages <- rbind(
   # The sitemaps an index lists.
   check_stage(
     "index-children",
-    c("INDEX_CYCLE_DETECTED", "INDEX_DEPTH_EXCEEDED", "SITEMAP_INDEX_NESTED")
+    c(
+      "INDEX_CYCLE_DETECTED",
+      "INDEX_DEPTH_EXCEEDED",
+      "SITEMAP_INDEX_NESTED",
+      "INDEX_CHILDREN_NOT_READ"
+    )
   ),
   check_stage("index-size", "INDEX_CHILD_COUNT_EXCEEDED"),
   check_stage("index-scope", "INDEX_CHILD_OUT_OF_SCOPE"),

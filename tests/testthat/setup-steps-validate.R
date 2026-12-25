@@ -59,10 +59,15 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
     context$source <- test_path("fixtures", name)
   }
 
-  # Run validate_sitemap on the resolved source, capturing the result tibble.
+  # Run validate_sitemap on the resolved source, a file that may be an index,
+  # capturing the result tibble.
   validate_run <- function(context, mode = "strict") {
     context$mode <- mode
-    context$result <- validate_sitemap(context$source, mode = mode)
+    context$result <- validate_sitemap(
+      context$source,
+      mode = mode,
+      offline = TRUE
+    )
   }
 
   # Schema-layer rows of the captured result.

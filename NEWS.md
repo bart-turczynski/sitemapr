@@ -9,6 +9,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * XML sitemaps with a long comment or whitespace before the root element, or a non-ASCII root prefix, are no longer read as text (#64).
 * A sitemap is no longer refused when a comment before its root has a non-ASCII character between dashes (XML 1.0 §2.5, #90).
 * A sitemap behind a comment that starts with `<!-->`, or a DOCTYPE with a `>` in its identifier, is no longer misread, which left an index's children unread (XML 1.0 §2.5, #102).
+* A sitemap behind `<!DOCTYPE html>` and a long comment or an entity declaration is now read instead of refused as a web page (#107).
+* A small document of many `<!...>` declarations no longer keeps a read busy for seconds (XML 1.0 §2.8, #112).
 * A sitemap with the letters "ustar" at byte 258, as in a URL that ends in "mustard", is no longer taken for a tar archive (#106).
 * A sitemap that holds only whitespace is now reported as unsupported instead of read as empty (#64).
 * Text sitemap reads keep valid URLs and report each skipped line with invalid UTF-8 (#40).
@@ -20,14 +22,16 @@ First development release: a deterministic toolkit for reading and validating XM
 * Sitemaps with many entries that declare their own namespace, such as `<url xmlns="">`, no longer take quadratic time to read (#60).
 * Sitemaps with many image, video, news or hreflang entries no longer take quadratic time to read (#61).
 * A text sitemap that fails to decode in a `.tar.gz` archive no longer prevents reading the other members (#22).
+* An entry or element inside an XML entity is now reported as not read, not passed over or taken for a missing `<loc>` (#103).
 * A sitemap whose DTD has an entity that refers to another entity is now read instead of stopping with an error (XML 1.0 §4.4, #96).
 * `read_sitemap()` and `audit_sitemap()` now read the `<pubDate>` of RSS items into `lastmod`, which was empty (RFC 822 §5, #93).
 * `audit_sitemap()` no longer lists the URLs of a file compressed twice, which `read_sitemap()` refuses (#98).
 * One `<lastmod>` or feed date over 1,000 characters no longer stops the whole sitemap from being read or validated (#91).
 * Problem and finding messages now escape control characters in archive member names (#23).
-* A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
+* A sitemap index in a local file now has the sitemaps it lists fetched and checked, with all headers and credentials of `policy` (#69).
+* `offline = TRUE` keeps reads, validation, audits and reports to local files, and reports the children of an index as not read (`INDEX_CHILDREN_NOT_READ`).
+* A sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A response header with bytes that are not UTF-8 no longer fails the sitemap it came with (RFC 9110 §5.5, #68).
-* `read_sitemap()` and `audit_sitemap()` report the unread children of a local sitemap index as a problem (#68).
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
@@ -36,6 +40,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
+* Each warning of the XML parser, such as an undeclared prefix, is now given once per read, validation or audit, not up to four times (#109).
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
@@ -46,6 +51,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
 * Severity now says what is lost: an `error` is something listed that won't be used, and 15 codes changed level (#80).
+* A sitemap that an index lists now gets the same encoding findings as when it is submitted alone (#70).
 * The 50 MB limit on the uncompressed size now also applies to indexes, text sitemaps, compressed index children and each sitemap in an archive (sitemaps.org protocol, #67).
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
 * Schema validation now reports unknown namespace URIs containing apostrophes (#48).
@@ -102,6 +108,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Discovery
 
 * `sitemap_tree()` discovers a site's sitemaps from a root URL as a tree of accepted and rejected candidates.
+* An unexpected internal error in `sitemap_tree()` or `sitemap_tree_from_bytes()` now ends the call, where some calls reported an unreadable sitemap (#108).
 * Candidates come from robots.txt `Sitemap:` directives, explicit seeds, and an ordered catalog of guessed paths; `sitemap_tree_from_bytes()` classifies an already-fetched document (ADR-006).
 * `audit_sitemap(from = "root")` audits a site from its root: a robots-declared sitemap that fails becomes a finding naming the robots.txt, and a recognized guess is audited (ADR-012).
 * An invalid UTF-8 line in a site's `robots.txt` no longer hides its `Sitemap:` directives (#54).
@@ -120,6 +127,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * The hreflang graph skips rows with no alternates, so a large sitemap without hreflang validates much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.
+* Fetches now follow 20 redirects by default, not 5; a robots.txt still gets 5 (RFC 9309 §2.3.1.2, #81).
+* A sitemap or page behind more than the 10 redirects Google follows is now an error, `FETCH_REDIRECT_LIMIT` or `PAGE_REDIRECT_CHAIN`, and is still checked when reached.
 * `fetch_limits(timeout =)` now bounds a whole redirect chain, its connections and first-hop retries, rounded up to whole seconds; see `fetch_limits()` (ADR-013).
 * A response whose header section exceeds 128 fields or 16 KiB is now refused as `sitemapr_header_ceiling`, reported as `FETCH_FAILED`.
 
@@ -143,6 +152,8 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
+* `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
 * The report's **Checks** table lists checks in the same order in every locale (#95).
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.

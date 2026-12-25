@@ -195,11 +195,9 @@ index_budget_stop <- function(parent_url, child_depth, acc) {
   TRUE
 }
 
-# Deduplicate an index's children on the full-URL identity key (keeping catalog
-# order) and apply the per-index child-count cap. The same child listed twice is
-# fetched and expanded exactly once; overflow beyond the cap is dropped with one
-# recorded outcome. Returns `list(locs, keys)` of the survivors.
-dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
+# The different sitemaps among `locs`, in order: list(locs, keys), the keys by
+# their full-URL identity.
+distinct_children <- function(locs) {
   keys <- vapply(locs, index_loc_key, character(1L))
   keep <- !duplicated(keys)
   # Within this index only, deduplicate hostless entries by their text.
@@ -210,8 +208,17 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
     text[!nzchar(trim_space(text))] <- NA_character_
     keep[hostless] <- !duplicated(text)
   }
-  locs <- locs[keep]
-  keys <- keys[keep]
+  list(locs = locs[keep], keys = keys[keep])
+}
+
+# Deduplicate an index's children (distinct_children()) and apply the per-index
+# child-count cap. The same child listed twice is fetched and expanded exactly
+# once; overflow beyond the cap is dropped with one recorded outcome. Returns
+# `list(locs, keys)` of the survivors.
+dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
+  listed <- distinct_children(locs)
+  locs <- listed$locs
+  keys <- listed$keys
 
   cap <- acc$limits$max_children
   if (length(locs) > cap) {
@@ -273,21 +280,12 @@ index_missing_loc_child <- function(parent_url, child_depth, acc) {
 # parse_sitemapindex() matches them. index_missing_loc_schema_findings()
 # (R/index-findings.R) keeps what the XSD check gives `full` and not
 # `stripped`. Kept on `acc` by index URL until its entries are reported;
-# nothing is kept for an index with none, or whose bytes fail to parse again,
-# as they do when a session makes errors of warnings (no finding, no abort).
+# nothing is kept for an index with none.
 index_note_missing_locs <- function(acc, final_url, decoded) {
-  loc <- decoded$children$loc
-  if (!any(is.na(loc) | !nzchar(loc))) {
+  if (length(no_loc_entries(decoded)) == 0L) {
     return(invisible(NULL))
   }
-  docs <- tryCatch(
-    index_missing_loc_docs(decoded),
-    sitemapr_xml_parse_error = function(cnd) NULL,
-    sitemapr_caller_error = function(cnd) NULL
-  )
-  if (!is.null(docs)) {
-    acc$missing_loc_docs[[final_url]] <- docs
-  }
+  acc$missing_loc_docs[[final_url]] <- index_missing_loc_docs(decoded)
   invisible(NULL)
 }
 
@@ -305,15 +303,14 @@ note_missing_locs <- function(acc, url, entries) {
 
 # The `full` and `stripped` documents of index_note_missing_locs(). A tree
 # cannot be copied, so the bytes are parsed again for the one that is changed.
+# The first parse gave the parser's warnings.
 index_missing_loc_docs <- function(decoded) {
-  stripped <- read_sitemap_xml(decoded$bytes)
+  stripped <- suppressWarnings(read_sitemap_xml(decoded$bytes))
   entries <- xml2::xml_find_all(
     xml2::xml_root(stripped),
     xpath_child_core("sitemap")
   )
-  entry_loc <- core_child_text(entries, "loc")
-  xml2::xml_remove(entries[is.na(entry_loc) | !nzchar(entry_loc)])
-  replay_xml_warnings(decoded)
+  xml2::xml_remove(entries[no_loc_entries(decoded)])
   list(full = decoded$doc, stripped = stripped)
 }
 
@@ -376,8 +373,11 @@ inflight_probe_note <- function(n) {
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   cache <- acc$fetch_cache
   name <- fetch_cache_name(child_url)
-  if (!is.null(cache) && !is.null(cache[[name]])) {
-    entry <- cache[[name]]
+  entry <- if (!is.null(cache)) cache[[name]]
+  # A sitemap that a file lists, and an index in that file too, was fetched
+  # ahead with the credentials that only the file's own entry gets.
+  home <- child_home(policy$origin_url, child_url)
+  if (!is.null(entry) && identical(entry$home, home)) {
     rm(list = name, envir = cache)
     return(entry$crec)
   }
@@ -425,7 +425,8 @@ fetch_batch_into_cache <- function(
   )
   for (k in seq_along(ordered)) {
     acc$fetch_cache[[fetch_cache_name(ordered[[k]])]] <- list(
-      crec = records[[k]]
+      crec = records[[k]],
+      home = child_home(policy$origin_url, ordered[[k]])
     )
   }
   invisible()
@@ -502,6 +503,8 @@ fetch_failure_kind <- function(cnd) {
     "timeout"
   } else if (inherits(cnd, "sitemapr_body_ceiling")) {
     "too-large"
+  } else if (inherits(cnd, "sitemapr_redirect_limit")) {
+    "redirect-limit"
   } else {
     "fetch-failed"
   }
@@ -517,18 +520,27 @@ drop_body <- function(rec) {
 # caller records the requested URL as visited when it has a host. Record the
 # final URL too, for later cycle checks.
 fetch_index_child <- function(child, acc) {
+  policy <- acc$policy
+  policy$origin_url <- child$home
   crec <- child_fetch_cached(
     child$listed,
     acc$user_agent,
     acc$net_limits,
-    acc$policy,
+    policy,
     acc
   )
   if (inherits(crec, "condition")) {
     if (!is_source_failure(crec)) {
       stop(crec)
     }
-    record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
+    record_outcome(
+      acc,
+      fetch_failure_kind(crec),
+      child,
+      reason = crec$reason,
+      max_redirects = crec$max_redirects,
+      chain = crec$redirect_chain
+    )
     return(NULL)
   }
   # Without its body: the records are kept until the whole index is read.
@@ -583,9 +595,11 @@ child_refused_format <- function(decoded) {
   )
 }
 
-# Decode a fetched child: list(decoded, failure), `failure` as child_failure()
-# has it. A child that passes the decompression ceiling, or whose content R
-# cannot hold, is an outcome like any other.
+# Decode a fetched child: list(decoded, failure, encoding), `failure` as
+# child_failure() has it. `encoding` has the findings on its bytes, which are
+# not kept (decode_release()); NULL when nobody asked. A child that passes the
+# decompression ceiling, or whose content R cannot hold, is an outcome like any
+# other.
 decode_index_child <- function(crec, acc) {
   tryCatch(
     with_phase("decode", crec$final_url, {
@@ -593,7 +607,17 @@ decode_index_child <- function(crec, acc) {
       if (decoded$format %in% xml_sitemap_formats) {
         audit_record_locations(acc$evidence, decoded, crec$final_url)
       }
-      list(decoded = decoded, failure = child_failure(decoded))
+      failure <- child_failure(decoded)
+      # What is wrong with the bytes of such a text is that failure already.
+      unread <- identical(failure$kind, "undecodable-text")
+      list(
+        decoded = decoded,
+        failure = failure,
+        encoding = if (acc$wants_encoding && !unread) {
+          base <- sitemap_subject_ref(crec$final_url)
+          encoding_findings(decoded, crec, base)
+        }
+      )
     }),
     sitemapr_body_ceiling = function(e) {
       list(failure = list(kind = "inflated-too-big", cause = e))
@@ -616,26 +640,29 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
     cut = isTRUE(crec$status == 206L)
   )
   note_missing_locs(acc, crec$final_url, decoded$missing_locs)
-  expand_index_node(crec$final_url, decoded$children, child$depth, acc)
+  children <- followed_children(decoded)
+  expand_index_node(crec$final_url, children, child$depth, acc, child$home)
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
-# URL rows, its fetch record (a `source_metadata` row) and its feed dialect
-# (NULL unless it is a feed) each time the expander admits a leaf under the
-# aggregate URL budget. The DEFAULT sink keeps the rows in the accumulator, so
-# `expand_index()` returns one combined tibble exactly as it always has (the
-# "default collection is byte-identical" bar), and notes which leaf they are. A
-# caller-supplied sink instead consumes each leaf as it lands (e.g. streaming it
-# out) and retains nothing, bounding peak retained-row memory to a single leaf.
-# The sink is invoked for its side effect only; its return value is ignored.
+# URL rows, its fetch record (a `source_metadata` row), its feed dialect (NULL
+# unless it is a feed) and its child_home() each time the expander admits a leaf
+# under the aggregate URL budget. The DEFAULT sink keeps the rows in the
+# accumulator, so `expand_index()` returns one combined tibble exactly as it
+# always has (the "default collection is byte-identical" bar), and notes which
+# leaf they are. A caller-supplied sink instead consumes each leaf as it lands
+# (e.g. streaming it out) and retains nothing, bounding peak retained-row memory
+# to a single leaf. The sink is invoked for its side effect only; its return
+# value is ignored.
 default_row_sink <- function(acc) {
-  function(rows, source, variant) {
+  function(rows, source, variant, home) {
     at <- length(acc$rows) + 1L
     acc$rows[[at]] <- rows
     acc$leaves[[at]] <- list(
       url = stream_leaf_ref(source),
       n = nrow(rows),
-      variant = variant
+      variant = variant,
+      home = home
     )
   }
 }
@@ -706,7 +733,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(decoded$rows, crec, variant)
+  acc$sink(decoded$rows, crec, variant, child$home)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -729,6 +756,9 @@ expand_index_child <- function(child, acc) {
     return(invisible(NULL))
   }
   read <- decode_index_child(crec, acc)
+  if (NROW(read$encoding) > 0L) {
+    acc$encoding[[length(acc$encoding) + 1L]] <- read$encoding
+  }
   gzip <- identical(as.character(crec$format), "gzip")
   if (!is.null(read$failure)) {
     record_outcome(
@@ -753,13 +783,30 @@ expand_index_child <- function(child, acc) {
   invisible(NULL)
 }
 
+# The URL whose origin gets the policy's credentials when the child listed at
+# `loc` is read, and all that the child leads to (ADR-003 §2). For everything
+# below an index from the web that is `home`, the URL the caller passed. An
+# index in a file has none, NULL: each address the file names is one of its own,
+# as for a policy without an origin (fetch_request_plan()). Only `from_file` of
+# expand_index() leads there.
+child_home <- function(home, loc) {
+  if (is.null(home)) loc else home
+}
+
 # Expand one already-parsed sitemapindex node's children into the accumulator,
 # recursing into nested indexes. `parent_url` is the index that listed these
 # children; `parent_depth` is that index's depth (its children land at
-# `parent_depth + 1`).
-expand_index_node <- function(parent_url, children, parent_depth, acc) {
+# `parent_depth + 1`). `home` is as in child_home().
+expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
   child_depth <- parent_depth + 1L
-  capped <- dedup_and_cap_children(children$loc, parent_url, child_depth, acc)
+  listed <- children$loc
+  if (any(children[["hidden"]])) {
+    # Once for all of them, as for entries without a loc.
+    child <- index_child(NA_character_, parent_url, child_depth)
+    record_outcome(acc, "hidden-loc", child)
+    listed <- listed[!children$hidden]
+  }
+  capped <- dedup_and_cap_children(listed, parent_url, child_depth, acc)
   locs <- capped$locs
   keys <- capped$keys
 
@@ -767,6 +814,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
   # (§2/§3) before the deterministic commit loop below consumes them in catalog
   # order. Inert (byte-identical to sequential) when `max_active <= 1`.
   if (acc$max_active > 1L) {
+    policy <- acc$policy
+    policy$origin_url <- home
     prefetch_index_children(
       locs,
       keys,
@@ -774,7 +823,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
       acc$user_agent,
       acc$limits,
       acc$net_limits,
-      acc$policy,
+      policy,
       acc
     )
   }
@@ -791,7 +840,12 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
       index_missing_loc_child(parent_url, child_depth, acc)
       next
     }
-    child <- index_child(locs[[i]], parent_url, child_depth)
+    child <- index_child(
+      locs[[i]],
+      parent_url,
+      child_depth,
+      child_home(home, locs[[i]])
+    )
     if (index_child_rejected(child, keys[[i]], acc)) {
       next
     }
@@ -814,7 +868,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 # cycle.
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
-# feeds, leaves, missing_locs, no_loc_indexes)`:
+# feeds, leaves, missing_locs, encoding, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -834,7 +888,12 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 #               a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
+#   encoding    the encoding findings of each child that has some, in order.
+#               Collected only when `encoding` is TRUE.
 #   no_loc_indexes the indexes with a problem for a child with no loc.
+#
+# `from_file` says that the root is a file, so what it lists gets all of
+# `policy` (child_home()). A caller that forgets it sends no credentials.
 expand_index <- function(
   root_url,
   root_children,
@@ -847,7 +906,9 @@ expand_index <- function(
   sink = NULL,
   throttle_state = NULL,
   max_active = policy_max_active(policy),
-  evidence = NULL
+  evidence = NULL,
+  encoding = FALSE,
+  from_file = FALSE
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
   policy <- request_policy_pin(policy, root_url)
@@ -857,6 +918,8 @@ expand_index <- function(
   acc$net_limits <- net_limits
   acc$policy <- policy
   acc$evidence <- evidence
+  acc$wants_encoding <- encoding
+  acc$encoding <- list()
   acc$rows <- list()
   acc$leaves <- list()
   acc$sources <- list()
@@ -865,10 +928,14 @@ expand_index <- function(
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
   acc$root_depth <- depth
-  acc$visited <- if (is.null(visited)) {
-    index_loc_key(root_url, hostless = character(0))
-  } else {
+  acc$visited <- if (!is.null(visited)) {
     visited
+  } else if (from_file) {
+    # The path of a file can look like an address (`example.com/sitemap.xml`),
+    # but the copy on the web is another document (ADR-015).
+    character(0)
+  } else {
+    index_loc_key(root_url, hostless = character(0))
   }
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
@@ -891,7 +958,8 @@ expand_index <- function(
   # collector, keeping the default return byte-identical to the historical one.
   acc$sink <- if (is.null(sink)) default_row_sink(acc) else sink
 
-  expand_index_node(root_url, root_children, depth, acc)
+  home <- if (!from_file) policy$origin_url
+  expand_index_node(root_url, root_children, depth, acc, home)
   index_expansion_result(acc)
 }
 
@@ -923,6 +991,7 @@ index_expansion_result <- function(acc) {
     feeds = acc$feeds,
     leaves = acc$leaves,
     missing_locs = acc$missing_locs,
+    encoding = acc$encoding,
     no_loc_indexes = no_loc_indexes
   )
 }

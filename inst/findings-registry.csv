@@ -4,7 +4,7 @@ INPUT_URL_UNSAFE,error,input,report,FALSE,validator-only,,INPUT_URL_UNSAFE,basel
 INPUT_LIST_DUPLICATE,info,input,report,FALSE,validator-only,,INPUT_LIST_DUPLICATE,baseline
 FETCH_FAILED,fatal,fetch,source,FALSE,active,,FETCH_FAILED,baseline
 FETCH_TIMEOUT,fatal,fetch,source,FALSE,active,,FETCH_TIMEOUT,baseline
-FETCH_REDIRECT_LIMIT,error,fetch,source,FALSE,validator-only,,FETCH_REDIRECT_LIMIT,baseline
+FETCH_REDIRECT_LIMIT,error,fetch,source,FALSE,active,,FETCH_REDIRECT_LIMIT,baseline
 FETCH_SSRF_BLOCKED,fatal,fetch,source,FALSE,active,open,FETCH_SSRF_BLOCKED,baseline
 FETCH_BODY_CEILING_EXCEEDED,fatal,fetch,source,FALSE,active,,FETCH_BODY_CEILING_EXCEEDED,baseline
 FETCH_BODY_TOO_LARGE,error,fetch,source,FALSE,validator-only,,FETCH_BODY_TOO_LARGE,baseline
@@ -64,6 +64,7 @@ INDEX_CHILD_COUNT_EXCEEDED,error,index-expansion,index-child,FALSE,active,,INDEX
 INDEX_CHILD_OUT_OF_SCOPE,warning,index-expansion,index-child,FALSE,active,,,overlay
 INDEX_TOTAL_SITEMAPS_EXCEEDED,info,index-expansion,report,FALSE,active,done,INDEX_TOTAL_SITEMAPS_EXCEEDED,baseline
 INDEX_TOTAL_URLS_EXCEEDED,info,index-expansion,report,FALSE,active,done,INDEX_TOTAL_URLS_EXCEEDED,baseline
+INDEX_CHILDREN_NOT_READ,info,index-expansion,report,FALSE,active,,,baseline
 INDEX_TOO_MANY_CHILDREN,warning,index-expansion,index-child,FALSE,validator-only,,INDEX_TOO_MANY_CHILDREN,baseline
 INDEX_TOO_MANY_INDEXES,warning,index-expansion,report,FALSE,validator-only,,INDEX_TOO_MANY_INDEXES,baseline
 HREFLANG_FORMAT_INVALID,error,protocol,entry,FALSE,active,,HREFLANG_FORMAT_INVALID,baseline
@@ -81,7 +82,7 @@ PAGE_FETCH_FAILED,error,page,page-url,FALSE,active,,PAGE_FETCH_FAILED,baseline
 PAGE_SSRF_BLOCKED,error,page,page-url,FALSE,active,,PAGE_SSRF_BLOCKED,baseline
 PAGE_STATUS_ERROR,error,page,page-url,FALSE,active,,PAGE_STATUS_ERROR,baseline
 PAGE_STATUS_REDIRECT,warning,page,page-url,FALSE,active,,PAGE_STATUS_REDIRECT,baseline
-PAGE_REDIRECT_CHAIN,info,page,page-url,FALSE,active,,PAGE_REDIRECT_CHAIN,baseline
+PAGE_REDIRECT_CHAIN,error,page,page-url,FALSE,active,open,PAGE_REDIRECT_CHAIN,baseline
 PAGE_CANONICAL_MISMATCH,warning,page,page-url,FALSE,active,,PAGE_CANONICAL_MISMATCH,baseline
 PAGE_CANONICAL_MISSING,info,page,page-url,FALSE,active,,PAGE_CANONICAL_MISSING,baseline
 PAGE_CANONICAL_RELATIVE,info,page,page-url,FALSE,active,,PAGE_CANONICAL_RELATIVE,baseline

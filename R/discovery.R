@@ -134,12 +134,12 @@ classify_candidate <- function(kind, source, rec, provenance = "guessed-path") {
 }
 
 # One fetch of discovery's, without the warning on a non-2xx status: a missing
-# guessed path or robots.txt is normal. Returns the fetch record, or the
-# condition of the fetch that failed.
+# guessed path or robots.txt is normal. `url` is a URL or a source record.
+# Returns the fetch record, or the condition of the fetch that failed.
 try_discovery_fetch <- function(url, ...) {
   catch_source_failure(with_phase(
     "fetch",
-    url,
+    if (is.data.frame(url)) url$normalized_url[[1L]] else url,
     withCallingHandlers(
       fetch_source(url, ...),
       sitemapr_http_error = function(w) invokeRestart("muffleWarning")

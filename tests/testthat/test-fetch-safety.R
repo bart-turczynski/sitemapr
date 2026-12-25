@@ -937,7 +937,7 @@ test_that("an index child that times out or is over the ceiling is reported", {
       child_fetch_codes(f, abort_big),
       "FETCH_BODY_CEILING_EXCEEDED"
     )
-    expect_identical(child_fetch_codes(f, abort_loop), "FETCH_FAILED")
+    expect_identical(child_fetch_codes(f, abort_loop), "FETCH_REDIRECT_LIMIT")
     expect_identical(child_fetch_codes(f, abort_ok), character(0))
     for (code in c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED")) {
       hit <- f[f$code == code, ]
@@ -1376,7 +1376,9 @@ test_that("a child that fails to parse gets its source form's finding", {
   for (f in list(parse_validate(), audit_findings(parse_audit()))) {
     codes <- parse_child_codes(f)
     for (k in names(parse_children)) {
-      expect_identical(codes[[k]], parse_code[[k]], label = k)
+      # Its encoding is checked too, as it is for a submitted sitemap.
+      code <- codes[[k]][!startsWith(codes[[k]], "ENCODING_")]
+      expect_identical(code, parse_code[[k]], label = k)
     }
     expect_identical(
       f$code[f$subject_ref == sitemap_subject_ref(parse_ok)],
@@ -1446,7 +1448,10 @@ test_that("a text decode failure is coded and a UTF-16 urlset is read (#30)", {
       f$subject_ref[f$code == "UNSUPPORTED_FORMAT"],
       sitemap_subject_ref(text)
     )
-    expect_false(sitemap_subject_ref(utf16) %in% f$subject_ref)
+    expect_identical(
+      f$code[f$subject_ref == sitemap_subject_ref(utf16)],
+      c("ENCODING_NOT_UTF8", "ENCODING_BOM_DETECTED")
+    )
   }
   res <- expand_root(
     "https://ex.com/index.xml",

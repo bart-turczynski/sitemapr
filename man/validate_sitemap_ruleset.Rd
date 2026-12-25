@@ -21,7 +21,8 @@ validate_sitemap_ruleset(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 )
 
 validate_sitemaps_ruleset(
@@ -40,7 +41,8 @@ validate_sitemaps_ruleset(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 )
 }
 \arguments{
@@ -105,7 +107,9 @@ each fetch's transport outcome maps to at most one \code{page}-layer finding
 \code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}); the run's coverage rides the
 \code{page_coverage} attribute (see Value). Network expansion is never
 implicit. Page inspection is batch-wide: one budget over the union of the
-call's deduped page URLs.}
+call's deduped page URLs. Every site whose pages a local sitemap file
+lists receives all headers and credentials of \code{policy}, so use them only
+with a file you trust (see \code{\link[=request_policy]{request_policy()}}).}
 
 \item{page_sample}{Integer sample size for \code{page_mode = "sample"}: how many
 of the deduplicated page URLs to inspect, chosen by a deterministic stable
@@ -123,6 +127,12 @@ time), each caller-overridable with a safe default. Applies only when
 \item{page_user_agent}{The HTTP request User-Agent sent when fetching pages
 (recorded for the "what did the inspector see" caveat; distinct from a
 robots product token). Defaults to sitemapr's inspector UA.}
+
+\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
+What a file refers to on the web, such as the children of an index, is
+then left out and reported as not read. A source that is not a local file
+stops the call with a \code{sitemapr_offline} error, and so does another
+argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 The findings tibble of \code{\link[=validate_sitemap]{validate_sitemap()}}. Under the baseline

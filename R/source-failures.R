@@ -36,6 +36,7 @@ source_failures <- c(
 # ends the call as it is.
 call_errors <- c(
   "sitemapr_bad_input",
+  "sitemapr_offline",
   "sitemapr_input_type_error",
   "sitemapr_input_empty_error",
   "sitemapr_input_parse_error",
@@ -64,6 +65,13 @@ catch_source_failure <- function(expr) {
     }
     cnd
   })
+}
+
+# Work on one of several sources. Our own warnings stay quiet there: what they
+# tell, an HTTP status above all, is in the result of that source. The XML
+# parser's come out, as for a single source (#109).
+among_several <- function(expr) {
+  suppressWarnings(expr, classes = "rlang_warning")
 }
 
 # ---- errors nobody foresaw ---------------------------------------------------

@@ -3,30 +3,39 @@
 #
 # Internal only. The parser lists them once per XML document, while it still
 # has the tree (`missing_locs()`), so read, validation, audit and probe all
-# report the same entries. Three kinds count:
+# report the same entries. Four kinds count:
 #   - a core entry (R/parse-xml.R) whose core `<loc>` is absent or blank. A
 #     `<url>` stays a row without a URL, a `<sitemap>` has no child to fetch;
 #   - a direct `<url>` or `<sitemap>` child outside the root's namespace and
 #     the 0.9 one. It is no core entry, so it gives no row at all;
 #   - a core entry with a second `<loc>` for another URL. Only the first is
-#     read, so the other address is lost (#78).
-# Feeds and text sitemaps have no `<loc>`, so they never appear here.
+#     read, so the other address is lost (#78);
+#   - elements inside an XML entity, in an entry or directly under the root
+#     (`hidden_elements()`, R/parse-entities.R). They are not read (#103). That
+#     is a gap and no fault of the sitemap, so it gets a problem and evidence,
+#     but no finding. Whether an entry has a `<loc>` is not known then, unless
+#     its entity surely holds none. A feed has rows of this kind alone.
 #
-# Columns, one row per such entry in document order:
+# Columns, one row per such entry in document order, the last kind at the end:
 #   tag       "url" or "sitemap"
 #   entry     position among the core entries, as `#entry:<n>` and
 #             `#index-child:<n>` count them; NA for one outside the namespace
 #   position  position among all children of that name
 #   ns        the entry's own namespace URI, NA for a core entry
 #   loc       the core loc as parsed, NA outside the namespace
-#   lost      the address of a second `<loc>`, NA for the first two kinds
+#   lost      the address of a second `<loc>`, NA for the other kinds
+#   hidden    the name of the entity, NA for the other kinds. `entry` is NA for
+#             one directly under the root, which may hold whole entries
+#   hides_loc whether that entity may hold a `<loc>`, or a feed's `<link>`
 missing_loc_rows <- function(
   tag = character(0),
   entry = NA_integer_,
   position = integer(0),
   ns = NA_character_,
   loc = NA_character_,
-  lost = NA_character_
+  lost = NA_character_,
+  hidden = NA_character_,
+  hides_loc = FALSE
 ) {
   n <- length(position)
   data.frame(
@@ -35,7 +44,9 @@ missing_loc_rows <- function(
     position = position,
     ns = rep_len(ns, n),
     loc = rep_len(loc, n),
-    lost = rep_len(lost, n)
+    lost = rep_len(lost, n),
+    hidden = rep_len(hidden, n),
+    hides_loc = rep_len(hides_loc, n)
   )
 }
 
@@ -97,10 +108,47 @@ same_loc <- function(a, b) {
   same & !is.na(same)
 }
 
-# `loc` holds the trimmed core loc of every core entry, in document order.
+# The rows for elements inside an entity: in the `holder`s of the entries, as
+# whole entries, and in each of the `entries` a query found there. NULL without
+# a DTD, as in nearly every sitemap.
+hidden_rows <- function(root, holder, entries, tag, address = "loc") {
+  entities <- document_entities(root)
+  if (is.null(entities)) {
+    return(NULL)
+  }
+  whole <- hidden_elements(holder, entities, tag, only = TRUE)
+  part <- hidden_elements(entries, entities, address)
+  rbind(
+    missing_loc_rows(
+      tag,
+      position = rep(NA_integer_, nrow(whole)),
+      hidden = whole$entity,
+      hides_loc = TRUE
+    ),
+    missing_loc_rows(
+      tag,
+      part$owner,
+      part$owner,
+      hidden = part$entity,
+      hides_loc = part$hides
+    )
+  )
+}
+
+# The rows of a sitemap or an index. `loc` holds the trimmed core loc of every
+# core entry, in document order.
 missing_locs <- function(root, tag, loc) {
+  entries <- xpath_child_core(tag)
+  hidden <- hidden_rows(root, root, xml2::xml_find_all(root, entries), tag)
+  absent <- is.na(loc) | !nzchar(loc)
+  absent[hidden$entry[hidden$hides_loc]] <- FALSE
+  rbind(listed_missing_locs(root, tag, loc, absent), hidden)
+}
+
+# The rows of every kind but the last.
+listed_missing_locs <- function(root, tag, loc, absent) {
   lost <- lost_locs(root, tag, loc)
-  bad <- which(is.na(loc) | !nzchar(loc) | !is.na(lost))
+  bad <- which(absent | !is.na(lost))
   total <- xml2::xml_find_num(
     root,
     sprintf("count(./*[local-name()='%s'])", tag)
@@ -122,6 +170,48 @@ missing_locs <- function(root, tag, loc) {
     missing_loc_rows(tag, position = outside, ns = ns[outside])
   )
   out[order(out$position), , drop = FALSE]
+}
+
+# The numbers of the core entries of a decoded index that have no usable loc.
+no_loc_entries <- function(decoded) {
+  x <- decoded$missing_locs
+  x$entry[!is.na(x$entry) & is.na(x$lost) & is.na(x$hidden)]
+}
+
+# The sitemaps an index lists, for its expansion. `hidden` marks an entry whose
+# loc is inside an entity: it names none that can be fetched, and is no entry
+# without a loc. One more row stands for entries that are inside one as a whole.
+followed_children <- function(decoded) {
+  children <- decoded$children
+  absent <- which(is.na(children$loc) | !nzchar(children$loc))
+  unknown <- setdiff(absent, no_loc_entries(decoded))
+  children$hidden <- seq_along(children$loc) %in% unknown
+  if (hides_entries(decoded$missing_locs)) {
+    children[nrow(children) + 1L, "hidden"] <- TRUE
+  }
+  children
+}
+
+# Whether whole entries of an index are inside an entity.
+hides_entries <- function(x) {
+  any(!is.na(x$hidden) & is.na(x$entry))
+}
+
+hidden_message <- function(x, name) {
+  ifelse(
+    is.na(x$entry),
+    sprintf(
+      "<%s> elements inside the XML entity '%s' are not read.",
+      x$tag,
+      shown_value(x$hidden, 200L)
+    ),
+    sprintf(
+      "%s %d has the XML entity '%s'; elements inside it are not read.",
+      name,
+      x$entry,
+      shown_value(x$hidden, 200L)
+    )
+  )
 }
 
 missing_loc_message <- function(x) {
@@ -151,14 +241,17 @@ missing_loc_message <- function(x) {
     x$entry[twice],
     shown_value(x$lost[twice], 2048L)
   )
+  inside <- !is.na(x$hidden)
+  out[inside] <- hidden_message(x[inside, , drop = FALSE], name[inside])
   out
 }
 
 # A core entry takes the ref its other findings have. One outside the
 # namespace has no entry number, so it is named by its element; its position is
-# in the message.
+# in the message. One inside an entity may not even be there.
 missing_loc_refs <- function(x, base) {
   refs <- protocol_ref_fragment(base, paste0("#field:", x$tag))
+  refs[!is.na(x$hidden)] <- base
   core <- which(!is.na(x$entry))
   child <- core[x$tag[core] == "sitemap"]
   page <- setdiff(core, child)
@@ -171,6 +264,7 @@ missing_loc_refs <- function(x, base) {
 # An archive passes the member's own ref as `member_ref`: a ref takes one
 # fragment, and an entry number means nothing without its member.
 missing_loc_findings <- function(x, base, member_ref = NULL) {
+  x <- x[is.na(x$hidden), , drop = FALSE]
   n <- NROW(x)
   if (n == 0L) {
     return(empty_findings())
@@ -220,6 +314,7 @@ missing_loc_problems <- function(x, base) {
     return(empty_problems())
   }
   kind <- ifelse(is.na(x$lost), "no usable <loc>", "more than one <loc>")
+  kind[!is.na(x$hidden)] <- "elements inside an XML entity"
   keep <- findings_code_rank(kind) <= findings_per_code_cap()
   shown <- x[keep, , drop = FALSE]
   listed <- parse_problems(
@@ -252,6 +347,7 @@ missing_loc_problems <- function(x, base) {
 expanded_missing_loc_problems <- function(x, base, reported) {
   reported <- !is.na(x$entry) &
     is.na(x$lost) &
+    is.na(x$hidden) &
     x$tag == "sitemap" &
     base %in% reported
   missing_loc_problems(x[!reported, , drop = FALSE], base)

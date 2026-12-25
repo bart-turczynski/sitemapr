@@ -86,7 +86,7 @@ corpus_outcome <- function(rel) {
   path <- file.path(corpus_root(), rel)
   suppressWarnings(tryCatch(
     {
-      out <- validate_sitemap(path)
+      out <- validate_sitemap(path, offline = TRUE)
       codes <- sort(unique(out$code))
       list(
         ok = TRUE,
@@ -161,10 +161,10 @@ test_that("corpus outcomes match the committed golden reference", {
 #     none, so charset and content_type are always NA and the whole
 #     classification-by-declared-type surface is outside the corpus by
 #     construction.
-#   * The aggregate traversal budgets are per-TRAVERSAL. A local index is never
-#     traversed (its children are remote URLs), so INDEX_TOTAL_SITEMAPS_EXCEEDED
-#     and INDEX_TOTAL_URLS_EXCEEDED cannot trip from a file at any limit —
-#     verified, not assumed.
+#   * The aggregate traversal budgets are per-TRAVERSAL. The corpus is read with
+#     `offline = TRUE`, so no index is traversed (its children are remote URLs),
+#     and INDEX_TOTAL_SITEMAPS_EXCEEDED and INDEX_TOTAL_URLS_EXCEEDED cannot
+#     trip from a file at any limit.
 #
 # Cases therefore layer OVER the corpus: the same shared fixture bytes, plus
 # per-case options, per-case validate_sitemap() arguments, and optionally a
