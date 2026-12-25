@@ -844,7 +844,17 @@ validate_sitemap_core <- function(
       )
     }
     findings <- findings_cap_per_code(findings, ruleset)
-    add_call_evidence(findings, call_evidence(optional))
+    findings <- add_call_evidence(findings, call_evidence(optional))
+    pages <- if (isTRUE(inspect_pages)) {
+      sample <- if (identical(page_mode, "sample")) page_sample
+      c(list(page_mode = page_mode), page_sample = sample, page_budget)
+    } else {
+      FALSE
+    }
+    run_manifest_set_settings(
+      findings,
+      run_settings(run, inspect_pages = pages)
+    )
   })
 }
 

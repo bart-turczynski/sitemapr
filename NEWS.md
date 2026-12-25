@@ -152,6 +152,8 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
+* `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
 * The report's **Checks** table lists checks in the same order in every locale (#95).
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.

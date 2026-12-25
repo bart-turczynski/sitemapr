@@ -89,8 +89,13 @@ test_that("offline changes nothing for a sitemap that needs no web", {
   )
   for (file in files) {
     expect_identical(read_sitemap(file, offline = TRUE), read_sitemap(file))
+    findings <- validate_sitemap(file, offline = TRUE)
+    # But for the record of the setting itself.
+    settings <- findings_settings(findings)
+    expect_identical(settings[["offline"]], "TRUE")
+    settings[["offline"]] <- "FALSE"
     expect_identical(
-      validate_sitemap(file, offline = TRUE),
+      run_manifest_set_settings(findings, settings),
       validate_sitemap(file)
     )
   }

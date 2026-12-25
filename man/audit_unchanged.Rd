@@ -16,6 +16,8 @@ changed in any component, else \code{FALSE}.
 \description{
 The "did anything change?" predicate for a \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}} result:
 \code{TRUE} when the two audits are identical (an empty diff), \code{FALSE} otherwise.
+It is about the content only: two audits made with different settings are
+unchanged when they found the same.
 }
 \examples{
 xml <- paste0(

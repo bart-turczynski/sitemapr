@@ -12,18 +12,29 @@
 # comparison so that two runs of the same audit do not diff on wall-clock. There
 # is no `fetched_at`/timestamp column in the current source-metadata contract;
 # `profile_id`, `bytes`, `status`, and the redirect/namespace list-columns are
-# deterministic content and ARE compared. Every other component (urls, findings,
-# problems, tree) carries only content columns and no volatile fields.
+# deterministic content and ARE compared. The urls, problems and tree carry only
+# content columns and no volatile fields. Of a finding only the severity is
+# compared.
 
 # Per-component comparison spec: how to identify a row (`key`) and which columns
 # to ignore when deciding whether a matched row "changed" (`ignore`). A `key` of
 # "*" means the row's whole content is its identity (set semantics: a row is
-# either present or absent, never "changed") — used for findings and problems,
-# where a finding present in one audit and not the other is added/removed.
+# either present or absent, never "changed") — used for problems, where one
+# present in one audit and not the other is added/removed.
+#
+# A finding is identified by what the problem is and where, and only another
+# severity changes it (#82). Its other columns depend on the settings of the
+# run, the words of its message and its hint included, and `settings` in the
+# result tells those. `compare` names the only columns to compare, in place of
+# `ignore`. `repeats` says that equal rows are counted.
 audit_diff_specs <- function() {
   list(
     urls = list(key = "loc", ignore = character(0)),
-    findings = list(key = "*", ignore = character(0)),
+    findings = list(
+      key = c("code", "subject_type", "subject_ref", "evidence"),
+      compare = "severity",
+      repeats = TRUE
+    ),
     sources = list(key = "requested_url", ignore = "timing"),
     problems = list(key = "*", ignore = character(0)),
     tree = list(
@@ -111,10 +122,21 @@ audit_diff_key_cols <- function(spec_key, old_df, new_df) {
 # in both whose content signature (all columns except key and ignored) differs.
 audit_diff_component <- function(old_df, new_df, spec) {
   key_cols <- audit_diff_key_cols(spec$key, old_df, new_df)
-  content_cols <- setdiff(names(new_df), c(key_cols, spec$ignore))
+  content_cols <- spec$compare
+  if (is.null(content_cols)) {
+    content_cols <- setdiff(names(new_df), c(key_cols, spec$ignore))
+  }
 
   old_key <- audit_diff_row_keys(old_df, key_cols)
   new_key <- audit_diff_row_keys(new_df, key_cols)
+  if (isTRUE(spec$repeats)) {
+    old_sig <- audit_diff_row_keys(old_df, content_cols)
+    new_sig <- audit_diff_row_keys(new_df, content_cols)
+    return(audit_diff_repeats(
+      list(rows = old_df, key = old_key, sig = old_sig),
+      list(rows = new_df, key = new_key, sig = new_sig)
+    ))
+  }
 
   added <- which(!(new_key %in% old_key))
   removed <- which(!(old_key %in% new_key))
@@ -135,9 +157,115 @@ audit_diff_component <- function(old_df, new_df, spec) {
   )
 }
 
+# The same for rows that can repeat: every row is used once. Equal rows cancel
+# out first, one for one. Of what is left, rows with the same key are paired as
+# changed, and the rest is added or removed.
+audit_diff_repeats <- function(old, new) {
+  old$key_sig <- paste(old$key, old$sig, sep = "\x1f")
+  new$key_sig <- paste(new$key, new$sig, sep = "\x1f")
+  old_left <- audit_diff_unpaired(old$key_sig, new$key_sig)
+  new_left <- audit_diff_unpaired(new$key_sig, old$key_sig)
+  # In a fixed order, so that the pairs do not depend on the order of the rows.
+  old_left <- old_left[order(old$key_sig[old_left], method = "radix")]
+  new_left <- new_left[order(new$key_sig[new_left], method = "radix")]
+  removed <- audit_diff_unpaired(old$key[old_left], new$key[new_left])
+  added <- audit_diff_unpaired(new$key[new_left], old$key[old_left])
+  slice <- function(side, idx) audit_diff_slice(side$rows, idx, side$key_sig)
+  list(
+    added = slice(new, new_left[added]),
+    removed = slice(old, old_left[removed]),
+    changed = slice(new, new_left[setdiff(seq_along(new_left), added)])
+  )
+}
+
+# Which of `x` are left when each of `y` takes away one equal to it.
+audit_diff_unpaired <- function(x, y) {
+  groups <- unique(c(x, y))
+  nth <- function(v) {
+    group <- match(v, groups)
+    out <- integer(length(v))
+    out[order(group)] <- sequence(tabulate(group, length(groups)))
+    paste(group, out)
+  }
+  which(!nth(x) %in% nth(y))
+}
+
+# ---- settings ----------------------------------------------------------------
+
+# The settings of both audits (run_settings()), one row per setting.
+# "unknown" stands for one that an audit does not record: a finding table built
+# by hand, or saved by a version before #82, records none.
+# The attribute `unrecorded` names the audits without any, for print().
+audit_diff_settings <- function(old, new) {
+  unrecorded <- audit_diff_unrecorded(old, new)
+  old <- findings_settings(old$findings)
+  new <- findings_settings(new$findings)
+  names <- union(names(new), names(old))
+  value <- function(settings) {
+    out <- unname(settings[names])
+    if (is.null(out)) {
+      out <- rep(NA_character_, length(names))
+    }
+    out
+  }
+  old <- value(old)
+  new <- value(new)
+  differs <- old != new
+  old[is.na(old)] <- "unknown"
+  new[is.na(new)] <- "unknown"
+  out <- tibble::tibble(
+    setting = as.character(names),
+    old = old,
+    new = new,
+    differs = differs
+  )
+  attr(out, "unrecorded") <- unrecorded
+  out
+}
+
+# Which audits have findings, but no record of the settings they came from.
+audit_diff_unrecorded <- function(old, new) {
+  unrecorded <- vapply(
+    list(old = old, new = new),
+    function(audit) is.null(findings_settings(audit$findings)),
+    logical(1L)
+  )
+  # Without findings on either side, no setting can have mattered.
+  rows <- nrow(old$findings) + nrow(new$findings)
+  if (all(unrecorded) && rows == 0L) {
+    return(character(0))
+  }
+  names(unrecorded)[unrecorded]
+}
+
+audit_diff_print_settings <- function(x) {
+  unrecorded <- attr(x$settings, "unrecorded")
+  if (length(unrecorded) > 0L) {
+    which <- paste(unrecorded, collapse = " and ")
+    cat(sprintf("  settings unknown: %s\n", which))
+    return(invisible())
+  }
+  # NA is a setting that one of the audits does not record.
+  differs <- x$settings$differs
+  rows <- x$settings[is.na(differs) | differs, ]
+  if (NROW(rows) > 0L) {
+    cat("  settings differ:\n")
+    cat(
+      sprintf("    %s: %s -> %s\n", rows$setting, rows$old, rows$new),
+      sep = ""
+    )
+  }
+  invisible()
+}
+
+# ---- the diff object ---------------------------------------------------------
+
 # Bare constructor for the classed diff object.
-new_sitemap_audit_diff <- function(components) {
-  structure(list(components = components), class = "sitemap_audit_diff")
+new_sitemap_audit_diff <- function(components, settings) {
+  structure(
+    list(components = components, settings = settings),
+    class = "sitemap_audit_diff"
+  )
 }
 
 audit_diff_check_class <- function(x) {
@@ -181,13 +309,24 @@ audit_diff_counts <- function(x) {
 #' compares the first matching row on each side for changes. Keys are `loc` for
 #' `urls`;
 #' `requested_url` for `sources`; `sitemap_url` + `parent_sitemap` + `depth` for
-#' `tree`; and the whole row for `findings` and `problems` (a finding present in
-#' one audit and not the other is added/removed).
+#' `tree`; and the whole row for `problems`.
+#'
+#' A finding is identified by what the problem is and where: its `code`,
+#' `subject_type`, `subject_ref` and `evidence`. The same problem with another
+#' `severity` is changed. Equal findings are counted, so one of two that is gone
+#' is removed. The other columns are not compared, as they depend on the
+#' settings too: a message can name the engine, for example. A `subject_ref` has
+#' the position of an entry, so a URL added at the top of a sitemap gives the
+#' problems below it as removed and added.
+#'
+#' When the audits were made with different settings, for example under stricter
+#' rules, a finding can be new or gone for that reason alone. The result
+#' therefore has the settings of both, and `print()` shows those that differ.
 #'
 #' Change detection ignores run-varying metadata so re-running the same audit
 #' does not show spurious diffs: the elapsed-fetch column `sources$timing` is
-#' excluded from the comparison. All other columns are deterministic content and
-#' are compared.
+#' excluded from the comparison. All other columns of `urls`, `sources`,
+#' `problems` and `tree` are compared.
 #'
 #' @param old,new `sitemap_audit` objects (the baseline and the new capture).
 #' @param coverage Set to `TRUE` to interpret missing URLs using both audits'
@@ -199,6 +338,14 @@ audit_diff_counts <- function(x) {
 #'   component's columns, deterministically ordered by key). Use
 #'   [audit_unchanged()] to test whether anything changed, and `summary()` for a
 #'   per-component count table. Both use only the component differences.
+#'
+#'   Its `settings` element is a tibble with a row per `setting` that decides
+#'   which findings an audit has, its text in the `old` and the `new` audit, and
+#'   whether it `differs`. A setting that an audit does not record, because it
+#'   was saved by an earlier version or its findings were built or joined by
+#'   hand, is `"unknown"`, and `differs` is `NA`. The settings come from the run
+#'   that made the findings. The user agent and the request policy are not
+#'   recorded.
 #'
 #'   With `coverage = TRUE`, two extra tibbles accompany the components.
 #'   `coverage` has one row with the `old` and `new` capture states and their
@@ -259,7 +406,7 @@ compare_sitemap_audits <- function(old, new, coverage = FALSE) {
     audit_diff_component(old[[nm]], new[[nm]], specs[[nm]])
   })
   names(components) <- names_v
-  out <- new_sitemap_audit_diff(components)
+  out <- new_sitemap_audit_diff(components, audit_diff_settings(old, new))
   if (coverage) {
     out$coverage <- audit_diff_coverage(old, new)
     out$missing_urls <- audit_missing_urls(old$urls, new$urls, out$coverage)
@@ -281,6 +428,8 @@ audit_diff_require_audit <- function(x, arg) {
 #'
 #' The "did anything change?" predicate for a [compare_sitemap_audits()] result:
 #' `TRUE` when the two audits are identical (an empty diff), `FALSE` otherwise.
+#' It is about the content only: two audits made with different settings are
+#' unchanged when they found the same.
 #'
 #' @param x A `sitemap_audit_diff`, as returned by [compare_sitemap_audits()].
 #' @return A length-one logical: `TRUE` if no rows were added, removed, or
@@ -313,6 +462,7 @@ print.sitemap_audit_diff <- function(x, ...) {
   cat("<sitemap_audit_diff>\n")
   if (total == 0L) {
     cat("  no changes\n")
+    audit_diff_print_settings(x)
     return(invisible(x))
   }
   for (i in seq_len(nrow(counts))) {
@@ -324,6 +474,7 @@ print.sitemap_audit_diff <- function(x, ...) {
       counts$changed[[i]]
     ))
   }
+  audit_diff_print_settings(x)
   invisible(x)
 }
 

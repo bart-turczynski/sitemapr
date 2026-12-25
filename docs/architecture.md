@@ -273,6 +273,13 @@ as cross-site *trust* (`authority_evidence = target_host_robots_reference`) is
 distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_reference`
 ≈ the `robots` provenance value).
 
+### Comparing findings and settings
+
+`compare_sitemap_audits()` matches findings by `code`, subject and `evidence`,
+and counts equal ones. The columns that record settings never make a finding new
+or changed. `settings` in the result has the settings of both audits, read from
+the run manifest, and `print()` shows those that differ (ADR-014 §10).
+
 ### Interpreting missing URLs in an audit comparison
 
 The default comparison reports differences in the five audit components.

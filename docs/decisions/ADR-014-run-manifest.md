@@ -66,6 +66,14 @@ report gave the first one's total, and the result depended on source order.
    shows only its own findings. A run without findings adds no rows, so binding
    one on cannot be noticed: `validate_sitemaps()` is the way to join runs.
 
+10. **The settings of the call are recorded** (#82, 2026-12-25). `settings` has
+   what decides which findings a call gives, as text by name: mode, ruleset and
+   its revision, context, robots and page checks, where it started, `offline`,
+   and the limits, those that only an option sets included. `compare_sitemap_audits()` reads them to tell a change of the
+   site from a change of the settings. They belong to the call, not to a source,
+   so they are added once, last. The request policy is left out, since it holds
+   credentials, and so is the user agent.
+
 ## Consequences
 
 - A new fact needs a field in `run_manifest()` and a joining rule in

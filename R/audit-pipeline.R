@@ -274,8 +274,29 @@ audit_sitemap <- function(
     } else {
       audit_sources_of(x, sources, run)
     }
-    audit_result(combined, run, root = identical(from, "root"))
+    if (identical(from, "root")) {
+      start <- list(
+        use_robots = use_robots,
+        use_known_paths = use_known_paths,
+        robots_txt = robots_txt_setting(use_robots, robots_txt),
+        max_candidates = discovery_limits()$max_candidates
+      )
+      from <- sprintf("root (%s)", setting_text(start))
+    }
+    audit_result(combined, run, from)
   })
+}
+
+# Where the robots.txt of an audit from a site root came from. The hash tells
+# two supplied ones apart, without keeping their text.
+robots_txt_setting <- function(use_robots, robots_txt) {
+  if (!isTRUE(use_robots)) {
+    return("off")
+  }
+  if (is.null(robots_txt)) {
+    return("fetched")
+  }
+  paste("supplied", substr(rlang::hash(robots_txt), 1L, 12L))
 }
 
 # Mirror read_sitemap()/validate_sitemap(): a scalar source is projected
@@ -289,8 +310,9 @@ audit_sources_of <- function(x, sources, run) {
   }
 }
 
-# The `sitemap_audit()` of what all sources gave together.
-audit_result <- function(combined, run, root) {
+# The `sitemap_audit()` of what all sources gave together. `from` is where the
+# audit started, "sitemap" or "root (<settings>)".
+audit_result <- function(combined, run, from) {
   # In streaming mode the rows were consumed per leaf, so `urls` is the empty
   # schema; the count of rows streamed out is recorded as an attribute.
   urls <- project_typed_rows(combined$rows, combined$rss)
@@ -298,12 +320,14 @@ audit_result <- function(combined, run, root) {
     attr(urls, "streamed_row_count") <- run$delivery$n_rows
   }
 
+  root <- !identical(from, "sitemap")
+  findings <- add_call_evidence(
+    findings_cap_per_code(combined$findings),
+    call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
+  )
   audit <- sitemap_audit(
     urls = urls,
-    findings = add_call_evidence(
-      findings_cap_per_code(combined$findings),
-      call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
-    ),
+    findings = run_manifest_set_settings(findings, run_settings(run, from)),
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree
