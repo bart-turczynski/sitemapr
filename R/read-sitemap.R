@@ -291,11 +291,12 @@ combine_row_outputs <- function(outs) {
 #'   time. A larger value is accepted, but child sitemaps are still fetched
 #'   one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
 #'   result is the same whatever the value.
-#' @param offline Set to `TRUE` to read local files only and fetch nothing.
-#'   What a file refers to on the web, such as the children of an index, is
-#'   then left out and reported as not read. A source that is not a local file
-#'   stops the call with a `sitemapr_offline` error, and so does another
-#'   argument that needs the web, such as `inspect_pages = TRUE`.
+#' @param offline By default, a sitemap index in a local file has the sitemaps
+#'   it lists fetched from the web. Set to `TRUE` to read local files only and
+#'   fetch nothing. What a file refers to on the web, such as the children of an
+#'   index, is then left out and reported as not read. A source that is not a
+#'   local file stops the call with a `sitemapr_offline` error, and so does
+#'   another argument that needs the web, such as `inspect_pages = TRUE`.
 #' @return A tibble of URL rows with `sources` and `problems` attributes.
 #'   An entry-point fetch failure or unsupported content raises a classed error
 #'   condition.

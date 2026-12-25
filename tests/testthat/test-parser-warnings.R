@@ -50,6 +50,8 @@ pw_bodies <- list(
 )
 
 test_that("a file warns once, whatever it is", {
+  # For the sitemap the index lists.
+  op_serve(list(a.xml = op_urlset("a")))
   for (kind in names(pw_bodies)) {
     body <- pw_bodies[[kind]]
     pw_expect_once(op_file(body), info = kind)
