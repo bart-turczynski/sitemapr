@@ -105,6 +105,86 @@ test_that("the parser warns also when the parse then fails", {
   expect_identical(decoded$failure, "not-well-formed")
 })
 
+# libxml2 2.12 reports only the warning for a document that is cut off after it
+# (#128), so the end is tried for here, whatever the parser says.
+test_that("a cut document is told from a whole one", {
+  cut <- function(text) xml_is_cut(charToRaw(text))
+  whole <- paste0(
+    "<urlset><x:url/><url><loc>https://b.test/</loc><!-- - --><?p a?>",
+    "<![CDATA[ </urlset> ]]></url><urlset><a/></urlset></urlset>"
+  )
+  for (tail in c("", "\n", "<!-- - a -->", " <!---->\n<?p a? > ?>\t<?q?>")) {
+    expect_false(cut(paste0(whole, tail)), info = tail)
+  }
+  # After each of its tags an element is open. A cut inside a tag or a comment
+  # is an error on every version.
+  ends <- gregexpr(">(?=<|$)", whole, perl = TRUE)[[1L]]
+  for (at in ends[ends < nchar(whole)]) {
+    part <- substr(whole, 1L, at)
+    left <- sub("<!\\[CDATA\\[[^]]*$", "", part)
+    expect_true(cut(left), info = part)
+  }
+  # An end tag of the root's name that is not the root's.
+  expect_true(cut("<urlset><x:a/><urlset></urlset>"))
+  expect_true(cut("<urlset><x:a/><?p </urlset><?q?>"))
+  expect_true(cut("<urlset><!-- </urlset> -->"))
+  expect_false(cut("<x:urlset/>"))
+  expect_true(xml_is_cut("<urlset><url>"))
+  expect_false(xml_is_cut("<urlset><url/></urlset>"))
+
+  for (to in c("UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE")) {
+    for (bom in c("", "\ufeff")) {
+      wide <- function(x) {
+        iconv(paste0(bom, x), "UTF-8", to, toRaw = TRUE)[[1L]]
+      }
+      tag <- iconv("</a>", "UTF-8", to, toRaw = TRUE)[[1L]]
+      expect_identical(xml_tag_bytes("</a>", wide("<urlset>")), tag, info = to)
+      if (nzchar(bom) && startsWith(to, "UTF-16")) {
+        expect_false(xml_is_cut(wide("<urlset><url/></urlset>")), info = to)
+        expect_true(xml_is_cut(wide("<urlset><url/>")), info = to)
+      }
+    }
+  }
+})
+
+test_that("a hostile document is tried for its end in linear time", {
+  make <- function(n) {
+    charToRaw(paste0(
+      "<urlset><x:a/><!-- ",
+      strrep("</urlset><?", n),
+      " --></urlset>"
+    ))
+  }
+  expect_false(expect_linear_time(xml_is_cut, make, 2e5))
+})
+
+test_that("a cut that the parser does not report is not well-formed", {
+  # As libxml2 2.12 reads any of these: the warning, and the tree so far. The
+  # try for the end is left to the parser.
+  parse <- xml2::read_xml
+  local_mocked_bindings(
+    read_xml = function(x) {
+      if (grepl("sitemapr-end", rawToChar(x), fixed = TRUE)) {
+        return(parse(x))
+      }
+      warning("Namespace prefix x on url is not defined [201]")
+      parse("<urlset><url><loc>https://b.te</loc></url></urlset>")
+    },
+    .package = "xml2"
+  )
+  start <- "<urlset><x:url/><url><loc>https://b.te"
+  for (cut in paste0(start, c("", "st/</loc>", "st/</loc></url>"))) {
+    expect_warning(
+      decoded <- decode_document(charToRaw(cut), NA),
+      "prefix x"
+    )
+    expect_identical(decoded$failure, "not-well-formed", info = cut)
+  }
+  whole <- charToRaw(paste0(start, "st/</loc></url></urlset><!-- a -->"))
+  expect_warning(decoded <- decode_document(whole, NA), "prefix x")
+  expect_null(decoded$failure)
+})
+
 test_that("an index child is inflated and parsed once, whatever it is", {
   root <- "https://ex.com/i.xml"
   child <- "https://ex.com/c"

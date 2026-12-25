@@ -132,17 +132,79 @@ parse_priority <- function(x) {
 
 # XXE-safe parse of raw bytes or a character string into an xml2 document.
 # Re-raises any libxml2 well-formedness failure as a classed condition.
+#
+# libxml2 2.12, which xml2 has on Windows, says nothing of a document that is
+# cut off after it warned of something else, such as a prefix without a
+# declaration. So a document with a warning is tried for its end (#128).
 read_sitemap_xml <- function(x) {
-  tryCatch(
-    xml2::read_xml(x),
+  heard <- new.env(parent = emptyenv())
+  refuse <- function(cnd) {
+    rlang::abort(
+      "The XML sitemap is not well-formed and could not be parsed.",
+      class = "sitemapr_xml_parse_error",
+      parent = cnd
+    )
+  }
+  doc <- tryCatch(
+    withCallingHandlers(
+      xml2::read_xml(x),
+      warning = function(cnd) heard$warning <- TRUE
+    ),
+    error = refuse
+  )
+  if (isTRUE(heard$warning) && xml_is_cut(x)) {
+    name <- xml2::xml_name(xml2::xml_root(doc))
+    refuse(simpleError(sprintf("Premature end of data in tag %s", name)))
+  }
+  doc
+}
+
+# Whether an element of `x`, a document that the parser took, is still open at
+# its end. An end tag of a name that no element has is put after it: the parser
+# reports that as a mismatch where an element is open, and else as nothing or
+# as text after the root.
+xml_is_cut <- function(x) {
+  tag <- "sitemapr-end"
+  end <- sprintf("</%s>", tag)
+  x <- if (is.character(x)) {
+    paste0(x, end)
+  } else {
+    c(x, xml_tag_bytes(end, x))
+  }
+  said <- tryCatch(
+    {
+      suppressWarnings(xml2::read_xml(x))
+      ""
+    },
     error = function(cnd) {
-      rlang::abort(
-        "The XML sitemap is not well-formed and could not be parsed.",
-        class = "sitemapr_xml_parse_error",
-        parent = cnd
-      )
+      if (is_time_limit(cnd)) stop(cnd) else conditionMessage(cnd)
     }
   )
+  grepl(tag, said, fixed = TRUE, useBytes = TRUE)
+}
+
+# `tag` in the encoding of the document `x`, told by the zero bytes around its
+# first character (XML 1.0 appendix F): none, one in UTF-16, three in UTF-32.
+xml_tag_bytes <- function(tag, x) {
+  marks <- list(c(0xff, 0xfe, 0, 0), c(0, 0, 0xfe, 0xff), c(0xff, 0xfe))
+  marks <- c(marks, list(c(0xfe, 0xff)))
+  for (mark in lapply(marks, as.raw)) {
+    if (identical(utils::head(x, length(mark)), mark)) {
+      x <- x[-seq_along(mark)]
+      break
+    }
+  }
+  first <- utils::head(x, 4L)
+  zero <- first == as.raw(0L)
+  wide <- c(1L, 1L, 2L, 4L)[sum(zero) + 1L]
+  bytes <- charToRaw(tag)
+  if (length(first) < 4L || is.na(wide) || wide == 1L) {
+    return(bytes)
+  }
+  out <- raw(length(bytes) * wide)
+  at <- which(!zero)[[1L]]
+  out[seq(at, by = wide, length.out = length(bytes))] <- bytes
+  out
 }
 
 # Collect the extension list-column for one extension type across all `url`
