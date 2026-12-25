@@ -721,7 +721,7 @@ additional columns:
 |---|---|---|
 | `ruleset` | `character` | The `sitemap_ruleset` the finding was produced under: `"sitemaps.org"` / `"google"` / `"bing"` / `"yandex"`. Value set owned by `docs/sitemap-spec.md` §12.0; extensible. |
 | `ruleset_revision` | `character` | The published revision string of that ruleset (ADR-009 §1/§7), so cross-repo consumers can pin a compatible version. |
-| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope`, and the **structured** `authority_evidence` (never a boolean — see §12.1). Per-source: a sitemap-index child inherits nothing implicitly. |
+| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope`, and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the source of the call; under `google` it holds for the sitemaps that an index lists too. |
 | `provenance` | `character` | Exactly **one** of the seven ADR-009 §0 tags for the rule that produced this finding (see below). One fact, one tag. |
 
 `ruleset` is promoted to a top-level column (the most-filtered axis); the

@@ -135,11 +135,11 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
 
 # (b) index-child scope finding producer (sitemap-spec §12.2b), the SEPARATE
 # index-child scope axis - never collapsed with the (a) page-scope axis (§12.2).
-# Per-source: a child inherits nothing implicitly and a submitted/verified
-# parent index confers no authority on a cross-site child (§12.1), so there is
-# NO (c) authority suppression. Emitted ONLY under an engine overlay: with
-# `ruleset = NULL` (baseline) it returns empty, keeping the baseline path
-# byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
+# Where a listed file may be is a rule of its own, which no submission changes
+# (ADR-009 §1): there is NO (c) authority suppression. Emitted ONLY under an
+# engine overlay: with `ruleset = NULL` (baseline) it returns empty, keeping the
+# baseline path byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope
+# child.
 index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
   if (is.null(ruleset) || length(child_locs) == 0L) {
     return(empty_findings())

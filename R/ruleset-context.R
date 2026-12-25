@@ -151,10 +151,14 @@ check_property_scope <- function(property_scope) {
 #' - `authority_evidence` — **structured, never boolean**: the kind of evidence
 #'   that establishes cross-site authority for this source.
 #'
-#' These are **per-source** facts: a sitemap-index child inherits nothing
-#' implicitly (§12.1). Build a child's context from its own evidence with
-#' [ruleset_context_for_child()], which takes no parent context. This
-#' constructor is the pure data layer; it does not evaluate scope or authority.
+#' These are facts about the source you pass. For a sitemap index they hold for
+#' the sitemaps it lists too, because Google takes them as submitted with it: an
+#' index is
+#' [a way to submit many sitemaps at once](https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps).
+#' No rule of another engine depends on them. To check a listed sitemap as one
+#' that was not submitted, pass it alone, with [ruleset_context_for_child()].
+#' This constructor is the pure data layer; it does not evaluate scope or
+#' authority.
 #'
 #' @param submission_channel One of `search_console_api`, `webmaster_tools`,
 #'   `user`, `import`, or `absent` (default). `"discovered"` is rejected.
@@ -168,8 +172,8 @@ check_property_scope <- function(property_scope) {
 #' @return An object of class `sitemapr_ruleset_context`: a named list of the
 #'   four axes, the shape the findings `context` list-column carries
 #'   (`docs/findings-contract.md`).
-#' @seealso [ruleset_context_for_child()] for the per-source invariant helper
-#'   and [sitemap_rulesets()] for the engine axis.
+#' @seealso [ruleset_context_for_child()] for a listed sitemap on its own, and
+#'   [sitemap_rulesets()] for the engine axis.
 #' @export
 #' @examples
 #' ruleset_context()
@@ -204,20 +208,20 @@ ruleset_context <- function(
   )
 }
 
-#' Per-source context for a sitemap-index child (ADR-009 §1, §12.1 invariant)
+#' Context for a sitemap that an index lists, checked alone (ADR-009 §1, §12.1)
 #'
-#' Expresses the per-source invariant that **a sitemap-index child inherits
-#' nothing implicitly**: this helper takes **no parent context**, so a child's
-#' context can only be established by its own evidence. The defaults encode a
-#' child with no submission facts (`submission_channel = "absent"`), found as an
-#' index child (`discovery_provenance = "index_child"`), no bound property, and
-#' no authority evidence (`authority_evidence = "absent"`). A caller supplies
-#' the child's own evidence via the arguments.
+#' For a sitemap that you found in an index and pass by itself, when neither the
+#' sitemap nor that index was submitted. This helper takes **no parent
+#' context**, so the context has only the sitemap's own evidence. The defaults
+#' say that there is none: no submission (`submission_channel = "absent"`),
+#' found as an index child (`discovery_provenance = "index_child"`), no bound
+#' property, and no authority evidence (`authority_evidence = "absent"`). Supply
+#' the sitemap's own evidence with the arguments.
 #'
-#' This is the invariant-respecting context primitive only; it does **not**
-#' evaluate scope or authority (§12.2; S4/S5 own those). Because there is no
-#' parent parameter, a submitted or verified parent index cannot confer scope or
-#' authority on a child by construction.
+#' When you check a whole index, give the index's own context with
+#' [ruleset_context()] or [gsc_submission()]: it holds for the sitemaps the index
+#' lists too. This is the pure data layer; it does **not** evaluate scope or
+#' authority.
 #'
 #' @inheritParams ruleset_context
 #' @return An object of class `sitemapr_ruleset_context` built solely from the
@@ -225,7 +229,7 @@ ruleset_context <- function(
 #' @seealso [ruleset_context()] for the general constructor.
 #' @export
 #' @examples
-#' # A child with no evidence of its own: nothing is inherited from the parent.
+#' # A listed sitemap with no evidence of its own.
 #' ruleset_context_for_child()
 #'
 #' # A child that carries its own verified-property evidence.
@@ -253,7 +257,8 @@ ruleset_context_for_child <- function(
 #' the three per-source axes a GSC submission implies into one coherent context
 #' so a caller need not hand-set each one: `submission_channel =
 #' "search_console_api"`, `authority_evidence = "verified_property_set"`, and
-#' the verified `property_scope` the submission is bound to. It is a thin
+#' the verified `property_scope` the submission is bound to. For an index it
+#' holds for the sitemaps it lists too. It is a thin
 #' wrapper over [ruleset_context()]; every axis stays independently overridable
 #' by calling [ruleset_context()] directly.
 #'

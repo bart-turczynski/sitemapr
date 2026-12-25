@@ -279,9 +279,10 @@ mapping of record is `docs/sitemap-spec.md` §12.1):
 
 The ruleset-aware `validate_sitemap()` surface now threads this axis, together
 with the structured `authority_evidence`, through the per-source validation
-context (`ruleset_context()`); the per-source invariant — a sitemap-index child
-inherits nothing implicitly — is carried in code by `ruleset_context_for_child()`,
-which takes no parent context (ADR-009 §1; §12.1). A robots.txt reference used
+context (`ruleset_context()`). The context given for an index holds for the
+sitemaps it lists, as Google documents; a child inherits nothing else.
+`ruleset_context_for_child()` builds the context of one that is checked alone, and
+takes no parent context (ADR-009 §1; §12.1). A robots.txt reference used
 as cross-site *trust* (`authority_evidence = target_host_robots_reference`) is
 distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_reference`
 ≈ the `robots` provenance value).

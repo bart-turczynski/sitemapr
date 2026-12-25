@@ -6,7 +6,8 @@
   `safety_level = "strict"`; a ruleset may give a ceiling-cut robots.txt its documented
   meaning; amended 2026-11-19 by ADR-013 — once SITE-oxymkxdw lands, §3's downgrade refusal
   holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only;
-  amended 2026-12-25 by #83 — §5: an audit takes engine rules as an argument)
+  amended 2026-12-25 by #83 — §5: an audit takes engine rules as an argument;
+  amended 2026-12-25 by #118 — §1: an index submitted to Google submits what it lists)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
@@ -103,7 +104,20 @@ carries a ruleset revision), specified in robotstxtr's engine-profiles doc, not 
 **Per-source invariant:** `submission_channel`, `discovery_provenance`, `property_scope`, and
 `authority_evidence` are **per-source facts**; a sitemap-index child inherits nothing implicitly. The
 sibling specs define explicit inheritance and conflict rules; authority for a child is established
-only by that child's own evidence.
+only by that child's own evidence, or by such a rule.
+
+**Google: an index that was submitted submits what it lists** (amended 2026-12-25, #118). Google
+calls an index "a way to submit many sitemaps at once", and has sites cross-submit sitemaps by
+listing them in an index and submitting that (quotes in `docs/sitemap-spec.md` §12.9). So under
+`google` the `context` that a call gives for an index holds for the sitemaps it lists: their pages
+may be outside their folder after a Search Console submission, and on another site as far as
+`property_scope` or a robots.txt reference covers it. A listed sitemap that is checked alone was not
+submitted by that, and takes the context of its own call.
+
+- This is an explicit rule for one engine. Bing and Yandex document no such rule, and none of their
+  rules depends on the context. The one finding whose rule is about a listed feed itself
+  (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`, Yandex) still has the context of a child.
+- Where a listed file may be (spec §12.2b) is a rule of its own. The submission does not change it.
 
 ### 2. Outcome fields (five independent namespaces; nullability defined)
 

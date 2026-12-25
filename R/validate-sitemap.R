@@ -302,7 +302,8 @@ index_feed_format_parts <- function(feeds, rulesets) {
       validate_engine_format(feed$variant, base, ruleset)
     })
     if (nrow(found) > 0L) {
-      # The index's submission and verification do not extend to its child.
+      # Only Google documents that an index submits what it lists, and it takes
+      # every feed (ADR-009 §1). So this child has a context of its own.
       context <- unclass(ruleset_context_for_child())
       found$context <- rep(list(context), nrow(found))
       found
@@ -1140,7 +1141,8 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   baseline emits the schema-v1 result; an engine overlay adds the additive
 #'   columns.
 #' @param context A per-source validation context from [ruleset_context()] (the
-#'   four independent ADR-009 §1 axes). Carried into the `context` list-column
+#'   four independent ADR-009 §1 axes). For an index it holds for the sitemaps
+#'   it lists too. Carried into the `context` list-column
 #'   of the additive result. Ignored on the baseline path (which emits no
 #'   additive columns). This is the RULESET context; the robots context is the
 #'   separate `robots_context` argument, and passing one where the other belongs

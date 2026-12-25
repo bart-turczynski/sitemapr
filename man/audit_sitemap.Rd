@@ -94,7 +94,8 @@ default) adds nothing. See the section Choosing what to check.}
 
 \item{ruleset_context}{How the sitemap was submitted, from
 \code{\link[=ruleset_context]{ruleset_context()}}, for the engine rules that depend on it, as \code{context}
-in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. It needs an engine in \code{checks}.}
+in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. For an index it holds for the sitemaps it
+lists too. It needs an engine in \code{checks}.}
 
 \item{robots_user_agent, robots_context}{Which crawler the \code{"robots"} check is
 for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: the robots.txt group to match, or

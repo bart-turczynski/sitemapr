@@ -602,8 +602,8 @@ ADR-009 §1 owns these four **per-source** axes; `sitemapr` owns their (extensib
 value sets:
 
 - **`submission_channel`** — how the artifact was submitted:
-  `search_console_api` | `webmaster_tools` | `user` | `import` | `absent` (a child
-  that inherits no submission facts — see the per-source invariant below).
+  `search_console_api` | `webmaster_tools` | `user` | `import` | `absent` (also a
+  child that inherits no submission facts — see the per-source invariant below).
   **`discovered` is not a submission value.**
 - **`discovery_provenance`** — how it was found: `organic` |
   `robots_txt_reference` | `supplied` | `guessed_path` | `index_child` |
@@ -630,12 +630,19 @@ implicitly.** Explicit rules:
   evidence**: its own verified property (`verified_property_set`), its own
   target-host robots.txt reference (`target_host_robots_reference`), or a
   same-location default (`same_location_default` — the child's own `<loc>`
-  co-located with the robots.txt that references it). A submitted/verified parent
-  index confers no authority on a child hosted elsewhere.
+  co-located with the robots.txt that references it). Google is the exception,
+  below.
 - *Conflict* — when a child's evidence is missing or disagrees with the parent's
   (e.g. different host, no own evidence), that child's `authority_evidence` is
   `absent` or `conflicting`; report per child via `subject_ref` (§8;
   `findings-contract.md`), never a single index-wide authority result.
+- *Google* — an index that was submitted submits the sitemaps it lists ("a way to
+  submit many sitemaps at once", §12.9), and the one that a robots.txt names
+  stands for them too ("You don't need to list each individual Sitemap listed in
+  the index file", sitemaps.org). So under `google` all four facts given for an
+  index hold for what it lists, and `property_scope` still bounds the authority.
+  The other engines document no such rule, and none of their rules depends on
+  these facts (ADR-009 §1, amended by #118).
 
 Sources: Google "Submit your sitemap" / "How to cross-submit" / GSC report
 (`https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap`,
@@ -892,7 +899,8 @@ into sitemap-specific behavior; historical values are labeled, never normative.
 
 ### 12.9 Evidence for the documented rules, read 2026-12-24
 
-Every quote below was read on 2026-12-24 on the engine's own page. "What it does"
+Every quote below was read on 2026-12-24 on the engine's own page (those of
+§12.1 on 2026-12-25). "What it does"
 is behavior the page states. "What it calls it" is only the label the engine
 gives the problem: Google labels come from G-report and Yandex labels from
 Y-errors, whatever page the quote is from ("Redirect" is from Y-submit). "Not
@@ -916,6 +924,10 @@ from a rendered copy.
 
 | Rule | Page | Quote | What it does | What it calls it |
 |---|---|---|---|---|
+| **§12.1 the sitemaps of a submitted index** | | | | |
+| sitemaps.org | S-protocol | "If you have a Sitemap index file, you can include the location of just that file. You don't need to list each individual Sitemap listed in the index file." | reads the listed sitemaps of an index that a robots.txt names | — |
+| google | G-large | "Once you've split up your sitemap, you can use a sitemap index file as a way to submit many sitemaps at once." | submits the listed sitemaps with the index | — |
+| google | G-build | "You can include the sitemaps in a sitemap index file if you prefer and work with that sitemap index from here on." | accepts sitemaps for several sites when the index that lists them is submitted through Search Console | — |
 | **§12.2a page scope** | | | | |
 | sitemaps.org | S-protocol | "URLs that are not considered valid are dropped from further consideration." | drops the URL | — |
 | google | G-build | "unless you submit your sitemap through Search Console, a sitemap affects only descendants of the parent directory" | applies the sitemap only to pages in or below its directory, unless it was submitted through Search Console | — |

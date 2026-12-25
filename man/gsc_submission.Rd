@@ -19,7 +19,8 @@ An object of class \code{sitemapr_ruleset_context}, the same shape
 A construction-time preset for a Google Search Console submission. It bundles
 the three per-source axes a GSC submission implies into one coherent context
 so a caller need not hand-set each one: \code{submission_channel = "search_console_api"}, \code{authority_evidence = "verified_property_set"}, and
-the verified \code{property_scope} the submission is bound to. It is a thin
+the verified \code{property_scope} the submission is bound to. For an index it
+holds for the sitemaps it lists too. It is a thin
 wrapper over \code{\link[=ruleset_context]{ruleset_context()}}; every axis stays independently overridable
 by calling \code{\link[=ruleset_context]{ruleset_context()}} directly.
 }

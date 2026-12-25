@@ -50,10 +50,14 @@ property.
 that establishes cross-site authority for this source.
 }
 
-These are \strong{per-source} facts: a sitemap-index child inherits nothing
-implicitly (§12.1). Build a child's context from its own evidence with
-\code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}}, which takes no parent context. This
-constructor is the pure data layer; it does not evaluate scope or authority.
+These are facts about the source you pass. For a sitemap index they hold for
+the sitemaps it lists too, because Google takes them as submitted with it: an
+index is
+\href{https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps}{a way to submit many sitemaps at once}.
+No rule of another engine depends on them. To check a listed sitemap as one
+that was not submitted, pass it alone, with \code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}}.
+This constructor is the pure data layer; it does not evaluate scope or
+authority.
 }
 \examples{
 ruleset_context()
@@ -64,6 +68,6 @@ ruleset_context(
 )
 }
 \seealso{
-\code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}} for the per-source invariant helper
-and \code{\link[=sitemap_rulesets]{sitemap_rulesets()}} for the engine axis.
+\code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}} for a listed sitemap on its own, and
+\code{\link[=sitemap_rulesets]{sitemap_rulesets()}} for the engine axis.
 }

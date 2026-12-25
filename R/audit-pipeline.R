@@ -202,7 +202,8 @@ audit_combine_trees <- function(parts) {
 #'   default) adds nothing. See the section Choosing what to check.
 #' @param ruleset_context How the sitemap was submitted, from
 #'   [ruleset_context()], for the engine rules that depend on it, as `context`
-#'   in [validate_sitemap_ruleset()]. It needs an engine in `checks`.
+#'   in [validate_sitemap_ruleset()]. For an index it holds for the sitemaps it
+#'   lists too. It needs an engine in `checks`.
 #' @param robots_user_agent,robots_context Which crawler the `"robots"` check is
 #'   for, as in [validate_sitemap_ruleset()]: the robots.txt group to match, or
 #'   a [robots_context()]. They need `"robots"` in `checks`.
