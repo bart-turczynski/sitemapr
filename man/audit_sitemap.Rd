@@ -62,11 +62,9 @@ per-source fetch-metadata record. Supplying it activates streaming mode
 cleanly with a classed \code{sitemapr_stream_callback_error} condition naming
 the leaf; the accumulator is not left half-updated.}
 
-\item{max_active}{Optional worker cap for the expansion of a sitemap index
-(ADR-008). \code{NULL} (the default) and \code{1} fetch child sitemaps one at a
-time. A larger value is accepted, but child sitemaps are still fetched
-one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
-result is the same whatever the value.}
+\item{max_active}{How many of the sitemaps that an index lists may be fetched
+at once. \code{NULL}, the default, leaves it to \code{policy}, where the default is
+one at a time. See \code{\link[=request_policy]{request_policy()}}.}
 
 \item{from}{\code{"sitemap"} (the default): \code{x} is one or more sitemap URLs or
 local files. \code{"root"}: \code{x} is a single site-root URL, discovered first.}
@@ -94,7 +92,8 @@ default) adds nothing. See the section Choosing what to check.}
 
 \item{ruleset_context}{How the sitemap was submitted, from
 \code{\link[=ruleset_context]{ruleset_context()}}, for the engine rules that depend on it, as \code{context}
-in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. It needs an engine in \code{checks}.}
+in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. For an index it holds for the sitemaps it
+lists too. It needs an engine in \code{checks}.}
 
 \item{robots_user_agent, robots_context}{Which crawler the \code{"robots"} check is
 for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: the robots.txt group to match, or

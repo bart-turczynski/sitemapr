@@ -236,9 +236,9 @@ test_that("a prefetched child's fault is raised at that child's turn", {
       ),
       env
     )
-    real <- fetch_follow
+    real <- fetch_chain_start
     local_mocked_bindings(
-      fetch_follow = function(url, ...) {
+      fetch_chain_start = function(url, ...) {
         if (url %in% op_url(broken)) {
           stop("injected")
         }

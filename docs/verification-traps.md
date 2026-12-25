@@ -14,8 +14,8 @@ wrong as the code it measures.** Most of these are false greens.
 A probe the code reports about itself can be satisfied by intent rather than
 behavior.
 
-`inflight_probe_note()` (`R/index-expansion.R`) reported the *intended* window
-size, so `expect_gt(peak_inflight(), 1L)` in `test-concurrency-contract.R` read
+`inflight_probe_note()` (then in `R/index-expansion.R`) reported the *intended*
+window size, so `expect_gt(peak_inflight(), 1L)` in `test-concurrency-contract.R` read
 as "requests overlap" and passed against a fully sequential `for` loop. That
 false green is how ADR-008's bounded concurrency shipped as done with a real
 in-flight count of exactly 1 (SITE-hxzmvlkn, 2026-07-29).
@@ -23,7 +23,8 @@ in-flight count of exactly 1 (SITE-hxzmvlkn, 2026-07-29).
 What settled it was a rig outside the process: a threaded local HTTP server
 with a fixed delay that counted *its own* peak concurrency, plus a raw
 `httr2::req_perform_parallel()` control against the same server to prove the
-target was achievable at all.
+target was achievable at all. `test-fetch-rounds.R` now keeps such a server
+(`fr_slow_app()`), and the fake batch's probe only says what width it was given.
 
 Related: the suite's HTTP mocks (`httr2::local_mocked_responses`, which sets
 `httr2_mock` and is honored by `req_perform_parallel` too) run

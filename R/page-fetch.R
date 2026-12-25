@@ -175,44 +175,39 @@ page_fetch <- function(
   if (is.null(throttle_state)) {
     throttle_state <- throttle_state_new(policy$throttle)
   }
-  capture <- new.env(parent = emptyenv())
-  capture$hops <- list()
-
+  failed <- function(outcome) {
+    function(cnd) list(outcome = outcome, hops = as.list(cnd$hops))
+  }
   terminal <- tryCatch(
     page_fetch_follow(
       url = requested,
       limits = limits,
       user_agent = user_agent,
       page_body_cap = page_body_cap,
-      capture = capture,
       policy = policy,
       throttle_state = throttle_state
     ),
-    sitemapr_ssrf_blocked = function(cnd) list(outcome = "safety_refused"),
-    sitemapr_scheme_downgrade = function(cnd) {
-      list(outcome = "safety_refused")
-    },
-    sitemapr_redirect_limit = function(cnd) {
-      list(outcome = "redirect_over_budget")
-    },
-    sitemapr_body_ceiling = function(cnd) list(outcome = "incomplete"),
-    sitemapr_timeout = function(cnd) list(outcome = "transport_fail"),
-    sitemapr_transport_error = function(cnd) list(outcome = "transport_fail")
+    sitemapr_ssrf_blocked = failed("safety_refused"),
+    sitemapr_scheme_downgrade = failed("safety_refused"),
+    sitemapr_redirect_limit = failed("redirect_over_budget"),
+    sitemapr_body_ceiling = failed("incomplete"),
+    sitemapr_timeout = failed("transport_fail"),
+    sitemapr_transport_error = failed("transport_fail")
   )
 
-  page_fetch_assemble(requested, terminal, capture$hops, user_agent)
+  page_fetch_assemble(requested, terminal, user_agent)
 }
 
-# Assemble the artifact from the loop's terminal facts (or a failure handler's
-# bare `outcome`) plus the accumulated hops. On the success path `terminal`
-# carries status/final_url/headers/body/truncated and the outcome is derived
-# from the status; on a failure path only `outcome` is set and the remaining
-# fields fall back to their no-terminal-response defaults.
-page_fetch_assemble <- function(requested, terminal, hops, user_agent) {
+# Assemble the artifact from the loop's terminal facts, or a failure handler's
+# bare `outcome`, both with the hops that were answered. On the success path
+# `terminal` carries status/final_url/headers/body/truncated and the outcome is
+# derived from the status; on a failure path the remaining fields fall back to
+# their no-terminal-response defaults.
+page_fetch_assemble <- function(requested, terminal, user_agent) {
   if (is.null(terminal$status)) {
     return(page_fetch_artifact(
       requested_url = requested,
-      hops = hops,
+      hops = terminal$hops,
       outcome = terminal$outcome,
       request_user_agent = user_agent
     ))
@@ -220,7 +215,7 @@ page_fetch_assemble <- function(requested, terminal, hops, user_agent) {
   page_fetch_artifact(
     requested_url = requested,
     final_url = terminal$final_url,
-    hops = hops,
+    hops = terminal$hops,
     terminal_headers = terminal$terminal_headers,
     body = terminal$body,
     truncated = terminal$truncated,

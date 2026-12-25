@@ -669,7 +669,8 @@ test_that("a child that fails to parse is one outcome, with its cause", {
 # A stand-in accumulator carrying only the fields the pre-fetch scheduler reads.
 ix_prefetch_acc <- function(visited = character(0), total = 0L) {
   acc <- new.env(parent = emptyenv())
-  acc$visited <- visited
+  acc$visited <- new.env(parent = emptyenv())
+  visit(visited, acc)
   acc$total_sitemaps <- total
   acc$max_active <- 1L
   acc$fetch_cache <- new.env(parent = emptyenv())
@@ -728,7 +729,7 @@ test_that("dispatch stops at the remaining sitemap-count budget", {
   # One slot left in the aggregate budget: reserve-before-dispatch (§3) warms
   # the first child only.
   acc <- ix_prefetch_acc(total = 4L)
-  prefetch_index_children(
+  covered <- prefetch_index_children(
     c("https://example.com/c1.xml", "https://example.com/c2.xml"),
     c("k1", "k2"),
     1L,
@@ -739,12 +740,13 @@ test_that("dispatch stops at the remaining sitemap-count budget", {
     acc
   )
   expect_identical(ls(acc$fetch_cache), "https://example.com/c1.xml")
+  expect_identical(covered, 1L)
 })
 
 test_that("an Inf sitemap budget dispatches the whole batch", {
   # The budgets are finite by default (SITE-wlmodqza), so the opt-out path is
-  # only reachable when a caller passes Inf: `remaining` is then non-finite and
-  # falls back to the batch size rather than truncating the dispatch.
+  # only reachable when a caller passes Inf: the slots that are left are then
+  # infinite, and the whole batch fits in them.
   local_index_server(list(
     "https://example.com/c1.xml" = urlset_xml("https://example.com/a"),
     "https://example.com/c2.xml" = urlset_xml("https://example.com/b")

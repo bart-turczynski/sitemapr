@@ -55,7 +55,8 @@ baseline emits the schema-v1 result; an engine overlay adds the additive
 columns.}
 
 \item{context}{A per-source validation context from \code{\link[=ruleset_context]{ruleset_context()}} (the
-four independent ADR-009 §1 axes). Carried into the \code{context} list-column
+four independent ADR-009 §1 axes). For an index it holds for the sitemaps
+it lists too. Carried into the \code{context} list-column
 of the additive result. Ignored on the baseline path (which emits no
 additive columns). This is the RULESET context; the robots context is the
 separate \code{robots_context} argument, and passing one where the other belongs

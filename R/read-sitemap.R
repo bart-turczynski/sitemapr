@@ -286,11 +286,9 @@ combine_row_outputs <- function(outs) {
 #'   robots.txt, discovery, redirects, and index children) — configure custom
 #'   headers, authentication, retry/backoff, and per-host throttling there.
 #'   Defaults to the no-op policy.
-#' @param max_active Optional worker cap for the expansion of a sitemap index
-#'   (ADR-008). `NULL` (the default) and `1` fetch child sitemaps one at a
-#'   time. A larger value is accepted, but child sitemaps are still fetched
-#'   one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
-#'   result is the same whatever the value.
+#' @param max_active How many of the sitemaps that an index lists may be fetched
+#'   at once. `NULL`, the default, leaves it to `policy`, where the default is
+#'   one at a time. See [request_policy()].
 #' @param offline By default, a sitemap index in a local file has the sitemaps
 #'   it lists fetched from the web. Set to `TRUE` to read local files only and
 #'   fetch nothing. What a file refers to on the web, such as the children of an

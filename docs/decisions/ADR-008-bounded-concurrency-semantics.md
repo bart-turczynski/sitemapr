@@ -1,12 +1,13 @@
 # ADR-008: Deterministic bounded-concurrency semantics for child fetches
 
-- Status: Accepted; amended 2026-07-30 (page inspection stays sequential — see
-  the amendment at the end)
+- Status: Accepted; amended 2026-07-30 (page inspection stays sequential) and
+  2026-12-25 (rounds of ssrfr batches, blocks fetched ahead): see the amendments
+  at the end
 - Date: 2026-07-11
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-003-network-safety-policy.md`
   (limits, per-hop guard), `R/index-expansion.R` (traversal loop,
-  aggregate budgets), `R/fetch.R` (`request_throttle()` / throttle state),
+  aggregate budgets), `R/request-policy.R` (`request_throttle()` / throttle state),
   SITE-dkyusnsu (this contract), SITE-tktfxoxe (implementation)
 
 ---
@@ -316,7 +317,58 @@ above. It must:
   `page_fetch_terminal()` truncates every page at `page_body_cap`;
 - ship **opt-in and default-off**, as a documented cap-semantics change, since
   its output is by construction not byte-identical to sequential; and
-- build a **batch sibling of the page capture loop**. `fetch_batch_follow()`
-  cannot be reused: it implements `fetch_follow()`'s contract, while page
-  inspection uses the Layer E Contract A capture loop, which records every hop
-  and truncates-and-retains the body at `page_body_cap`.
+- build on `fetch_rounds()`, whose chains record every hop, and turn each chain
+  into the page artifact at the page's turn, truncated at `page_body_cap`.
+
+---
+
+## Amendment (2026-12-25, #73): rounds, and blocks fetched ahead
+
+Fetches go through ssrfr now (ADR-013), not `httr2::req_perform_parallel()`.
+What §0 to §6 promise about the output stands, for servers that answer the same
+request the same way each time and keep up with the requests. When two children
+redirect to one URL that answers differently at each visit, the order of the
+requests decides which child gets which answer. This is how the children are
+scheduled.
+
+**Rounds.** `ssrf_fetch_batch()` takes prepared hops and returns when all are
+done, so the redirect chains of several children advance in rounds
+(`fetch_rounds()`). In a round every chain that has a hop due gets it prepared
+and fetched, at most `max_active` at a time. A redirect's next hop is due in the
+next round, and a retry once its wait is over. A slow hop holds up the end of
+its round, not the other hops in it.
+
+- *Throttle (§2).* A throttled round holds one hop for each host whose turn has
+  come. A second one would start when ssrfr had a slot for it, at a time that
+  the throttle would not know. ssrfr starts the hops of a round one after the
+  other and says how long each took, not when it started. So a host's slot is
+  counted from the end of the round less that time: never too early, and later
+  than needed for a hop that ended before the round did. With hosts that take
+  very different times, a throttled read can therefore be slower than with
+  `max_active` at 1 (21 seconds against 29 with 20 children on each of two
+  hosts, one a second, that take 0.05 and 1 second). With one host it takes a
+  little longer too, as a hop is prepared after the wait and not during it.
+- *Time.* A chain's `timeout` counts the chain's own time, not the rounds it
+  sat through (ADR-013 §4).
+
+**Blocks (§3).** The children are not all fetched before the first is dealt
+with, but in blocks of four times `max_active`. The loop asks for the next block
+when it comes to the first child that is not covered. So a call that stops at a
+limit has asked for at most one block in vain for each index that it was in,
+and as many bodies at most wait in memory: an answer goes when its child is
+read, or turns out to be a sitemap that was read already.
+
+**The number of requests** is the same at every `max_active`, except that some
+answers fetched ahead are not used (§5). §3's "never over-fetches" holds for
+what is known when a block is fetched:
+
+- the children after a limit that stopped the expansion, in the block at hand.
+  `max_total_sitemaps` is reserved, but the sitemaps of a nested index come
+  before its later siblings, and take the slots;
+- a child that an earlier sibling redirects to, or that an earlier nested index
+  lists in another spelling or, below a list in a file, for another site's
+  headers (ADR-003 §2).
+
+**Errors and notes (§5).** A child's warning, record, note about held-back
+headers and internal error come at its turn, from its finished chain. A child
+that is never reached leaves none.

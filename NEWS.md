@@ -34,7 +34,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * A response header with bytes that are not UTF-8 no longer fails the sitemap it came with (RFC 9110 §5.5, #68).
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
-* `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
+* `max_active` in `read_sitemap()`, `audit_sitemap()`, `sitemap_tree()` and `request_policy()` fetches up to 100 sitemaps of an index at once (#73).
+* With `max_active` above 1, a sitemap that two indexes list is fetched once, and its rows come from that answer (#110).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Sitemap and page fetches consistently refuse URLs with embedded credentials.
 * Custom headers now go only to the site you named, or to all sites in a local file; others get those in `carry`, and the result names any held back (#115).
@@ -162,6 +163,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
+* Severity colors in the HTML report are readable in dark mode (WCAG 2.2, 1.4.3, #119).
 * The report's **Checks** table lists checks in the same order in every locale (#95).
 * Reports show page scope and `lastmod` checks by source and explain how to fix invalid dates.
 * Validation and reports no longer list `PROTOCOL_LASTMOD_LOOKS_GENERATED`, a check that never ran (#71).
@@ -214,5 +216,5 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Requirements
 
 * sitemapr requires R >= 4.1.0, as its dependency `ssrfr` does.
-* `httr2` moves from Imports to Suggests; every fetch now goes through `ssrfr` >= 1.0.0.9001, installed from GitLab until it reaches CRAN.
+* `httr2` moves from Imports to Suggests; every fetch now goes through `ssrfr` >= 1.1.0, installed from GitLab until it reaches CRAN.
 * `rurl` now resolves from CRAN, at `rurl` >= 3.0.1 (SITE-ieajhiee).

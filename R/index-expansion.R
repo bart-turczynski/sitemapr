@@ -135,10 +135,9 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
 
 # (b) index-child scope finding producer (sitemap-spec §12.2b), the SEPARATE
 # index-child scope axis - never collapsed with the (a) page-scope axis (§12.2).
-# Per-source: a child inherits nothing implicitly and a submitted/verified
-# parent index confers no authority on a cross-site child (§12.1), so there is
-# NO (c) authority suppression. Emitted ONLY under an engine overlay: with
-# `ruleset = NULL` (baseline) it returns empty, keeping the baseline path
+# There is NO (c) authority suppression, although Google waives the same-site
+# part for a cross-site submission (#120). Emitted ONLY under an engine overlay:
+# with `ruleset = NULL` (baseline) it returns empty, keeping the baseline path
 # byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
 index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
   if (is.null(ruleset) || length(child_locs) == 0L) {
@@ -242,12 +241,37 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   list(locs = locs, keys = keys)
 }
 
+# The addresses read so far, by index_loc_key(), are the names of an
+# environment: an index can list 50,000 children, and searching a vector for
+# each of them takes the square of that (#117).
+visit <- function(keys, acc) {
+  for (name in env_name(keys[!is.na(keys)])) {
+    assign(name, TRUE, envir = acc$visited)
+  }
+}
+
+# Which of `keys` were visited. NA, the key of a loc without a host, never is.
+is_visited <- function(keys, acc) {
+  known <- !is.na(keys)
+  known[known] <- vapply(
+    env_name(keys[known]),
+    exists,
+    logical(1L),
+    envir = acc$visited,
+    inherits = FALSE,
+    USE.NAMES = FALSE
+  )
+  known
+}
+
 # Pre-fetch reject gates for one child, evaluated in order. Returns TRUE, with
 # the outcome recorded, when the child must not be fetched. Cycle detection runs
 # first and before any fetch, so a self-reference or A -> B -> A loop never
 # recurses.
 index_child_rejected <- function(child, key, acc) {
-  if (!is.na(key) && key %in% acc$visited) {
+  if (is_visited(key, acc)) {
+    # It may have been fetched ahead, and is never read again.
+    drop_waiting(child$listed, acc)
     record_outcome(acc, "cycle", child)
     return(TRUE)
   }
@@ -320,96 +344,94 @@ index_missing_loc_docs <- function(decoded) {
   list(full = decoded$doc, stripped = stripped)
 }
 
-# ---- bounded-concurrency scheduler (ADR-008) ---------------------------------
+# ---- children fetched ahead of their turn (ADR-008) --------------------------
 #
-# Concurrency is a SCHEDULING optimization only: the observable output stays
-# byte-identical to sequential mode (ADR-008 §0). The deterministic commit loop
-# (`expand_index_node`) is unchanged and remains the single authority for
-# counting, budgets, findings, and row/tree/source ORDER; the scheduler only
-# WARMS a per-node body cache concurrently, in catalog order, under the global
-# `max_active` worker cap layered on the shared per-host throttle. The loop then
-# consumes cached bodies in catalog order, so completion order never affects
-# output. A warmed body the loop never reaches (a later budget stop, §3/§5, or a
-# redirect-induced cycle) is left in the cache and discarded -- canceled,
-# contributing nothing. With `max_active <= 1` the scheduler is inert and the
-# path is bit-for-bit the sequential default.
+# Concurrency is a matter of WHEN a child is fetched, and never of the output
+# (ADR-008 §0). The loop of expand_index_node() deals with one child after the
+# other, and is the only authority for counting, budgets, findings and order.
+# With `max_active` above 1 it has the next children fetched side by side
+# (R/fetch-rounds.R), and takes each finished chain when it is that child's
+# turn. A child that it never comes to, after a limit stopped it or because an
+# earlier one redirects there, leaves nothing behind (§5).
 
-# The order in which a batch of `n` prefetch fetches COMPLETE. Production uses
-# request order (identity); the `permute_completion_order()` test seam sets
-# `sitemapr.completion_order` to force a permutation, so a test can prove the
-# committed output is byte-identical regardless of completion order (§0).
-# Positions outside `1:n` are dropped and any omitted positions are appended in
-# ascending order, so every dispatched child is fetched exactly once.
-completion_order <- function(n) {
-  perm <- getOption("sitemapr.completion_order", NULL)
-  if (is.null(perm)) {
-    return(seq_len(n))
+# How many children are fetched ahead, as a multiple of `max_active`. More keep
+# the connections busier while a slow child holds one, and more sitemaps wait in
+# memory for their turn.
+children_ahead <- 4L
+
+# Fetch the children from position `i` on that are due next into
+# `acc$fetch_cache`, and return the last position that is covered: the last of
+# all when each child is fetched at its turn, and the last one fetched when the
+# sitemap budget has no slots for the rest. A child that gives no answer takes
+# no slot, so more may be read than there are slots now.
+fetch_ahead <- function(i, locs, keys, child_depth, home, acc) {
+  if (acc$max_active <= 1L) {
+    return(length(locs))
   }
-  perm <- as.integer(perm)
-  perm <- perm[!is.na(perm) & perm >= 1L & perm <= n]
-  perm <- perm[!duplicated(perm)]
-  c(perm, setdiff(seq_len(n), perm))
+  last <- min(length(locs), i - 1L + children_ahead * acc$max_active)
+  policy <- acc$policy
+  policy$origin_url <- home
+  covered <- prefetch_index_children(
+    locs[i:last],
+    keys[i:last],
+    child_depth,
+    acc$user_agent,
+    acc$limits,
+    acc$net_limits,
+    policy,
+    acc = acc
+  )
+  i - 1L + covered
 }
 
-# Report a dispatch width to an active in-flight probe (the
-# `local_inflight_probe()` test seam), recording the running peak so a test can
-# assert the global worker cap is never exceeded. A no-op when no probe is set.
-#
-# `n` is the number of requests in flight at once. Until ssrfr fetches
-# concurrently, `fetch_batch_follow()` runs one child at a time and reports 1
-# (ADR-013 §5). This is an upper bound the scheduler asserts, NOT an
-# observation made from outside the process -- it cannot by itself prove that
-# requests overlap (SITE-hxzmvlkn).
-inflight_probe_note <- function(n) {
-  probe <- getOption("sitemapr.inflight_probe", NULL)
-  if (is.null(probe)) {
-    return(invisible())
-  }
-  cur <- if (is.null(probe$peak)) 0L else probe$peak
-  probe$peak <- max(cur, as.integer(n))
-  invisible()
-}
-
-# Fetch one child body, preferring a warmed cache entry from the concurrent
-# prefetch. A cache hit is consumed (removed) so a body is used once; a miss
-# falls back to an inline fetch -- exactly the sequential path, so the default
-# (`max_active <= 1`, empty cache) is byte-identical. Returns what
-# fetch_child_source() returns: the fetch record, or the condition that
-# aborted the fetch.
+# What fetch_child_source() returns for a child: from its chain, if it was
+# fetched ahead, and from a fetch now if not. The entry is removed, so that a
+# body is used once and then let go.
 child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
-  cache <- acc$fetch_cache
-  name <- fetch_cache_name(child_url)
-  entry <- if (!is.null(cache)) cache[[name]]
-  # A sitemap that a file lists, and an index in that file too, was fetched
-  # ahead with the credentials that only the file's own entry gets.
-  home <- child_home(policy$origin_url, child_url)
-  if (!is.null(entry) && identical(entry$home, home)) {
-    rm(list = name, envir = cache)
-    add_held_back_sites(policy, attr(entry$crec, "held_back"))
-    attr(entry$crec, "held_back") <- NULL
-    return(entry$crec)
-  }
+  entry <- waiting_child(child_url, policy, acc)
+  drop_waiting(child_url, acc)
   fetch_child_source(
     child_url,
     net_limits,
     user_agent,
     policy,
-    acc$throttle_state
+    acc$throttle_state,
+    chain = entry$chain
   )
 }
 
-# Fetch a batch of child URLs into `acc$fetch_cache`, bounded by the worker cap.
-# The batch is handed to `fetch_batch_follow()`, which fetches the children one
-# at a time through ssrfr until ssrfr fetches concurrently (ADR-013 §5). Each
-# hop rides the shared throttle and the ssrfr guard; a child that aborts is
-# cached as the sequential path's caught abort is: the condition that aborted
-# it.
-#
-# `urls` is reordered by the completion-order seam before dispatch, so a test
-# can force children to be requested (and therefore to complete) in a permuted
-# order and prove the committed output is unchanged. Cache keys are derived
-# from the URLs alone (fetch_cache_name()), so the cache the commit loop reads
-# is order-independent.
+drop_waiting <- function(child_url, acc) {
+  name <- env_name(child_url)
+  if (!is.null(acc$fetch_cache[[name]])) {
+    rm(list = name, envir = acc$fetch_cache)
+  }
+}
+
+# The cache entry of a child that was fetched ahead and waits for its turn, or
+# NULL. A sitemap that a file lists, and an index in that file too, may have
+# been fetched ahead with the credentials that only the file's own entry gets:
+# that answer is not the index's, unless both are on one site (answer_home()).
+waiting_child <- function(child_url, policy, acc) {
+  entry <- acc$fetch_cache[[env_name(child_url)]]
+  if (is.null(entry)) {
+    return(NULL)
+  }
+  home <- answer_home(policy, child_url)
+  if (is.null(home) || fetch_same_origin(entry$home, home)) entry
+}
+
+# The URL whose origin got the caller's headers and credentials when `child_url`
+# was asked for (child_home()), or NULL when the caller added none, and the
+# request is the same whoever lists the child.
+answer_home <- function(policy, child_url) {
+  if (is.null(policy$headers) && is.null(policy$auth)) {
+    return(NULL)
+  }
+  child_home(policy$origin_url, child_url)
+}
+
+# Fetch `urls` side by side and keep their finished chains in `acc$fetch_cache`,
+# under names that depend on the URLs alone.
 fetch_batch_into_cache <- function(
   urls,
   max_active,
@@ -418,48 +440,45 @@ fetch_batch_into_cache <- function(
   policy,
   acc
 ) {
-  n <- length(urls)
-  if (n == 0L) {
-    return(invisible())
-  }
-  ordered <- urls[completion_order(n)]
-  records <- fetch_batch_follow(
-    urls = ordered,
-    limits = net_limits,
-    user_agent = user_agent,
+  chains <- fetch_rounds(
+    urls,
+    net_limits,
+    user_agent,
     policy = policy,
     throttle_state = acc$throttle_state,
     max_active = max_active
   )
-  for (k in seq_along(ordered)) {
-    acc$fetch_cache[[fetch_cache_name(ordered[[k]])]] <- list(
-      crec = records[[k]],
-      home = child_home(policy$origin_url, ordered[[k]])
+  names <- env_name(urls)
+  for (k in seq_along(urls)) {
+    acc$fetch_cache[[names[[k]]]] <- list(
+      chain = chains[[k]],
+      home = answer_home(policy, urls[[k]])
     )
   }
   invisible()
 }
 
-# R translates binding names to the native encoding before applying its
-# 10,000-byte limit. Even a short IRI can exceed it when characters expand
-# to <U+XXXX> in the C locale. Keep only short ASCII URLs as literal names.
-fetch_cache_name <- function(url) {
-  if (
-    nchar(url, type = "bytes") <= 4096L &&
-      !grepl("[\\x80-\\xff]", url, perl = TRUE, useBytes = TRUE)
-  ) {
-    return(url)
-  }
-  paste0("\001oversize:", rlang::hash(enc2utf8(url)))
+# The names under which an environment keeps `urls`. R translates binding names
+# to the native encoding before applying its 10,000-byte limit. Even a short IRI
+# can exceed it when characters expand to <U+XXXX> in the C locale. Keep only
+# short ASCII URLs as literal names.
+env_name <- function(urls) {
+  hashed <- nchar(urls, type = "bytes") > 4096L |
+    grepl("[\\x80-\\xff]", urls, perl = TRUE, useBytes = TRUE)
+  urls[hashed] <- paste0(
+    rep("\001oversize:", sum(hashed)),
+    vapply(enc2utf8(urls[hashed]), rlang::hash, "", USE.NAMES = FALSE)
+  )
+  urls
 }
 
-# Warm the concurrent fetch cache for one index node's children. Dispatches
-# children in CATALOG order that pass the pre-fetch cycle/depth gate and fall
-# within the remaining aggregate sitemap-count budget (reserve-before-dispatch,
-# §3), so it never dispatches a child without a count slot. The URL-row budget
-# is data-dependent (known only after a leaf parses); the commit loop enforces
-# it and leaves any over-warmed body unconsumed (canceled, §5). Keys are the
-# requested URLs, matched by `child_fetch_cached()`.
+# Fetch ahead those of an index's next children, `locs`, that will be read as
+# far as one can tell: not the ones that were visited or lie too deep, and no
+# more than the sitemap budget has slots left (§3). A child that an outer index
+# fetched ahead keeps its answer, and takes one of the slots. What a child holds
+# is not known before it is parsed, so the loop can still stop at a limit or
+# find that a nested index used up the slots. Returns how many of `locs` that
+# covers.
 prefetch_index_children <- function(
   locs,
   keys,
@@ -471,34 +490,28 @@ prefetch_index_children <- function(
   acc
 ) {
   if (child_depth > limits$max_depth) {
-    return(invisible())
+    return(length(locs))
   }
-  remaining <- limits$max_total_sitemaps - acc$total_sitemaps
-  if (!is.finite(remaining)) {
-    remaining <- length(locs)
-  }
-  dispatch <- character(0)
-  for (i in seq_along(locs)) {
-    if (length(dispatch) >= remaining) {
-      break
-    }
-    if (!is.na(keys[[i]]) && keys[[i]] %in% acc$visited) {
-      next
-    }
-    # A blank or NA loc has no URL to fetch; the commit loop reports it.
-    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
-      next
-    }
-    dispatch <- c(dispatch, locs[[i]])
-  }
-  fetch_batch_into_cache(
+  # A blank or NA loc has no URL to fetch; the commit loop reports it.
+  readable <- !is.na(locs) & nzchar(trim_space(locs)) & !is_visited(keys, acc)
+  slots <- max(0, ceiling(limits$max_total_sitemaps - acc$total_sitemaps))
+  due <- which(readable)
+  covered <- if (length(due) > slots) c(0L, due)[[slots + 1]] else length(locs)
+  dispatch <- locs[due[due <= covered]]
+  waiting <- vapply(
     dispatch,
+    function(url) !is.null(waiting_child(url, policy, acc)),
+    logical(1L)
+  )
+  fetch_batch_into_cache(
+    dispatch[!waiting],
     acc$max_active,
     user_agent,
     net_limits,
     policy,
     acc
   )
+  covered
 }
 
 # What happened to a child whose fetch ended with the condition `cnd`. A URL
@@ -555,7 +568,7 @@ fetch_index_child <- function(child, acc) {
   acc$sources[[length(acc$sources) + 1L]] <- drop_body(crec)
   acc$total_sitemaps <- acc$total_sitemaps + 1L
   final_key <- index_loc_key(crec$final_url, hostless = character(0))
-  acc$visited <- c(acc$visited, final_key)
+  visit(final_key, acc)
 
   if (!is.na(crec$error_class)) {
     record_outcome(
@@ -820,32 +833,17 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
   locs <- capped$locs
   keys <- capped$keys
 
-  # Opt-in bounded concurrency: warm this node's child bodies concurrently
-  # (§2/§3) before the deterministic commit loop below consumes them in catalog
-  # order. Inert (byte-identical to sequential) when `max_active <= 1`.
-  if (acc$max_active > 1L) {
-    policy <- acc$policy
-    policy$origin_url <- home
-    prefetch_index_children(
-      locs,
-      keys,
-      child_depth,
-      acc$user_agent,
-      acc$limits,
-      acc$net_limits,
-      policy,
-      acc
-    )
-  }
-
+  covered <- 0L
   for (i in seq_along(locs)) {
     if (index_budget_stop(parent_url, child_depth, acc)) {
       break
     }
+    if (i > covered) {
+      covered <- fetch_ahead(i, locs, keys, child_depth, home, acc)
+    }
     # A blank or NA loc is a missing one (SITE-brphivwe). It is reported before
-    # the cycle and depth gates, so its key never enters `acc$visited` (every
-    # such loc keys alike, and a second one would read as a cycle), and it never
-    # reaches the fetch-cache lookup, which cannot take an empty name.
+    # the cycle and depth gates, and never reaches the fetch-cache lookup, which
+    # cannot take an empty name.
     if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
       index_missing_loc_child(parent_url, child_depth, acc)
       next
@@ -859,9 +857,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
     if (index_child_rejected(child, keys[[i]], acc)) {
       next
     }
-    if (!is.na(keys[[i]])) {
-      acc$visited <- c(acc$visited, keys[[i]])
-    }
+    visit(keys[[i]], acc)
     expand_index_child(child, acc)
   }
 
@@ -942,15 +938,17 @@ expand_index <- function(
   acc$root_depth <- depth
   # The path of a file can look like an address (`example.com/sitemap.xml`), but
   # the copy on the web is another document (ADR-015).
-  acc$visited <- if (!from_file) root_index_keys(c(root_url, redirects))
+  acc$visited <- new.env(parent = emptyenv())
+  if (!from_file) {
+    visit(root_index_keys(c(root_url, redirects)), acc)
+  }
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
   acc$total_urls <- 0L
   acc$stopped <- FALSE
-  # Global worker cap for the opt-in bounded-concurrency scheduler (ADR-008).
-  # `1L` (default) keeps expansion sequential and byte-identical to today. The
-  # per-node fetch cache the scheduler warms; empty at `max_active <= 1`.
-  acc$max_active <- max(1L, as.integer(max_active))
+  # How many fetches may run at once, 1 by default (ADR-008), and the children
+  # that were fetched ahead of their turn: none with 1.
+  acc$max_active <- min(max_active, max_active_limit)
   acc$fetch_cache <- new.env(parent = emptyenv())
   # One per-host throttle state shared by every child fetch across the whole
   # recursion (rides on `acc`, so the recursive helpers need no new parameter).

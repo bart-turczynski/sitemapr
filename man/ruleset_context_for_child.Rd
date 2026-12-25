@@ -2,7 +2,7 @@
 % Please edit documentation in R/ruleset-context.R
 \name{ruleset_context_for_child}
 \alias{ruleset_context_for_child}
-\title{Per-source context for a sitemap-index child (ADR-009 §1, §12.1 invariant)}
+\title{Context for a sitemap that an index lists, checked alone (ADR-009 §1, §12.1)}
 \usage{
 ruleset_context_for_child(
   submission_channel = "absent",
@@ -30,26 +30,27 @@ An object of class \code{sitemapr_ruleset_context} built solely from the
 child's own evidence.
 }
 \description{
-Expresses the per-source invariant that \strong{a sitemap-index child inherits
-nothing implicitly}: this helper takes \strong{no parent context}, so a child's
-context can only be established by its own evidence. The defaults encode a
-child with no submission facts (\code{submission_channel = "absent"}), found as an
-index child (\code{discovery_provenance = "index_child"}), no bound property, and
-no authority evidence (\code{authority_evidence = "absent"}). A caller supplies
-the child's own evidence via the arguments.
+For a sitemap that you found in an index and pass by itself, when neither the
+sitemap nor that index was submitted. This helper takes \strong{no parent
+context}, so the context has only the sitemap's own evidence. The defaults
+say that there is none: no submission (\code{submission_channel = "absent"}),
+found as an index child (\code{discovery_provenance = "index_child"}), no bound
+property, and no authority evidence (\code{authority_evidence = "absent"}). Supply
+the sitemap's own evidence with the arguments.
 }
 \details{
-This is the invariant-respecting context primitive only; it does \strong{not}
-evaluate scope or authority (§12.2; S4/S5 own those). Because there is no
-parent parameter, a submitted or verified parent index cannot confer scope or
-authority on a child by construction.
+When you check a whole index, give the index's own context with
+\code{\link[=ruleset_context]{ruleset_context()}} or \code{\link[=gsc_submission]{gsc_submission()}}: it holds for the sitemaps the
+index lists too. This is the pure data layer; it does \strong{not} evaluate scope
+or authority.
 }
 \examples{
-# A child with no evidence of its own: nothing is inherited from the parent.
+# A listed sitemap with no evidence of its own.
 ruleset_context_for_child()
 
-# A child that carries its own verified-property evidence.
+# A child that was submitted to a verified property of its own.
 ruleset_context_for_child(
+  submission_channel = "search_console_api",
   property_scope = "https://cdn.example.com/",
   authority_evidence = "verified_property_set"
 )

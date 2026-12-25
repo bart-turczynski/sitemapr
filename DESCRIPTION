@@ -21,7 +21,7 @@ Imports:
     htmltools,
     rlang,
     rurl (>= 3.0.1),
-    ssrfr (>= 1.0.0.9001),
+    ssrfr (>= 1.1.0),
     tibble,
     utils,
     xml2
@@ -46,7 +46,7 @@ Suggests:
     withr
 Remotes:
     gitlab::bart-turczynski/robotstxtr@v0.3.0,
-    gitlab::bart-turczynski/ssrfr@cb99c5d70652f29867aa3fbf23f407fdf427b557
+    gitlab::bart-turczynski/ssrfr@96958d6e6ed331310858fda7a5bc89eeb7da3c30
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Config/roxygen2/version: 8.1.1
