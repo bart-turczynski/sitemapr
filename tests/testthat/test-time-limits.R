@@ -26,6 +26,7 @@ test_that("a time limit passes through the XML handlers", {
   )
   expect_time_limit(read_sitemap_xml("<urlset/>"))
   expect_time_limit(xml_is_cut("<urlset/>"))
+  expect_time_limit(xml_goes_on("<urlset/>"))
   expect_time_limit(element_list(NULL))
   expect_time_limit(probe_xml_details(charToRaw("<urlset/>"), "xml-urlset"))
 })

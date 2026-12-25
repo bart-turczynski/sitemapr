@@ -135,7 +135,8 @@ parse_priority <- function(x) {
 #
 # libxml2 2.12, which xml2 has on Windows, says nothing of a document that is
 # cut off after it warned of something else, such as a prefix without a
-# declaration. So a document with a warning is tried for its end (#128).
+# declaration, nor of text after the root. So a document with a warning is tried
+# for its end (#128) and for what follows it (#140).
 read_sitemap_xml <- function(x) {
   heard <- new.env(parent = emptyenv())
   here <- environment()
@@ -160,6 +161,9 @@ read_sitemap_xml <- function(x) {
   if (isTRUE(heard$warning) && xml_is_cut(x)) {
     name <- xml2::xml_name(xml2::xml_root(doc))
     refuse(simpleError(sprintf("Premature end of data in tag %s", name)))
+  }
+  if (isTRUE(heard$warning) && xml_goes_on(x)) {
+    refuse(simpleError("Extra content at the end of the document"))
   }
   doc
 }
@@ -186,9 +190,117 @@ xml_is_cut <- function(x) {
   grepl(tag, said, fixed = TRUE, useBytes = TRUE)
 }
 
-# `tag` in the encoding of the document `x`, told by the zero bytes around its
-# first character (XML 1.0 appendix F): none, one in UTF-16, three in UTF-32.
+# Whether more follows the root of `x`, a document that the parser took, than
+# comments, processing instructions and white space (XML 1.0 section 2.1, rule
+# 27). In an element of ours around the root, what follows is content, which the
+# parser reads and reports. An empty element of ours comes after it: a parser
+# that gave up in silence does not get there. White space as a character
+# reference passes, and so does any tail of a root that is nested as deep as the
+# parser goes, where the element of ours is one level too many.
+xml_goes_on <- function(x) {
+  x <- if (is.character(x)) charToRaw(enc2utf8(x)) else x
+  before <- xml_prolog_size(x)
+  name <- xml_free_name("sitemapr-around", x)
+  bytes <- c(
+    utils::head(x, before),
+    xml_tag_bytes(sprintf("<%s>", name), x),
+    x[seq_len(length(x) - before) + before],
+    xml_tag_bytes(sprintf("<%1$s/></%1$s>", name), x)
+  )
+  around <- catch_error(
+    suppressWarnings(xml2::read_xml(bytes)),
+    function(cnd) cnd
+  )
+  if (inherits(around, "condition")) {
+    said <- conditionMessage(around)
+    return(!grepl("Excessive depth", said, fixed = TRUE) || !xml_is_deep(x))
+  }
+  alone <- "count(*) = 2 and *[2][self::%s] and not(text()[normalize-space()])"
+  if (!xml2::xml_find_lgl(around, sprintf(alone, name))) {
+    return(TRUE)
+  }
+  # XPath does not see a reference to an entity.
+  kinds <- xml2::xml_type(xml2::xml_contents(around))
+  !all(kinds %in% c("element", "comment", "pi", "text"))
+}
+
+# `name`, with as many dashes after it as the document `x` leaves free. `x` can
+# have a long run of them, and a search for each takes minutes. The parser takes
+# no name over 50,000 characters, so the shortest free one is found.
+xml_free_name <- function(name, x) {
+  longer <- function(n) paste0(name, strrep("-", n))
+  taken <- function(n) {
+    length(grepRaw(xml_tag_bytes(longer(n), x), x, fixed = TRUE)) > 0L
+  }
+  used <- -1L
+  free <- 0L
+  while (taken(free)) {
+    used <- free
+    free <- 2L * free + 1L
+  }
+  while (free - used > 1L) {
+    middle <- (free + used) %/% 2L
+    if (taken(middle)) used <- middle else free <- middle
+  }
+  longer(free)
+}
+
+# Whether elements of `x`, a document that the parser took, are nested 255 deep.
+# The parser stops soon after that.
+xml_is_deep <- function(x) {
+  doc <- suppressWarnings(xml2::read_xml(x))
+  xml2::xml_find_lgl(doc, sprintf("boolean(%s)", strrep("/*", 255L)))
+}
+
+# The bytes of `x`, a document that the parser took, before its root: what XML
+# 1.0 section 2.8 allows there.
+xml_prolog_size <- function(x) {
+  unit <- xml_code_unit(x)
+  at <- seq(unit$at, by = unit$width, length.out = length(x) %/% unit$width)
+  chars <- x[at]
+  wide <- logical(length(chars))
+  for (other in setdiff(seq_len(unit$width), unit$at)) {
+    wide <- wide | x[at - unit$at + other] != 0L
+  }
+  # One character for one of the document, whatever it is.
+  chars[wide | chars == 0L | chars > 0x7eL] <- charToRaw("_")
+  comment <- "<!--.*?-->"
+  instruction <- "<\\?.*?\\?>"
+  quoted <- "\"[^\"]*+\"|'[^']*+'"
+  declared <- sprintf("<![A-Z]++(?:[^>\"']++|%s)*+>", quoted)
+  subset <- paste(comment, instruction, declared, "[^\\]<]++", sep = "|")
+  doctype <- sprintf(
+    "<!DOCTYPE(?:[^>\\[\"']++|%s)*+(?:\\[(?:%s)*+\\]\\s*+)?>",
+    quoted,
+    subset
+  )
+  tokens <- gregexpr(
+    sprintf(
+      "(?s)\\G(?:%s|%s|%s|(?:\\s|_)++)",
+      comment,
+      instruction,
+      doctype
+    ),
+    rawToChar(chars),
+    perl = TRUE,
+    useBytes = TRUE
+  )[[1L]]
+  sum(attr(tokens, "match.length")[tokens > 0L]) * unit$width
+}
+
+# `tag` in the encoding of the document `x`.
 xml_tag_bytes <- function(tag, x) {
+  unit <- xml_code_unit(x)
+  bytes <- charToRaw(tag)
+  out <- raw(length(bytes) * unit$width)
+  out[seq(unit$at, by = unit$width, length.out = length(bytes))] <- bytes
+  out
+}
+
+# How the document `x` encodes ASCII, told by the zero bytes around its first
+# character (XML 1.0 appendix F): none, one in UTF-16, three in UTF-32. `width`
+# is the bytes of a character, and `at` which of them holds it.
+xml_code_unit <- function(x) {
   marks <- list(c(0xff, 0xfe, 0, 0), c(0, 0, 0xfe, 0xff), c(0xff, 0xfe))
   marks <- c(marks, list(c(0xfe, 0xff)))
   for (mark in lapply(marks, as.raw)) {
@@ -199,15 +311,11 @@ xml_tag_bytes <- function(tag, x) {
   }
   first <- utils::head(x, 4L)
   zero <- first == as.raw(0L)
-  wide <- c(1L, 1L, 2L, 4L)[sum(zero) + 1L]
-  bytes <- charToRaw(tag)
-  if (length(first) < 4L || is.na(wide) || wide == 1L) {
-    return(bytes)
+  width <- c(1L, 1L, 2L, 4L)[sum(zero) + 1L]
+  if (length(first) < 4L || is.na(width) || width == 1L) {
+    return(list(width = 1L, at = 1L))
   }
-  out <- raw(length(bytes) * wide)
-  at <- which(!zero)[[1L]]
-  out[seq(at, by = wide, length.out = length(bytes))] <- bytes
-  out
+  list(width = width, at = which(!zero)[[1L]])
 }
 
 # Collect the extension list-column for one extension type across all `url`
