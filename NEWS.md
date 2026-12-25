@@ -174,6 +174,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* Messages now show control characters in an address or a value percent-encoded; printed, they could change what a terminal shows (#141).
 * `report_sitemap(audit =)` now covers several engines in one report: each finding names its rules, and a table shows where the engines disagree (#84).
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.

@@ -118,6 +118,8 @@ schema_value_severity <- c(
 # one with a sentence. Nothing the document contains comes before it.
 schema_error_findings <- function(errors, subject_ref) {
   pattern <- "^Element '\\{([^}]*)\\}([^']*)'"
+  # libxml2 cuts a long value where a character may not end.
+  errors <- escape_invalid(errors)
   match <- regmatches(errors, regexec(pattern, errors))
   named <- lengths(match) == 3L
   field <- function(i) {

@@ -722,12 +722,13 @@ stream_emit_leaf <- function(on_urls, rows, source) {
     on_urls(rows, source),
     function(cnd) {
       leaf <- stream_leaf_ref(source)
-      rlang::abort(
+      abort(
         sprintf(
           "Streaming callback failed for leaf %s: %s",
           leaf,
           conditionMessage(cnd)
         ),
+        lines = TRUE,
         class = "sitemapr_stream_callback_error",
         leaf = leaf,
         parent = cnd,

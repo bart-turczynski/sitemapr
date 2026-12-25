@@ -110,7 +110,7 @@ robotstxtr_namespace <- function() {
 robotstxtr_engine_contract_raw <- function() {
   ns <- robotstxtr_namespace()
   if (!exists("robots_engine_contract_v1", envir = ns, inherits = FALSE)) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "the installed 'robotstxtr' does not expose ",
@@ -130,7 +130,7 @@ robotstxtr_engine_contract_raw <- function() {
 robotstxtr_engine_contract <- function() {
   contract <- robotstxtr_engine_contract_raw()
   if (!identical(contract$contract_id, robotstxtr_contract_id())) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "incompatible 'robotstxtr' engine contract: sitemapr is built ",
@@ -152,7 +152,7 @@ robotstxtr_engine_contract <- function() {
     if (is.null(schema)) {
       schema <- "unknown"
     }
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "the installed 'robotstxtr' reports engine contract '%s' but ",
@@ -260,7 +260,7 @@ robots_indeterminate_excerpts <- function(rows) {
 # its own advertising sitemap base. Deriving findings from one would silently
 # emit zero rows, so it fails loudly instead.
 robots_view_required <- function() {
-  rlang::abort(
+  abort(
     paste0(
       "ROBOTS_* findings must be derived from a per-source facts object ",
       "carrying a row view, not from a merged one."

@@ -30,7 +30,12 @@ element_list <- function(el) {
 }
 
 abort_content <- function(message, cause = NULL) {
-  rlang::abort(message, class = "sitemapr_xml_content_error", cause = cause)
+  abort(
+    message,
+    lines = TRUE,
+    class = "sitemapr_xml_content_error",
+    cause = cause
+  )
 }
 
 # The same refusal where this file makes the R names. R counts the bytes of a

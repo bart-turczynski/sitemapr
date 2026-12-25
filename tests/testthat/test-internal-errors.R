@@ -410,7 +410,7 @@ raised_classes <- function(x) {
   if (!is.call(x)) {
     return(character(0))
   }
-  here <- if (identical(x[[1L]], quote(rlang::abort))) {
+  here <- if (identical(x[[1L]], quote(abort))) {
     Filter(is.character, as.list(x[["class"]]))
   }
   c(unlist(here), unlist(lapply(as.list(x)[-1L], raised_classes)))

@@ -16,7 +16,8 @@
 # single value for all of them; an argument of length zero means no findings.
 # `subject_ref = NULL` is a document without a URL (NA). `excerpt`, `line` and
 # `column` make the `evidence` cells, with the excerpt cut to `excerpt_max`
-# characters. `context` is a list with one entry per finding.
+# characters. `context` is a list with one entry per finding. `lines`
+# is that of message_text().
 build_findings <- function(
   layer,
   code,
@@ -31,7 +32,8 @@ build_findings <- function(
   excerpt_max = 500L,
   context = NULL,
   provenance = NULL,
-  reason_code = NA_character_
+  reason_code = NA_character_,
+  lines = FALSE
 ) {
   if (is.null(subject_ref)) {
     subject_ref <- NA_character_
@@ -42,7 +44,7 @@ build_findings <- function(
     layer = as.character(layer),
     subject_type = as.character(subject_type),
     subject_ref = as.character(subject_ref),
-    message = as.character(message),
+    message = message_text(as.character(message), lines),
     evidence = finding_evidence(
       excerpt,
       line,

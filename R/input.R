@@ -96,7 +96,7 @@ assert_local_readable <- function(path) {
     "is a directory, not a file"
   }
   if (!is.null(problem)) {
-    rlang::abort(
+    abort(
       sprintf("Local sitemap file %s %s.", path, problem),
       class = "sitemapr_local_read_error",
       path = path
@@ -187,13 +187,13 @@ create_source_records <- function(
   as <- match.arg(as)
 
   if (!is.character(x)) {
-    rlang::abort(
+    abort(
       "`x` must be a character vector of URLs or file paths.",
       class = "sitemapr_input_type_error"
     )
   }
   if (length(x) == 0L) {
-    rlang::abort(
+    abort(
       "`x` must contain at least one input.",
       class = "sitemapr_input_empty_error"
     )
@@ -213,7 +213,7 @@ create_source_records <- function(
 
   over_cap <- nrow(out) > limits$submitted_list_cap
   if (provenance == "submitted-list" && over_cap) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "Submitted-list input has %d distinct sitemap URLs after ",
@@ -321,7 +321,7 @@ parse_input_url <- function(raw) {
     " (all before the last \"@\" is hidden, as it may hold a login)"
   }
   shown <- sub("[?#].*$", "", shown)
-  rlang::abort(
+  abort(
     paste0("Could not parse input as a URL: ", shown, hidden),
     class = "sitemapr_input_parse_error",
     input = shown

@@ -15,7 +15,7 @@
 # means the accepted values follow it rather than a stale copy pinned here.
 
 robots_context_reject <- function(message) {
-  rlang::abort(message, class = "sitemapr_invalid_robots_context")
+  abort(message, class = "sitemapr_invalid_robots_context")
 }
 
 # A single non-NA, non-empty string, or reject naming the argument.
@@ -102,7 +102,7 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
   if (
     !exists("robots_resolve_matcher_profile_v1", envir = ns, inherits = FALSE)
   ) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "the installed 'robotstxtr' does not expose ",

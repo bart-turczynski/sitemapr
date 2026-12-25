@@ -8,7 +8,7 @@
 # positive-infinite ceiling.
 limits_reject <- function(name, allow_inf) {
   suffix <- if (isTRUE(allow_inf)) " (or Inf)" else ""
-  rlang::abort(
+  abort(
     sprintf("`%s` must be a single non-negative number%s.", name, suffix),
     class = "sitemapr_invalid_limits"
   )
@@ -33,7 +33,7 @@ check_limit <- function(value, name, allow_inf = FALSE) {
 count_limit <- function(value, name) {
   check_limit(value, name)
   if (value > .Machine$integer.max) {
-    rlang::abort(
+    abort(
       sprintf("`%s` must be below 2^31.", name),
       class = "sitemapr_invalid_limits"
     )
@@ -47,7 +47,7 @@ count_limit <- function(value, name) {
 check_limits_arg <- function(value, arg, constructor) {
   fields <- names(formals(constructor))
   if (!is.list(value) || !all(fields %in% names(value))) {
-    rlang::abort(
+    abort(
       sprintf(
         "`%s` must be a list with %s.",
         arg,

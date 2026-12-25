@@ -140,7 +140,7 @@ read_sitemap_xml <- function(x) {
   heard <- new.env(parent = emptyenv())
   here <- environment()
   refuse <- function(cnd) {
-    rlang::abort(
+    abort(
       "The XML sitemap is not well-formed and could not be parsed.",
       class = "sitemapr_xml_parse_error",
       parent = cnd,
@@ -150,7 +150,10 @@ read_sitemap_xml <- function(x) {
   doc <- catch_error(
     withCallingHandlers(
       xml2::read_xml(x),
-      warning = function(cnd) heard$warning <- TRUE
+      warning = function(cnd) {
+        heard$warning <- TRUE
+        hand_on_warning(cnd)
+      }
     ),
     refuse
   )
@@ -330,7 +333,7 @@ sitemap_xml_content <- function(doc, source_sitemap) {
 # data to the decoder, and only an error here.
 xml_read_result <- function(decoded) {
   if (is.na(schema_root_kind(decoded$root))) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "Unsupported sitemap root element <%s>; expected <urlset> or ",

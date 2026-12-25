@@ -216,6 +216,7 @@ audit_combine_trees <- function(parts) {
 #'   a [robots_context()]. They need `"robots"` in `checks`.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return A [sitemap_audit()] object: a classed list with the components
 #'   `urls`, `findings`, `sources`, `problems`, and `tree`. Access them with
 #'   [audit_urls()], [audit_findings()], [audit_sources()], [audit_problems()],
@@ -372,7 +373,7 @@ audit_sitemap <- function(
 # caller opts out of collection or supplies a per-leaf callback.
 audit_delivery <- function(collect, on_urls) {
   if (!is.null(on_urls) && !is.function(on_urls)) {
-    rlang::abort(
+    abort(
       "`on_urls` must be a function of (rows, source) or NULL.",
       class = "sitemapr_bad_input"
     )

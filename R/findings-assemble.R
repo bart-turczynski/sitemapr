@@ -339,7 +339,7 @@ findings_sort <- function(findings) {
 findings_per_code_cap <- function() {
   cap <- getOption("sitemapr.max_findings_per_code", 100L)
   if (!is.numeric(cap) || length(cap) != 1L || is.na(cap) || cap < 1) {
-    rlang::abort(
+    abort(
       paste(
         "Option `sitemapr.max_findings_per_code` must be a single number of at",
         "least 1, or Inf for no cap."

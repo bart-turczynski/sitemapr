@@ -173,6 +173,15 @@ test_that("a non-element libxml2 error maps to a document-scoped finding", {
   expect_identical(out$subject_ref, ref)
 })
 
+test_that("an error that libxml2 cut in a character becomes a finding", {
+  start <- sprintf("Element '{%s}lastmod': ", schema_core_namespace)
+  cut <- paste0(start, "'\xc5\x82\xc5")
+  Encoding(cut) <- "UTF-8"
+  out <- schema_error_findings(cut, "document")
+  expect_identical(out$severity, "warning")
+  expect_identical(out$subject_ref, "document#field:lastmod")
+})
+
 test_that("an invalid result with no usable error message still emits a row", {
   # xml_validate reported invalid but surfaced no message: the failure must not
   # be silently dropped.

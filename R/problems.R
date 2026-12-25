@@ -32,6 +32,8 @@
 #'
 #' @param severity,category,subject_ref,message,reason_code Character vectors
 #'   (recycled).
+#' @param lines Whether `message` ends in the text of a condition, as for
+#'   `message_text()`.
 #' @return A tibble with the five `problems` columns.
 #' @keywords internal
 #' @noRd
@@ -40,13 +42,14 @@ parse_problems <- function(
   category = character(0),
   subject_ref = character(0),
   message = character(0),
-  reason_code = if (length(message) > 0L) NA_character_
+  reason_code = if (length(message) > 0L) NA_character_,
+  lines = FALSE
 ) {
   tibble::tibble(
     severity = as.character(severity),
     category = as.character(category),
     subject_ref = as.character(subject_ref),
-    message = as.character(message),
+    message = message_text(as.character(message), lines),
     reason_code = as.character(reason_code)
   )
 }

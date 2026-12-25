@@ -1349,7 +1349,7 @@ report_source_input <- function(x) {
   if (is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)) {
     return(check_readable(x, "x", class = "sitemapr_input_parse_error"))
   }
-  rlang::abort(
+  abort(
     "`x` must be a single non-empty source: a URL or a local file path.",
     class = "sitemapr_bad_input"
   )

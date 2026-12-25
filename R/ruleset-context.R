@@ -9,7 +9,7 @@
 # classed condition (`sitemapr_invalid_ruleset_context`) covers every context
 # constructor so a caller can catch a single class.
 ruleset_context_reject <- function(message) {
-  rlang::abort(message, class = "sitemapr_invalid_ruleset_context")
+  abort(message, class = "sitemapr_invalid_ruleset_context")
 }
 
 # --- The sitemap_ruleset engine axis (§12.0) --------------------------------

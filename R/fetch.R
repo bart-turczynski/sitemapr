@@ -313,7 +313,9 @@ fetch_redirect_target <- function(result, binding, base) {
   if (!identical(state$location_count, 1L) || !is.character(location)) {
     return(NA_character_)
   }
-  location <- fetch_location_text(location)
+  # ssrfr refuses a Location that is not valid UTF-8 ("parse"), but the record
+  # of the chain has it.
+  location <- escape_invalid(location)
   resolved <- catch_error(
     rurl::resolve_url(
       location,
@@ -332,43 +334,6 @@ fetch_redirect_target <- function(result, binding, base) {
   target <- url_serialized_keep_malformed(resolved, location, base)
   # The URL ssrfr requests: the fragment is never sent.
   sub("#.*$", "", target)
-}
-
-# An address that cannot be read, as a message can show it: a server could
-# otherwise write words of its own into it, control a terminal, or turn the
-# direction of the text. That takes spaces, the control characters (C0, DEL and
-# C1) and the marks of bidirectional text. `space = FALSE` leaves the space in
-# text that is no address.
-escape_controls <- function(url, space = TRUE) {
-  marks <- "\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
-  last <- if (space) "\\x20" else "\\x1f"
-  pattern <- paste0("[\\x01-", last, "\\x7f", marks, "]")
-  at <- gregexpr(pattern, url, perl = TRUE)
-  regmatches(url, at) <- lapply(regmatches(url, at), function(found) {
-    vapply(
-      found,
-      function(char) {
-        paste(sprintf("%%%02X", as.integer(charToRaw(char))), collapse = "")
-      },
-      ""
-    )
-  })
-  url
-}
-
-# A Location header's text, for the record of the chain. ssrfr refuses one that
-# is not valid UTF-8 ("parse"), and which of R's own functions stop at it
-# differs from version to version, so its bytes above ASCII are percent-encoded
-# (#126).
-fetch_location_text <- function(location) {
-  if (validUTF8(location)) {
-    return(location)
-  }
-  bytes <- charToRaw(location)
-  text <- rawToChar(bytes, multiple = TRUE)
-  high <- bytes > as.raw(0x7f)
-  text[high] <- sprintf("%%%02X", as.integer(bytes[high]))
-  paste(text, collapse = "")
 }
 
 # Does a redirect step the scheme DOWN from https to http? ssrfr refuses it
@@ -560,7 +525,7 @@ fetch_chain_withhold <- function(chain) {
 }
 
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
-  rlang::abort(
+  abort(
     sprintf(
       "Exceeded the redirect limit while fetching %s: %s.",
       url,
@@ -588,7 +553,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
   if (identical(code, "downgrade")) {
     from_url <- refused_source_ref(utils::tail(chain$chain, 1L))
     to_url <- refused_source_ref(chain$current)
-    rlang::abort(
+    abort(
       sprintf(
         "Refused an HTTPS to HTTP downgrade redirect from %s to %s.",
         from_url,
@@ -620,7 +585,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     "The request for %s was refused (%s)."
   }
   why <- refusal_text(code, host, refusal$address)
-  rlang::abort(
+  abort(
     sprintf(shown, url, why),
     class = "sitemapr_ssrf_blocked",
     reason = code,
@@ -632,7 +597,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
 }
 
 fetch_abort_body_ceiling <- function(limits, observed) {
-  rlang::abort(
+  abort(
     sprintf(
       "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
       as.numeric(limits$max_bytes)
@@ -656,7 +621,7 @@ fetch_abort_failure <- function(failure, chain, limits) {
       fetch_abort_body_ceiling(limits, detail$observed_bytes)
     }
     limit <- if (is.character(detail$limit)) detail$limit else NA_character_
-    rlang::abort(
+    abort(
       sprintf(
         "The response from %s exceeded the header limit (%s); refused.",
         chain$url,
@@ -669,7 +634,7 @@ fetch_abort_failure <- function(failure, chain, limits) {
     )
   }
   if (identical(cause, "timeout")) {
-    rlang::abort(
+    abort(
       sprintf(
         "Request to %s timed out after %s s.",
         chain$url,
@@ -681,7 +646,7 @@ fetch_abort_failure <- function(failure, chain, limits) {
       cause = cause
     )
   }
-  rlang::abort(
+  abort(
     sprintf(
       "Request to %s failed at the connection level (%s).",
       chain$url,
@@ -992,7 +957,7 @@ fetch_terminal_record <- function(out, url) {
   error_class <- if (is_2xx) NA_character_ else "sitemapr_http_error"
   if (!is_2xx) {
     dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
-    from_caller(rlang::warn(
+    from_caller(warn(
       fetch_http_error_message(status, final_url, dropped, out$held_back),
       class = "sitemapr_http_error",
       status = status,

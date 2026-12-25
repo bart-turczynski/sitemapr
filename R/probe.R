@@ -404,7 +404,7 @@ probe_remote <- function(url, source, limits, user_agent, policy) {
 
 probe_check_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url) || !nzchar(url)) {
-    rlang::abort(
+    abort(
       "`url` must be a single non-empty, non-NA character string.",
       class = "sitemapr_bad_input"
     )

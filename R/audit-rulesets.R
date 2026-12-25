@@ -84,7 +84,7 @@ audit_checks_expand <- function(checks) {
 
 audit_checks_refuse <- function(message) {
   values <- toString(dQuote(audit_check_values(), FALSE))
-  rlang::abort(
+  abort(
     paste0(message, " It can be any of ", values, "."),
     class = "sitemapr_bad_input"
   )
@@ -94,7 +94,7 @@ audit_checks_refuse <- function(message) {
 # `from = "root"` would.
 audit_check_needs <- function(arg, asked, values) {
   if (length(asked) == 0L) {
-    rlang::abort(
+    abort(
       sprintf(
         "`%s` needs %s in `checks`.",
         arg,
@@ -321,7 +321,7 @@ audit_view <- function(x, ruleset, kept = audit_has_views(x)) {
 audit_check_ruleset <- function(x, ruleset) {
   known <- sitemap_rulesets()
   if (!rlang::is_string(ruleset) || !ruleset %in% known) {
-    rlang::abort(
+    abort(
       sprintf(
         "`ruleset` must be NULL or one of %s.",
         toString(dQuote(known, FALSE))
@@ -333,7 +333,7 @@ audit_check_ruleset <- function(x, ruleset) {
     how <- if (ruleset %in% audit_engines()) {
       sprintf(" To add them: `%s`.", engines_request(x$findings, ruleset))
     }
-    rlang::abort(
+    abort(
       paste0("This audit did not check the ", ruleset, " rules.", how),
       class = "sitemapr_bad_input"
     )

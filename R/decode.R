@@ -212,7 +212,7 @@ parse_dispatch <- function(decoded) {
     return(xml_read_result(decoded))
   }
   if (!is.null(decoded$failure)) {
-    rlang::abort(
+    abort(
       if (decoded$gzip && identical(decoded$format, "tar")) {
         paste(
           "tar.gz archives are supported only as local files,",

@@ -107,7 +107,7 @@ check_offline <- function(offline, sources, asks = logical()) {
 # "TRUE" or a 1 turned its option off without a word (#111).
 check_switch <- function(value, arg) {
   if (!rlang::is_bool(value)) {
-    rlang::abort(
+    abort(
       sprintf("`%s` must be TRUE or FALSE.", arg),
       class = "sitemapr_bad_input"
     )
@@ -125,7 +125,7 @@ remote_source_label <- function(input) {
 }
 
 abort_offline <- function(message) {
-  rlang::abort(message, class = c("sitemapr_offline", "sitemapr_bad_input"))
+  abort(message, class = c("sitemapr_offline", "sitemapr_bad_input"))
 }
 
 # ---- first step: the document ------------------------------------------------
@@ -179,7 +179,7 @@ obtain_source <- function(source, run, rec = NULL) {
     )
   }
   if (!is.na(rec$error_class)) {
-    rlang::abort(
+    abort(
       sprintf(
         "Entry-point fetch of %s failed with HTTP %s.",
         rec$final_url,
@@ -228,8 +228,9 @@ read_local_bytes <- function(path, size) {
   catch_error(
     readBin(path, what = "raw", n = size),
     function(cnd) {
-      rlang::abort(
+      abort(
         conditionMessage(cnd),
+        lines = TRUE,
         class = "sitemapr_local_read_error",
         path = path,
         cause = cnd,

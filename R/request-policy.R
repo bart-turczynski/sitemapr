@@ -264,7 +264,7 @@ request_policy <- function(
 # Raise the shared invalid-policy abort. Factored out so each field validator
 # stays a single small guarded block (keeps the constructor's complexity low).
 request_policy_reject <- function(message) {
-  rlang::abort(message, class = "sitemapr_invalid_request_policy")
+  abort(message, class = "sitemapr_invalid_request_policy")
 }
 
 # Header fields the transport owns: ssrfr refuses them in a request plan
@@ -382,7 +382,7 @@ user_agent_ok <- function(value) {
 # discovery step would read the refusal as an unreachable source.
 check_user_agent_arg <- function(value, arg) {
   if (!user_agent_ok(value)) {
-    rlang::abort(
+    abort(
       sprintf(
         paste(
           "`%s` must be one non-empty string of valid UTF-8 text with no",

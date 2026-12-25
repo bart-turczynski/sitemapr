@@ -56,7 +56,7 @@ feed_variant <- function(root) {
       return(hit)
     }
   }
-  rlang::abort(
+  abort(
     sprintf(
       paste0(
         "Unsupported feed dialect <%s>; expected RSS 2.0 or Atom 0.3/1.0."

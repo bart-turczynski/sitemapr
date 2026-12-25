@@ -68,7 +68,7 @@ discovery_candidates <- function(
   if (
     !is.character(root) || length(root) != 1L || is.na(root) || !nzchar(root)
   ) {
-    rlang::abort(
+    abort(
       "`root` must be a single non-empty site-root URL.",
       class = "sitemapr_bad_input"
     )

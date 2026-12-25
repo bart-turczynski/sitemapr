@@ -54,7 +54,7 @@ parse_robots_sitemaps <- function(text) {
   if (!all(valid)) {
     # As text of the server's, which goes to the terminal.
     shown <- vapply(vals[!valid], hide_login, "", USE.NAMES = FALSE)
-    from_caller(rlang::warn(
+    from_caller(warn(
       sprintf(
         paste(
           "Skipped %d Sitemap: directive(s) in robots.txt that are not usable",
@@ -88,7 +88,7 @@ check_robots_txt <- function(robots_txt) {
     return(NULL)
   }
   if (!is.character(robots_txt) || anyNA(robots_txt)) {
-    rlang::abort(
+    abort(
       "`robots_txt` must be NULL or a character vector of robots.txt text.",
       class = "sitemapr_bad_input"
     )
@@ -109,7 +109,7 @@ check_robots_txt_call <- function(robots_txt, from, use_robots) {
   if (
     !is.null(robots_txt) && !(identical(from, "root") && isTRUE(use_robots))
   ) {
-    rlang::abort(
+    abort(
       "`robots_txt` needs `from = \"root\"` and `use_robots = TRUE`.",
       class = "sitemapr_bad_input"
     )

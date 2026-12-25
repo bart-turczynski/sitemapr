@@ -148,6 +148,16 @@ its \code{parent}. A limit set with \code{\link[=setTimeLimit]{setTimeLimit()}} 
 R's own error.
 }
 
+\section{Printing text from a sitemap}{
+
+A message, in a table or in a condition, is safe to print. It shows control
+characters and marks that turn the direction of text, such as \verb{U+202E},
+percent-encoded: a sitemap or a server could otherwise use them to change
+what a terminal shows. The columns with data, such as \code{loc}, \code{subject_ref}
+and \code{evidence}, have the text as the document has it, so clean it before you
+write it to a terminal with \code{cat()}.
+}
+
 \examples{
 xml <- paste0(
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

@@ -47,7 +47,8 @@ decompression_source_finding <- function(
     subject_type = "source",
     subject_ref = base,
     message = message,
-    excerpt = excerpt
+    excerpt = excerpt,
+    lines = TRUE
   )
 }
 
@@ -61,7 +62,8 @@ decompression_archive_finding <- function(base, message) {
     subject_type = "archive-member",
     subject_ref = base,
     message = message,
-    excerpt = NA_character_
+    excerpt = NA_character_,
+    lines = TRUE
   )
 }
 

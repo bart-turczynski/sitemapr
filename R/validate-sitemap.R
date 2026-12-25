@@ -397,11 +397,12 @@ validate_failure_finding <- function(source, cnd) {
     subject_ref = ref,
     message = sprintf(
       "Submitted sitemap source %s failed: %s",
-      subject,
+      message_text(subject),
       conditionMessage(cnd)
     ),
     excerpt = subject,
-    reason_code = fetch_reason_code(cnd)
+    reason_code = fetch_reason_code(cnd),
+    lines = TRUE
   )
 }
 
@@ -526,7 +527,7 @@ resolve_robots_context <- function(check_robots, robots, supplied = FALSE) {
 
 # `message` ends with how to get the package, and the command follows it.
 robots_unavailable_warn <- function(message) {
-  rlang::warn(
+  warn(
     sprintf(
       "%s with %s. All other checks go on.",
       message,
@@ -983,6 +984,7 @@ validate_sitemap_core <- function(
 #'   robots product token). Defaults to sitemapr's inspector UA.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble described in `docs/findings-contract.md`: the
 #'   columns `code`, `severity`, `layer`, `subject_type`, `subject_ref`,
 #'   `message`, `evidence`, `mode`, `is_strict_only`, and `remediation_hint`, in
@@ -1199,6 +1201,7 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   findings.
 #' @inheritParams validate_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()]. Under the baseline
 #'   `sitemap_ruleset` it is exactly the pinned ten columns; under an engine
 #'   overlay it additionally carries `ruleset` (character), `ruleset_revision`
@@ -1399,6 +1402,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   result.
 #' @inheritParams validate_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns
 #'   — plus a `robots_context` list-column of the context as a named list,
 #'   appended last. The same source, mode and context yield a row-for-row

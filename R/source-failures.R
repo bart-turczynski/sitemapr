@@ -123,7 +123,7 @@ catch_error <- function(expr, handle) {
 abort_internal <- function(cnd, phase, source) {
   source <- internal_error_source(source)
   at <- if (is.na(source)) "" else paste(" at", source)
-  rlang::abort(
+  abort(
     c(
       sprintf("Internal error in sitemapr%s (phase: %s).", at, phase),
       i = "This is a bug in the package. The call returns no partial result."

@@ -74,7 +74,7 @@ audit_severity_counts <- function(findings) {
 # Guard: every public accessor / method takes a `sitemap_audit`.
 audit_check_class <- function(x) {
   if (!inherits(x, "sitemap_audit")) {
-    rlang::abort(
+    abort(
       "`x` must be a `sitemap_audit` object.",
       class = "sitemapr_bad_input"
     )
@@ -109,14 +109,14 @@ new_sitemap_audit <- function(urls, findings, sources, problems, tree) {
 # contract columns. Row count is never checked (empty is valid).
 audit_validate_component <- function(comp, name) {
   if (!is.data.frame(comp)) {
-    rlang::abort(
+    abort(
       sprintf("audit component `%s` must be a data frame.", name),
       class = "sitemapr_bad_input"
     )
   }
   missing <- setdiff(audit_component_columns(name), names(comp))
   if (length(missing) > 0L) {
-    rlang::abort(
+    abort(
       sprintf(
         "audit component `%s` is missing columns: %s.",
         name,
