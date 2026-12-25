@@ -722,8 +722,15 @@ test_that("every row binds to a live spec section, evidence and revision", {
   expect_identical(ruleset_revisions(), conf_revision)
   expect_identical(unname(m$revision), unname(conf_revision[m$ruleset]))
 
+  # tools/check-doc-bindings.R reads the cited URLs from these two vectors.
+  expect_setequal(
+    m$evidence[!is.na(m$evidence)],
+    c(format_evidence, scope_evidence)
+  )
+
   # The cited sections and URLs must still exist in the source tree's docs/.
-  # Under R CMD check docs/ is absent and this emits conf_bindings_absent.
+  # Under R CMD check docs/ is absent and this emits conf_bindings_absent;
+  # there the gate's tools/check-doc-bindings.R checks them.
   expect_doc_bindings(m)
 })
 
