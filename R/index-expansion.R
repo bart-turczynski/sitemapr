@@ -93,18 +93,20 @@ resolve_index_limits <- function(limits) {
 
 # Use discovery's canonical URL identity for cycle detection. A hostless
 # location has no resource to visit, even when two indexes list the same text.
-index_loc_key <- function(url, hostless = NA_character_) {
-  parsed <- parse_url_adapter(url)
-  if (is.na(parsed$host) || !nzchar(parsed$host)) {
-    return(hostless)
-  }
-  build_fetch_key(parsed)
+# Its key is NA. All addresses are parsed in one call: an index can list 50,000,
+# and one call for each takes minutes (#136).
+index_loc_key <- function(urls) {
+  parsed <- parse_url_adapter(urls)
+  keys <- rep(NA_character_, length(urls))
+  hosted <- !is.na(parsed$host) & nzchar(parsed$host)
+  keys[hosted] <- build_fetch_key(parsed[hosted, , drop = FALSE])
+  keys
 }
 
 # The keys of the addresses of a root index.
 root_index_keys <- function(urls) {
-  keys <- lapply(unique(urls), index_loc_key, hostless = character(0))
-  as.character(unlist(keys))
+  keys <- index_loc_key(unique(urls))
+  keys[!is.na(keys)]
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
@@ -221,7 +223,7 @@ index_budget_stop <- function(parent_url, child_depth, acc) {
 # The different sitemaps among `locs`, in order: list(locs, keys), the keys by
 # their full-URL identity.
 distinct_children <- function(locs) {
-  keys <- vapply(locs, index_loc_key, character(1L))
+  keys <- index_loc_key(locs)
   keep <- !duplicated(keys)
   # Within this index only, deduplicate hostless entries by their text.
   # Blank and absent locations still share one missing-location report.
@@ -587,8 +589,7 @@ fetch_index_child <- function(child, acc) {
   # Without its body: the records are kept until the whole index is read.
   add_entry(acc$sources, drop_body(crec))
   acc$total_sitemaps <- acc$total_sitemaps + 1L
-  final_key <- index_loc_key(crec$final_url, hostless = character(0))
-  visit(final_key, acc)
+  visit(index_loc_key(crec$final_url), acc)
 
   if (!is.na(crec$error_class)) {
     record_outcome(

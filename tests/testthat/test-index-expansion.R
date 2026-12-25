@@ -1051,3 +1051,33 @@ test_that("a foreign index root fetches its own and its 0.9 entries", {
   rec <- suppressWarnings(read_sitemap(mh_root))
   expect_identical(rec$loc, both)
 })
+
+test_that("an index of 50,000 sitemaps is read with a few parses", {
+  seen <- new.env()
+  seen$parses <- 0L
+  parse <- parse_url_adapter
+  local_mocked_bindings(parse_url_adapter = function(urls, ...) {
+    seen$parses <- seen$parses + 1L
+    parse(urls, ...)
+  })
+  locs <- sprintf("https://a.test/s%d.xml", seq_len(3000L))
+  odd <- c(
+    "https://a.test:443/s1.xml",
+    "https://a.test/s1.xml#a",
+    NA,
+    "",
+    " ",
+    "/b",
+    "/b",
+    "https://a.test:9x/",
+    "ftp://a.test/",
+    "https://u:p@a.test/s1.xml",
+    "https://u@a.test/s1.xml"
+  )
+  kept <- distinct_children(c(locs, odd))
+  expect_identical(seen$parses, 1L)
+  one <- vapply(c(locs[1L], odd), index_loc_key, "", USE.NAMES = FALSE)
+  expect_identical(index_loc_key(c(locs[1L], odd)), one)
+  expect_identical(kept$locs, c(locs, odd[c(3L, 6L, 8L:10L)]))
+  expect_identical(index_loc_key(character()), character())
+})

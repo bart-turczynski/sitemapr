@@ -139,6 +139,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Resource bounds
 
+* An index that lists thousands of sitemaps is now read, validated and audited in seconds, not minutes (#136).
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * A capped finding code's total now counts every source of the call, in any order (#63).

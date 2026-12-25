@@ -103,7 +103,8 @@ index_outcome_findings <- function(outcomes, base) {
 # The notice of an offline call: what the index lists was not read (ADR-015 §3).
 # It is about the run, like a budget, and no fault of the index.
 offline_index_finding <- function(children, base) {
-  if (count_listed_sitemaps(children) == 0L) {
+  n <- count_listed_sitemaps(children)
+  if (n == 0L) {
     return(empty_findings())
   }
   build_findings(
@@ -112,7 +113,7 @@ offline_index_finding <- function(children, base) {
     severity = "info",
     subject_type = "report",
     subject_ref = protocol_ref_fragment(base, "#report:offline"),
-    message = unread_children_message(children)
+    message = unread_children_message(n)
   )
 }
 
@@ -226,7 +227,10 @@ index_child_absolute <- function(loc) {
 index_child_parse_finding <- function(outcome) {
   cause <- outcome$detail$cause
   if (inherits(cause, "condition")) {
-    submitted <- index_loc_key(outcome$listed, hostless = outcome$listed)
+    submitted <- index_loc_key(outcome$listed)
+    if (is.na(submitted)) {
+      submitted <- outcome$listed
+    }
     return(validate_failure_finding(list(normalized_url = submitted), cause))
   }
   ref <- sitemap_subject_ref(outcome$final)

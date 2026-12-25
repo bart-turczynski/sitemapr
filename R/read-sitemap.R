@@ -71,11 +71,9 @@ document_rows <- function(src) {
   }
   parsed <- parse_dispatch(src$decoded)
   problems <- document_problems(parsed, src$base)
-  if (count_listed_sitemaps(parsed$children) > 0L) {
-    problems <- rbind(
-      unread_children_problem(parsed$children, src$base),
-      problems
-    )
+  unread <- count_listed_sitemaps(parsed$children)
+  if (unread > 0L) {
+    problems <- rbind(unread_children_problem(unread, src$base), problems)
   }
   row_output(
     parsed$rows,
@@ -137,9 +135,9 @@ count_listed_sitemaps <- function(children) {
   length(distinct_children(loc[named])$locs)
 }
 
-# The notice of an offline call, for a problem and a finding alike.
-unread_children_message <- function(children) {
-  n <- count_listed_sitemaps(children)
+# The notice of an offline call about the `n` sitemaps that an index lists, for
+# a problem and a finding alike.
+unread_children_message <- function(n) {
   sprintf(
     "Offline: the %d %s this index lists %s not read.",
     n,
@@ -148,12 +146,12 @@ unread_children_message <- function(children) {
   )
 }
 
-unread_children_problem <- function(children, path) {
+unread_children_problem <- function(n, path) {
   parse_problems(
     severity = "warning",
     category = "index-expansion",
     subject_ref = path,
-    message = unread_children_message(children)
+    message = unread_children_message(n)
   )
 }
 
