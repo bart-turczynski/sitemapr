@@ -6,7 +6,7 @@
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-003-network-safety-policy.md`
   (limits, per-hop guard), `R/index-expansion.R` (traversal loop,
-  aggregate budgets), `R/fetch.R` (`request_throttle()` / throttle state),
+  aggregate budgets), `R/request-policy.R` (`request_throttle()` / throttle state),
   SITE-dkyusnsu (this contract), SITE-tktfxoxe (implementation)
 
 ---
