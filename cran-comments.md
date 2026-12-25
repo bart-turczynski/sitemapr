@@ -36,21 +36,21 @@ It covers five items:
   a development version. It is bumped to a release version before submission
   (see the checklist below).
 * **Unknown field `Remotes` in DESCRIPTION.** `sitemapr` optionally suggests
-  `robotstxtr (>= 0.3.0)`, which is not on CRAN yet, so a temporary `Remotes:`
-  field names its GitLab source. That is what lets the package and its
+  `robotstxtr (>= 0.3.1.9000)`, the development version of the release after the
+  0.3.1 on CRAN, so a temporary `Remotes:` field names its GitLab source. That is what lets the package and its
   documentation build with the optional dependency while it is in flight:
 
   ```
   Remotes:
-      gitlab::bart-turczynski/robotstxtr@v0.3.0
+      gitlab::bart-turczynski/robotstxtr@<commit>
   ```
 
-  `robotstxtr` is pinned to the tag `v0.3.0`, the release in CRAN incoming,
-  because `sitemapr` calls `robots_resolve_matcher_profile_v1()`, which that
-  release first exports, alongside the engine-contract v1 API. The entry goes
-  away before submission.
+  `robotstxtr` is pinned to a commit of its `main`, because `sitemapr` passes
+  `safety_level` and `fetch_allow_ranges` to it, which robotstxtr 0.4.0 is the
+  first release to take. The entry goes away before submission.
 * **`Suggests` not in mainstream repositories: `robotstxtr`.** Same cause —
-  `robotstxtr` is an optional (Suggests) dependency not yet on CRAN.
+  `robotstxtr` is an optional (Suggests) dependency, in a version not yet on
+  CRAN.
 * **`BugReports:` "which should likely be" an `/issues` address.**
   `BugReports:` is `https://gitlab.com/bart-turczynski/sitemapr/-/work_items`.
   The incoming check suggests an `/issues` path instead ("which should likely
@@ -64,7 +64,7 @@ It covers five items:
   ([seor ADR 0011](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0011-bugreports-names-work-items.md)).
 
 The `Remotes` and `Suggests` items above, and the Dependencies section below,
-describe `robotstxtr` while it waits in CRAN incoming. They are the part of
+describe `robotstxtr` before 0.4.0 is on CRAN. They are the part of
 this file to finalize at submission (SITE-notumkrs): once `robotstxtr` is
 accepted and `Remotes:` is removed, both items leave the note.
 
@@ -73,13 +73,13 @@ accepted and `Remotes:` is removed, both items leave the note.
 ## Dependencies
 
 `sitemapr` imports `rurl (>= 3.0.1)`, which is on CRAN, and suggests
-`robotstxtr (>= 0.3.0)`, which is not yet. `robotstxtr` is by the same author
+`robotstxtr (>= 0.3.1.9000)`, which is not yet. `robotstxtr` is by the same author
 and hosted on GitLab alongside `sitemapr` itself:
 
 - `robotstxtr` — <https://gitlab.com/bart-turczynski/robotstxtr>
 
-`robotstxtr` 0.3.0 has been in CRAN incoming since 2026-09-28. `sitemapr` is
-submitted only after it is accepted, so the optional code paths and their tests
+CRAN has `robotstxtr` 0.3.1. `sitemapr` is submitted only after 0.4.0 is
+accepted, with `robotstxtr (>= 0.4.0)` in `Suggests`, so the optional code paths and their tests
 resolve against a CRAN release.
 
 ---
@@ -89,8 +89,8 @@ resolve against a CRAN release.
 Four things must be true before this file is accurate at submission time. None
 of them is done yet.
 
-1. **`robotstxtr` accepted on CRAN**, so the `Suggests` version floor
-   `robotstxtr (>= 0.3.0)` resolves from a mainstream repository.
+1. **`robotstxtr` 0.4.0 accepted on CRAN**, so the `Suggests` version floor,
+   which becomes `robotstxtr (>= 0.4.0)`, resolves from a mainstream repository.
 2. **`Remotes:` removed from DESCRIPTION.** CRAN does not accept the field; it
    is present only so the package builds against `robotstxtr` from GitLab
    while that package is in flight, and is not part of the intended
