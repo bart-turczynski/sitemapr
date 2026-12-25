@@ -10,9 +10,9 @@
 # `carry` cannot send them.
 #
 # source_run() and the tree functions give their policy a log, `held_back`.
-# fetch_chain() notes there the site of each hop that answered, also when a
-# later hop fails. A child fetched ahead has a log of its own until it is used,
-# since one that is never used is not part of the result (ADR-008).
+# A chain keeps the site of each hop that answered, also when a later hop fails,
+# and fetch_chain_outcome() notes them there. So a child that was fetched ahead
+# and never used is not part of the result (ADR-008).
 
 held_back_log <- function(policy) {
   policy$held_back <- list2env(
@@ -31,22 +31,22 @@ held_back_headers <- function(policy) {
   names[!lower %in% sent & !duplicated(lower)]
 }
 
-# The headers that `url`, a hop that answered, was not sent, as it is not on
-# the site the policy is for: its pinned origin, or `home` without one. Notes
-# the site in the call's log.
-note_held_back <- function(policy, url, home) {
+# The `headers` that `url`, a hop that answered, was not sent, as it is not on
+# the site the policy is for: its pinned origin, or `home` without one. With the
+# `site` for the call's log.
+held_back_at <- function(policy, url, home) {
   headers <- held_back_headers(policy)
   if (!is.null(policy$origin_url)) {
     home <- policy$origin_url
   }
   if (length(headers) == 0L || fetch_same_origin(url, home)) {
-    return(character())
+    return(NULL)
   }
   parsed <- parse_url_adapter(url)
-  if (!is.na(parsed$host)) {
-    add_held_back_sites(policy, ascii_lower(url_origin(parsed)))
-  }
-  headers
+  list(
+    headers = headers,
+    site = if (!is.na(parsed$host)) ascii_lower(url_origin(parsed))
+  )
 }
 
 add_held_back_sites <- function(policy, sites) {

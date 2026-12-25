@@ -336,69 +336,163 @@ fetch_is_downgrade <- function(from_url, to_url) {
     startsWith(ascii_lower(to_url), "http://")
 }
 
-# Prepare and fetch one hop: the first hop from `url` and the plan, a redirect
-# hop from the previous binding `from`. Under a `retry` policy a transient
-# result prepares the hop again, which resolves and checks the name again,
-# after a bounded wait; retries never count as redirects. A retry starts only
-# when at least a second of the chain's `deadline` is left after the wait, and
-# a retried first hop gets only what is left. A redirect hop keeps the chain's
-# ssrfr budget (ssrfr refuses a change), which does not count the failed
-# attempts. Returns the binding (NULL when prepare refused or failed), the
-# hop's result, and the ssrfr policy the chain continues under.
-fetch_chain_hop <- function(
+# One redirect chain, as a list that each step below returns as it is after the
+# step. Every chain keeps its own record, so several can be followed side by
+# side:
+#   url, current  the first URL, and the one whose turn it is
+#   home          the URL whose origin gets the policy's headers (origin_url)
+#   chain, hops   the URLs before `current`, and one page_hop_record() for each
+#                 hop that was answered
+#   crossed       whether a hop left the first origin, which strips the plan
+#                 for good
+#   withheld      the names of the caller's headers that a hop went without,
+#   sites         and the sites that did not get them (R/held-back.R)
+#   used          the seconds the chain has taken itself: its lookups, fetches
+#                 and the waits before its retries, and not the time it waited
+#                 for the throttle or for another chain
+#   attempt, wait how often the hop was tried, and the seconds until it may be
+#                 tried again
+#   prepared      what preparing the next hop gave; `from` is the hop before it
+#   done          NULL, then the last response or the condition that ended it
+fetch_chain_start <- function(
   url,
-  ssrf,
-  request,
-  from,
-  retry,
-  throttle_state,
-  deadline = NULL,
-  limits = NULL,
-  user_agent = NULL,
-  policy = NULL
+  limits,
+  user_agent,
+  policy = request_policy(),
+  origin_url = url
 ) {
-  attempt <- 1L
-  repeat {
-    binding <- if (is.null(from)) {
-      fetch_prepare_hop(url, ssrf, request = request)
-    } else {
-      fetch_prepare_hop(from$state$location, ssrf, from = from)
-    }
-    result <- binding
-    if (inherits(binding, "ssrfr_binding")) {
-      throttle_before_request(throttle_state, url)
-      result <- fetch_text_headers(fetch_hop(binding))
-    } else {
-      binding <- NULL
-    }
-    if (!retry_wanted(retry, result, attempt)) {
-      return(list(binding = binding, result = result, ssrf = ssrf))
-    }
-    delay <- retry_delay(retry, result, attempt)
-    left <- retry_time_left(deadline, delay)
-    if (left < 1) {
-      return(list(binding = binding, result = result, ssrf = ssrf))
-    }
-    retry_sleep(delay)
-    if (is.null(from) && !is.null(limits)) {
-      ssrf <- fetch_ssrf_policy(
-        limits,
-        user_agent,
-        total = floor(left),
-        policy = policy
-      )
-    }
-    attempt <- attempt + 1L
+  if (!inherits(policy, "sitemapr_request_policy")) {
+    request_policy_refuse()
   }
+  user_agent <- fetch_user_agent(policy, user_agent)
+  list(
+    url = url,
+    current = url,
+    home = origin_url,
+    chain = character(),
+    hops = list(),
+    crossed = FALSE,
+    withheld = character(),
+    sites = character(),
+    used = 0,
+    attempt = 1L,
+    wait = 0,
+    limits = limits,
+    policy = policy,
+    user_agent = user_agent,
+    ssrf = fetch_ssrf_policy(limits, user_agent, policy = policy),
+    request = fetch_request_plan(policy, url, origin_url)
+  )
 }
 
-# Seconds of the chain's `deadline` left once a retry has waited `delay`; Inf
-# with no deadline.
-retry_time_left <- function(deadline, delay) {
-  if (is.null(deadline)) {
-    return(Inf)
+# Prepare the next hop: the first one from the URL and the plan, a redirect
+# from the hop before it. A retried hop is prepared again too, which resolves
+# and checks the name again.
+fetch_chain_prepare <- function(chain) {
+  started <- proc.time()[["elapsed"]]
+  chain$prepared <- if (is.null(chain$from)) {
+    fetch_prepare_hop(chain$url, chain$ssrf, request = chain$request)
+  } else {
+    fetch_prepare_hop(chain$from$state$location, chain$ssrf, from = chain$from)
   }
-  as.numeric(difftime(deadline, Sys.time(), units = "secs")) - delay
+  chain$used <- chain$used + proc.time()[["elapsed"]] - started
+  chain
+}
+
+# Take the `result` of the prepared hop: what fetching it gave, or the refusal
+# or failure that preparing it gave. The chain is then done, or its next hop
+# is due: a redirect at once, a retry after `wait` seconds.
+fetch_chain_settle <- function(chain, result) {
+  # A caller may pass the call that fetches the hop, whose time is read below.
+  force(result)
+  chain$wait <- 0
+  if (inherits(chain$prepared, "ssrfr_binding")) {
+    hop <- chain$prepared
+    chain$used <- chain$used + hop$state$elapsed - hop$budget$elapsed
+    result <- fetch_text_headers(result)
+  }
+  again <- fetch_chain_retry(chain, result)
+  if (!is.null(again)) {
+    return(again)
+  }
+  chain$attempt <- 1L
+  failed <- catch_source_failure(fetch_chain_raise(result, chain))
+  if (!is.null(failed)) {
+    chain$hops <- c(chain$hops, fetch_oversized_hop(result, chain$current))
+    return(fetch_chain_end(chain, failed))
+  }
+  chain <- fetch_chain_withhold(chain)
+  next_url <- fetch_redirect_target(result, chain$prepared, chain$current)
+  hop <- page_hop_record(chain$current, result$status, next_url)
+  chain$hops <- c(chain$hops, list(hop))
+  if (!is.na(next_url)) {
+    return(fetch_chain_follow(chain, next_url))
+  }
+  # ssrfr takes at least one byte; a smaller `max_bytes` is checked here.
+  if (length(result$body) > chain$limits$max_bytes) {
+    result <- catch_source_failure(
+      fetch_abort_body_ceiling(chain$limits, length(result$body))
+    )
+  }
+  fetch_chain_end(chain, result)
+}
+
+# The chain with its hop due again after a bounded wait, or NULL when `result`
+# stands. Retries never count as redirects. A retry starts only when at least
+# a second of the timeout is left after the wait, and a retried first hop gets
+# only what is left. A redirect hop keeps the chain's ssrfr budget (ssrfr
+# refuses a change), which does not count the failed attempts.
+fetch_chain_retry <- function(chain, result) {
+  retry <- chain$policy$retry
+  if (!retry_wanted(retry, result, chain$attempt)) {
+    return(NULL)
+  }
+  delay <- retry_delay(retry, result, chain$attempt)
+  chain$used <- chain$used + delay
+  left <- fetch_total_timeout(chain$limits$timeout) - chain$used
+  if (left < 1) {
+    return(NULL)
+  }
+  if (is.null(chain$from)) {
+    chain$ssrf <- fetch_ssrf_policy(
+      chain$limits,
+      chain$user_agent,
+      total = floor(left),
+      policy = chain$policy
+    )
+  }
+  chain$attempt <- chain$attempt + 1L
+  chain$wait <- delay
+  chain
+}
+
+# Go on to `next_url`, or end the chain at the redirect limit.
+fetch_chain_follow <- function(chain, next_url) {
+  if (length(chain$chain) >= chain$limits$max_redirects) {
+    over <- catch_source_failure(fetch_chain_over_budget(chain, next_url))
+    return(fetch_chain_end(chain, over))
+  }
+  chain$crossed <- chain$crossed || !fetch_same_origin(next_url, chain$url)
+  chain$chain <- c(chain$chain, chain$current)
+  chain$current <- next_url
+  chain$from <- chain$prepared
+  chain
+}
+
+# `done` is the last response, or the condition that ended the chain.
+fetch_chain_end <- function(chain, done) {
+  chain$done <- done
+  chain$from <- NULL
+  chain$prepared <- NULL
+  chain
+}
+
+# Note the headers that the hop just answered went without.
+fetch_chain_withhold <- function(chain) {
+  held <- held_back_at(chain$policy, chain$current, home = chain$home)
+  chain$withheld <- union(chain$withheld, held$headers)
+  chain$sites <- union(chain$sites, held$site)
+  chain
 }
 
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
@@ -517,142 +611,97 @@ fetch_abort_failure <- function(failure, chain, limits) {
   )
 }
 
-fetch_chain_raise <- function(result, chain, limits) {
+fetch_chain_raise <- function(result, chain) {
   if (inherits(result, "ssrfr_refusal")) {
-    fetch_abort_refusal(result, chain, limits)
+    fetch_abort_refusal(result, chain, chain$limits)
   }
   if (inherits(result, "ssrfr_failure")) {
-    fetch_abort_failure(result, chain, limits)
+    fetch_abort_failure(result, chain, chain$limits)
   }
-  invisible()
+  NULL
 }
 
-# Follow one redirect chain from `url` through ssrfr. Returns the terminal
-# response with the chain's facts: `final_url` (the last hop's URL),
-# `redirect_chain` (every URL before it), `elapsed`, `crossed` (TRUE when a hop
-# left the first origin, which strips the plan for good) and `held_back` (the
-# names of the caller's headers it went without, R/held-back.R). Refusals and
-# failures surface as the classed aborts above. A `capture` environment, when
-# given, accumulates one page_hop_record() per hop fetched, so the hops survive
-# an abort (page inspection).
+# Follow one redirect chain from `url` through ssrfr, one hop at a time, and
+# return what fetch_chain_outcome() makes of it.
 fetch_chain <- function(
   url,
   limits,
   user_agent,
   policy = request_policy(),
   throttle_state = NULL,
-  origin_url = url,
-  capture = NULL
+  origin_url = url
 ) {
-  if (!inherits(policy, "sitemapr_request_policy")) {
-    request_policy_refuse()
+  chain <- fetch_chain_start(url, limits, user_agent, policy, origin_url)
+  while (is.null(chain$done)) {
+    if (chain$wait > 0) {
+      retry_sleep(chain$wait)
+    }
+    chain <- fetch_chain_prepare(chain)
+    result <- chain$prepared
+    if (inherits(result, "ssrfr_binding")) {
+      throttle_before_request(throttle_state, chain$current)
+      result <- fetch_hop(result)
+    }
+    chain <- fetch_chain_settle(chain, result)
   }
-  start <- Sys.time()
-  user_agent <- fetch_user_agent(policy, user_agent)
-  ssrf <- fetch_ssrf_policy(limits, user_agent, policy = policy)
-  deadline <- start + fetch_total_timeout(limits$timeout)
-  request <- fetch_request_plan(policy, url, origin_url)
-  chain <- list(url = url, current = url, chain = character(0), crossed = FALSE)
-  held_back <- character()
-  from <- NULL
-  hops <- 0L
-  repeat {
-    hop <- fetch_chain_hop(
-      chain$current,
-      ssrf,
-      request,
-      from,
-      policy$retry,
-      throttle_state,
-      deadline = deadline,
-      limits = limits,
-      user_agent = user_agent,
-      policy = policy
-    )
-    ssrf <- hop$ssrf
-    if (!is.null(capture)) {
-      fetch_capture_oversized(capture, hop$result, chain$current)
-    }
-    fetch_chain_raise(hop$result, chain, limits)
-    held_back <- union(
-      held_back,
-      note_held_back(policy, chain$current, home = origin_url)
-    )
-    res <- hop$result
-    next_url <- fetch_redirect_target(res, hop$binding, chain$current)
-    if (!is.null(capture)) {
-      capture$hops[[length(capture$hops) + 1L]] <- page_hop_record(
-        chain$current,
-        res$status,
-        next_url
-      )
-    }
-    if (is.na(next_url)) {
-      # ssrfr takes at least one byte; a smaller `max_bytes` is checked here.
-      if (length(res$body) > limits$max_bytes) {
-        fetch_abort_body_ceiling(limits, length(res$body))
-      }
-      return(list(
-        response = res,
-        final_url = chain$current,
-        redirect_chain = chain$chain,
-        elapsed = as.numeric(difftime(Sys.time(), start, units = "secs")),
-        crossed = chain$crossed,
-        credentials = fetch_plan_has_credentials(request),
-        held_back = held_back
-      ))
-    }
-    hops <- hops + 1L
-    over <- hops > limits$max_redirects
-    if (over) {
-      fetch_chain_over_budget(hop$binding, next_url, ssrf, chain, limits)
-    }
-    chain$crossed <- chain$crossed || !fetch_same_origin(next_url, url)
-    chain$chain <- c(chain$chain, chain$current)
-    chain$current <- next_url
-    from <- hop$binding
-  }
+  fetch_chain_outcome(chain)
 }
 
-# A terminal hop whose body went over `max_bytes` still arrived: record it in
-# `capture` before the abort, with the status ssrfr observed, as the page loop
-# did before ssrfr.
-fetch_capture_oversized <- function(capture, result, url) {
-  if (!inherits(result, "ssrfr_failure")) {
-    return(invisible())
+# The terminal response of a finished chain with the chain's facts: `final_url`
+# (the last hop's URL), `redirect_chain` (every URL before it), `hops`,
+# `elapsed`, `crossed`, whether its plan had `credentials`, and `held_back`. A
+# refusal or failure is raised as its classed condition, with the `hops` that
+# were answered before it. Either way the call's log gets the sites whose
+# headers were held back.
+fetch_chain_outcome <- function(chain) {
+  add_held_back_sites(chain$policy, chain$sites)
+  if (inherits(chain$done, "condition")) {
+    chain$done$hops <- chain$hops
+    stop(chain$done)
   }
+  list(
+    response = chain$done,
+    final_url = chain$current,
+    redirect_chain = chain$chain,
+    hops = chain$hops,
+    elapsed = chain$used,
+    crossed = chain$crossed,
+    credentials = fetch_plan_has_credentials(chain$request),
+    held_back = chain$withheld
+  )
+}
+
+# The record, in a list, of a hop whose body went over `max_bytes`: it still
+# arrived, with the status ssrfr observed. Any other failure has none.
+fetch_oversized_hop <- function(result, url) {
   detail <- result$detail
   too_large <- identical(result$cause, "response-too-large") &&
     !identical(detail$check, "header")
   if (!too_large) {
-    return(invisible())
+    return(list())
   }
   status <- if (is.numeric(detail$status)) detail$status else NA_integer_
-  capture$hops[[length(capture$hops) + 1L]] <- page_hop_record(
-    url,
-    status,
-    NA_character_
-  )
-  invisible()
+  list(page_hop_record(url, status, NA_character_))
 }
 
 # The redirect past sitemapr's budget. A downgrade is refused first, by ssrfr,
 # since safety outranks the cap; any other target is never prepared, and the
 # chain aborts with the over-budget target last in `redirect_chain`.
-fetch_chain_over_budget <- function(binding, next_url, ssrf, chain, limits) {
+fetch_chain_over_budget <- function(chain, next_url) {
+  over <- c(chain$chain, chain$current, next_url)
   if (fetch_is_downgrade(chain$current, next_url)) {
-    refused <- fetch_prepare_hop(binding$state$location, ssrf, from = binding)
+    refused <- fetch_prepare_hop(
+      chain$prepared$state$location,
+      chain$ssrf,
+      from = chain$prepared
+    )
     if (!inherits(refused, "ssrfr_binding")) {
       chain$chain <- c(chain$chain, chain$current)
       chain$current <- next_url
-      fetch_chain_raise(refused, chain, limits)
+      fetch_chain_raise(refused, chain)
     }
   }
-  fetch_abort_redirect_limit(
-    chain$url,
-    limits,
-    c(chain$chain, chain$current, next_url)
-  )
+  fetch_abort_redirect_limit(chain$url, chain$limits, over)
 }
 
 # ---- one source --------------------------------------------------------------
@@ -972,8 +1021,8 @@ fetch_policy_refusal <- function(cnd) {
 #
 # The page-inspection sibling of fetch_follow() (E.1a). It follows the same
 # ssrfr chain (fetch_chain()) but:
-#   * records EVERY hop (url + status + resolved Location) into `capture$hops`,
-#     so the redirect CHAIN survives (not just a counter);
+#   * returns the record of EVERY hop (url + status + resolved Location), so the
+#     redirect CHAIN survives (not just a counter);
 #   * keeps the terminal response's headers with REPEATED field values intact
 #     (multiple X-Robots-Tag / Link lines all survive);
 #   * reads the whole body under the 500 MB ceiling, then TRUNCATES-AND-RETAINS
@@ -981,9 +1030,8 @@ fetch_policy_refusal <- function(cnd) {
 #     N3);
 #   * classifies nothing itself — it returns raw terminal facts (or lets a
 #     classed abort propagate) and page-fetch.R maps them to an evidence_status.
-# `capture` is a caller-owned environment that ACCUMULATES hops as they happen,
-# so even when a hop aborts (SSRF / redirect budget) the hops performed so far
-# are still readable by the acquisition function's condition handlers.
+# When a hop aborts (SSRF / redirect budget), the condition has the hops
+# performed so far in its field `hops`.
 
 # One captured hop record: the requested url, the HTTP status, and the resolved
 # redirect Location (NA when the response is terminal, i.e. not a followed 3xx).
@@ -1015,13 +1063,14 @@ page_fetch_terminal <- function(out, page_body_cap) {
   list(
     status = as.integer(resp$status),
     final_url = out$final_url,
+    hops = out$hops,
     terminal_headers = as.list(resp$headers),
     body = body,
     truncated = truncated
   )
 }
 
-# The redirect loop for page inspection: fetch_chain() with a hop capture. A
+# The redirect loop for page inspection: fetch_chain() with its hops. A
 # refusal aborts `sitemapr_ssrf_blocked` and a scheme downgrade
 # `sitemapr_scheme_downgrade` (both mapped to `safety_refused`); the redirect
 # cap aborts `sitemapr_redirect_limit` (mapped to `redirect_over_budget`);
@@ -1034,7 +1083,6 @@ page_fetch_follow <- function(
   limits,
   user_agent,
   page_body_cap,
-  capture,
   policy = request_policy(),
   throttle_state = NULL
 ) {
@@ -1044,8 +1092,7 @@ page_fetch_follow <- function(
     user_agent,
     policy = policy,
     throttle_state = throttle_state,
-    origin_url = url,
-    capture = capture
+    origin_url = url
   )
   page_fetch_terminal(out, page_body_cap)
 }
