@@ -183,7 +183,7 @@ index_child_absolute <- function(loc) {
 }
 
 # The row for a child that was fetched but is not a sitemap: the one the same
-# body gets when submitted alone (validate_sitemap_source()), built by the same
+# body gets when submitted alone (source_findings()), built by the same
 # producers on the child's URL, so findings_dedup() keeps one when both are
 # reported (SITE-eycxhdkj). Batched validation reports the decompression ceiling
 # and text decode errors on the URL as listed, before redirects, from the

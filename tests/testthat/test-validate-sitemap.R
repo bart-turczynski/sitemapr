@@ -640,9 +640,10 @@ test_that("a budget event and a per-child event stay separately scoped", {
 })
 
 test_that("a LOCAL index still reports its own bad lastmod values", {
-  # A local index has no origin to fetch children from, so validate_index_parts
-  # returns early. Index <lastmod> is document-local, so it must be judged
-  # BEFORE that gate — this pins the ordering, not just the rule.
+  # A local index has no origin to fetch children from, so
+  # validate_index_parts() returns early. Index <lastmod> is document-local, so
+  # it must be judged BEFORE that gate: this pins the ordering, not just the
+  # rule.
   path <- withr::local_tempfile(fileext = ".xml")
   writeLines(
     paste0(

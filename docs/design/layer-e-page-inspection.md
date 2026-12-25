@@ -114,7 +114,7 @@ separate, coordinated cross-repo migration, never a silent flip in an issue.
 > `validate_robots_sitemap()` (`R/robots-validate.R`) evaluates the source's own
 > url through the same E.1b facts machinery and derives the finding from the
 > facts' row view, exactly as E.5 does. It is appended per source in
-> `validate_sitemap_source()` rather than inside the per-format branches: a
+> `source_findings()` rather than inside the per-format branches: a
 > sitemap at a `Disallow`-ed path is a defect whether the document parses as a
 > `urlset`, an HTML masquerade, or a corrupt gzip. Cost is one extra robots.txt
 > fetch per source on the opt-in path (robotstxtr holds no cross-call cache).

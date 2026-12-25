@@ -54,7 +54,40 @@ F  findings assembly    collect, de-dup, sort; not itself a pass/fail
 v1 implements layers **A, B, C, D, and F**. Layer E is deferred.
 
 Errors produced by A/B (parse APIs) are classed conditions, never findings
-tibble rows. Only `validate_sitemap()` populates the findings tibble (F).
+tibble rows. Only `validate_sitemap()` and `audit_sitemap()` populate the
+findings tibble (F).
+
+### One path for read, validate and audit
+
+`read_sitemap()`, `validate_sitemap()` and `audit_sitemap()` take the same two
+steps (`R/resolve-source.R`), so each source is fetched and parsed once per
+call:
+
+1. `open_source()` fetches the source or reads the file, inflates it, and
+   decodes the document or extracts the archive. A root audit hands in the
+   response that discovery fetched (ADR-012 §2).
+2. `expand_source()` reads the children of a remote index.
+
+Two projections of the result follow. `source_rows()` (`R/read-sitemap.R`) makes
+the rows and problems, `source_findings()` (`R/validate-sitemap.R`) the
+findings. A read wants the first, a validation the second and an audit both. A
+projection fetches no sitemap and leaves the source as it was. A streamed audit
+takes the rows of each leaf as they land (`leaf_consumer()` in
+`R/audit-pipeline.R`): it delivers and checks them there, and keeps none.
+
+`source_run()` says what a call wants, and a new option goes there: whether it
+wants rows, which checks (mode, ruleset, robots, page inspection), and where
+streamed rows go.
+
+### What a call recovers from
+
+`R/source-failures.R` lists the condition classes that mean a source failed. For
+one submitted source a read and a validation raise them. Several sources and an
+audit record them as a problem and a finding, and a failed index child is an
+outcome of its index (ADR-008 §4). Any other error is a bug: it ends the call as
+`sitemapr_internal_error`, with the phase and the source, and no partial result.
+So a new way to fail needs a class in that table, given where the operation
+fails. A test compares the table with the classes the package raises.
 
 ---
 
