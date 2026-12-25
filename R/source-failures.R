@@ -36,6 +36,7 @@ source_failures <- c(
 # ends the call as it is.
 call_errors <- c(
   "sitemapr_bad_input",
+  "sitemapr_offline",
   "sitemapr_input_type_error",
   "sitemapr_input_empty_error",
   "sitemapr_input_parse_error",

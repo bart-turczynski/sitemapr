@@ -135,7 +135,8 @@ A `report`-subject finding still anchors to the traversal root so the run is
 identifiable, but takes a `#report:<scope>` fragment rather than pointing at a
 document member. The aggregate traversal budgets
 (`INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED`) use
-`#report:traversal-budget`. Anchoring a run-level event to whichever child was
+`#report:traversal-budget`, and the notice of an offline call
+(`INDEX_CHILDREN_NOT_READ`) uses `#report:offline`. Anchoring a run-level event to whichever child was
 in hand when a budget ran out would read as an accusation against a document
 that is not at fault; the child URL is carried as `evidence` instead.
 
@@ -554,6 +555,9 @@ Emitted under `layer = "classification"`.
   (`subject_type = "report"`; report-scoped truncation, not a child error)
 - `INDEX_TOTAL_URLS_EXCEEDED` — traversal-wide URL budget reached
   (`subject_type = "report"`)
+- `INDEX_CHILDREN_NOT_READ` — the call has `offline = TRUE`, so the sitemaps
+  the index lists were not read (`subject_type = "report"`; the message says how
+  many; ADR-015)
 - `INDEX_CHILD_OUT_OF_SCOPE` — **per-engine ruleset code** (`ruleset = overlay`,
   `active`; emitted under *any* engine overlay, never on a baseline call). An
   advertised child sitemap falls outside the index's child scope
@@ -912,7 +916,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-24.3` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-25` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | all four at `2026-12-24` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 

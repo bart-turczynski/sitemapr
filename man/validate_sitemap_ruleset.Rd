@@ -21,7 +21,8 @@ validate_sitemap_ruleset(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 )
 
 validate_sitemaps_ruleset(
@@ -40,7 +41,8 @@ validate_sitemaps_ruleset(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 )
 }
 \arguments{
@@ -123,6 +125,12 @@ time), each caller-overridable with a safe default. Applies only when
 \item{page_user_agent}{The HTTP request User-Agent sent when fetching pages
 (recorded for the "what did the inspector see" caveat; distinct from a
 robots product token). Defaults to sitemapr's inspector UA.}
+
+\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
+What a file refers to on the web, such as the children of an index, is
+then left out and reported as not read. A source that is not a local file
+stops the call with a \code{sitemapr_offline} error, and so does another
+argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 The findings tibble of \code{\link[=validate_sitemap]{validate_sitemap()}}. Under the baseline

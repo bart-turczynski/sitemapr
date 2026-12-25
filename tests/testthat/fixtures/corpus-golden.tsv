@@ -39,11 +39,11 @@ xml/html-as-sitemap.html	UNSUPPORTED_HTML_MASQUERADE
 xml/image-duplicate-locs.xml	PROTOCOL_DUPLICATE_LOC
 xml/image-missing-loc.xml	PROTOCOL_IMAGE_FIELD_INVALID SCHEMA_INVALID
 xml/index-empty.xml	SCHEMA_INVALID
-xml/index-invalid-child-urls.xml	PROTOCOL_URL_NOT_ABSOLUTE SCHEMA_INVALID
-xml/index-mixed-valid-invalid.xml	PROTOCOL_DUPLICATE_LOC PROTOCOL_LASTMOD_INVALID SCHEMA_INVALID
-xml/index-nested.xml	<none>
-xml/index-self-reference.xml	PROTOCOL_DUPLICATE_LOC
-xml/index-single-child.xml	<none>
+xml/index-invalid-child-urls.xml	INDEX_CHILDREN_NOT_READ PROTOCOL_URL_NOT_ABSOLUTE SCHEMA_INVALID
+xml/index-mixed-valid-invalid.xml	INDEX_CHILDREN_NOT_READ PROTOCOL_DUPLICATE_LOC PROTOCOL_LASTMOD_INVALID SCHEMA_INVALID
+xml/index-nested.xml	INDEX_CHILDREN_NOT_READ
+xml/index-self-reference.xml	INDEX_CHILDREN_NOT_READ PROTOCOL_DUPLICATE_LOC
+xml/index-single-child.xml	INDEX_CHILDREN_NOT_READ
 xml/lastmod-date-only.xml	PROTOCOL_LASTMOD_DATE_ONLY
 xml/lastmod-datetime.xml	<none>
 xml/lastmod-invalid.xml	PROTOCOL_LASTMOD_INVALID SCHEMA_INVALID
@@ -68,7 +68,7 @@ xml/url-count-exceeded.xml	<none>
 xml/valid-core.xml	<none>
 xml/valid-hreflang.xml	<none>
 xml/valid-image.xml	<none>
-xml/valid-index.xml	<none>
+xml/valid-index.xml	INDEX_CHILDREN_NOT_READ
 xml/valid-mixed.xml	HREFLANG_XDEFAULT_MISSING
 xml/valid-news.xml	<none>
 xml/valid-schema-bad-protocol.xml	PROTOCOL_CHANGEFREQ_INVALID PROTOCOL_LASTMOD_INVALID PROTOCOL_PRIORITY_OUT_OF_RANGE SCHEMA_INVALID

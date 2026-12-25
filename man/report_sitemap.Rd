@@ -15,7 +15,8 @@ report_sitemap(
   user_agent = default_user_agent(),
   limits = fetch_limits(),
   index_limits = NULL,
-  policy = request_policy()
+  policy = request_policy(),
+  offline = FALSE
 )
 }
 \arguments{
@@ -58,6 +59,12 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 robots.txt, discovery, redirects, and index children) — configure custom
 headers, authentication, retry/backoff, and per-host throttling there.
 Defaults to the no-op policy.}
+
+\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
+What a file refers to on the web, such as the children of an index, is
+then left out and reported as not read. A source that is not a local file
+stops the call with a \code{sitemapr_offline} error, and so does another
+argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 If \code{output} is supplied, the output path, invisibly. Otherwise, the

@@ -117,15 +117,15 @@ test_that("malformed XML remains a read error and an audit problem", {
   expect_equal(nrow(audit_urls(audit)), 0L)
 })
 
-test_that("local indexes keep document checks without expansion", {
+test_that("indexes read offline keep document checks without expansion", {
   path <- test_path("fixtures", "corpus", "xml", "valid-index.xml")
   local_mocked_bindings(expand_index = function(...) stop("unexpected fetch"))
-  rows <- read_sitemap(path)
+  rows <- read_sitemap(path, offline = TRUE)
   expect_equal(nrow(rows), 0L)
-  findings <- validate_sitemap(path)
-  audit <- audit_sitemap(path)
+  findings <- validate_sitemap(path, offline = TRUE)
+  audit <- audit_sitemap(path, offline = TRUE)
   expect_identical(attr(findings, "layers_run"), "schema")
-  expect_equal(nrow(findings), 0L)
+  expect_identical(findings$code, "INDEX_CHILDREN_NOT_READ")
   expect_identical(audit_findings(audit), findings)
   expect_equal(nrow(audit_urls(audit)), 0L)
   expect_equal(nrow(audit$tree), 0L)

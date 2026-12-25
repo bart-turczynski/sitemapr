@@ -338,16 +338,16 @@ test_that("a text sitemap named .xml in an archive leaves its checks open", {
   }
 })
 
-test_that("a local index says that its sitemaps were not read", {
-  f <- validate_sitemap(evidence_corpus("xml", "valid-index.xml"))
+test_that("an index read offline says that its sitemaps were not read", {
+  f <- validate_sitemap(
+    evidence_corpus("xml", "valid-index.xml"),
+    offline = TRUE
+  )
   states <- stage_states(f)
   expect_identical(states[["schema"]], "checked+missed")
   expect_identical(states[["url-absolute"]], "checked+missed")
   expect_identical(states[["index-children"]], "missed")
-  expect_identical(
-    stage_reason(f, "schema"),
-    "The sitemaps of a local index are not read"
-  )
+  expect_identical(stage_reason(f, "schema"), "INDEX_CHILDREN_NOT_READ")
 
   empty <- validate_sitemap(evidence_corpus("xml", "index-empty.xml"))
   expect_identical(stage_states(empty)[["schema"]], "checked")
@@ -413,12 +413,13 @@ test_that("validation and audits record the same evidence", {
 
   files <- list.files(evidence_corpus(), recursive = TRUE, full.names = TRUE)
   for (path in files) {
+    findings <- validate_sitemap(path, offline = TRUE)
     expect_identical(
-      findings_evidence(audit_findings(audit_sitemap(path))),
-      findings_evidence(validate_sitemap(path)),
+      findings_evidence(audit_findings(audit_sitemap(path, offline = TRUE))),
+      findings_evidence(findings),
       label = path
     )
-    expect_answers(validate_sitemap(path))
+    expect_answers(findings)
   }
 })
 

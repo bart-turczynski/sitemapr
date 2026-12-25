@@ -213,7 +213,11 @@ index_outcome_messages <- list(
   },
   "child-cap" = function(url, outcome, detail) {
     sprintf(
-      "Sitemap index %s lists %d children; expanding the first %d (cap).",
+      if (isTRUE(detail$unread)) {
+        "Sitemap index %s lists %d children, more than the limit of %d."
+      } else {
+        "Sitemap index %s lists %d children; expanding the first %d (cap)."
+      },
       url,
       detail$listed,
       detail$max_children

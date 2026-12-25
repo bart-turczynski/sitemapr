@@ -259,6 +259,11 @@ the first, so a page carries credentials only when some advertising source's
 entry is on its origin. A page a local file advertised keeps them: the caller
 chose the file's contents, and no remote party picked the destination.
 
+**A local index has no origin** (amended 2026-12-25, #69, ADR-015 §4). Its
+children are fetched, and carry no credentials: nothing in a file says which
+origin they are for. Neither do the pages its children list, which a server
+picked. Any other header goes out only if `carry` names it.
+
 ### 3. Configurable limits and hard caps
 
 All limits are configurable via arguments to `read_sitemap()`,

@@ -28,9 +28,10 @@ First development release: a deterministic toolkit for reading and validating XM
 * `audit_sitemap()` no longer lists the URLs of a file compressed twice, which `read_sitemap()` refuses (#98).
 * One `<lastmod>` or feed date over 1,000 characters no longer stops the whole sitemap from being read or validated (#91).
 * Problem and finding messages now escape control characters in archive member names (#23).
-* A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
+* A sitemap index in a local file now has the sitemaps it lists fetched and checked, like one opened by URL (#69).
+* `offline = TRUE` keeps reads, validation, audits and reports to local files, and reports the children of an index as not read (`INDEX_CHILDREN_NOT_READ`).
+* A sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A response header with bytes that are not UTF-8 no longer fails the sitemap it came with (RFC 9110 §5.5, #68).
-* `read_sitemap()` and `audit_sitemap()` report the unread children of a local sitemap index as a problem (#68).
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).

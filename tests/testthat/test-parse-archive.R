@@ -303,7 +303,7 @@ encoding_rows <- function(findings) {
 
 # libxml2 warns, alone and in an archive, when a BOM and a declaration disagree.
 encoding_states <- function(...) {
-  audit <- suppressWarnings(audit_sitemap(c(...)))
+  audit <- suppressWarnings(audit_sitemap(c(...), offline = TRUE))
   states <- check_verdicts(audit_findings(audit))
   states <- states[startsWith(states$code, "ENCODING_"), ]
   stats::setNames(states$verdict, states$code)
@@ -335,6 +335,7 @@ test_that("a member gets the encoding findings of the same file alone (#56)", {
   )
   same <- c("code", "severity", "layer", "subject_type", "message", "evidence")
 
+  # An index among the cases lists a sitemap on the web.
   for (kind in names(cases)) {
     ext <- if (identical(kind, "text")) "txt" else "xml"
     for (case in names(cases[[kind]])) {
@@ -359,17 +360,22 @@ test_that("a member gets the encoding findings of the same file alone (#56)", {
       )
 
       info <- paste(kind, case)
-      alone <- encoding_rows(suppressWarnings(validate_sitemap(bare)))
+      alone <- encoding_rows(suppressWarnings(validate_sitemap(
+        bare,
+        offline = TRUE
+      )))
       expect_identical(alone$code, expected[[case]], info = info)
       expect_identical(
-        encoding_rows(suppressWarnings(validate_sitemap(gz)))[same],
+        encoding_rows(suppressWarnings(validate_sitemap(gz, offline = TRUE)))[
+          same
+        ],
         alone[same],
         info = info,
         ignore_attr = TRUE
       )
       for (findings in list(
-        suppressWarnings(validate_sitemap(tar)),
-        suppressWarnings(audit_findings(audit_sitemap(tar)))
+        suppressWarnings(validate_sitemap(tar, offline = TRUE)),
+        suppressWarnings(audit_findings(audit_sitemap(tar, offline = TRUE)))
       )) {
         rows <- encoding_rows(findings)
         expect_identical(nrow(rows), 2L * nrow(alone), info = info)

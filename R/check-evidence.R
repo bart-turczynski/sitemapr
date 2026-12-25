@@ -736,8 +736,14 @@ index_document_evidence <- function() {
 }
 
 # Record a submitted index: its own document, and the sitemaps it lists. `ex` is
-# expand_index()'s result, NULL for a local index, which is not expanded.
-record_index_evidence <- function(sink, base, children, ex = NULL) {
+# expand_index()'s result, NULL for an offline call, which does not expand it.
+record_index_evidence <- function(
+  sink,
+  base,
+  children,
+  ex = NULL,
+  is_local = TRUE
+) {
   if (is.null(sink)) {
     return(invisible(NULL))
   }
@@ -750,11 +756,12 @@ record_index_evidence <- function(sink, base, children, ex = NULL) {
     return(invisible(NULL))
   }
   if (is.null(ex)) {
-    reason <- "The sitemaps of a local index are not read"
-    record_evidence(sink, base, stage_evidence("fetch", "stopped", reason))
+    code <- "INDEX_CHILDREN_NOT_READ"
+    record_evidence(sink, base, stage_evidence("fetch", "stopped", code))
+    record_evidence(sink, base, stage_evidence("index-size", "checked"))
     return(invisible(NULL))
   }
-  record_evidence(sink, base, expansion_evidence(children, ex))
+  record_evidence(sink, base, expansion_evidence(children, ex, is_local))
   record_child_evidence(sink, ex, base)
   if (!is.null(ex$children_left)) {
     record_evidence(
@@ -771,13 +778,19 @@ record_index_evidence <- function(sink, base, children, ex = NULL) {
 # The outcomes that show that the sitemap behind a child was looked at.
 index_followed_kinds <- c("accepted", "nested", "cycle", "url-budget")
 
-expansion_evidence <- function(children, ex) {
+# Whether a sitemap may be listed by an index depends on the address of the
+# index, which one in a file does not say.
+expansion_evidence <- function(children, ex, is_local) {
   kinds <- outcome_field(ex$outcomes, "kind")
   absolute <- vapply(children$loc, index_child_absolute, logical(1L))
   join_evidence(
     index_children_evidence(any(kinds %in% index_followed_kinds)),
     traversal_evidence(ex$limits),
-    checked_or_excluded("index-scope", any(absolute), "No absolute URLs")
+    if (is_local && any(absolute)) {
+      stage_evidence("index-scope", "missed", "No sitemap origin")
+    } else {
+      checked_or_excluded("index-scope", any(absolute), "No absolute URLs")
+    }
   )
 }
 

@@ -94,11 +94,11 @@ test_that("audit rows and findings equal read/validate on every fixture", {
   expect_gt(length(files), 0L)
 
   for (f in files) {
-    a <- suppressWarnings(audit_sitemap(f))
+    a <- suppressWarnings(audit_sitemap(f, offline = TRUE))
 
     read_ok <- tryCatch(
       {
-        rs <- suppressWarnings(read_sitemap(f))
+        rs <- suppressWarnings(read_sitemap(f, offline = TRUE))
         TRUE
       },
       error = function(e) FALSE
@@ -119,7 +119,7 @@ test_that("audit rows and findings equal read/validate on every fixture", {
 
     validate_ok <- tryCatch(
       {
-        vs <- suppressWarnings(validate_sitemap(f))
+        vs <- suppressWarnings(validate_sitemap(f, offline = TRUE))
         TRUE
       },
       error = function(e) FALSE

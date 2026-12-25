@@ -235,7 +235,7 @@ validate_index_parts <- function(src, run) {
   ruleset <- run$checks$ruleset
   children <- src$decoded$children
   # Every entry's <lastmod> and <loc>, before a child listed twice is read once.
-  # They need no child, so a local index has them too.
+  # They need no child, so an index read offline has them too.
   parts <- list(
     checked_index_lastmod(children, src),
     validate_index_locs(children, src$base, ruleset, src$layer_sink)
@@ -243,7 +243,13 @@ validate_index_parts <- function(src, run) {
   ex <- src$ex
   if (is.null(ex)) {
     record_index_evidence(src$layer_sink, src$base, children)
-    return(parts)
+    return(c(
+      parts,
+      list(
+        offline_child_cap_findings(src$decoded, src$base, run$index_limits),
+        offline_index_finding(children, src$base)
+      )
+    ))
   }
   parts <- c(
     parts,
@@ -253,7 +259,13 @@ validate_index_parts <- function(src, run) {
       index_child_size_findings(ex$outcomes)
     )
   )
-  record_index_evidence(src$layer_sink, src$base, children, ex)
+  record_index_evidence(
+    src$layer_sink,
+    src$base,
+    children,
+    ex,
+    is_local = src$is_local
+  )
   parts <- c(
     parts,
     list(index_child_scope_findings(
@@ -724,7 +736,8 @@ validate_sitemap_core <- function(
   page_sample,
   page_mode,
   page_budget,
-  page_user_agent
+  page_user_agent,
+  offline = FALSE
 ) {
   # Refuse a bad cap before any fetch, and the arguments that would otherwise be
   # looked at only when a source has been read.
@@ -742,6 +755,14 @@ validate_sitemap_core <- function(
     force(page_user_agent)
   }
   sources <- sitemap_public_source_records(x)
+  offline <- check_offline(
+    offline,
+    sources,
+    c(
+      check_robots = isTRUE(check_robots),
+      inspect_pages = isTRUE(inspect_pages)
+    )
+  )
   robots_ctx <- resolve_robots_context(check_robots, robots)
   optional <- join_evidence(
     option_evidence(
@@ -772,7 +793,8 @@ validate_sitemap_core <- function(
       ruleset = ruleset,
       robots_ctx = robots_ctx,
       page_sink = page_sink
-    )
+    ),
+    offline = offline
   )
   with_phase("combine", NA, {
     findings <- if (length(x) == 1L) {
@@ -927,7 +949,8 @@ validate_sitemap <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -945,7 +968,8 @@ validate_sitemap <- function(
     page_sample = page_sample,
     page_mode = match.arg(page_mode),
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
 }
 
@@ -964,7 +988,8 @@ validate_sitemaps <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -981,7 +1006,8 @@ validate_sitemaps <- function(
     page_sample = page_sample,
     page_mode = page_mode,
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
 }
 
@@ -1140,7 +1166,8 @@ validate_sitemap_ruleset <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -1174,7 +1201,8 @@ validate_sitemap_ruleset <- function(
     page_sample = page_sample,
     page_mode = match.arg(page_mode),
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
   if (is.null(robots_context)) {
     return(findings)
@@ -1200,7 +1228,8 @@ validate_sitemaps_ruleset <- function(
   page_sample = 50L,
   page_mode = c("sample", "full"),
   page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_user_agent = default_user_agent(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   check_user_agent_arg(page_user_agent, "page_user_agent")
@@ -1220,7 +1249,8 @@ validate_sitemaps_ruleset <- function(
     page_sample = page_sample,
     page_mode = page_mode,
     page_budget = page_budget,
-    page_user_agent = page_user_agent
+    page_user_agent = page_user_agent,
+    offline = offline
   )
 }
 

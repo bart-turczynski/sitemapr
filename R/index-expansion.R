@@ -195,11 +195,9 @@ index_budget_stop <- function(parent_url, child_depth, acc) {
   TRUE
 }
 
-# Deduplicate an index's children on the full-URL identity key (keeping catalog
-# order) and apply the per-index child-count cap. The same child listed twice is
-# fetched and expanded exactly once; overflow beyond the cap is dropped with one
-# recorded outcome. Returns `list(locs, keys)` of the survivors.
-dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
+# The different sitemaps among `locs`, in order: list(locs, keys), the keys by
+# their full-URL identity.
+distinct_children <- function(locs) {
   keys <- vapply(locs, index_loc_key, character(1L))
   keep <- !duplicated(keys)
   # Within this index only, deduplicate hostless entries by their text.
@@ -210,8 +208,17 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
     text[!nzchar(trim_space(text))] <- NA_character_
     keep[hostless] <- !duplicated(text)
   }
-  locs <- locs[keep]
-  keys <- keys[keep]
+  list(locs = locs[keep], keys = keys[keep])
+}
+
+# Deduplicate an index's children (distinct_children()) and apply the per-index
+# child-count cap. The same child listed twice is fetched and expanded exactly
+# once; overflow beyond the cap is dropped with one recorded outcome. Returns
+# `list(locs, keys)` of the survivors.
+dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
+  listed <- distinct_children(locs)
+  locs <- listed$locs
+  keys <- listed$keys
 
   cap <- acc$limits$max_children
   if (length(locs) > cap) {
@@ -863,10 +870,14 @@ expand_index <- function(
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
   acc$root_depth <- depth
-  acc$visited <- if (is.null(visited)) {
-    index_loc_key(root_url, hostless = character(0))
-  } else {
+  acc$visited <- if (!is.null(visited)) {
     visited
+  } else if (identical(policy$origin_url, "")) {
+    # The path of a file can look like an address (`example.com/sitemap.xml`),
+    # but the copy on the web is another document (ADR-015).
+    character(0)
+  } else {
+    index_loc_key(root_url, hostless = character(0))
   }
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L

@@ -59,11 +59,11 @@ ml_verdict <- function(findings) {
 }
 
 # Every view of one source. The audit agrees with the two calls it stands for.
-ml_all <- function(x) {
-  rows <- suppressWarnings(read_sitemap(x))
-  findings <- suppressWarnings(validate_sitemap(x))
-  audit <- suppressWarnings(audit_sitemap(x))
-  stream <- suppressWarnings(audit_sitemap(x, collect = FALSE))
+ml_all <- function(x, ...) {
+  rows <- suppressWarnings(read_sitemap(x, ...))
+  findings <- suppressWarnings(validate_sitemap(x, ...))
+  audit <- suppressWarnings(audit_sitemap(x, ...))
+  stream <- suppressWarnings(audit_sitemap(x, collect = FALSE, ...))
   expect_identical(audit_urls(audit)$loc, rows$loc)
   for (a in list(audit, stream)) {
     expect_identical(
@@ -85,8 +85,8 @@ ml_all <- function(x) {
   )
 }
 
-ml_state <- function(...) {
-  audit <- suppressWarnings(audit_sitemap(c(...)))
+ml_state <- function(..., offline = FALSE) {
+  audit <- suppressWarnings(audit_sitemap(c(...), offline = offline))
   states <- check_verdicts(audit_findings(audit))
   states$verdict[states$code == ml_code]
 }
@@ -192,7 +192,7 @@ test_that("a local index reports its entries with no usable loc", {
     "<sitemap/>",
     '<sitemap xmlns=""><loc>https://e.com/t.xml</loc></sitemap>'
   ))
-  got <- ml_all(path)
+  got <- ml_all(path, offline = TRUE)
   messages <- c(
     "Index entry 2 has an empty or missing <loc>; skipped.",
     paste(
@@ -295,7 +295,7 @@ test_that("clean sitemaps stay silent", {
   )
   for (body in bodies) {
     path <- ml_file(body)
-    got <- ml_all(path)
+    got <- ml_all(path, offline = TRUE)
     expect_identical(nrow(got$problems), 0L)
     expect_identical(nrow(got$findings), 0L)
     expect_identical(nrow(probe_url(path)$problems), 0L)
@@ -402,12 +402,12 @@ test_that("a check left open is named in the report", {
 test_that("a sitemap the run never read keeps the check open", {
   body <- ml_urlset(ml_url("https://e.com/a"))
   clean <- ml_file(body)
-  # A local index: its children are not fetched.
+  # An index read offline: its children are not fetched.
   index <- ml_file(ml_index(ml_child("https://e.com/s.xml")))
-  expect_identical(ml_state(index, clean), "partial")
+  expect_identical(ml_state(index, clean, offline = TRUE), "partial")
   expect_identical(
-    ml_verdict(validate_sitemap(index))$missed[[1L]],
-    "The sitemaps of a local index are not read"
+    ml_verdict(validate_sitemap(index, offline = TRUE))$missed[[1L]],
+    "INDEX_CHILDREN_NOT_READ"
   )
   # An archive member skipped for its name. A feed or a note is no gap.
   named <- ml_archive(list("a.xml" = body, "sitemap" = ml_urlset("<url/>")))

@@ -344,12 +344,13 @@ test_that("a gzip-compressed urlset is transparently decompressed", {
   expect_identical(nrow(out), 0L)
 })
 
-test_that("a local sitemapindex is schema-checked without expansion", {
-  # A local file has no origin URL, so children are never fetched: the index
-  # branch returns the schema part only (no INDEX_* or protocol findings).
-  out <- validate_sitemap(fixture("valid-index.xml"))
+test_that("a sitemapindex read offline is schema-checked without expansion", {
+  out <- validate_sitemap(fixture("valid-index.xml"), offline = TRUE)
   expect_named(out, contract_cols)
-  expect_false(any(startsWith(out$code, "INDEX_")))
+  expect_identical(
+    out$code[startsWith(out$code, "INDEX_")],
+    "INDEX_CHILDREN_NOT_READ"
+  )
 })
 
 test_that("an index cycle yields an INDEX_CYCLE_DETECTED warning", {
@@ -639,8 +640,8 @@ test_that("a budget event and a per-child event stay separately scoped", {
   )
 })
 
-test_that("a LOCAL index still reports its own bad lastmod values", {
-  # A local index has no origin to fetch children from, so
+test_that("an index read OFFLINE still reports its own bad lastmod values", {
+  # The children of an index are not fetched then, so
   # validate_index_parts() returns early. Index <lastmod> is document-local, so
   # it must be judged BEFORE that gate: this pins the ordering, not just the
   # rule.
@@ -659,7 +660,7 @@ test_that("a LOCAL index still reports its own bad lastmod values", {
     ),
     path
   )
-  out <- validate_sitemap(path)
+  out <- validate_sitemap(path, offline = TRUE)
 
   bad <- out[out$code == "PROTOCOL_LASTMOD_INVALID", ]
   expect_identical(nrow(bad), 1L)
@@ -702,7 +703,7 @@ vs_loc_doc <- function(locs, kind) {
 vs_loc_codes <- function(locs, kind) {
   path <- withr::local_tempfile(fileext = ".xml")
   writeLines(vs_loc_doc(locs, kind), path)
-  out <- suppressWarnings(validate_sitemap(path))
+  out <- suppressWarnings(validate_sitemap(path, offline = TRUE))
   keep <- startsWith(out$code, "PROTOCOL_URL_") |
     out$code == "PROTOCOL_DUPLICATE_LOC"
   sort(out$code[keep])

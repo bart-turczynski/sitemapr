@@ -53,7 +53,8 @@ depend on it.}
 
 \item{carry}{Names of fields in \code{headers} that carry no credential, which a
 redirect to another origin may keep (ssrfr's \code{carry}). Every other header
-is dropped on such a redirect. \code{Authorization}, \code{Proxy-Authorization} and
+is dropped on such a redirect. What a local sitemap index lists is also
+fetched with these fields only. \code{Authorization}, \code{Proxy-Authorization} and
 \code{Cookie} can never be named, nor can \code{User-Agent}, which every request
 sends anyway.}
 
@@ -121,7 +122,10 @@ retry of a URL given without a scheme. The origin is the URL you passed, not
 where its redirects end. A page fetched for page inspection
 (\code{inspect_pages = TRUE}) carries them only when it shares an origin with the
 URL you passed whose sitemap, or one of its index children, lists it. A
-local sitemap file vouches for every page it lists.
+local \code{urlset} file vouches for every page it lists. A local sitemap index
+has no origin, so the sitemaps it lists, and their pages, are fetched without
+credentials (ADR-015 §4). To check a site behind a login, pass the URL of its
+index.
 }
 \examples{
 # (1) A custom header (e.g. to satisfy a staging gateway).

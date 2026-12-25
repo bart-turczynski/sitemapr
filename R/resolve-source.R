@@ -5,7 +5,8 @@
 #
 #   open_source()    fetches the source or reads the file, inflates it, and
 #                    decodes the document or extracts the archive.
-#   expand_source()  fetches and decodes the sitemaps a remote index lists.
+#   expand_source()  fetches and decodes the sitemaps an index lists, wherever
+#                    the index came from (ADR-015).
 #
 # Two projections follow, source_rows() (R/read-sitemap.R) and source_findings()
 # (R/validate-sitemap.R). An audit wants both. A projection reads no sitemap
@@ -19,13 +20,14 @@
 #              without a document; then it has nothing below
 #   policy     the request policy, pinned to the origin of the submitted URL. An
 #              index that a redirect led to must not get the credentials, so its
-#              children are fetched under this one.
+#              children are fetched under this one. A file has no origin, so
+#              what is fetched for it carries no credentials.
 #   final_url  the URL it was read from, NA for a file
 #   base       what rows, problems and findings call it: that URL, or the path
 #   meta       its row of the `sources` table
 #   decoded    the document (R/decode.R), or
 #   archive    what came out of a local `.tar.gz` (extract_archive())
-#   ex         what expand_index() returned, for a remote index
+#   ex         what expand_index() returned, for an index unless offline
 #   leaves     what a streamed audit made of its leaves (leaf_consumer())
 
 # What one call wants of its sources. Bad settings end the call here, before its
@@ -36,6 +38,7 @@
 #             `robots_ctx` and `page_sink`
 #   delivery  NULL, or where a streamed audit's rows go (stream_delivery())
 #   evidence  NULL, or the recorder of audit_sitemap(coverage = TRUE)
+#   offline   whether to keep to the files at hand (check_offline())
 source_run <- function(
   user_agent,
   limits,
@@ -44,7 +47,8 @@ source_run <- function(
   rows = FALSE,
   checks = NULL,
   delivery = NULL,
-  evidence = NULL
+  evidence = NULL,
+  offline = FALSE
 ) {
   list(
     user_agent = user_agent,
@@ -54,8 +58,59 @@ source_run <- function(
     rows = rows,
     checks = checks,
     delivery = delivery,
-    evidence = evidence
+    evidence = evidence,
+    offline = offline
   )
+}
+
+# Refuse an offline call that cannot do without the web, before anything is read
+# (ADR-015 §2). `sources` are its source records. `asks` names, by argument,
+# what else it wants that has to be fetched.
+check_offline <- function(offline, sources, asks = logical()) {
+  check_offline_arg(offline)
+  if (!offline) {
+    return(FALSE)
+  }
+  asked <- names(asks)[asks]
+  if (length(asked) > 0L) {
+    abort_offline(sprintf(
+      "`offline = TRUE` cannot be combined with `%s`, which needs the web.",
+      asked[[1L]]
+    ))
+  }
+  remote <- which(!sources$is_local_file)
+  if (length(remote) > 0L) {
+    abort_offline(sprintf(
+      "With `offline = TRUE` a source must be an existing file, not '%s'.",
+      shown_value(
+        remote_source_label(sources$original_input[[remote[[1L]]]]),
+        2048L
+      )
+    ))
+  }
+  TRUE
+}
+
+check_offline_arg <- function(offline) {
+  if (!rlang::is_bool(offline)) {
+    rlang::abort(
+      "`offline` must be TRUE or FALSE.",
+      class = "sitemapr_bad_input"
+    )
+  }
+}
+
+# A source that is no file, as a message shows it: without its credentials and
+# its query, also where it was given without a scheme (`user:pw@host/path`).
+remote_source_label <- function(input) {
+  if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", input, useBytes = TRUE)) {
+    return(internal_error_source(input))
+  }
+  sub("^https://", "", internal_error_source(paste0("https://", input)))
+}
+
+abort_offline <- function(message) {
+  rlang::abort(message, class = c("sitemapr_offline", "sitemapr_bad_input"))
 }
 
 # ---- first step: the document ------------------------------------------------
@@ -175,8 +230,10 @@ decode_source <- function(src, run) {
 
 # ---- second step: the children of an index -----------------------------------
 
-# A local index has no origin to fetch its children from. A streamed audit takes
-# each child's rows as they land (leaf_consumer()).
+# The children of an index are fetched wherever it came from. A `<loc>` is
+# always an address on the web, never a file next to the index (ADR-015 §1).
+# Offline they stay unread. A streamed audit takes each child's rows as they
+# land (leaf_consumer()).
 expand_source <- function(src, run) {
   if (!is.null(src$failure)) {
     return(src)
@@ -185,20 +242,20 @@ expand_source <- function(src, run) {
 }
 
 expand_document <- function(src, run) {
-  origin <- if (src$is_local) NA_character_ else src$policy$origin_url
-  page_sink_set_origin(run$checks$page_sink, origin)
   decoded <- src$decoded
+  index <- identical(decoded$kind, "sitemapindex")
+  page_sink_set_origin(run$checks$page_sink, page_origin(src, index))
   if (any(decoded$format %in% xml_sitemap_formats)) {
     audit_record_locations(run$evidence, decoded, src$base)
   }
-  if (src$is_local || !identical(decoded$kind, "sitemapindex")) {
+  if (!index || run$offline) {
     return(src)
   }
   if (!is.null(run$delivery)) {
     src$leaves <- leaf_consumer(run)
   }
   src$ex <- expand_index(
-    src$final_url,
+    src$base,
     followed_children(decoded),
     depth = 0L,
     user_agent = run$user_agent,
@@ -209,6 +266,17 @@ expand_document <- function(src, run) {
     evidence = run$evidence
   )
   src
+}
+
+# What page inspection takes for the origin of the pages a source lists. The
+# caller chose the pages in a file, so NA lets credentials go to them. The pages
+# of the sitemaps that such an index lists are a server's choice: "" is no
+# page's origin (ADR-003 §2).
+page_origin <- function(src, index) {
+  if (!src$is_local) {
+    return(src$policy$origin_url)
+  }
+  if (index) "" else NA_character_
 }
 
 resolve_source <- function(source, run) {

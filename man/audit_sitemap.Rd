@@ -18,7 +18,8 @@ audit_sitemap(
   use_robots = TRUE,
   use_known_paths = TRUE,
   robots_txt = NULL,
-  coverage = FALSE
+  coverage = FALSE,
+  offline = FALSE
 )
 }
 \arguments{
@@ -74,6 +75,12 @@ robots.txt text instead of fetching it, so the findings name
 \item{coverage}{Set to \code{TRUE} on both captures to retain XML location and
 discovery evidence for \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}. Defaults to \code{FALSE}.
 The optional \code{url_coverage} attribute adds no requests or component rows.}
+
+\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
+What a file refers to on the web, such as the children of an index, is
+then left out and reported as not read. A source that is not a local file
+stops the call with a \code{sitemapr_offline} error, and so does another
+argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the components

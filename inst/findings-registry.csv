@@ -64,6 +64,7 @@ INDEX_CHILD_COUNT_EXCEEDED,error,index-expansion,index-child,FALSE,active,,INDEX
 INDEX_CHILD_OUT_OF_SCOPE,warning,index-expansion,index-child,FALSE,active,,,overlay
 INDEX_TOTAL_SITEMAPS_EXCEEDED,info,index-expansion,report,FALSE,active,done,INDEX_TOTAL_SITEMAPS_EXCEEDED,baseline
 INDEX_TOTAL_URLS_EXCEEDED,info,index-expansion,report,FALSE,active,done,INDEX_TOTAL_URLS_EXCEEDED,baseline
+INDEX_CHILDREN_NOT_READ,info,index-expansion,report,FALSE,active,,,baseline
 INDEX_TOO_MANY_CHILDREN,warning,index-expansion,index-child,FALSE,validator-only,,INDEX_TOO_MANY_CHILDREN,baseline
 INDEX_TOO_MANY_INDEXES,warning,index-expansion,report,FALSE,validator-only,,INDEX_TOO_MANY_INDEXES,baseline
 HREFLANG_FORMAT_INVALID,error,protocol,entry,FALSE,active,,HREFLANG_FORMAT_INVALID,baseline

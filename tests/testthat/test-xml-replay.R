@@ -289,11 +289,12 @@ rp_observe <- function(
   src = x,
   read_warnings = list(),
   validate_warnings = list(),
-  audit_warnings = list()
+  audit_warnings = list(),
+  ...
 ) {
-  rows <- rp_try(read_sitemap(x), read_warnings)
-  found <- rp_try(validate_sitemap(x), validate_warnings)
-  audit <- rp_try(audit_sitemap(x), audit_warnings)
+  rows <- rp_try(read_sitemap(x, ...), read_warnings)
+  found <- rp_try(validate_sitemap(x, ...), validate_warnings)
+  audit <- rp_try(audit_sitemap(x, ...), audit_warnings)
   list(
     read = rp_or_error(rows, function(r) {
       c(rp_rows(r, src), list(problems = rp_problems(attr(r, "problems"), src)))
@@ -743,12 +744,20 @@ test_that("empty urlset and a local index file replay as zero rows", {
       state = "1/0/0 47f3d9e6"
     )
   )
-  expected <- rp_expected(rp_rows_of(), rp_found(), state = "1/1/0 798b04cc")
+  expected <- rp_expected(
+    rp_rows_of(),
+    rp_found(
+      code = "INDEX_CHILDREN_NOT_READ",
+      subject_ref = "<src>#report:offline",
+      detail = "0d2baac7"
+    ),
+    state = "1/1/0 0b45ce14"
+  )
   expected$read$problems <- list(
     category = "index-expansion",
     subject_ref = "<src>"
   )
-  rp_expect_replay(rp_observe(inputs$local_index), expected)
+  rp_expect_replay(rp_observe(inputs$local_index, offline = TRUE), expected)
 })
 
 test_that("hreflang links and graph findings track rows across a gap", {
@@ -946,7 +955,7 @@ test_that("two replays in one session give identical observations", {
   rp_local_server(rp_index_map)
   replay <- function() {
     c(
-      lapply(rp_inputs(), rp_observe),
+      lapply(rp_inputs(), rp_observe, offline = TRUE),
       list(index = rp_observe(rp_index_root, src = NULL))
     )
   }

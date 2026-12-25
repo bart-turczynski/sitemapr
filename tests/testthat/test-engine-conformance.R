@@ -161,7 +161,7 @@ format_evidence <- by_ruleset(
 # its own observation, so it can never read as a pass.
 observe_format <- function(ruleset, format) {
   path <- conf_fixture(format_fixtures[[format]])
-  codes <- validate_sitemap_ruleset(path, ruleset)$code
+  codes <- validate_sitemap_ruleset(path, ruleset, offline = TRUE)$code
   finding <- "ENGINE_UNSUPPORTED_SITEMAP_FORMAT" %in% codes
   support <- if (format %in% feed_formats) {
     engine_format_support(parse_feed(path)$variant, conf_spec(ruleset))

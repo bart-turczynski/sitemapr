@@ -242,7 +242,8 @@ audit_sitemap <- function(
   use_robots = TRUE,
   use_known_paths = TRUE,
   robots_txt = NULL,
-  coverage = FALSE
+  coverage = FALSE,
+  offline = FALSE
 ) {
   audit_check_coverage_flag(coverage)
   # Refuse a bad cap before any fetch.
@@ -261,6 +262,9 @@ audit_sitemap <- function(
     )
   }
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
+  sources <- if (identical(from, "sitemap")) sitemap_public_source_records(x)
+  root <- c("from = \"root\"" = identical(from, "root"))
+  offline <- check_offline(offline, sources, root)
   # Streaming mode: bound retained row memory to a single leaf. Active when the
   # caller opts out of collection or supplies a per-leaf callback.
   delivery <- if (!isTRUE(collect) || !is.null(on_urls)) {
@@ -274,14 +278,15 @@ audit_sitemap <- function(
     rows = TRUE,
     checks = list(mode = mode),
     delivery = delivery,
-    evidence = evidence
+    evidence = evidence,
+    offline = offline
   )
 
   with_phase("combine", NA, {
     combined <- if (identical(from, "root")) {
       audit_sitemap_root(x, run, use_robots, use_known_paths, robots_txt)
     } else {
-      audit_sources_of(x, run)
+      audit_sources_of(x, sources, run)
     }
     audit_result(combined, run, root = identical(from, "root"))
   })
@@ -290,8 +295,7 @@ audit_sitemap <- function(
 # Mirror read_sitemap()/validate_sitemap(): a scalar source is projected
 # directly (so the outputs are byte-for-byte the scalar read/validate output),
 # while a submitted vector is combined the same way the batch paths combine.
-audit_sources_of <- function(x, run) {
-  sources <- sitemap_public_source_records(x)
+audit_sources_of <- function(x, sources, run) {
   if (length(x) == 1L) {
     audit_one_source(sources[1L, , drop = FALSE], run)
   } else {

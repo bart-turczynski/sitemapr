@@ -1318,7 +1318,8 @@ report_urls_input <- function(
   user_agent,
   limits,
   index_limits,
-  policy
+  policy,
+  offline
 ) {
   if (!is.null(urls)) {
     return(urls)
@@ -1331,7 +1332,8 @@ report_urls_input <- function(
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
-    policy = policy
+    policy = policy,
+    offline = offline
   )
 }
 
@@ -1343,7 +1345,8 @@ report_findings_input <- function(
   user_agent,
   limits,
   index_limits,
-  policy
+  policy,
+  offline
 ) {
   if (!is.null(findings)) {
     return(findings)
@@ -1357,7 +1360,8 @@ report_findings_input <- function(
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
-    policy = policy
+    policy = policy,
+    offline = offline
   )
 }
 
@@ -1484,9 +1488,11 @@ report_sitemap <- function(
   user_agent = default_user_agent(),
   limits = fetch_limits(),
   index_limits = NULL,
-  policy = request_policy()
+  policy = request_policy(),
+  offline = FALSE
 ) {
   check_user_agent_arg(user_agent, "user_agent")
+  check_offline_arg(offline)
   mode <- match.arg(mode)
   x <- report_source_input(x)
   index_limits <- resolve_index_limits(index_limits)
@@ -1497,7 +1503,8 @@ report_sitemap <- function(
     user_agent,
     limits,
     index_limits,
-    policy
+    policy,
+    offline
   )
   findings <- report_findings_input(
     findings,
@@ -1507,7 +1514,8 @@ report_sitemap <- function(
     user_agent,
     limits,
     index_limits,
-    policy
+    policy,
+    offline
   )
   title <- report_title_input(title, x)
 

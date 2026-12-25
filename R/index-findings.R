@@ -99,6 +99,38 @@ index_outcome_findings <- function(outcomes, base) {
   }))
 }
 
+# The notice of an offline call: what the index lists was not read (ADR-015 §3).
+# It is about the run, like a budget, and no fault of the index.
+offline_index_finding <- function(children, base) {
+  if (count_listed_sitemaps(children) == 0L) {
+    return(empty_findings())
+  }
+  build_findings(
+    layer = "index-expansion",
+    code = "INDEX_CHILDREN_NOT_READ",
+    severity = "info",
+    subject_type = "report",
+    subject_ref = protocol_ref_fragment(base, "#report:offline"),
+    message = unread_children_message(children)
+  )
+}
+
+# An index with too many entries shows without reading any of them, so a call
+# that is offline finds it too. Counted as an expansion does.
+offline_child_cap_findings <- function(decoded, base, limits) {
+  acc <- list2env(
+    list(limits = limits, outcomes = list()),
+    parent = emptyenv()
+  )
+  children <- followed_children(decoded)
+  dedup_and_cap_children(children$loc[!children$hidden], base, 1L, acc)
+  outcomes <- lapply(acc$outcomes, function(outcome) {
+    outcome$detail$unread <- TRUE
+    outcome
+  })
+  index_outcome_findings(outcomes, base)
+}
+
 # The size limit, for every sitemap and index below `base` that was read. Two
 # entries that lead to one document give one finding.
 index_child_size_findings <- function(outcomes) {
