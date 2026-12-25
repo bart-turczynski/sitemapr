@@ -60,11 +60,12 @@ robots.txt, discovery, redirects, and index children) — configure custom
 headers, authentication, retry/backoff, and per-host throttling there.
 Defaults to the no-op policy.}
 
-\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
-What a file refers to on the web, such as the children of an index, is
-then left out and reported as not read. A source that is not a local file
-stops the call with a \code{sitemapr_offline} error, and so does another
-argument that needs the web, such as \code{inspect_pages = TRUE}.}
+\item{offline}{By default, a sitemap index in a local file has the sitemaps
+it lists fetched from the web. Set to \code{TRUE} to read local files only and
+fetch nothing. What a file refers to on the web, such as the children of an
+index, is then left out and reported as not read. A source that is not a
+local file stops the call with a \code{sitemapr_offline} error, and so does
+another argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 If \code{output} is supplied, the output path, invisibly. Otherwise, the
@@ -88,6 +89,13 @@ code and severity, with evidence excerpts), the verdict on every check,
 prescriptive recommendations, and a searchable, sortable, CSV-exportable URL
 table.
 
+The report of an \code{\link[=audit_sitemap]{audit_sitemap()}} with engines in \code{checks} covers all of
+them. Each finding names the rules it falls under. The section \strong{Where the
+rules differ} lists the checks on which the engines disagree, with what each
+says of it, and \strong{Checks} gives the verdicts under every engine. The counts
+are of problems: one that engines rate differently has a row for each level,
+and is counted once, at its most serious level.
+
 Two sections read the run rather than the findings. The \strong{Checks} section is
 driven by the finding-code registry: it gives every check this package
 implements one verdict, so an empty findings table can be told apart from a
@@ -99,8 +107,8 @@ For a check that nobody asked for, such as the robots.txt and page checks,
 the report names the call that adds it. The verdicts rest on what the
 validation recorded in \code{findings}, so a findings table built by hand shows
 only its own findings. An engine's checks run only under its ruleset: pass
-the result of \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} as \code{findings} to have them
-counted. The
+an \code{\link[=audit_sitemap]{audit_sitemap()}} with \code{checks}, or the result of
+\code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} as \code{findings}, to have them counted. The
 \strong{Recommendations} section is prescriptive rather than diagnostic — stale or
 absent \code{lastmod}, \code{priority}/\code{changefreq} that the major engines ignore, and
 the 50,000-URL / 50 MB / 50,000-child bounds as they are approached — each
@@ -147,6 +155,10 @@ report_sitemap(path, output = out)
 
 # Render directly from a sitemap URL (fetches twice: read + validate).
 # report_sitemap("https://example.com/sitemap.xml", output = "report.html")
+
+# One report for several engines.
+audit <- audit_sitemap(path, checks = c("google", "bing", "yandex"))
+report_sitemap(path, audit = audit, output = out)
 
 # Reuse results you have already computed to avoid re-fetching.
 # u <- read_sitemap("https://example.com/sitemap.xml")

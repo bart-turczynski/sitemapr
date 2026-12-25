@@ -49,11 +49,12 @@ time. A larger value is accepted, but child sitemaps are still fetched
 one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
 result is the same whatever the value.}
 
-\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
-What a file refers to on the web, such as the children of an index, is
-then left out and reported as not read. A source that is not a local file
-stops the call with a \code{sitemapr_offline} error, and so does another
-argument that needs the web, such as \code{inspect_pages = TRUE}.}
+\item{offline}{By default, a sitemap index in a local file has the sitemaps
+it lists fetched from the web. Set to \code{TRUE} to read local files only and
+fetch nothing. What a file refers to on the web, such as the children of an
+index, is then left out and reported as not read. A source that is not a
+local file stops the call with a \code{sitemapr_offline} error, and so does
+another argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
 A tibble of URL rows with \code{sources} and \code{problems} attributes.

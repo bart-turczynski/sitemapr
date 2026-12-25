@@ -89,6 +89,18 @@ parse_candidate <- function(body, url) {
   if (!inherits(parsed, "condition")) parsed
 }
 
+# An index is expanded under the URL it was read from, so that one that lists
+# itself is a cycle. A tree names a candidate by the URL it was found at. So the
+# direct children of a redirected one get that URL as their parent.
+reparent_tree <- function(tree, final_url, candidate_url) {
+  if (nrow(tree) == 0L || is.na(final_url) || final_url == candidate_url) {
+    return(tree)
+  }
+  moved <- tree$depth == 1L & tree$parent_sitemap %in% final_url
+  tree$parent_sitemap[moved] <- candidate_url
+  tree
+}
+
 sitemap_tree_expansions <- function(
   disc,
   records,
@@ -121,21 +133,24 @@ sitemap_tree_expansions <- function(
     page_count[i] <- count_pages(parsed)
 
     if (identical(parsed$kind, "sitemapindex")) {
+      final_url <- rec$final_url[[1L]]
       ex <- with_phase(
         "expand",
         candidate_url,
         expand_index(
-          candidate_url,
+          final_url,
           followed_children(parsed),
           depth = 0L,
           user_agent = user_agent,
           limits = index_limits,
           net_limits = net_limits,
           policy = policy,
-          throttle_state = throttle_state
+          throttle_state = throttle_state,
+          redirects = unlist(rec$redirect_chain)
         )
       )
-      expansion_parts[[length(expansion_parts) + 1L]] <- ex$tree
+      part <- reparent_tree(ex$tree, final_url, candidate_url)
+      expansion_parts[[length(expansion_parts) + 1L]] <- part
     }
   }
 
@@ -275,7 +290,8 @@ sitemap_tree_from_root <- function(
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
 #'   `gzip`, `status`, `reason`, and `provenance`. Accepted rows carry a
 #'   `page_count`/`gzip`; rejected rows carry their rejection `reason` and `NA`
-#'   page count.
+#'   page count. [problems()] of it lists the headers of `policy` that were held
+#'   back from a site, if any (see [request_policy()]).
 #' @seealso [sitemap_tree_from_bytes()] to discover from already-fetched bytes.
 #' @export
 #' @examples
@@ -309,6 +325,8 @@ sitemap_tree <- function(
 ) {
   check_user_agent_arg(user_agent, "user_agent")
   from <- match.arg(from)
+  check_switch(use_robots, "use_robots")
+  check_switch(use_known_paths, "use_known_paths")
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
@@ -316,10 +334,11 @@ sitemap_tree <- function(
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)
-  check_tree_call(x, use_robots, use_known_paths)
+  policy <- held_back_log(policy)
+  check_tree_source(x)
 
   with_phase("combine", NA, {
-    if (identical(from, "sitemap")) {
+    tree <- if (identical(from, "sitemap")) {
       seed_tree_from_url(
         x,
         user_agent = user_agent,
@@ -340,18 +359,13 @@ sitemap_tree <- function(
         robots_txt = robots_txt
       )
     }
+    tree_with_problems(tree, policy)
   })
 }
 
-# The arguments nothing else checks. They are looked at before the work starts,
-# so that an error in the caller's own argument is not called an internal one.
-check_tree_call <- function(x, use_robots, use_known_paths) {
-  if (!rlang::is_bool(use_robots) || !rlang::is_bool(use_known_paths)) {
-    rlang::abort(
-      "`use_robots` and `use_known_paths` must be TRUE or FALSE.",
-      class = "sitemapr_bad_input"
-    )
-  }
+# Nothing else checks `x`. It is looked at before the work starts, so that an
+# error in the caller's own argument is not called an internal one.
+check_tree_source <- function(x) {
   if (length(x) > 1L) {
     rlang::abort("`x` must be a single URL.", class = "sitemapr_bad_input")
   }

@@ -124,7 +124,7 @@ test_that("yandex rejects a loc that decodes to over 1024 chars", {
   long <- paste0("https://example.com/", strrep("a", 1100))
   out <- validate_protocol(
     rows_for(long),
-    ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    rulesets = ruleset_specs("yandex")
   )
   d <- out[out$code == "PROTOCOL_URL_DECODED_TOO_LONG", ]
   expect_identical(nrow(d), 1L)
@@ -135,7 +135,7 @@ test_that("yandex measures the decoded length, not the raw length", {
   short <- paste0("https://example.com/", strrep("%20", 400))
   out <- validate_protocol(
     rows_for(short),
-    ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    rulesets = ruleset_specs("yandex")
   )
   expect_false("PROTOCOL_URL_DECODED_TOO_LONG" %in% out$code)
   expect_false("PROTOCOL_URL_TOO_LONG" %in% out$code)
@@ -201,7 +201,7 @@ test_that("the decoded-length rule is yandex-only (not baseline / google)", {
     "PROTOCOL_URL_DECODED_TOO_LONG" %in%
       validate_protocol(
         rows_for(long),
-        ruleset = findings_ruleset_spec("google", ruleset_context())
+        rulesets = ruleset_specs("google")
       )$code
   )
 })

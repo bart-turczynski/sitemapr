@@ -28,7 +28,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `audit_sitemap()` no longer lists the URLs of a file compressed twice, which `read_sitemap()` refuses (#98).
 * One `<lastmod>` or feed date over 1,000 characters no longer stops the whole sitemap from being read or validated (#91).
 * Problem and finding messages now escape control characters in archive member names (#23).
-* A sitemap index in a local file now has the sitemaps it lists fetched and checked, with all headers and credentials of `policy` (#69).
+* Reading or checking a sitemap index in a local file now makes web requests (none before): it fetches the sitemaps listed, with all headers and credentials of `policy`; `offline = TRUE` prevents this (#69).
 * `offline = TRUE` keeps reads, validation, audits and reports to local files, and reports the children of an index as not read (`INDEX_CHILDREN_NOT_READ`).
 * A sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
 * A response header with bytes that are not UTF-8 no longer fails the sitemap it came with (RFC 9110 §5.5, #68).
@@ -37,6 +37,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Sitemap and page fetches consistently refuse URLs with embedded credentials.
+* Custom headers now go only to the site you named, or to all sites in a local file; others get those in `carry`, and the result names any held back (#115).
 * RSS and Atom feeds ignore foreign elements when selecting entries, URLs and dates (#47).
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
@@ -58,6 +59,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
 * Hreflang cluster findings flag a missing self-reference, a non-reciprocal return link, and inconsistent language annotations across the corpus.
 * `HREFLANG_INCONSISTENT_LANGUAGE` no longer fires when `x-default`, or one region of the same language, shares a language's URL (Google's hreflang documentation, #97).
+* Hreflang links and dates inside an XML entity, which are not read, no longer cause findings such as `HREFLANG_NON_RECIPROCAL` (#114).
 * Validating a large sitemap with a finding on most entries, such as date-only `<lastmod>` values, is much faster (#75).
 * Validating a large sitemap with hreflang links is much faster (#76).
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
@@ -93,6 +95,8 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Page and robots checking (Layer E)
 
+* `check_robots`, `inspect_pages`, `collect`, `use_robots`, `use_known_paths` and `retry_on_failure` must be `TRUE` or `FALSE`; another value, such as `1`, once meant `FALSE` (#111).
+* A call that checks robots.txt now requests it once per origin, not again for each source and each child of an index (#113).
 * `check_robots` in `validate_sitemap()` and `validate_sitemaps()` opts into checking the advertised URLs against the host's `robots.txt`, as `robots_user_agent` (`"*"` by default).
 * `validate_sitemap_robots()` and `validate_sitemaps_robots()` run that check under a `robots_context()`, with engine presets from `robots_context_preset()` (ADR-009).
 * `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and a non-default `robots_user_agent` is an error.
@@ -112,6 +116,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Candidates come from robots.txt `Sitemap:` directives, explicit seeds, and an ordered catalog of guessed paths; `sitemap_tree_from_bytes()` classifies an already-fetched document (ADR-006).
 * `audit_sitemap(from = "root")` audits a site from its root: a robots-declared sitemap that fails becomes a finding naming the robots.txt, and a recognized guess is audited (ADR-012).
 * An invalid UTF-8 line in a site's `robots.txt` no longer hides its `Sitemap:` directives (#54).
+* `sitemap_tree()` now reads an index that lists itself once, not twice, when its address redirects (#116).
 * Root audits keep the declaring `robots.txt` in fetch failures even when an index also lists the sitemap (#31).
 * Set `coverage = TRUE` when capturing and comparing audits to distinguish confirmed absence from unobserved URLs.
 * `DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST` (info) notes a robots.txt that declares a sitemap on another host.
@@ -134,6 +139,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Per-engine rulesets
 
+* `audit_sitemap(checks =)` adds the rules of Google, Bing or Yandex and the robots.txt check to one audit; `audit_findings(ruleset =)` gives one engine's findings (#83).
 * `validate_sitemap_ruleset()` and `validate_sitemaps_ruleset()` validate under a named engine's rules via `sitemap_ruleset`, enumerated by `sitemap_rulesets()` (ADR-009).
 * `validate_sitemap_ruleset(context =)` rejects anything that is not a `ruleset_context()`.
 * An engine ruleset adds four columns, `ruleset`, `ruleset_revision`, `context`, and `provenance`; a baseline call keeps the ten-column schema unchanged.
@@ -152,6 +158,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* `report_sitemap(audit =)` now covers several engines in one report: each finding names its rules, and a table shows where the engines disagree (#84).
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).

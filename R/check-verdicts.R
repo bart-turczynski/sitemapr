@@ -35,11 +35,15 @@ no_evidence <- "No evidence"
 # where the table is not the one the run put its evidence on, "ruleset"
 # where it did not select the check's ruleset, "request" where it did not ask
 # for the check, else "missed".
-# `ruleset` names one ruleset of a run that has several.
+# `ruleset` names one ruleset of a run that has several. Without it, a code has
+# fired where it did under any of them, and the evidence is the first one's.
 check_verdicts <- function(findings, ruleset = NULL) {
   codes <- findings_active_codes()
   fired <- codes$code %in% check_fired_codes(findings, ruleset)
-  part <- findings_manifest_ruleset(findings, ruleset)
+  part <- findings_manifest_ruleset(
+    findings,
+    if (is.null(ruleset)) findings_first_ruleset(findings) else ruleset
+  )
   changed <- !is.null(part$evidence) && !findings_unchanged(findings)
   known <- !is.null(part$evidence) && !changed
   found <- check_stage_reasons(if (known) part)
@@ -99,18 +103,12 @@ check_requests <- function(verdicts) {
   )
 }
 
-# The codes a run reported, under one ruleset where it had several. A baseline
-# run has no `ruleset` column.
+# The codes a run reported, under one ruleset where it had several.
 check_fired_codes <- function(findings, ruleset) {
   if (is.null(ruleset)) {
     return(findings$code)
   }
-  of <- rep(run_manifest_baseline, nrow(findings))
-  if ("ruleset" %in% names(findings)) {
-    stamped <- !is.na(findings[["ruleset"]])
-    of[stamped] <- findings[["ruleset"]][stamped]
-  }
-  findings$code[of == ruleset]
+  findings$code[marks_ruleset(findings_row_rulesets(findings), ruleset)]
 }
 
 # Whether a run that selected the engine rulesets `selected` could reach checks

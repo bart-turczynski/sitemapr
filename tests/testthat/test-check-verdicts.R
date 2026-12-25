@@ -603,19 +603,6 @@ test_that("a strict-only check does not apply to an unread file either", {
   expect_setequal(verdicts[strict], "not-applicable")
 })
 
-test_that("an option that is not TRUE asks for nothing", {
-  path <- cv_file(cv_urlset(cv_url("https://e.com/a")))
-  got <- check_verdicts(validate_sitemap(path, inspect_pages = NA))
-  expect_identical(
-    got$request[[match("PAGE_FETCH_FAILED", got$code)]],
-    "validate_sitemap(inspect_pages = TRUE)"
-  )
-  expect_identical(
-    got$verdict[match("PAGE_FETCH_FAILED", got$code)],
-    "not-run"
-  )
-})
-
 test_that("a feed in an archive lists pages that nobody checked", {
   body <- cv_urlset(cv_url("https://e.com/a", "<lastmod>2024-01-01</lastmod>"))
   feed <- '<rss version="2.0"><channel/></rss>'

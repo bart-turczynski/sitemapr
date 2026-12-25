@@ -406,7 +406,8 @@ probe_check_url <- function(url) {
 #' (`detected_type` becomes `"fetch_error"`, `"not_found"`, or `"parse_error"`,
 #' with an explanatory `problems` row), not thrown — `probe_url()` is
 #' diagnostic. `problems` also lists sitemap entries with no usable `<loc>`, or
-#' with a second one that is not read.
+#' with a second one that is not read, and headers of `policy` that a redirect
+#' held back.
 #' `child_count` counts one with an empty or missing `<loc>`, but not one
 #' outside the sitemap's namespace. Only invalid input (a non-string `url`)
 #' raises an error.
@@ -466,7 +467,10 @@ probe_url <- function(
   if (isTRUE(source$is_local_file[[1L]])) {
     return(probe_local(source$normalized_url[[1L]]))
   }
-  probe_remote(url, source, limits, user_agent, policy)
+  policy <- held_back_log(policy)
+  probe <- probe_remote(url, source, limits, user_agent, policy)
+  probe$problems <- rbind(probe$problems, held_back_problems(policy))
+  probe
 }
 
 # ---- print method ------------------------------------------------------------

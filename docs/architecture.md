@@ -79,8 +79,18 @@ projection fetches no sitemap and leaves the source as it was. A streamed audit
 takes the rows of each leaf as they land (`leaf_consumer()` in
 `R/audit-pipeline.R`): it delivers and checks them there, and keeps none.
 
+A run can apply several rulesets (`R/ruleset-views.R`). Each check runs once. The
+few that depend on the rules mark their findings with the rulesets they are for,
+and `source_views()` then assembles one findings table per ruleset, a view. A
+validation runs one ruleset and returns its view. An audit joins its views into
+one table with a row per problem and keeps the views beside it
+(`R/audit-rulesets.R`). The report shows that table, a comparison of the checks
+on which the rulesets differ, and the verdicts under each
+(`R/report-rulesets.R`). It counts a problem once, also where an engine's own
+level gives it a second row (`findings_counted()`).
+
 `source_run()` says what a call wants, and a new option goes there: whether it
-wants rows, which checks (mode, ruleset, robots, page inspection), where
+wants rows, which checks (mode, rulesets, robots, page inspection), where
 streamed rows go, and whether it is offline. It also checks the call's `limits`, `index_limits` and
 `policy`, so that a bad one ends the call before its first source.
 
@@ -216,7 +226,10 @@ element read as if written out (`R/parse-entities.R`).
 An element that an entity puts directly under the root or in an entry is not
 read. The read has a problem for it, and every check it matters to records it
 as missed, so none passes in full (#103). Such an entry is not reported as one
-without a `<loc>`, unless its entity surely holds none.
+without a `<loc>`, unless its entity surely holds none. The same goes for what
+else may be missing or differ because of it: a self-reference, a return link,
+an `x-default`, or a date that is not the same as the rest (#114). An entity with
+whole entries in it may hold any of these, whatever is in them.
 
 ---
 
@@ -279,6 +292,14 @@ distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_referen
 and counts equal ones. The columns that record settings never make a finding new
 or changed. `settings` in the result has the settings of both audits, read from
 the run manifest, and `print()` shows those that differ (ADR-014 §10).
+
+Audits made with the same engines are compared by the tables they show, where
+`rulesets` counts like the severity. Of audits made with different `checks`, only
+the findings under the rulesets both used are compared
+(`audit_diff_findings()`). Each of these is compared on its own view, and
+the differences are then joined into rows with `rulesets`. The joined tables
+themselves cannot be compared, since the cap per code may leave out a row in one
+of them because of an engine that the other did not use.
 
 ### Interpreting missing URLs in an audit comparison
 

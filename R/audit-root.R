@@ -179,18 +179,6 @@ source_page_count <- function(src) {
   as.integer(count_pages(decoded))
 }
 
-# The audit expands an index under the URL it resolved to; sitemap_tree() names
-# the children's parent by the candidate URL. Re-parent the direct children of a
-# redirected candidate so the two trees agree.
-audit_reparent_tree <- function(tree, final_url, candidate_url) {
-  if (nrow(tree) == 0L || is.na(final_url) || final_url == candidate_url) {
-    return(tree)
-  }
-  moved <- tree$depth == 1L & tree$parent_sitemap %in% final_url
-  tree$parent_sitemap[moved] <- candidate_url
-  tree
-}
-
 audit_sitemap_root <- function(
   x,
   run,
@@ -198,13 +186,7 @@ audit_sitemap_root <- function(
   use_known_paths,
   robots_txt
 ) {
-  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
-    rlang::abort(
-      "With `from = \"root\"`, `x` must be a single site-root URL.",
-      class = "sitemapr_bad_input"
-    )
-  }
-  record <- create_source_records(x, as = "site")
+  record <- audit_root_record(x)
   origin <- record$normalized_url[[1L]]
   site <- list(
     origin = origin,
@@ -213,6 +195,10 @@ audit_sitemap_root <- function(
   )
   # Every source of this call is pinned to the site, not to its own origin.
   run$policy <- request_policy_pin(run$policy, record)
+  # A supplied robots.txt stands for the one of the site in the "robots" check.
+  if (!is.null(robots_txt) && !is.null(run$checks$robots_ctx)) {
+    robots_rules_supply(run$checks$robots_ctx, origin, robots_txt)
+  }
 
   found <- with_phase(
     "discover",
@@ -230,7 +216,8 @@ audit_sitemap_root <- function(
     audit_candidate(discovered_candidate(disc, refs, i), run, site)
   })
   joined <- join_candidates(audited)
-  combined <- audit_combine_outputs(joined$outs)
+  rulesets <- run$checks$rulesets
+  combined <- audit_combine_outputs(joined$outs, rulesets)
   manifest <- audit_discovery_manifest(
     disc,
     refs,
@@ -240,11 +227,13 @@ audit_sitemap_root <- function(
     full = found$full,
     read = length(joined$outs)
   )
-  own <- assemble_findings(joined$own, run$checks$mode)
-  combined$findings <- combine_findings_contracts(list(
-    combined$findings,
-    run_manifest_stamp(own, manifest)
-  ))
+  # Discovery's own part is the same under every ruleset.
+  own <- each_ruleset(rulesets, function(ruleset, name) {
+    findings <- assemble_findings(joined$own, run$checks$mode, ruleset)
+    names(manifest$rulesets) <- name
+    run_manifest_stamp(findings, manifest)
+  })
+  combined$findings <- combine_views(list(combined$findings, own), rulesets)
   base <- sitemap_tree_rows(
     depth = 0L,
     parent_sitemap = NA_character_,
@@ -257,6 +246,17 @@ audit_sitemap_root <- function(
   )
   combined$tree <- audit_combine_trees(list(base, combined$tree))
   combined
+}
+
+audit_root_record <- function(x) {
+  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
+    rlang::abort(
+      "With `from = \"root\"`, `x` must be a single site-root URL.",
+      class = "sitemapr_bad_input",
+      call = rlang::caller_env()
+    )
+  }
+  create_source_records(x, as = "site")
 }
 
 # Discovery for one site:
@@ -280,7 +280,6 @@ discover_site <- function(x, run, use_robots, use_known_paths, robots_txt) {
     robots_txt = robots_txt,
     evidence = noted
   )
-  use_robots <- isTRUE(use_robots)
   full <- nrow(disc) >= bound$max_candidates
   fetched_robots <- use_robots && is.null(robots_txt)
   note_discovery_coverage(run$evidence, disc, full, fetched_robots)
@@ -347,7 +346,7 @@ audit_candidate <- function(candidate, run, site) {
   done$page_count <- source_page_count(src)
   if (declared || audit_guess_qualifies(rec$format, src$decoded$lines)) {
     out <- among_several(audit_one_source(source, run, src))
-    out$tree <- audit_reparent_tree(
+    out$tree <- reparent_tree(
       out$tree,
       candidate$final_url,
       candidate$ref
@@ -400,7 +399,7 @@ join_candidates <- function(audited) {
   # Attribute once every source is audited, before the outputs are combined
   # and deduplicated: an index audited first lists a child declared later.
   outs <- lapply(field("out"), function(out) {
-    out$findings <- audit_attribute_robots(out$findings, declared)
+    out$findings <- lapply(out$findings, audit_attribute_robots, declared)
     out
   })
   list(outs = outs, own = Filter(Negate(is.null), do.call(c, field("own"))))

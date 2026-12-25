@@ -27,6 +27,8 @@
 #   hidden    the name of the entity, NA for the other kinds. `entry` is NA for
 #             one directly under the root, which may hold whole entries
 #   hides_loc whether that entity may hold a `<loc>`, or a feed's `<link>`
+#   hides_links, hides_date
+#             the same for hreflang links and for the date (unread_parts())
 missing_loc_rows <- function(
   tag = character(0),
   entry = NA_integer_,
@@ -35,7 +37,9 @@ missing_loc_rows <- function(
   loc = NA_character_,
   lost = NA_character_,
   hidden = NA_character_,
-  hides_loc = FALSE
+  hides_loc = FALSE,
+  hides_links = FALSE,
+  hides_date = FALSE
 ) {
   n <- length(position)
   data.frame(
@@ -46,7 +50,9 @@ missing_loc_rows <- function(
     loc = rep_len(loc, n),
     lost = rep_len(lost, n),
     hidden = rep_len(hidden, n),
-    hides_loc = rep_len(hides_loc, n)
+    hides_loc = rep_len(hides_loc, n),
+    hides_links = rep_len(hides_links, n),
+    hides_date = rep_len(hides_date, n)
   )
 }
 
@@ -110,29 +116,73 @@ same_loc <- function(a, b) {
 
 # The rows for elements inside an entity: in the `holder`s of the entries, as
 # whole entries, and in each of the `entries` a query found there. NULL without
-# a DTD, as in nearly every sitemap.
-hidden_rows <- function(root, holder, entries, tag, address = "loc") {
+# a DTD, as in nearly every sitemap. `address` and `date` are the elements that
+# have the two in an entry.
+hidden_rows <- function(
+  root,
+  holder,
+  entries,
+  tag,
+  address = "loc",
+  date = "lastmod"
+) {
   entities <- document_entities(root)
   if (is.null(entities)) {
     return(NULL)
   }
   whole <- hidden_elements(holder, entities, tag, only = TRUE)
-  part <- hidden_elements(entries, entities, address)
+  tags <- c(loc = address, date = date, links = "link")
+  part <- hidden_elements(entries, entities, tags)
   rbind(
     missing_loc_rows(
       tag,
       position = rep(NA_integer_, nrow(whole)),
       hidden = whole$entity,
-      hides_loc = TRUE
+      hides_loc = TRUE,
+      hides_date = TRUE
     ),
     missing_loc_rows(
       tag,
       part$owner,
       part$owner,
       hidden = part$entity,
-      hides_loc = part$hides
+      hides_loc = part$loc,
+      hides_links = part$links,
+      hides_date = part$date
     )
   )
+}
+
+# What the entries of a document may have that was not read, for the checks that
+# report something absent (#114): the numbers of those with hreflang `links`
+# inside an entity, and whether any has its `date` there. A whole entry inside
+# one has no number. It could only matter to the links of an entry with the same
+# address. `x` is NULL for a format that has no entities.
+unread_parts <- function(x) {
+  if (is.null(x)) {
+    x <- missing_loc_rows()
+  }
+  list(
+    links = x$entry[which(x$hides_links)],
+    date = any(x$hides_date)
+  )
+}
+
+# The same for several documents whose rows were joined. `sizes` has the number
+# of rows of each.
+join_unread_parts <- function(documents, sizes) {
+  before <- cumsum(c(0, sizes))[seq_along(sizes)]
+  parts <- lapply(documents, unread_parts)
+  list(
+    links = unlist(Map(function(x, by) x$links + by, parts, before)),
+    date = any(vapply(parts, `[[`, NA, "date"))
+  )
+}
+
+# The `alternates` of the rows without those of an entry that may have more, as
+# half a set of links says nothing about the page.
+whole_alternates <- function(rows, unread) {
+  replace(rows$alternates, unread$links, list(NULL))
 }
 
 # The rows of a sitemap or an index. `loc` holds the trimmed core loc of every

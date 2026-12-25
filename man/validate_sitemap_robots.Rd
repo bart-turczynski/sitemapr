@@ -73,9 +73,10 @@ each fetch's transport outcome maps to at most one \code{page}-layer finding
 \code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}); the run's coverage rides the
 \code{page_coverage} attribute (see Value). Network expansion is never
 implicit. Page inspection is batch-wide: one budget over the union of the
-call's deduped page URLs. Every site whose pages a local sitemap file
-lists receives all headers and credentials of \code{policy}, so use them only
-with a file you trust (see \code{\link[=request_policy]{request_policy()}}).}
+call's deduped page URLs. Every site whose pages a local sitemap or a
+local \code{.tar.gz} archive lists receives all headers and credentials of
+\code{policy}, so use them only with a file you trust (see
+\code{\link[=request_policy]{request_policy()}}).}
 
 \item{page_sample}{Integer sample size for \code{page_mode = "sample"}: how many
 of the deduplicated page URLs to inspect, chosen by a deterministic stable

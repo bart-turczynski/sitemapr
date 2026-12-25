@@ -34,8 +34,8 @@
 # first source, whether or not one of them is fetched (#104).
 #   rows      whether URL rows are wanted. Without, a text document stays a list
 #             of lines, which take a fraction of the memory.
-#   checks    NULL, or the checks that are wanted: a list of `mode`, `ruleset`,
-#             `robots_ctx` and `page_sink`
+#   checks    NULL, or the checks that are wanted: a list of `mode`, `rulesets`
+#             (ruleset_specs()), `robots_ctx` and `page_sink`
 #   delivery  NULL, or where a streamed audit's rows go (stream_delivery())
 #   evidence  NULL, or the recorder of audit_sitemap(coverage = TRUE)
 #   offline   whether to keep to the files at hand (check_offline())
@@ -54,7 +54,7 @@ source_run <- function(
     user_agent = user_agent,
     limits = check_limits_arg(limits, "limits", fetch_limits),
     index_limits = resolve_index_limits(index_limits),
-    policy = check_policy_arg(policy),
+    policy = held_back_log(check_policy_arg(policy)),
     rows = rows,
     checks = checks,
     delivery = delivery,
@@ -67,7 +67,7 @@ source_run <- function(
 # (ADR-015 §2). `sources` are its source records. `asks` names, by argument,
 # what else it wants that has to be fetched.
 check_offline <- function(offline, sources, asks = logical()) {
-  check_offline_arg(offline)
+  check_switch(offline, "offline")
   if (!offline) {
     return(FALSE)
   }
@@ -91,10 +91,12 @@ check_offline <- function(offline, sources, asks = logical()) {
   TRUE
 }
 
-check_offline_arg <- function(offline) {
-  if (!rlang::is_bool(offline)) {
+# Refuse a switch that is neither TRUE nor FALSE. Read with isTRUE() alone, a
+# "TRUE" or a 1 turned its option off without a word (#111).
+check_switch <- function(value, arg) {
+  if (!rlang::is_bool(value)) {
     rlang::abort(
-      "`offline` must be TRUE or FALSE.",
+      sprintf("`%s` must be TRUE or FALSE.", arg),
       class = "sitemapr_bad_input"
     )
   }
@@ -275,7 +277,8 @@ expand_document <- function(src, run) {
     sink = src$leaves$take,
     evidence = run$evidence,
     encoding = !is.null(run$checks),
-    from_file = src$is_local
+    from_file = src$is_local,
+    redirects = unlist(src$meta$redirect_chain)
   )
   src
 }

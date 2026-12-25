@@ -304,7 +304,7 @@ test_that("a single dated entry is too small a corpus to flag", {
 test_that("an over-long lastmod warns under yandex", {
   out <- validate_protocol(
     sitemap_rows(loc = "https://example.com/a", lastmod = strrep("x", 200)),
-    ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    rulesets = ruleset_specs("yandex")
   )
   d <- out[out$code == "PROTOCOL_TAG_DATA_LIMIT_EXCEEDED", ]
   expect_identical(nrow(d), 1L)
@@ -341,7 +341,7 @@ test_that("an over-long loc warns without tripping PROTOCOL_URL_TOO_LONG", {
   out <- validate_protocol(
     sitemap_rows(loc = long),
     sitemap_url = NA_character_,
-    ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    rulesets = ruleset_specs("yandex")
   )
   expect_true("PROTOCOL_TAG_DATA_LIMIT_EXCEEDED" %in% out$code)
   expect_false("PROTOCOL_URL_TOO_LONG" %in% out$code)
@@ -350,7 +350,7 @@ test_that("an over-long loc warns without tripping PROTOCOL_URL_TOO_LONG", {
 test_that("a normal lastmod does not warn under yandex", {
   out <- validate_protocol(
     sitemap_rows(loc = "https://example.com/a", lastmod = "2026-07-17"),
-    ruleset = findings_ruleset_spec("yandex", ruleset_context())
+    rulesets = ruleset_specs("yandex")
   )
   expect_false("PROTOCOL_TAG_DATA_LIMIT_EXCEEDED" %in% out$code)
 })
@@ -367,7 +367,7 @@ test_that("the per-tag data-limit rule is yandex-only", {
     "PROTOCOL_TAG_DATA_LIMIT_EXCEEDED" %in%
       validate_protocol(
         over,
-        ruleset = findings_ruleset_spec("google", ruleset_context())
+        rulesets = ruleset_specs("google")
       )$code
   )
 })

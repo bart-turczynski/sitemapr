@@ -169,7 +169,8 @@ So the manifest is never carried along. Each path that changes which sources a
 table covers builds the manifest it should have and replaces the old one with
 `run_manifest_stamp()`:
 
-- `stamp_source_manifest()` puts it on each source's findings, read or failed.
+- `source_views()` puts it on each source's findings, read or failed, once for
+  each ruleset of the run.
 - `combine_findings_contracts()` joins the manifests of *all* parts, before the
   empty ones are dropped.
 - `findings_cap_per_code()`, the last step of a call, adds the real total of

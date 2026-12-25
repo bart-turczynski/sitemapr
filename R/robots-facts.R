@@ -173,6 +173,194 @@ robots_engine_failed_warn <- function(cnd) {
   ))
 }
 
+# --- One robots.txt per origin and call (#113) -------------------------------
+#
+# robotstxtr requests an origin's robots.txt once for all URLs it is given at a
+# time. That is one source, or one child of an index, so on its own it asks the
+# same server again for each. The context of a call therefore has `rules`: what
+# robotstxtr first got from each origin, by the address of its robots.txt. Later
+# URLs there are decided on that, also where the answer was an error, so that
+# all findings of a call rest on the same rules. A robots.txt that the caller
+# supplied for an origin is there from the start (robots_rules_supply()). A
+# context without `rules` remembers nothing.
+#
+# robotstxtr takes no earlier answer back. But where it consulted the body, its
+# function for a supplied body gives the same result, and where it did not, the
+# result is the same for each URL of the origin.
+
+robots_rules_new <- function() {
+  new.env(parent = emptyenv())
+}
+
+# The decisions on `urls`, which are all different, in their order.
+robots_decide <- function(urls, context) {
+  asked <- robots_engine_urls(urls)
+  decisions <- robots_decide_asked(unique(asked), context)
+  if (!identical(asked, urls)) {
+    row <- match(asked, decisions$results$url)
+    decisions$results <- decisions$results[row, , drop = FALSE]
+    decisions$results$url <- urls
+    rownames(decisions$results) <- NULL
+  }
+  decisions
+}
+
+# The URLs as robotstxtr gets them. It takes some hosts for another site than a
+# browser does, such as one with a fullwidth letter, a capital umlaut or a
+# backslash after it, and would ask that one. So it gets the site as read here.
+robots_engine_urls <- function(urls) {
+  odd <- grepl(
+    "^[^:]*://[^/?#]*(\\\\|[\\x80-\\xff])",
+    urls,
+    perl = TRUE,
+    useBytes = TRUE
+  )
+  odd <- which(odd & validUTF8(urls))
+  if (length(odd) == 0L) {
+    return(urls)
+  }
+  parsed <- parse_url_adapter(urls[odd])
+  read <- !is.na(parsed$host) & nzchar(parsed$host)
+  rest <- sub("^[^:]*://[^/\\\\?#]*", "", urls[odd], perl = TRUE)
+  path <- sub("[?#].*$", "", rest)
+  query <- substring(rest, nchar(path) + 1L)
+  asked <- paste0(url_origin(parsed), chartr("\\", "/", path), query)
+  urls[odd[read]] <- asked[read]
+  urls
+}
+
+robots_decide_asked <- function(urls, context) {
+  known <- robots_known_origins(urls, context$rules)
+  groups <- split(urls, known)
+  parts <- Map(
+    function(urls, id) robots_decide_known(urls, context$rules[[id]], context),
+    groups,
+    names(groups)
+  )
+  new <- urls[is.na(known)]
+  if (length(new) > 0L) {
+    fetched <- robots_decide_fetched(new, context)
+    robots_rules_keep(context$rules, fetched)
+    parts <- c(parts, list(fetched))
+  }
+  if (length(parts) == 1L) {
+    return(parts[[1L]])
+  }
+  results <- do.call(rbind, unname(lapply(parts, `[[`, "results")))
+  results <- results[match(urls, results$url), , drop = FALSE]
+  rownames(results) <- NULL
+  evidence <- do.call(rbind, unname(lapply(parts, `[[`, "evidence")))
+  list(results = results, evidence = evidence)
+}
+
+# For each URL the address of its robots.txt, where `rules` has that and
+# robotstxtr would ask for it; otherwise NA. robotstxtr refuses some URLs that
+# parse here, such as one with a space. An evaluation without a product token
+# names them, and makes no request.
+robots_known_origins <- function(urls, rules) {
+  none <- rep(NA_character_, length(urls))
+  if (length(rules) == 0L) {
+    return(none)
+  }
+  parsed <- parse_url_adapter(urls)
+  at <- robots_txt_url(url_origin(parsed))
+  at[!at %in% names(rules)] <- NA_character_
+  plain <- !is.na(parsed$parse_status) & parsed$parse_status == "ok-fast"
+  unsure <- which(!is.na(at) & !plain)
+  if (length(unsure) > 0L) {
+    row <- robots_engine_decisions(
+      urls[unsure],
+      list(
+        product_token = NA_character_,
+        policy_ruleset = "google",
+        matcher_backend = "google"
+      )
+    )$results
+    invalid <- which(row$error_class == "robots_invalid_url")
+    at[unsure[invalid]] <- NA_character_
+  }
+  at
+}
+
+robots_engine_decisions <- function(urls, context) {
+  robotstxtr::robots_evaluate_url_v1(
+    urls,
+    robots_product_token = robots_engine_product_token(context$product_token),
+    robots_policy_ruleset = context$policy_ruleset,
+    matcher_backend = context$matcher_backend
+  )
+}
+
+# Decide with a request to each origin. robotstxtr numbers the sources of each
+# evaluation from 1, so they are named by the address of the robots.txt here.
+robots_decide_fetched <- function(urls, context) {
+  decisions <- robots_engine_decisions(urls, context)
+  id <- decisions$evidence$requested_url
+  source <- match(decisions$results$source_id, decisions$evidence$source_id)
+  decisions$results$source_id <- id[source]
+  decisions$evidence$source_id <- id
+  decisions
+}
+
+# Put the robots.txt text of `origin` that the caller supplied among the rules,
+# as if it had been requested there.
+robots_rules_supply <- function(context, origin, text) {
+  id <- robots_txt_url(origin)
+  decisions <- robots_engine_text(text, paste0(origin, "/"), context, id)
+  robots_rules_keep(context$rules, decisions)
+}
+
+robots_engine_text <- function(text, urls, context, id) {
+  robotstxtr::robots_evaluate_text_v1(
+    text,
+    urls,
+    robots_product_token = robots_engine_product_token(context$product_token),
+    robots_policy_ruleset = context$policy_ruleset,
+    matcher_backend = context$matcher_backend,
+    source_id = id
+  )
+}
+
+# Remember what an evaluation got from each origin: its row of evidence, one row
+# of results, and the body as text. A body with a NUL byte cannot be text, so
+# that robots.txt is requested again.
+robots_rules_keep <- function(rules, decisions) {
+  if (is.null(rules)) {
+    return(invisible(NULL))
+  }
+  evidence <- decisions$evidence
+  for (i in seq_len(nrow(evidence))) {
+    body <- as.raw(evidence$body[[i]])
+    if (any(body == as.raw(0L))) {
+      next
+    }
+    text <- rawToChar(body)
+    Encoding(text) <- "bytes"
+    id <- evidence$source_id[[i]]
+    row <- match(id, decisions$results$source_id)
+    rules[[id]] <- list(
+      evidence = evidence[i, , drop = FALSE],
+      result = decisions$results[row, , drop = FALSE],
+      text = text
+    )
+  }
+  invisible(NULL)
+}
+
+# Decide with what `rules` has on the origin of these URLs.
+robots_decide_known <- function(urls, known, context) {
+  results <- known$result
+  partial <- identical(known$evidence$evidence_status, "partial")
+  if (identical(results$policy_action, "use_rules") && !partial) {
+    id <- known$evidence$source_id
+    results <- robots_engine_text(known$text, urls, context, id)$results
+  } else {
+    results <- results[rep(1L, length(urls)), , drop = FALSE]
+    results$url <- urls
+  }
+  list(results = results, evidence = known$evidence)
+}
+
 # The facts producer. Evaluates every testable advertised loc ONCE through the
 # v1 engine contract and returns the consultable object. `view` is the row view
 # the ROBOTS_* findings derive from; unlike the sibling's legacy shim it is
@@ -201,12 +389,7 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
   # trips this — but robotstxtr is Suggests and installed wholesale, so a
   # version pin cannot repair an already-installed build (SITE-wgifofwc).
   decisions <- tryCatch(
-    robotstxtr::robots_evaluate_url_v1(
-      testable,
-      robots_product_token = robots_engine_product_token(context$product_token),
-      robots_policy_ruleset = context$policy_ruleset,
-      matcher_backend = context$matcher_backend
-    ),
+    robots_decide(testable, context),
     error = function(cnd) {
       robots_engine_failed_warn(cnd)
       NULL

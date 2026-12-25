@@ -22,8 +22,7 @@
 
 # A source-scoped collector. It rides on the resolved source
 # (`src$layer_sink`), as `robots_ua` and `page_sink` do, so recording costs no
-# new function argument. stamp_source_manifest() turns it into that source's
-# manifest.
+# new function argument. source_views() turns it into that source's manifest.
 #
 # `layers` names only what the result cannot prove by itself: `schema`,
 # `robots`, and `discovery`, which audit_sitemap(from = "root") records. The
@@ -39,6 +38,9 @@ layer_sink_new <- function() {
   sink$profiles <- list()
   # By source with elements inside an XML entity: may one hold an address?
   sink$hidden <- new.env(parent = emptyenv())
+  # By source: the rulesets under which a page is out of its scope, where that
+  # is not all of them (record_source_checks()).
+  sink$fired_under <- new.env(parent = emptyenv())
   sink
 }
 
@@ -62,6 +64,12 @@ layer_sink_join <- function(sink, from) {
   }
   new <- setdiff(names(from$profiles), names(sink$profiles))
   sink$profiles <- c(sink$profiles, from$profiles[new])
+  for (source in ls(from$fired_under, all.names = TRUE)) {
+    sink$fired_under[[source]] <- union(
+      sink$fired_under[[source]],
+      from$fired_under[[source]]
+    )
+  }
   invisible(NULL)
 }
 
@@ -70,7 +78,8 @@ layer_sink_join <- function(sink, from) {
 # One manifest. What depends on the rules a run applied is kept per ruleset, so
 # a run can hold several (#83); the rest describes the documents and is shared.
 #
-#   rulesets          named by ruleset, `sitemaps.org` for the baseline. Each
+#   rulesets          named by ruleset, `sitemaps.org` for the baseline, which
+#                     an audit always has (join_views()). Each
 #                     entry has `checks`, the source_check_rows() of every
 #                     source, or NULL when none were recorded, `evidence`, what
 #                     each stage did with each source (R/check-evidence.R), NULL
@@ -81,8 +90,9 @@ layer_sink_join <- function(sink, from) {
 #                     this is not the sum of theirs, and cannot be worked out
 #                     from them once rows are gone.
 #   levels            the same count per severity of each capped code: a data
-#                     frame of the findings_level_key(), its `total` and the
-#                     rows the cap `kept`. NULL when nothing was capped.
+#                     frame of the findings_level_key(), its `total`, the rows
+#                     the cap `kept`, and the `problems` counted at this level
+#                     (findings_counted()). NULL when nothing was capped.
 #   rows              the number of rows per code of the table the manifest was
 #                     put on (run_manifest_stamp()). A table with others is no
 #                     longer what this run found.
@@ -188,20 +198,29 @@ run_manifest_set_totals <- function(
 # ---- the settings of the call ------------------------------------------------
 
 # The settings that decide which findings a call gives, as text by name: of
-# `run`, a source_run(), and what its entry point passes as `from` and
-# `inspect_pages`. Every call has every name, so one that is missing was not
-# known to the version that recorded it. The request policy is left out, as it
-# holds credentials, and so is the user agent.
-run_settings <- function(run, from = "sitemap", inspect_pages = FALSE) {
+# `run`, a source_run(), under `rulesets`, some of its own by name, and what its
+# entry point passes as `from` and `inspect_pages`. Every call has every name,
+# so one that is missing was not known to the version that recorded it. The
+# request policy is left out, as it holds credentials, and so is the user agent.
+run_settings <- function(
+  run,
+  rulesets = names(run$checks$rulesets),
+  from = "sitemap",
+  inspect_pages = FALSE
+) {
   checks <- run$checks
-  ruleset <- run_manifest_ruleset_name(checks$ruleset)
   # A preset's name is no setting: its values are.
   robots <- checks$robots_ctx[names(formals(robots_context))]
+  revision <- lapply(stats::setNames(nm = rulesets), ruleset_revision)
+  engines <- setdiff(rulesets, run_manifest_baseline)
   settings <- list(
     mode = checks$mode,
-    sitemap_ruleset = ruleset,
-    ruleset_revision = ruleset_revision(ruleset),
-    context = checks$ruleset$context,
+    sitemap_ruleset = toString(rulesets),
+    ruleset_revision = if (length(revision) > 1L) revision else revision[[1L]],
+    # The engines of one call have the same context.
+    context = if (length(engines) > 0L) {
+      checks$rulesets[[engines[[1L]]]]$context
+    },
     check_robots = if (is.null(robots)) FALSE else robots,
     inspect_pages = inspect_pages,
     from = from,
@@ -305,7 +324,7 @@ findings_unchanged <- function(findings) {
   identical(findings_manifest(findings)$rows, findings_row_counts(findings))
 }
 
-# One ruleset's part. `ruleset` may be left out where the run has just one.
+# One ruleset's part. `ruleset` may be left out for a run of one.
 findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   rulesets <- findings_manifest(findings)$rulesets
   if (!is.null(ruleset)) {
@@ -313,6 +332,12 @@ findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   }
   stopifnot(length(rulesets) <= 1L)
   if (length(rulesets) > 0L) rulesets[[1L]]
+}
+
+# The ruleset to ask about something that no ruleset changes, such as whether a
+# source was read: the first of a run, which is the baseline in an audit.
+findings_first_ruleset <- function(findings) {
+  names(findings_manifest(findings)$rulesets)[1L]
 }
 
 # The engine rulesets a run applied: none for a baseline run. The additive
@@ -366,7 +391,12 @@ findings_precap_totals <- function(findings, ruleset = NULL) {
 
 # The same per code and severity, as in run_manifest(). A table that no longer
 # has the rows `kept` says was filtered or joined since the cap, so its rows are
-# all that can be counted.
+# all that can be counted. A manifest from before audits had several rulesets
+# has no `problems`: each row was one.
 findings_precap_levels <- function(findings) {
-  findings_manifest(findings)$levels
+  levels <- findings_manifest(findings)$levels
+  if (!is.null(levels) && is.null(levels[["problems"]])) {
+    levels$problems <- levels$total
+  }
+  levels
 }

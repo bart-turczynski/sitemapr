@@ -70,7 +70,14 @@ report_checks_table <- function(verdicts, label, reason = NULL) {
   if (nrow(verdicts) == 0L) {
     return(NULL)
   }
-  heads <- c("Check", "Layer", "Default severity", reason)
+  rules <- verdicts[["rules"]]
+  heads <- c(
+    "Check",
+    "Layer",
+    "Default severity",
+    if (!is.null(rules)) "Rules",
+    reason
+  )
   reasons <- report_check_reasons(verdicts)
   rows <- lapply(seq_len(nrow(verdicts)), function(i) {
     htmltools::tags$tr(
@@ -79,22 +86,14 @@ report_checks_table <- function(verdicts, label, reason = NULL) {
       ),
       htmltools::tags$td(class = "smr-dim", verdicts$layer[i]),
       htmltools::tags$td(class = "smr-dim smr-small", verdicts$severity[i]),
+      if (!is.null(rules)) htmltools::tags$td(rules[i]),
       if (!is.null(reason)) htmltools::tags$td(reasons[i])
     )
   })
   htmltools::tags$details(
     class = "smr-checks",
     htmltools::tags$summary(report_checks_label(nrow(verdicts), label)),
-    htmltools::tags$div(
-      class = "smr-tablewrap",
-      htmltools::tags$table(
-        class = "smr-table",
-        htmltools::tags$thead(htmltools::tags$tr(
-          lapply(heads, htmltools::tags$th)
-        )),
-        htmltools::tags$tbody(rows)
-      )
-    )
+    report_plain_table(heads, rows)
   )
 }
 
@@ -125,8 +124,8 @@ report_ruleset_label <- function(ruleset) {
   ifelse(ruleset == "overlay", "any engine", ruleset)
 }
 
-# The checks this run's RULESET could not reach.
-report_checks_ruleset_note <- function(verdicts, run) {
+# The checks this run's RULESET could not reach, and the call that adds them.
+report_checks_ruleset_note <- function(verdicts, run, request = NULL) {
   gated <- verdicts[which(verdicts$why == "ruleset"), , drop = FALSE]
   if (nrow(gated) == 0L) {
     return(NULL)
@@ -134,7 +133,7 @@ report_checks_ruleset_note <- function(verdicts, run) {
   selected <- if (length(run) == 0L) {
     "sitemaps.org baseline"
   } else {
-    paste(run, "ruleset")
+    paste(toString(run), if (length(run) > 1L) "rulesets" else "ruleset")
   }
   labels <- unique(report_ruleset_label(gated$ruleset))
   htmltools::tags$p(
@@ -147,7 +146,8 @@ report_checks_ruleset_note <- function(verdicts, run) {
       report_count(nrow(gated)),
       toString(sort(labels, method = "radix")),
       selected
-    )
+    ),
+    if (!is.null(request)) sprintf("To add them: %s.", request)
   )
 }
 
@@ -167,12 +167,14 @@ report_source_check_rows <- function(checks) {
   }
   reason <- checks$reason
   reason[is.na(reason)] <- ""
+  rules <- if (is.null(checks[["rules"]])) "" else cell(checks$rules)
   rows <- paste0(
     "<tr>",
     cell(checks$source),
     cell(checks$code),
     cell(unname(report_source_check_states[checks$state])),
     cell(reason),
+    rules,
     "</tr>",
     recycle0 = TRUE
   )
@@ -180,41 +182,52 @@ report_source_check_rows <- function(checks) {
 }
 
 report_source_checks <- function(findings) {
-  checks <- findings_source_checks(findings)
+  rulesets <- report_rulesets(findings)
+  checks <- if (is.null(rulesets)) {
+    findings_source_checks(findings, findings_first_ruleset(findings))
+  } else {
+    report_join_source_checks(findings, rulesets)
+  }
   if (is.null(checks) || !findings_unchanged(findings)) {
     return(htmltools::tags$p(
       class = "smr-note",
       "Page scope and lastmod checks have no per-source evidence."
     ))
   }
+  heads <- c("Source", "Check", "Outcome", "Reason")
   htmltools::tags$details(
     htmltools::tags$summary("Page scope and lastmod by source"),
-    htmltools::tags$div(
-      class = "smr-tablewrap",
-      htmltools::tags$table(
-        class = "smr-table",
-        htmltools::tags$thead(htmltools::tags$tr(
-          htmltools::tags$th("Source"),
-          htmltools::tags$th("Check"),
-          htmltools::tags$th("Outcome"),
-          htmltools::tags$th("Reason")
-        )),
-        htmltools::tags$tbody(report_source_check_rows(checks))
-      )
+    report_plain_table(
+      c(heads, if (!is.null(rulesets)) "Rules"),
+      report_source_check_rows(checks)
     )
   )
 }
 
-report_checks_section <- function(findings) {
-  verdicts <- check_verdicts(findings)
+# `all` has the check_verdicts() of each ruleset of the run (report_verdicts()).
+report_checks_section <- function(findings, all = report_verdicts(findings)) {
+  several <- !is.null(names(all))
+  verdicts <- if (several) report_join_verdicts(all) else all[[1L]]
   pick <- function(name) verdicts[verdicts$verdict == name, , drop = FALSE]
   fired <- pick("fired")
   htmltools::tags$section(
     class = "smr-section",
     htmltools::tags$h2("Checks"),
-    report_checks_summary(verdicts),
+    if (several) {
+      report_checks_rulesets_summary(findings, all)
+    } else {
+      report_checks_summary(verdicts)
+    },
     report_checks_request_note(verdicts),
-    report_checks_ruleset_note(verdicts, findings_ruleset_run(findings)),
+    if (several) {
+      report_checks_engines_note(findings)
+    } else {
+      report_checks_ruleset_note(
+        verdicts,
+        findings_ruleset_run(findings),
+        engines_request(findings)
+      )
+    },
     report_source_checks(findings),
     report_checks_table(pick("passed"), "passed"),
     report_checks_table(

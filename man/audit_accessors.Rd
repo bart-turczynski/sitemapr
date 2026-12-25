@@ -11,7 +11,7 @@
 \usage{
 audit_urls(x)
 
-audit_findings(x)
+audit_findings(x, ruleset = NULL)
 
 audit_sources(x)
 
@@ -21,6 +21,10 @@ audit_tree(x)
 }
 \arguments{
 \item{x}{A \code{sitemap_audit} object, as from \code{\link[=sitemap_audit]{sitemap_audit()}}.}
+
+\item{ruleset}{\code{NULL} (the default) for the findings of the whole audit, or
+one of \code{\link[=sitemap_rulesets]{sitemap_rulesets()}} for those under its rules. Rules that the audit
+did not check are an error.}
 }
 \value{
 The requested component: a tibble or data frame with the documented
@@ -33,6 +37,13 @@ row tibble, \code{audit_findings()} the \code{\link[=validate_sitemap]{validate_
 \code{audit_sources()} the per-source fetch-metadata records, \code{audit_problems()}
 the non-fatal parse \code{problems} table, and \code{audit_tree()} the \code{\link[=sitemap_tree]{sitemap_tree()}}
 discovery/index structure.
+}
+\details{
+An audit made with engine rules (\code{\link[=audit_sitemap]{audit_sitemap()}} with \code{checks}) has one row
+per problem, and names the rules in the column \code{rulesets}.
+\code{audit_findings(x, ruleset = "google")} returns all that one engine makes of
+the sitemap, as \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} does, with the source of each
+rule (\code{provenance}).
 }
 \examples{
 xml <- paste0(
@@ -48,4 +59,8 @@ audit_findings(audit)
 audit_sources(audit)
 audit_problems(audit)
 audit_tree(audit)
+
+# What Yandex makes of the sitemap.
+audit <- audit_sitemap(path, checks = "yandex")
+audit_findings(audit, ruleset = "yandex")
 }

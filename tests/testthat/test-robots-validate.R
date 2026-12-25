@@ -120,6 +120,9 @@ test_that("a bare user-agent widens onto the Google axes", {
 test_that("a context argument passes through with every axis intact", {
   skip_if_not_installed("robotstxtr")
   ctx <- resolve_robots_context(TRUE, robots_context_preset("yandex"))
+  # The one field more is for the rules this call fetches.
+  expect_length(ctx$rules, 0L)
+  ctx$rules <- NULL
   expect_identical(ctx, robots_context_preset("yandex"))
 })
 

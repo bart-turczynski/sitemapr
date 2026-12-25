@@ -18,7 +18,8 @@
 # The depth-0 seed root row (accepted) plus its recursive expansion. An index
 # seed contributes deeper `child-of-index` rows; a urlset/text seed is a single
 # row. `root_url` is the seed's own URL (redirect-resolved for a fetched URL,
-# the caller-supplied source URL for bytes) and seeds the expansion cycle set.
+# the caller-supplied source URL for bytes) and seeds the expansion cycle set,
+# as do the `redirects` that led to it.
 seed_accepted_tree <- function(
   parsed,
   root_url,
@@ -26,7 +27,8 @@ seed_accepted_tree <- function(
   user_agent,
   index_limits,
   net_limits,
-  policy
+  policy,
+  redirects = NULL
 ) {
   root_row <- sitemap_tree_rows(
     depth = 0L,
@@ -51,7 +53,8 @@ seed_accepted_tree <- function(
       user_agent = user_agent,
       limits = index_limits,
       net_limits = net_limits,
-      policy = policy
+      policy = policy,
+      redirects = redirects
     )
   )
   rbind(root_row, ex$tree)
@@ -120,7 +123,8 @@ seed_tree_from_url <- function(
     user_agent,
     index_limits,
     net_limits,
-    policy
+    policy,
+    redirects = unlist(rec$redirect_chain)
   )
 }
 
@@ -150,6 +154,16 @@ seed_source_url_input <- function(source_url) {
     "`source_url` must be a single non-empty URL.",
     class = "sitemapr_bad_input"
   )
+}
+
+# The URL whose site gets what `policy` adds: `source_url`, with the scheme it
+# may lack, as in every other call. It never names a file, as the bytes are
+# here.
+seed_site_url <- function(source_url) {
+  if (has_explicit_scheme(source_url)) {
+    return(source_url)
+  }
+  paste0("https://", source_url)
 }
 
 #' Discover a site's sitemaps from already-fetched bytes
@@ -184,7 +198,7 @@ seed_source_url_input <- function(source_url) {
 #' @inheritSection sitemap_tree Internal errors
 #' @return A tibble with the same 8-column contract as [sitemap_tree()]:
 #'   `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`, `status`,
-#'   `reason`, and `provenance`.
+#'   `reason`, and `provenance`, and the same [problems()].
 #' @seealso [sitemap_tree()] for discovery from a site root or an exact URL.
 #' @export
 #' @examples
@@ -210,12 +224,12 @@ sitemap_tree_from_bytes <- function(
   source_url <- seed_source_url_input(source_url)
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
-  policy <- check_policy_arg(policy)
-  policy <- request_policy_pin(policy, source_url)
+  policy <- held_back_log(check_policy_arg(policy))
+  policy <- request_policy_pin(policy, seed_site_url(source_url))
 
   with_phase("combine", NA, {
     parsed <- parse_candidate(bytes, source_url)
-    if (is.null(parsed)) {
+    tree <- if (is.null(parsed)) {
       seed_rejected_tree(source_url, "unparseable")
     } else {
       seed_accepted_tree(
@@ -228,5 +242,6 @@ sitemap_tree_from_bytes <- function(
         policy
       )
     }
+    tree_with_problems(tree, policy)
   })
 }

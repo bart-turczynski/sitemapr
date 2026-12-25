@@ -207,7 +207,7 @@ archive_failure_finding <- function(cnd, base) {
 # could not be read, else on what happened to its members
 # (archive_member_findings()) and on the rows they gave, which feed the protocol
 # checks as the rows of an index do.
-validate_archive_parts <- function(src, ruleset = NULL) {
+validate_archive_parts <- function(src, rulesets = ruleset_specs()) {
   failed <- archive_failure_finding(src$archive$failure, src$base)
   if (!is.null(failed)) {
     record_evidence(
@@ -249,13 +249,19 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     archive_missing_loc_parts(members, src$base)
   )
   if (nrow(res$rows) > 0L) {
+    read <- archive_members_with(members, "read")
+    unread <- join_unread_parts(
+      lapply(read, `[[`, "missing_locs"),
+      vapply(read, `[[`, 0L, "n_rows")
+    )
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
       sitemap_url = src$final_url,
       layer_sink = src$layer_sink,
       subject_ref = src$base,
       source_meta = NULL,
-      ruleset = ruleset
+      unread = unread,
+      rulesets = rulesets
     )
     parts <- append_robots_part(
       parts,
@@ -263,7 +269,7 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       src$robots_ctx,
       src$base,
       src$page_sink,
-      res$rows$alternates,
+      whole_alternates(res$rows, unread),
       src$layer_sink
     )
   }

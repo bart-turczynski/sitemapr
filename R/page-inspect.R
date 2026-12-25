@@ -183,8 +183,9 @@ page_inspection_fetch_one <- function(
 
 # The policy for one page: pinned to the advertising source's entry URL that
 # shares the page's origin, else to the first, so a page no source's origin
-# vouches for carries no credentials (ADR-003 §2). A page a local file
-# advertised (origin NA), or a run that recorded no origins, keeps `policy`.
+# vouches for gets the headers in `carry` alone (ADR-003 §2). A page a local
+# file advertised (origin NA), or a run that recorded no origins, keeps
+# `policy`.
 page_entry_policy <- function(policy, entry) {
   origins <- entry$origins
   if (is.null(origins) || anyNA(origins)) {
@@ -248,12 +249,13 @@ page_inspection_fetch_loop <- function(
       break
     }
     entry <- entries[[key]]
+    entry_policy <- page_entry_policy(policy, entry)
     art <- page_inspection_fetch_one(
       entry$fetch_url,
       budget,
       limits,
       user_agent,
-      page_entry_policy(policy, entry),
+      entry_policy,
       throttle_state,
       fetch
     )

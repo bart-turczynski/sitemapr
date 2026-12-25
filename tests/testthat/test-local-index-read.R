@@ -192,13 +192,13 @@ test_that("what a local index lists gets everything, not what it leads to", {
   full <- function(x) {
     sub("^away/", li_away, sub("^home/", li_home, x))
   }
-  no_login <- c("x-api-key", "x-env")
   want <- rep(list(li_all), length(files))
   names(want) <- names(files)
-  want[c("away/landed.xml", "away/index.xml")] <- list("x-env")
-  others <- c("away/out.xml", "away/deep.xml", "home/p4")
+  # Any other site gets what `carry` names, however a sitemap led there.
+  others <- c("away/landed.xml", "away/index.xml", "away/out.xml")
+  others <- c(others, "away/deep.xml", "home/p4")
   others <- c(others, sprintf("away/p%d", c(2, 5, 8, 9)))
-  want[others] <- list(no_login)
+  want[others] <- list("x-env")
   pages <- files
   names(pages) <- full(names(files))
   names(want) <- full(names(want))

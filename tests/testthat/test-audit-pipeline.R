@@ -543,12 +543,12 @@ test_that("a batch with no sources yields every empty component schema", {
     index_limits(),
     request_policy(),
     rows = TRUE,
-    checks = list(mode = "non-strict")
+    checks = list(mode = "non-strict", rulesets = ruleset_specs())
   )
   out <- audit_sitemap_batch(none, run)
 
   expect_identical(out$rows, empty_sitemap_rows())
-  expect_identical(nrow(out$findings), 0L)
+  expect_identical(vapply(out$findings, nrow, 0L), c("sitemaps.org" = 0L))
   expect_identical(nrow(out$sources), 0L)
   expect_identical(nrow(out$problems), 0L)
   expect_identical(nrow(out$tree), 0L)

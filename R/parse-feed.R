@@ -239,16 +239,17 @@ feed_content <- function(doc, source_sitemap) {
 # The items or entries inside an entity, whole or in part. RSS has its items in
 # a `<channel>`, which can be in one itself.
 feed_hidden_rows <- function(root, variant) {
+  date <- feed_date_tags[[variant]]
   if (!identical(variant, "rss2.0")) {
     ns <- c(atom = xml2::xml_find_chr(root, "namespace-uri(.)"))
     entries <- xml2::xml_find_all(root, "./atom:entry", ns = ns)
-    return(hidden_rows(root, root, entries, "entry", "link"))
+    return(hidden_rows(root, root, entries, "entry", "link", date))
   }
   items <- xml2::xml_find_all(root, "./channel/item")
   channels <- xml2::xml_find_all(root, "./channel")
   none <- xml2::xml_find_all(root, "./*[false()]")
   rbind(
     hidden_rows(root, root, none, "channel"),
-    hidden_rows(root, channels, items, "item", "link")
+    hidden_rows(root, channels, items, "item", "link", date)
   )
 }

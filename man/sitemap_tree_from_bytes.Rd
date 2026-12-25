@@ -36,7 +36,7 @@ Defaults to the no-op policy.}
 \value{
 A tibble with the same 8-column contract as \code{\link[=sitemap_tree]{sitemap_tree()}}:
 \code{depth}, \code{parent_sitemap}, \code{sitemap_url}, \code{page_count}, \code{gzip}, \code{status},
-\code{reason}, and \code{provenance}.
+\code{reason}, and \code{provenance}, and the same \code{\link[=problems]{problems()}}.
 }
 \description{
 Builds the same discovery tree as \code{\link[=sitemap_tree]{sitemap_tree()}}, but from sitemap bytes

@@ -13,8 +13,10 @@
 # The engine is the sibling package `robotstxtr`, used WHOLESALE: it owns the
 # faithful matcher AND the HTTP-status -> policy semantics (a 404/410 is
 # allow-all, a 5xx/timeout/network failure or an SSRF block is indeterminate),
-# and it fetches each distinct origin's robots.txt exactly once. sitemapr does
-# NOT reimplement fetching or matching. robotstxtr's guard stays at its default,
+# and it fetches each distinct origin's robots.txt once for the URLs it is given
+# together. For the rest of a call the answer is kept (robots_decide(),
+# R/robots-facts.R). sitemapr does NOT reimplement fetching or matching.
+# robotstxtr's guard stays at its default,
 # on, so the robots.txt fetch honors the same SSRF posture as the rest of
 # sitemapr (ADR-003; robotstxtr ROBO-quovenef). sitemapr does not pass
 # `ssrf_guard`: robotstxtr is removing it (ROBO-jzoptbrw).
@@ -349,8 +351,8 @@ robots_sitemap_findings_from_facts <- function(facts, base = NA_character_) {
 #' produces no row.
 #'
 #' Only absolute http(s) URLs are tested; other `<loc>` forms are skipped (the
-#' protocol layer owns their diagnostics). robotstxtr fetches each distinct
-#' origin's robots.txt exactly once under the SSRF-guarded fetch policy;
+#' protocol layer owns their diagnostics). Each distinct origin's robots.txt is
+#' fetched once per call, by robotstxtr under the SSRF-guarded fetch policy;
 #' matching is offline, so every testable URL is checked with no sampling.
 #'
 #' @param locs Character vector of the URLs the sitemap advertises (`<loc>`).

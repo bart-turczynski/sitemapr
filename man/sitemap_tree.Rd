@@ -72,7 +72,8 @@ A tibble with one row per evaluated sitemap (and per expanded index
 child) and columns \code{depth}, \code{parent_sitemap}, \code{sitemap_url}, \code{page_count},
 \code{gzip}, \code{status}, \code{reason}, and \code{provenance}. Accepted rows carry a
 \code{page_count}/\code{gzip}; rejected rows carry their rejection \code{reason} and \code{NA}
-page count.
+page count. \code{\link[=problems]{problems()}} of it lists the headers of \code{policy} that were held
+back from a site, if any (see \code{\link[=request_policy]{request_policy()}}).
 }
 \description{
 Discovers a site's sitemaps and returns them as a tree: one row per evaluated

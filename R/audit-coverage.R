@@ -1,12 +1,3 @@
-audit_check_coverage_flag <- function(coverage) {
-  if (!rlang::is_bool(coverage)) {
-    rlang::abort(
-      "`coverage` must be TRUE or FALSE.",
-      class = "sitemapr_bad_input"
-    )
-  }
-}
-
 # Check the original tree before projection hides skipped wrappers or extra
 # locations. Count only direct candidates of the expected kind. A namespace
 # mismatch prevents confirmation but never contributes a row or a fetch.
@@ -61,7 +52,10 @@ audit_source_failed <- function(findings, sources) {
 audit_capture_coverage <- function(x) {
   s <- x$sources
   tree <- x$tree
-  checks <- findings_source_checks(x$findings)
+  checks <- findings_source_checks(
+    x$findings,
+    findings_first_ruleset(x$findings)
+  )
   proof <- attr(x, "url_coverage", exact = TRUE)
   limits <- c(
     index_budget_codes,
@@ -93,7 +87,8 @@ audit_capture_coverage <- function(x) {
     return("ambiguous")
   }
   if (
-    nrow(x$problems) ||
+    # An `info` problem is a note on the requests (R/held-back.R).
+    length(setdiff(x$problems$severity, "info")) > 0L ||
       any(s$status == 206L, na.rm = TRUE) ||
       anyNA(x$urls$loc) ||
       !all(nzchar(x$urls$loc))

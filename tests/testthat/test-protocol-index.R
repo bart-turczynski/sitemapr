@@ -175,7 +175,7 @@ test_that("index-child <loc> scope is never judged on the page-scope axis", {
   out <- validate_index_locs(
     index_children("https://elsewhere.example.org/c.xml", NA_character_),
     base,
-    ruleset = findings_ruleset_spec("google", ruleset_context())
+    rulesets = ruleset_specs("google")
   )
   expect_false("PROTOCOL_URL_OUT_OF_SCOPE" %in% out$code)
 })

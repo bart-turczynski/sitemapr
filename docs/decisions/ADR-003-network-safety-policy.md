@@ -241,6 +241,11 @@ the caller's to drop. All three hop loops (`fetch_follow()`,
 `page_fetch_follow()`, the batch path) build the hop through
 `fetch_build_request()`, so they apply the rule identically (ADR-008 §0).
 
+> Superseded in this paragraph: a hop back on the first origin no longer
+> carries the credentials (ADR-013 §6), no other header travels to another
+> origin unless `carry` names it (#115, below), and there is no `prepare` hook,
+> no `proxy` and no `tls` field any more (ADR-013).
+
 **The rule spans every chain a call starts** (amended 2026-10-23,
 SITE-ylpbrfyo). An index `<loc>` or a robots.txt `Sitemap:` line on another
 host starts a new chain with no redirect involved, and its first request would
@@ -250,9 +255,10 @@ source pins the request policy to the URL the caller passed
 and a hop carries credentials only when it shares an origin with both that URL
 and its own chain's first request. The pin is the entry URL, not the URL a
 redirect lands on, and a nested step never moves it: a cross-origin child of a
-discovered cross-origin index stays credential-free. Exact origin only: `www`
-and the apex, or a CDN host, are other origins; a caller who trusts one adds
-its credentials in `prepare`, which sees `ctx$url` and `ctx$cross_origin`.
+discovered cross-origin index stays credential-free. Since #115 the rule holds
+for every header, not for credentials alone (below). Exact origin only: `www`
+and the apex, or a CDN host, are other origins. No credentials can be sent
+there (ADR-013 §6); a caller who trusts one names other headers in `carry`.
 Inspected pages (ADR-010) follow the same rule (SITE-ksiytozz): the page sink
 records the entry URL of the source that advertised each loc, and a page is
 fetched pinned to the advertising entry URL that shares its origin, else to
@@ -266,11 +272,28 @@ lists. The children of a local index get the whole policy, `auth`, credential
 headers and every custom header, as the pages of a local `urlset` do, whatever
 hosts they are on. The help says so, and to use it only with a file one trusts.
 Each address the file names is then the origin for what it leads to
-(`child_home()`): a redirect to another origin drops credentials and every
-header not in `carry`, and the children of an online index that the file lists,
-and their pages, get credentials on that address's origin alone. A sitemap that
-the file lists, and that such an index or a redirect led to before, is read
-once, as what it was first: without credentials if on another origin.
+(`child_home()`), so its redirects, and the children and pages of an online
+index that the file lists, follow the next rule. A sitemap that the file lists,
+and that such an index or a redirect led to before, is read once, as what it was
+first: without credentials if on another origin.
+
+**Any other site must be asked for** (amended 2026-12-25, #115, Bart). What the
+caller adds goes to the site they named, or to everything in a file they
+supplied. Before, only the credential headers stayed on that site: a custom
+header such as `X-Api-Key` went to each host that an index from the web, a
+robots.txt or a sitemap named, though a redirect to the same host dropped it. A
+chain that starts on another origin now gets the headers in `carry` alone, as
+after a redirect (`request_policy_cross_origin()`), whatever led to it: an index
+child, a robots.txt `Sitemap:` line, a page or the `http` retry of a URL without
+a scheme. Credentials still cannot be named in `carry`.
+
+A server that misses a header can answer with an error or with other content, so
+the result says what was held back: the header's name, never its value, the
+site, and that `carry` sends it (`R/held-back.R`). It is said once per header and
+site, not per request: as a problem in what `problems()` reads, and as the
+finding `FETCH_HEADER_HELD_BACK`, `info` and about the run. Only a site that
+answered counts, and credentials are not mentioned, since `carry` cannot send
+them.
 
 ### 3. Configurable limits and hard caps
 

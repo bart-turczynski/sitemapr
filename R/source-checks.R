@@ -22,12 +22,21 @@ source_check_rows <- function(source, state, reason, complete = TRUE) {
 
 # Use faithful values and producer rows BEFORE mode filtering and capping.
 # Every present date that failed to parse has one invalid row at this point.
-record_source_checks <- function(sink, base, rows, codes, scope) {
+# `found` are the findings on `rows`. A page can be out of scope under some
+# rulesets only: `fired_under` of the sink keeps those of each source, and
+# source_checks_table() gives each ruleset its own state.
+record_source_checks <- function(sink, base, rows, found, scope) {
   if (is.null(sink)) {
     return(invisible(NULL))
   }
+  marks <- found[["rulesets"]][found$code == "PROTOCOL_URL_OUT_OF_SCOPE"]
+  codes <- found$code
+  if (length(marks) > 0L && !anyNA(marks)) {
+    codes <- setdiff(codes, "PROTOCOL_URL_OUT_OF_SCOPE")
+    sink$fired_under[[base]] <- union(sink$fired_under[[base]], marks)
+  }
   present <- sum(!is.na(rows$lastmod) & nzchar(trim_space(rows$lastmod)))
-  dated <- present - sum(codes == "PROTOCOL_LASTMOD_INVALID")
+  dated <- present - sum(found$code == "PROTOCOL_LASTMOD_INVALID")
   checks <- source_check_rows(
     base,
     "not-applicable",
@@ -68,7 +77,7 @@ checked_index_lastmod <- function(children, src) {
     src$layer_sink,
     src$base,
     children,
-    dates$code,
+    dates,
     NULL
   )
   dates
@@ -176,11 +185,40 @@ block_hidden_checks <- function(checks, hidden) {
   checks
 }
 
-# The four checks' states on one source. `findings` are the source's own, after
-# the mode was applied: the first code explains a source that recorded nothing.
-source_checks_table <- function(findings, src, mode) {
-  checks <- src$layer_sink$checks
-  if (length(checks) == 0L) {
+# What a sink recorded of the four checks, as one table, NULL for nothing.
+# Streaming visits leaves in traversal order, retained rows in URL order.
+recorded_checks <- function(sink) {
+  if (length(sink$checks) == 0L) {
+    return(NULL)
+  }
+  checks <- do.call(rbind, sink$checks)
+  checks <- checks[order(checks$source, method = "radix"), ]
+  rownames(checks) <- NULL
+  checks
+}
+
+# The page scope of the sources where it was broken under some rulesets, for the
+# ruleset `name`. `fired_under` is that of record_source_checks().
+fire_scope_checks <- function(checks, fired_under, name) {
+  sources <- ls(fired_under, all.names = TRUE)
+  fired <- vapply(
+    sources,
+    function(x) any(marks_ruleset(fired_under[[x]], name)),
+    NA
+  )
+  hit <- checks$code == "PROTOCOL_URL_OUT_OF_SCOPE" &
+    checks$state == "passed" &
+    checks$source %in% sources[fired]
+  checks$state[hit] <- "fired"
+  checks
+}
+
+# The four checks' states on one source under the ruleset `name`. `checks` is
+# recorded_checks() of its sink. `findings` are the source's own under that
+# ruleset, after the mode was applied: the first code explains a source that
+# recorded nothing.
+source_checks_table <- function(findings, src, mode, checks, name) {
+  if (is.null(checks)) {
     if (identical(src$decoded$format, "text")) {
       checks <- source_check_rows(
         src$base,
@@ -200,10 +238,7 @@ source_checks_table <- function(findings, src, mode) {
       checks <- source_check_rows(src$base, "blocked", reason, FALSE)
     }
   } else {
-    # Streaming visits leaves in traversal order, retained rows in URL order.
-    checks <- do.call(rbind, checks)
-    checks <- checks[order(checks$source, method = "radix"), ]
-    rownames(checks) <- NULL
+    checks <- fire_scope_checks(checks, src$layer_sink$fired_under, name)
     checks <- block_hidden_checks(checks, src$layer_sink$hidden)
     if (identical(mode, "non-strict")) {
       strict <- checks$code == "PROTOCOL_LASTMOD_DATE_ONLY" &
@@ -215,28 +250,9 @@ source_checks_table <- function(findings, src, mode) {
   checks
 }
 
-# Put one source's run manifest on its assembled findings, from what its sink
-# recorded. Every source passes here once, whether it was read or failed.
-stamp_source_manifest <- function(findings, src, mode, ruleset = NULL) {
-  run_manifest_stamp(
-    findings,
-    run_manifest(
-      ruleset,
-      checks = source_checks_table(findings, src, mode),
-      evidence = sink_evidence(src$layer_sink, mode),
-      layers = src$layer_sink$layers
-    )
-  )
-}
-
-# `meta` is the source's fetch record, NULL where the fetch failed.
-failed_source_findings <- function(
-  source,
-  cnd,
-  mode,
-  ruleset = NULL,
-  meta = NULL
-) {
+# The views of a source that could not be read (R/ruleset-views.R). `meta` is
+# its fetch record, NULL where the fetch failed.
+failed_source_views <- function(source, cnd, checks, meta = NULL) {
   parts <- list(
     validate_failure_finding(source, cnd),
     redirect_chain_findings(meta)
@@ -250,10 +266,9 @@ failed_source_findings <- function(
       isTRUE(source$is_local_file[[1L]])
     )
   )
-  stamp_source_manifest(
-    assemble_findings(parts, mode, ruleset),
+  source_views(
+    parts,
     list(base = source$normalized_url[[1L]], layer_sink = sink),
-    mode,
-    ruleset
+    checks
   )
 }

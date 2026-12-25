@@ -101,6 +101,12 @@ index_loc_key <- function(url, hostless = NA_character_) {
   build_fetch_key(parsed)
 }
 
+# The keys of the addresses of a root index.
+root_index_keys <- function(urls) {
+  keys <- lapply(unique(urls), index_loc_key, hostless = character(0))
+  as.character(unlist(keys))
+}
+
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
 # advertised child sitemaps fall outside the index's child scope? baseline /
 # bing / yandex require the child on the SAME SITE (same authority) as the
@@ -379,6 +385,8 @@ child_fetch_cached <- function(child_url, user_agent, net_limits, policy, acc) {
   home <- child_home(policy$origin_url, child_url)
   if (!is.null(entry) && identical(entry$home, home)) {
     rm(list = name, envir = cache)
+    add_held_back_sites(policy, attr(entry$crec, "held_back"))
+    attr(entry$crec, "held_back") <- NULL
     return(entry$crec)
   }
   fetch_child_source(
@@ -645,9 +653,9 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
-# URL rows, its fetch record (a `source_metadata` row), its feed dialect (NULL
-# unless it is a feed) and its child_home() each time the expander admits a leaf
-# under the aggregate URL budget. The DEFAULT sink keeps the rows in the
+# URL rows, its fetch record (a `source_metadata` row) and what `leaves` says
+# about it (expand_index()) each time the expander admits a leaf under the
+# aggregate URL budget. The DEFAULT sink keeps the rows in the
 # accumulator, so `expand_index()` returns one combined tibble exactly as it
 # always has (the "default collection is byte-identical" bar), and notes which
 # leaf they are. A caller-supplied sink instead consumes each leaf as it lands
@@ -655,15 +663,10 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 # to a single leaf. The sink is invoked for its side effect only; its return
 # value is ignored.
 default_row_sink <- function(acc) {
-  function(rows, source, variant, home) {
+  function(rows, source, leaf) {
     at <- length(acc$rows) + 1L
     acc$rows[[at]] <- rows
-    acc$leaves[[at]] <- list(
-      url = stream_leaf_ref(source),
-      n = nrow(rows),
-      variant = variant,
-      home = home
-    )
+    acc$leaves[[at]] <- leaf
   }
 }
 
@@ -733,7 +736,14 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
   # and drop). Sink failures propagate BEFORE the budget and outcome updates
   # below, so the accumulator is never left half-updated for this leaf.
-  acc$sink(decoded$rows, crec, variant, child$home)
+  leaf <- list(
+    url = stream_leaf_ref(crec),
+    n = n,
+    variant = variant,
+    home = child$home,
+    unread = unread_parts(decoded$missing_locs)
+  )
+  acc$sink(decoded$rows, crec, leaf)
   acc$total_urls <- acc$total_urls + n
   record_outcome(
     acc,
@@ -865,7 +875,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 # sits at `depth` (0 from `read_sitemap()`; the discovery candidate's depth from
 # `sitemap_tree()`), so its children land at `depth + 1`. The root's own
 # identity key seeds the visited set, so a child pointing back at the root is a
-# cycle.
+# cycle. So do the addresses in `redirects`, the chain of its fetch, which all
+# lead to it (#116).
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
 # feeds, leaves, missing_locs, encoding, no_loc_indexes)`:
@@ -884,8 +895,9 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 #                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   leaves      which leaf each part of `rows` is from, in order: its final
-#               `url`, its `n` rows and its feed `variant`. Two leaves can share
-#               a URL.
+#               `url`, its `n` rows, its feed `variant`, NULL unless it is one,
+#               its `home` (child_home()) and what its rows may have that was
+#               not read (`unread`, unread_parts()). Two leaves can share a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
 #   encoding    the encoding findings of each child that has some, in order.
@@ -902,7 +914,7 @@ expand_index <- function(
   limits = index_limits(),
   net_limits = fetch_limits(),
   policy = request_policy(),
-  visited = NULL,
+  redirects = NULL,
   sink = NULL,
   throttle_state = NULL,
   max_active = policy_max_active(policy),
@@ -928,15 +940,9 @@ expand_index <- function(
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
   acc$root_depth <- depth
-  acc$visited <- if (!is.null(visited)) {
-    visited
-  } else if (from_file) {
-    # The path of a file can look like an address (`example.com/sitemap.xml`),
-    # but the copy on the web is another document (ADR-015).
-    character(0)
-  } else {
-    index_loc_key(root_url, hostless = character(0))
-  }
+  # The path of a file can look like an address (`example.com/sitemap.xml`), but
+  # the copy on the web is another document (ADR-015).
+  acc$visited <- if (!from_file) root_index_keys(c(root_url, redirects))
   # Traversal-wide aggregate-budget accounting (spans the whole recursion).
   acc$total_sitemaps <- 0L
   acc$total_urls <- 0L

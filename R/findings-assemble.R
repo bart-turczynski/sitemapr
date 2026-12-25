@@ -76,6 +76,12 @@ findings_apply_mode <- function(findings, mode) {
 # failed both as a submitted source and as an index child is one failure, not
 # two (SITE-eqaturtc).
 findings_dedup <- function(findings) {
+  findings[!duplicated(findings_key(findings)), , drop = FALSE]
+}
+
+# What makes two findings one. `without_message` are more codes to key without
+# their message.
+findings_key <- function(findings, without_message = character(0)) {
   source_fetch <- !is.na(findings$layer) &
     findings$layer == "fetch" &
     !is.na(findings$subject_type) &
@@ -85,15 +91,15 @@ findings_dedup <- function(findings) {
   source_format <- !is.na(findings$subject_type) &
     findings$subject_type == "source" &
     findings$code == "UNSUPPORTED_FORMAT"
-  message <- ifelse(source_fetch | source_format, "", findings$message)
-  key <- paste(
+  other <- findings$code %in% without_message
+  message <- ifelse(source_fetch | source_format | other, "", findings$message)
+  paste(
     findings$code,
     findings$subject_ref,
     findings$severity,
     message,
     sep = "\x1f"
   )
-  findings[!duplicated(key), , drop = FALSE]
 }
 
 # The four additive schema-v2 columns (findings-contract.md "Additive
@@ -370,10 +376,12 @@ findings_code_rank <- function(code) {
 # from an existing row so the column set (including the additive columns)
 # matches by construction. Truncation is operational, not a document
 # defect, so this is `info` and report-scoped — the same treatment the aggregate
-# traversal budgets get (`index_budget_codes`, R/index-findings.R).
-findings_truncation_row <- function(template, omitted, cap, ruleset) {
+# traversal budgets get (`index_budget_codes`, R/index-findings.R). A joined
+# table (join_views()) names the rulesets of the omitted rows.
+findings_truncation_row <- function(findings, keep, cap, ruleset) {
+  omitted <- findings_count_codes(findings$code[!keep])
   detail <- paste0(names(omitted), ": ", omitted)
-  row <- template[1L, , drop = FALSE]
+  row <- findings[1L, , drop = FALSE]
   row$code <- "REPORT_TRUNCATED"
   row$severity <- "info"
   row$layer <- "report"
@@ -397,7 +405,29 @@ findings_truncation_row <- function(template, omitted, cap, ruleset) {
     row$context <- list(unclass(ruleset$context))
     row$provenance <- findings_provenance_for(row$code, ruleset$ruleset)
   }
+  marks <- findings[["rulesets"]]
+  if (!is.null(marks)) {
+    names <- findings_rulesets(findings)
+    cut <- vapply(names, function(x) any(marks_ruleset(marks[!keep], x)), NA)
+    row$rulesets <- toString(names[cut])
+  }
   row
+}
+
+# The real count of each of `codes` under every ruleset, before the cap. The
+# rows of a table are all under `ruleset`, but a joined one says which are under
+# what.
+findings_ruleset_totals <- function(findings, codes, ruleset) {
+  marks <- findings[["rulesets"]]
+  if (is.null(marks)) {
+    totals <- list(findings_count_codes(findings$code, codes))
+    return(stats::setNames(totals, run_manifest_ruleset_name(ruleset)))
+  }
+  names <- findings_rulesets(findings)
+  totals <- lapply(names, function(name) {
+    findings_count_codes(findings$code[marks_ruleset(marks, name)], codes)
+  })
+  stats::setNames(totals, names)
 }
 
 # Apply the per-code cap, accounting for the omissions in one REPORT_TRUNCATED
@@ -429,37 +459,34 @@ findings_cap_per_code <- function(
   if (all(keep)) {
     return(findings)
   }
-  omitted <- findings_count_codes(findings$code[!keep])
-  rollup <- findings_truncation_row(findings, omitted, cap, ruleset)
+  rollup <- findings_truncation_row(findings, keep, cap, ruleset)
   capped <- findings_sort(rbind(findings[keep, , drop = FALSE], rollup))
   out <- tibble::new_tibble(capped, nrow = nrow(capped))
-  totals <- findings_count_codes(findings$code, names(omitted))
-  # A run has one ruleset today, so its rows are all the rows.
-  by_ruleset <- stats::setNames(
-    list(totals),
-    run_manifest_ruleset_name(ruleset)
-  )
-  cut <- findings$code %in% names(omitted)
+  omitted <- sort(unique(findings$code[!keep]), method = "radix")
+  totals <- findings_count_codes(findings$code, omitted)
+  cut <- findings$code %in% omitted
   keys <- findings_level_key(findings)
   level <- unique(keys[cut])
+  number <- function(rows) tabulate(match(keys[rows], level), length(level))
   levels <- data.frame(
     level = level,
-    total = tabulate(match(keys, level), length(level)),
-    kept = tabulate(match(keys[keep], level), length(level))
+    total = number(TRUE),
+    kept = number(keep),
+    problems = number(findings_counted(findings))
   )
   manifest <- run_manifest_set_totals(
     findings_manifest(findings),
     totals,
-    by_ruleset,
+    findings_ruleset_totals(findings, omitted, ruleset),
     levels
   )
   run_manifest_stamp(out, manifest)
 }
 
 # The rows the cap keeps: the first `cap` of each code, but always one of each
-# severity a code fired at, or the report could not show that it did. Those
-# count toward the cap, and go over it only where it is smaller than their
-# number.
+# severity a code fired at, and in a joined table of each set of rulesets, or
+# the report could not show that it did. Those count toward the cap, and go over
+# it only where it is smaller than their number.
 findings_cap_keep <- function(findings, cap) {
   repeated <- duplicated(findings_level_key(findings))
   ord <- order(repeated)
@@ -468,8 +495,31 @@ findings_cap_keep <- function(findings, cap) {
   keep
 }
 
+# Which rows count a problem, each of them once. In a joined table, one that an
+# engine rates differently has a row for each severity, and the most serious one
+# counts.
+findings_counted <- function(findings) {
+  if (is.null(findings[["rulesets"]])) {
+    return(rep(TRUE, nrow(findings)))
+  }
+  ord <- order(match(findings$severity, findings_severity_order))
+  level <- findings_level_key(findings)
+  findings$severity <- rep("", nrow(findings))
+  key <- findings_key(findings, join_message_codes)
+  # Rows that are equal are as many problems.
+  key <- paste(key, nth_of_equal(paste(level, key)), sep = "\x1f")
+  repeated <- duplicated(key[ord])
+  counted <- logical(nrow(findings))
+  counted[ord] <- !repeated
+  counted
+}
+
 findings_level_key <- function(findings) {
-  paste(findings$code, findings$severity)
+  key <- paste(findings$code, findings$severity)
+  if (is.null(findings[["rulesets"]])) {
+    return(key)
+  }
+  paste(key, findings_row_rulesets(findings))
 }
 
 #' Assemble producer finding tibbles into the final contract tibble (Layer F)

@@ -128,7 +128,7 @@ test_that("a printed audit names the checks nobody asked for", {
   out <- capture.output(print(audit))
   expect_true("  not requested, by layer:" %in% out)
   expect_true("    page: validate_sitemap(inspect_pages = TRUE)" %in% out)
-  expect_true("    robots: validate_sitemap(check_robots = TRUE)" %in% out)
+  expect_true("    robots: audit_sitemap(checks = \"robots\")" %in% out)
   expect_true("    discovery: audit_sitemap(from = \"root\")" %in% out)
 
   # Nothing is known about a table without a manifest.

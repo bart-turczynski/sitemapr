@@ -5,7 +5,8 @@
   amended 2026-11-09 by ADR-011 — §3 safety precedence holds under robotstxtr
   `safety_level = "strict"`; a ruleset may give a ceiling-cut robots.txt its documented
   meaning; amended 2026-11-19 by ADR-013 — once SITE-oxymkxdw lands, §3's downgrade refusal
-  holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only)
+  holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only;
+  amended 2026-12-25 by #83 — §5: an audit takes engine rules as an argument)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
@@ -197,6 +198,26 @@ Backwards compatibility is preserved by construction:
   New ruleset-aware robotstxtr entry points require an **explicit** `robots_policy_ruleset`; there is
   no neutral default matcher to fall back to.
 - Any change of default ruleset rides an explicit, documented **major-version** migration.
+
+**An audit takes engine rules as an argument** (amended 2026-12-25, #83, Bart, 2026-12-24).
+`audit_sitemap(checks = c("google", "robots"))` adds an engine's rules, or the robots.txt check, to
+the sitemaps.org rules, which always run. A parallel `audit_sitemap_ruleset()` would have made a
+user run one audit per engine and fetch every sitemap as often. One function for audits lets them
+choose what to check, or check all of it, on one snapshot of the site.
+
+- The reasons for parallel entry points still hold. The default is unchanged: no engine, no extra
+  request, and the ten columns. An engine runs only where a caller names it, or asks for `"all"`,
+  which stands for every check of the installed version and grows with it.
+- The audit's table has **one row per problem**. With an engine it gets one more column,
+  `rulesets`, the names of the rules a row falls under, as text. A problem that an engine rates
+  differently has a second row for it. What belongs to one engine (`ruleset_revision`, `context`,
+  `provenance`) is not in this table.
+- `audit_findings(audit, ruleset = "google")` returns that engine's full view, identical to
+  `validate_sitemap_ruleset(x, "google")`. Both come from the same code: every check runs once, the
+  few that depend on the rules mark their findings with the rulesets they are for, and the findings
+  are assembled once per ruleset (`R/ruleset-views.R`). The view is not worked out from the joined
+  table, which the cap per code shortens.
+- `validate_sitemap*()` keep one ruleset per call.
 
 ### 6. Findings encoding
 

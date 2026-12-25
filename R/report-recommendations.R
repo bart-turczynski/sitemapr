@@ -354,7 +354,7 @@ report_rec_pages_misdated <- function(findings) {
   ) {
     return(TRUE)
   }
-  checks <- findings_source_checks(findings)
+  checks <- findings_source_checks(findings, findings_first_ruleset(findings))
   index <- checks$source[checks$reason %in% source_check_index_reason]
   any(
     checks$code == "PROTOCOL_LASTMOD_INVALID" &
@@ -363,12 +363,23 @@ report_rec_pages_misdated <- function(findings) {
   )
 }
 
+# Whether an XML entity kept dates from being read, so that they may be there.
+report_rec_dates_hidden <- function(findings) {
+  checks <- findings_source_checks(findings, findings_first_ruleset(findings))
+  any(
+    checks$code == "PROTOCOL_LASTMOD_INVALID" &
+      checks$reason %in% evidence_hidden
+  )
+}
+
 # Every recommendation this run triggers, in a fixed order (freshness first,
 # then advisory fields, then the size/count bounds).
 report_recommendations <- function(urls, sources, findings = NULL) {
   dates <- report_rec_invalid_dates(findings)
+  dated <- report_rec_pages_misdated(findings) ||
+    report_rec_dates_hidden(findings)
   recs <- list(
-    if (!report_rec_pages_misdated(findings)) report_rec_lastmod_absent(urls),
+    if (!dated) report_rec_lastmod_absent(urls),
     report_rec_lastmod_stale(urls),
     report_rec_advisory_fields(urls),
     report_rec_url_count(urls, sources),
