@@ -4,7 +4,7 @@
 # a source is, and which children of an index are read, is decided once:
 #
 #   open_source()    fetches the source or reads the file, inflates it, and
-#                    decodes the document or opens the archive.
+#                    decodes the document or extracts the archive.
 #   expand_source()  fetches and decodes the sitemaps a remote index lists.
 #
 # Two projections follow, source_rows() (R/read-sitemap.R) and source_findings()
@@ -23,7 +23,7 @@
 #   base       what rows, problems and findings call it: that URL, or the path
 #   meta       its row of the `sources` table
 #   decoded    the document (R/decode.R), or
-#   archive    the opened local `.tar.gz`
+#   archive    what came out of a local `.tar.gz` (extract_archive())
 #   ex         what expand_index() returned, for a remote index
 #   leaves     what a streamed audit made of its leaves (leaf_consumer())
 
@@ -131,7 +131,7 @@ decode_source <- function(src, run) {
   src$bytes <- NULL
   if (src$is_local && is_local_archive(opened)) {
     src$meta$format <- "tar"
-    src$archive <- opened
+    src$archive <- extract_archive(opened, src$base)
     return(src)
   }
   src$decoded <- decode_opened(opened, src$base, lines_only = !run$rows)

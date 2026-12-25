@@ -70,6 +70,7 @@ source_findings <- function(src, run) {
 # The findings that depend on what the source is.
 source_parts <- function(src, run) {
   if (!is.null(src$archive)) {
+    replay_in_audit(src$archive, run)
     return(validate_archive_parts(src, run$checks$ruleset))
   }
   decoded <- src$decoded
@@ -392,7 +393,7 @@ validate_failure_finding <- function(source, cnd) {
   }
   if (code == "UNSUPPORTED_MALFORMED_ARCHIVE") {
     # No individual member to name, as for a truncated tar.
-    return(archive_malformed_part(cnd, list(base = ref))$finding)
+    return(decompression_archive_finding(ref, conditionMessage(cnd)))
   }
   build_findings(
     code = code,

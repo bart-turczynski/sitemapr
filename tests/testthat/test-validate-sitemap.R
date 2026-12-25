@@ -771,14 +771,14 @@ test_that("a duplicate child is reported BEFORE expansion dedupes it", {
 
 test_that("archive gzip errors are mapped inside archive validation", {
   src <- list(
-    archive = list(),
+    archive = list(
+      failure = rlang::error_cnd(
+        "sitemapr_decompression_error",
+        message = "bad gzip"
+      )
+    ),
     base = "https://archive.tar.gz",
     final_url = NA_character_
-  )
-  testthat::local_mocked_bindings(
-    parse_sitemap_archive = function(...) {
-      rlang::abort("bad gzip", class = "sitemapr_decompression_error")
-    }
   )
 
   parts <- sitemapr_test_ns$validate_archive_parts(src)
@@ -793,10 +793,9 @@ test_that("archive byte limits re-propagate instead of mapping to findings", {
     list(message = "archive byte limit", call = NULL, limit = "byte_count"),
     class = c("sitemapr_archive_limit", "error", "condition")
   )
-  src <- list(base = "https://archive.tar.gz")
 
   expect_error(
-    sitemapr_test_ns$archive_limit_part(cnd, src),
+    archive_failure_finding(cnd, "https://archive.tar.gz"),
     class = "sitemapr_archive_limit"
   )
 })

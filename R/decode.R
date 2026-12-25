@@ -143,22 +143,29 @@ decode_text <- function(opened, source_sitemap, problem_ref, lines_only) {
 # Parse the bytes as XML, once. The parser's warnings are signaled as usual, and
 # kept for replay_xml_warnings(), also when it fails after them.
 decode_tree <- function(opened) {
-  seen <- new.env(parent = emptyenv())
-  seen$warnings <- list()
-  doc <- withCallingHandlers(
-    tryCatch(
-      read_sitemap_xml(opened$bytes),
-      sitemapr_xml_parse_error = function(cnd) cnd
-    ),
-    warning = function(w) seen$warnings <- c(seen$warnings, list(w))
-  )
-  opened$warnings <- seen$warnings
+  parsed <- record_warnings(tryCatch(
+    read_sitemap_xml(opened$bytes),
+    sitemapr_xml_parse_error = function(cnd) cnd
+  ))
+  opened$warnings <- parsed$warnings
+  doc <- parsed$value
   if (inherits(doc, "condition")) {
     return(decode_failed(opened, "not-well-formed", doc))
   }
   opened$doc <- doc
   opened$root <- xml2::xml_name(xml2::xml_root(doc))
   opened
+}
+
+# The `value` of `expr` and the `warnings` it gave, which are signaled as usual.
+record_warnings <- function(expr) {
+  seen <- new.env(parent = emptyenv())
+  seen$warnings <- list()
+  value <- withCallingHandlers(
+    expr,
+    warning = function(w) seen$warnings <- c(seen$warnings, list(w))
+  )
+  list(value = value, warnings = seen$warnings)
 }
 
 decode_xml <- function(opened, source_sitemap) {

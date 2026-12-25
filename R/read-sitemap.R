@@ -55,9 +55,12 @@ source_rows <- function(src, run) {
   if (!is.null(src$failure)) {
     rlang::cnd_signal(src$failure)
   }
-  if (!is.null(src$archive)) {
-    res <- parse_sitemap_archive(src$archive, source_ref = src$base)
-    return(row_output(res$rows, src$meta, res$problems))
+  archive <- src$archive
+  if (!is.null(archive$failure)) {
+    rlang::cnd_signal(archive$failure)
+  }
+  if (!is.null(archive)) {
+    return(row_output(archive$rows, src$meta, archive$problems))
   }
   if (!is.null(src$ex)) {
     return(index_row_output(src))

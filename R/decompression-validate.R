@@ -180,69 +180,46 @@ archive_member_size_findings <- function(members, base) {
   )
 }
 
-archive_gzip_error_part <- function(cnd, src) {
-  list(
-    finding = decompression_source_finding(
-      "UNSUPPORTED_MALFORMED_GZIP",
-      src$base,
-      conditionMessage(cnd)
-    )
-  )
-}
-
-archive_malformed_part <- function(cnd, src) {
-  list(
-    finding = decompression_archive_finding(src$base, conditionMessage(cnd))
-  )
-}
-
-archive_limit_part <- function(cnd, src) {
-  if (!identical(cnd$limit, "file_count")) {
-    stop(cnd) # byte-ceiling guards are out of this mapping; re-propagate
+# The finding on an archive that could not be read, or NULL for one that was.
+# Passing a limit on bytes is no finding here: that condition goes on, as a
+# failure of the source.
+archive_failure_finding <- function(cnd, base) {
+  if (is.null(cnd)) {
+    return(NULL)
   }
-  list(
-    finding = decompression_source_finding(
-      "DECOMPRESS_TOO_MANY_FILES",
-      src$base,
-      conditionMessage(cnd)
-    )
-  )
+  if (inherits(cnd, "sitemapr_malformed_archive")) {
+    return(decompression_archive_finding(base, conditionMessage(cnd)))
+  }
+  code <- if (inherits(cnd, "sitemapr_decompression_error")) {
+    "UNSUPPORTED_MALFORMED_GZIP"
+  } else if (
+    inherits(cnd, "sitemapr_archive_limit") &&
+      identical(cnd$limit, "file_count")
+  ) {
+    "DECOMPRESS_TOO_MANY_FILES"
+  } else {
+    rlang::cnd_signal(cnd)
+  }
+  decompression_source_finding(code, base, conditionMessage(cnd))
 }
 
-# Assemble the producer parts for a local `.tar.gz` archive. The bounded
-# extractor (`parse_sitemap_archive()`) signals its failure modes as classed
-# conditions; each is caught and turned into a decompression finding per the
-# findings-contract mapping. On success the member records become findings
-# (archive_member_findings()) and the extracted rows feed the protocol producer
-# (mirroring how index expansion routes its rows). Non-file_count
-# archive-byte limits (the 200 MB decompressed / 50 MB on-disk guards) are NOT
-# in this mapping and re-propagate as the existing condition, preserving the
-# guard behavior.
+# The findings on a local `.tar.gz` (extract_archive()): on the archive, when it
+# could not be read, else on what happened to its members
+# (archive_member_findings()) and on the rows they gave, which feed the protocol
+# checks as the rows of an index do.
 validate_archive_parts <- function(src, ruleset = NULL) {
-  result <- tryCatch(
-    list(ok = parse_sitemap_archive(src$archive, source_ref = src$base)),
-    sitemapr_decompression_error = function(cnd) {
-      archive_gzip_error_part(cnd, src)
-    },
-    sitemapr_malformed_archive = function(cnd) {
-      archive_malformed_part(cnd, src)
-    },
-    sitemapr_archive_limit = function(cnd) {
-      archive_limit_part(cnd, src)
-    }
-  )
-
-  if (!is.null(result$finding)) {
+  failed <- archive_failure_finding(src$archive$failure, src$base)
+  if (!is.null(failed)) {
     record_evidence(
       src$layer_sink,
       src$base,
       opening_evidence_archive(),
-      stage_evidence("archive", "stopped", result$finding$code)
+      stage_evidence("archive", "stopped", failed$code)
     )
-    return(list(result$finding))
+    return(list(failed))
   }
 
-  res <- result$ok
+  res <- src$archive
   members <- res$members
   record_evidence(src$layer_sink, src$base, archive_evidence(res))
   record_member_ends(src$layer_sink, members, src$base)
