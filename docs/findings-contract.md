@@ -365,7 +365,7 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   (sitemaps.org: URLs "must be URL-escaped"; follow RFC-3986/3987 — ADR-005).
   `info` when the raw `loc` is a valid IRI (RFC-3987) whose URI form is what
   crawlers fetch; `warning` when it contains a character illegal in both a URI
-  and an IRI (raw space, `<`, `>`, `{`, `}`, …). XML entity-escaping of
+  and an IRI (raw space, `<`, `>`, `{`, `}`, a control character, …). XML entity-escaping of
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
 - `PROTOCOL_LOC_MISSING` — a sitemap entry has no usable `<loc>`, so it gives
   no URL (`error`). Two cases, told apart by the message:
@@ -402,7 +402,7 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   `PROTOCOL_URL_NO_HOST`, in XML and text sitemaps alike; `https://:80/`
   stays `PROTOCOL_URL_NO_HOST`, and a zero-padded valid port (`:00080`) is
   no finding
-- `PROTOCOL_URL_TOO_LONG` — `loc` exceeds 2 048 characters (XML; the
+- `PROTOCOL_URL_TOO_LONG` — `loc` has 2 048 characters or more (XML; the
   text-sitemap variant is `PROTOCOL_TEXT_URL_TOO_LONG`)
 - `PROTOCOL_URL_DECODED_TOO_LONG` — **per-engine ruleset code**
   (`ruleset = yandex`, `active`; emitted only under the `yandex` overlay). A `loc`
@@ -423,7 +423,8 @@ caller gave, and for sitemapr's own requests its address. `parse` and
 - `PROTOCOL_URL_OUT_OF_SCOPE` — `loc` does not share scheme+host+port+path
   prefix with its parent sitemap file
 - `PROTOCOL_URL_FRAGMENT` — `loc` contains a fragment (`info`)
-- `PROTOCOL_URL_USERINFO` — `loc` contains userinfo (`info`)
+- `PROTOCOL_URL_USERINFO` — `loc` contains userinfo: a user name, a password or
+  both (`info`)
 - `PROTOCOL_IMAGE_COUNT_EXCEEDED` — more than 1 000 images per page entry
 - `PROTOCOL_IMAGE_FIELD_INVALID` — an `<image:image>` without a usable address:
   `<image:loc>` is missing, blank, not an absolute `http`/`https` URL, or has no
@@ -437,7 +438,7 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   missing required field is one finding each, next to the `SCHEMA_INVALID` that
   names neither the entry nor the field
 - `PROTOCOL_NEWS_COUNT_EXCEEDED` — more than 1 000 `<news:news>` entries per file
-- `PROTOCOL_TEXT_URL_TOO_LONG` — text sitemap URL exceeds 2 048 chars
+- `PROTOCOL_TEXT_URL_TOO_LONG` — text sitemap URL has 2 048 characters or more
 - `PROTOCOL_TEXT_BLANK_LINE` — blank line in text sitemap; strict-only `info`
 
 ### Hreflang codes (`HREFLANG_*`)

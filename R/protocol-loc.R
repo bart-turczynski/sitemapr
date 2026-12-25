@@ -20,8 +20,8 @@
 # used for scope; `NA` skips the scope check (undefined without an origin).
 # Non-absolute (relative or non-http(s) scheme) locs -> a single clear finding
 # per entry; the remaining URL-structure checks assume an absolute http(s) URL.
-loc_not_absolute_findings <- function(loc, bad, base) {
-  entry_findings(
+loc_not_absolute_findings <- function(loc, bad, base, text = FALSE) {
+  loc_findings(text)(
     "PROTOCOL_URL_NOT_ABSOLUTE",
     "error",
     base,
@@ -174,7 +174,14 @@ loc_first_equivalent <- function(keys, group, eligible) {
 # can be longer (SITE-cdtaemxi). The canonical tier looks only at rows that are
 # not raw repeats; the first holder of a key is never a raw repeat, so this is
 # the same holder the raw-then-canonical scan would name.
-loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
+loc_duplicate_findings <- function(
+  parsed,
+  absolute,
+  loc,
+  base,
+  keys,
+  text = FALSE
+) {
   has_host <- !is.na(parsed$host) & nzchar(as.character(parsed$host))
   if (!any(has_host)) {
     return(empty_findings())
@@ -191,7 +198,8 @@ loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
   canon_repeat <- !raw_repeat & first_canon < pos
   k <- which(raw_repeat | canon_repeat)
   same <- raw_repeat[k]
-  entry_findings(
+  unit <- if (text) "line" else "entry"
+  loc_findings(text)(
     ifelse(same, "PROTOCOL_DUPLICATE_LOC", "PROTOCOL_URL_EQUIVALENT"),
     "info",
     base,
@@ -199,9 +207,14 @@ loc_duplicate_findings <- function(parsed, absolute, loc, base, keys) {
     raw[k],
     ifelse(
       same,
-      sprintf("<loc> is byte-identical to entry %d.", absolute[first_raw[k]]),
       sprintf(
-        "<loc> likely resolves to the same URL as entry %d: '%s'.",
+        "<loc> is byte-identical to %s %d.",
+        unit,
+        absolute[first_raw[k]]
+      ),
+      sprintf(
+        "<loc> likely resolves to the same URL as %s %d: '%s'.",
+        unit,
         absolute[first_canon[k]],
         keys[k]
       )
@@ -265,7 +278,7 @@ loc_rule_flags <- function(
     not_escaped_warn = not_escaped_warn,
     not_escaped_info = applies & !not_escaped_warn & has_non_ascii(l),
     fragment = applies & grepl("#", l, fixed = TRUE),
-    userinfo = applies & !is.na(user) & nzchar(user),
+    userinfo = applies & (!is.na(user) & nzchar(user) | parsed$has_password),
     out_of_scope = under_each(function(ruleset) {
       loc_out_of_scope(parsed, path, applies, self, ruleset)
     })
@@ -273,7 +286,15 @@ loc_rule_flags <- function(
 }
 
 # One table per rule that hit an entry, joined in entry order.
-loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
+loc_rule_findings <- function(
+  loc,
+  absolute,
+  flags,
+  sitemap_url,
+  base,
+  keys,
+  text = FALSE
+) {
   l <- loc[absolute]
   rules <- loc_url_rules()
   hits <- lapply(flags[names(rules)], function(flag) {
@@ -283,7 +304,7 @@ loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   parts <- lapply(names(hits), function(name) {
     k <- hits[[name]]
     rule <- rules[[name]]
-    found <- entry_findings(
+    found <- loc_findings(text)(
       rule$code,
       rule$severity,
       base,
@@ -298,12 +319,20 @@ loc_rule_findings <- function(loc, absolute, flags, sitemap_url, base, keys) {
   bind_findings_at(parts)
 }
 
+# What makes a finding on the URL at a position: that of an entry, or with
+# `text` that of a line of a text sitemap.
+loc_findings <- function(text) {
+  if (text) text_loc_findings else entry_findings
+}
+
+# With `text`, `rows` are the lines of a text sitemap.
 validate_loc_urls <- function(
   rows,
   sitemap_url,
   base,
   rulesets = ruleset_specs(),
-  scope = NULL
+  scope = NULL,
+  text = FALSE
 ) {
   loc <- rows$loc
   keep <- !is.na(loc) & nzchar(loc)
@@ -315,7 +344,7 @@ validate_loc_urls <- function(
 
   kind <- loc_absoluteness(loc[idx])
   bad <- idx[kind != "http(s)"]
-  out <- loc_not_absolute_findings(loc, bad, base)
+  out <- loc_not_absolute_findings(loc, bad, base, text)
 
   absolute <- idx[kind == "http(s)"]
   if (length(absolute) == 0L) {
@@ -329,7 +358,7 @@ validate_loc_urls <- function(
   flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, rulesets, scope)
   bind_findings(list(
     out,
-    loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys),
-    loc_duplicate_findings(parsed, absolute, loc, base, keys)
+    loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys, text),
+    loc_duplicate_findings(parsed, absolute, loc, base, keys, text)
   ))
 }

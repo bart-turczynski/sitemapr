@@ -413,7 +413,15 @@ Rules XSD 1.0 cannot express (SPEC §19):
 
 ### 7.2 Text sitemaps (dedicated path, never XML — SPEC §18)
 - Non-empty; split on `\n` / `\r\n` / `\r`.
-- Each line: a URL, scheme `http`/`https`, parseable, host present, ≤ 2,048 chars.
+- Each line: a URL, with the rules of a `<loc>` in an XML sitemap: scheme
+  `http`/`https`, parseable, host present, < 2,048 chars, percent-escaped, within
+  the sitemap's scope (§12.2), and listed once. No source quoted in §12.9 exempts
+  text files from a rule for addresses.
+- So a text sitemap gets the same findings on its addresses whether it is
+  checked directly or listed by an index (#138). Checked directly, a finding
+  points to its line (`#line:<n>`), and a long address is
+  `PROTOCOL_TEXT_URL_TOO_LONG` instead of `PROTOCOL_URL_TOO_LONG`. Yandex's
+  limit on the data in a tag (§12.7) is not checked directly: the file has none.
 - Blank lines: silently skipped in non-strict; in **strict** each emits an `info`
   with its (1-based) line number and processing continues.
 - Invalid lines reported individually with line number + excerpt **truncated to

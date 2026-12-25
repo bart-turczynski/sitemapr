@@ -634,11 +634,23 @@ test_that("a feed in an archive lists pages that nobody checked", {
   expect_false(gap %in% unlist(got$missed))
 })
 
-test_that("the scope of a text sitemap's URLs is a gap", {
-  got <- check_verdicts(validate_sitemap(cv_file("https://e.com/a", ".txt")))
-  row <- got[got$code == "PROTOCOL_URL_OUT_OF_SCOPE", ]
-  expect_identical(row$verdict, "not-run")
-  expect_true("Not checked in text sitemaps" %in% row$missed[[1L]])
+test_that("the addresses of a text sitemap are checked as those of XML", {
+  verdict <- function(body, url) {
+    cv_serve(stats::setNames(list(body), url))
+    got <- check_verdicts(validate_sitemap(url))
+    codes <- c(
+      "PROTOCOL_URL_OUT_OF_SCOPE",
+      "PROTOCOL_URL_FRAGMENT",
+      "PROTOCOL_URL_NOT_ABSOLUTE",
+      "PROTOCOL_DUPLICATE_LOC"
+    )
+    got$verdict[match(codes, got$code)]
+  }
+  addresses <- c("https://e.com/a", "https://e.com/b#c")
+  text <- verdict(paste(addresses, collapse = "\n"), "https://e.com/s.txt")
+  expect_identical(text, c("passed", "fired", "passed", "passed"))
+  xml <- cv_urlset(cv_url(addresses[1]), cv_url(addresses[2]))
+  expect_identical(verdict(xml, "https://e.com/s.xml"), text)
 })
 
 test_that("a sitemap that is also submitted has no gaps of a child", {

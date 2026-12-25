@@ -220,24 +220,16 @@ fire_scope_checks <- function(checks, fired_under, name) {
 # recorded nothing.
 source_checks_table <- function(findings, src, mode, checks, name) {
   if (is.null(checks)) {
-    if (identical(src$decoded$format, "text")) {
-      checks <- source_check_rows(
-        src$base,
-        "not-applicable",
-        "Text line checks only"
-      )
-    } else {
-      codes <- findings$code
-      # Neither a member's encoding nor the redirects to a document that was
-      # read explain why there are no rows.
-      aside <- codes == "FETCH_REDIRECT_LIMIT"
-      if (!is.null(src$archive)) {
-        aside <- aside | startsWith(codes, "ENCODING_")
-      }
-      codes <- codes[order(aside)]
-      reason <- if (length(codes)) codes[1L] else "No document checks"
-      checks <- source_check_rows(src$base, "blocked", reason, FALSE)
+    codes <- findings$code
+    # Neither a member's encoding nor the redirects to a document that was read
+    # explain why there are no rows.
+    aside <- codes == "FETCH_REDIRECT_LIMIT"
+    if (!is.null(src$archive)) {
+      aside <- aside | startsWith(codes, "ENCODING_")
     }
+    codes <- codes[order(aside)]
+    reason <- if (length(codes)) codes[1L] else "No document checks"
+    checks <- source_check_rows(src$base, "blocked", reason, FALSE)
   } else {
     checks <- fire_scope_checks(checks, src$layer_sink$fired_under, name)
     checks <- block_hidden_checks(checks, src$layer_sink$hidden)

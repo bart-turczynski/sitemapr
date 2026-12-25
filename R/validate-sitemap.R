@@ -90,7 +90,7 @@ source_parts <- function(src, run) {
     return(list(validate_classification(meta, src$base)))
   }
   if (identical(decoded$format, "text")) {
-    return(validate_text_parts(src))
+    return(validate_text_parts(src, run$checks$rulesets))
   }
   xml_parts_or_format_finding(
     if (identical(decoded$format, "feed")) {
@@ -105,12 +105,18 @@ source_parts <- function(src, run) {
   )
 }
 
-validate_text_parts <- function(src) {
+validate_text_parts <- function(src, rulesets) {
   lines <- decoded_or_abort(src$decoded)$lines
   append_robots_part(
     list(
       check_doc_size(src),
-      validate_text_lines(lines, src$base, layer_sink = src$layer_sink)
+      validate_text_lines(
+        lines,
+        src$base,
+        sitemap_url = src$final_url,
+        rulesets = rulesets,
+        layer_sink = src$layer_sink
+      )
     ),
     text_sitemap_locs(lines),
     src$robots_ctx,

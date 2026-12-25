@@ -23,8 +23,9 @@ has_invalid_escape <- function(loc) {
 
 # A character that must be percent-encoded and is illegal unescaped in BOTH an
 # RFC 3986 URI and an RFC 3987 IRI (RFC 3987 only adds non-ASCII `ucschar`, so
-# every ASCII "excluded"/"unwise" character stays illegal): a raw space, the
-# RFC 3986 excluded set (`" < > \ ^ ` `` ` `` ` { | }`), and C0/DEL controls.
+# from U+00A0 on, so every ASCII "excluded"/"unwise" character stays illegal): a
+# raw space, the RFC 3986 excluded set (`" < > \ ^ ` `` ` `` ` { | }`), and the
+# C0, DEL and C1 controls.
 # `%` is deliberately excluded (a malformed escape is the INVALID_ESCAPE code
 # and a well-formed `%XX` is conformant); `#` is excluded (the fragment lint).
 # Drives the `warning` tier of PROTOCOL_URL_NOT_ESCAPED (ADR-005 decision 2).
@@ -35,7 +36,8 @@ has_invalid_escape <- function(loc) {
 # it is not a legal XML character at all (XML 1.0 §2.2). Verified on
 # SITE-lcmvzpel; do not "fix" the boundary.
 has_uri_illegal_char <- function(loc) {
-  grepl("[ \"<>\\\\^`{|}\x01-\x1f\x7f]", loc, perl = TRUE, useBytes = TRUE)
+  illegal <- "[ \"<>\\\\^`{|}\x01-\x1f\x7f]|\\xC2[\\x80-\\x9F]"
+  grepl(illegal, loc, perl = TRUE, useBytes = TRUE)
 }
 
 # A raw non-ASCII byte marks a `<loc>` written as an IRI (RFC 3987): conformant

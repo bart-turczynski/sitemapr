@@ -193,13 +193,14 @@ test_that("a text sitemap has line checks, and no XML ones", {
       opened,
       "url-absolute",
       "url-host",
+      "url-rules",
       "url-duplicate",
       "url-count",
       "size",
       "text-blank",
       "text-length"
     ),
-    missed = c("url-rules", "url-scope")
+    missed = "url-scope"
   )
 
   path <- withr::local_tempfile(fileext = ".txt")

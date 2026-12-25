@@ -456,38 +456,26 @@ hreflang_graph_evidence <- function(graph, open = character()) {
   )
 }
 
-# A submitted text sitemap. `urls`, `absolute` and `hosted` say whether any line
-# is a URL, an absolute one, and one with a host.
-text_evidence <- function(
-  lines,
-  urls,
-  absolute,
-  hosted,
-  limits = protocol_limits()
-) {
+# A submitted text sitemap. `lines` and `urls` say whether it has any, and
+# `address` is what validate_loc_urls() noted. The scope of its URLs has
+# evidence in `source_checks`.
+text_evidence <- function(lines, urls, address, limits = protocol_limits()) {
   text <- "Text sitemap"
+  size <- address$stage == "url-length"
   join_evidence(
     document_evidence("text"),
     checked_or_excluded("text-blank", lines, "No lines"),
-    checked_or_excluded("text-length", hosted, "No URLs with a host"),
-    checked_or_excluded("url-absolute", urls, "No URLs"),
-    checked_or_excluded("url-host", absolute, "No absolute URLs"),
-    checked_or_excluded("url-duplicate", hosted, "No URLs with a host"),
-    if (urls) {
-      limit_evidence("url-count", limits$max_url_count)
-    } else {
-      stage_evidence("url-count", "excluded", "No URLs")
-    },
+    lapply(address, `[`, !size),
+    stage_evidence("text-length", address$state[size], address$reason[size]),
     stage_evidence(
       "url-length",
       "excluded",
       "Text sitemap, see PROTOCOL_TEXT_URL_TOO_LONG"
     ),
-    if (hosted) {
-      reason <- "Not checked in text sitemaps"
-      stage_evidence(c("url-rules", "url-scope"), "missed", reason)
+    if (urls) {
+      limit_evidence("url-count", limits$max_url_count)
     } else {
-      stage_evidence("url-rules", "excluded", "No URLs with a host")
+      stage_evidence("url-count", "excluded", "No URLs")
     },
     stage_evidence(
       c(

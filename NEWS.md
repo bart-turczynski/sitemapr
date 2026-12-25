@@ -61,6 +61,7 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Validation
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
+* A text sitemap checked directly now gets the address rules it gets through an index, such as scope, escaping and fragments, by line (#138).
 * Severity now says what is lost: an `error` is something listed that won't be used, and 15 codes changed level (#80).
 * A sitemap that an index lists now gets the same encoding findings as when it is submitted alone (#70).
 * The 50 MB limit on the uncompressed size now also applies to indexes, text sitemaps, compressed index children and each sitemap in an archive (sitemaps.org protocol, #67).
