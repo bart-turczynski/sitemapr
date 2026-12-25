@@ -1,11 +1,11 @@
 # A fake at the ssrfr boundary (SITE-xxfycdgc; pattern: robotstxtr 7d02e1c
 # helper-fake-ssrfr.R). The fetch engine (R/fetch.R) reaches ssrfr only
-# through fetch_prepare_hop() and fetch_hop(); setup-fake-ssrfr.R replaces
-# those two for the whole suite with a bridge: while an httr2 mock is active
-# (httr2::local_mocked_responses()), each hop is served by that mock through
-# the fake below, with no network and no DNS; with no mock, the real ssrfr
-# runs. So the suite's scripted servers keep working, and a test that wants
-# ssrfr's own wire behavior uses a loopback server with
+# through fetch_prepare_hop(), fetch_hop() and fetch_hops(); setup-fake-ssrfr.R
+# replaces those for the whole suite with a bridge: while an httr2 mock is
+# active (httr2::local_mocked_responses()), each hop is served by that mock
+# through the fake below, with no network and no DNS; with no mock, the real
+# ssrfr runs. So the suite's scripted servers keep working, and a test that
+# wants ssrfr's own wire behavior uses a loopback server with
 # local_loopback_policy().
 #
 # What the fake keeps from ssrfr, so the loop sees what it would see live:
@@ -229,6 +229,35 @@ bridge_fetch <- function(binding) {
     stop("fake ssrfr: a fake binding was fetched with no httr2 mock active")
   }
   fake_hop_fetch(binding, mock)
+}
+
+# A batch of fakes runs one hop after the other, in the order that
+# permute_completion_order() sets, and tells local_inflight_probe() how many
+# hops ssrfr would have had in flight. The outcomes come in the order of `hops`.
+# The real ssrfr runs a batch of real bindings as it is.
+bridge_fetch_hops <- function(hops, max_active) {
+  if (any(vapply(hops, is.environment, logical(1)))) {
+    return(ssrfr::ssrf_fetch_batch(hops, max_active = max_active))
+  }
+  stopifnot(max_active >= 1, max_active <= 100)
+  bound <- which(vapply(hops, inherits, logical(1), "ssrfr_binding"))
+  probe <- getOption("sitemapr.inflight_probe")
+  if (!is.null(probe)) {
+    probe$peak <- max(probe$peak, min(length(bound), max_active))
+  }
+  hops[bound] <- fake_in_order(hops[bound], bridge_fetch)
+  hops
+}
+
+# lapply(), with the elements of `x` taken in the order of the option
+# `sitemapr.completion_order`. It may name positions that a batch doesn't have,
+# and what it leaves out comes last.
+fake_in_order <- function(x, f) {
+  order <- intersect(getOption("sitemapr.completion_order"), seq_along(x))
+  for (i in c(order, setdiff(seq_along(x), order))) {
+    x[[i]] <- f(x[[i]])
+  }
+  x
 }
 
 # Reopen loopback on `ports` in the ssrfr policy the engine builds, for a test

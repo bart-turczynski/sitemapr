@@ -9,8 +9,13 @@ test_that("prefetched IRI children have distinct, reusable ASCII keys", {
   expect_false(any(grepl("[\\x80-\\xff]", keys, perl = TRUE, useBytes = TRUE)))
 
   testthat::local_mocked_bindings(
-    fetch_batch_follow = function(urls, ...) as.list(urls),
-    fetch_child_source = function(...) stop("unexpected inline fetch")
+    fetch_rounds = function(urls, ...) as.list(urls),
+    fetch_child_source = function(..., chain) {
+      if (is.null(chain)) {
+        stop("unexpected inline fetch")
+      }
+      chain
+    }
   )
   acc <- new.env(parent = emptyenv())
   acc$fetch_cache <- new.env(parent = emptyenv())

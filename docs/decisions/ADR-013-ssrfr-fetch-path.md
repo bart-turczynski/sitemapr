@@ -159,8 +159,7 @@ deprecating it (§2).
 switch.** Before SITE-xxfycdgc only the page path refused an https to http
 redirect (`page_hop_is_downgrade()` in `R/fetch.R`). `fetch_follow()`, which
 fetches sitemap documents, index children, `probe_url()`, discovery candidates
-and the discovery robots.txt, followed it, and so did the batch path,
-`fetch_batch_follow()`. Under ssrfr's default (`allow_downgrade` false,
+and the discovery robots.txt, followed it, and so did the batch path. Under ssrfr's default (`allow_downgrade` false,
 ssrfr-v1.md §5.3) those redirects are now refused. SITE-xxfycdgc's NEWS line says that under the default, an https
 sitemap that redirects to http is now refused; SITE-oxymkxdw's says that
 `safety_level = "crawler"` follows it.
@@ -178,6 +177,12 @@ is `ssrfr (>= 1.0.0.9001)`, and sitemapr's first release waits on ssrfr 1.1.0
 13008a4 did not bump the version, so `1.0.0.9001` also admits 357ea98, which
 predates it (SITE-nqjznbyx, 2026-11-17). The guarantee rests on the `Remotes:`
 SHA pin (4398c5c or later, which contains 13008a4), and later on ssrfr 1.1.0.
+
+The floor is `ssrfr (>= 1.1.0)` since 2026-12-25 (#73), for
+`ssrf_fetch_batch()`. The floor does not guarantee it: ssrfr's development
+version was 1.1.0 from 2026-12-05, 19 days before that function, and with such a
+version `max_active` above 1 fails. The guarantee is again the pin, 96958d6,
+until 1.1.0 is on CRAN. It also has the bounded gzip decoding of ssrfr#36.
 
 Open, for SITE-oxymkxdw:
 
@@ -234,22 +239,46 @@ bounded it before the switch.
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): retries under `request_retry()`. A transient
 result prepares the hop again, so ssrfr resolves and checks the name afresh,
-and a retry never counts as a redirect (`fetch_chain_hop()`). A retry starts
-only when at least one second of sitemapr's chain deadline is left after the
+and a retry never counts as a redirect (`fetch_chain_retry()`). A retry starts
+only when at least one second of the chain's `timeout` is left after the
 wait. A retried first hop gets a new ssrfr policy holding only what is left of
-the deadline. A retried redirect hop cannot: ssrfr fixes `total_timeout` and
+it. A retried redirect hop cannot: ssrfr fixes `total_timeout` and
 `max_redirects` at the first hop and refuses a change (ssrfr-v1.md §2.5,
 ratified in SSRF-pipbsrtr), and that budget bounds one pass down the chain
 without counting the attempts the caller discarded. So a redirect hop's retries
-are bounded by ssrfr's fixed chain budget, with sitemapr's deadline deciding
+are bounded by ssrfr's fixed chain budget, with sitemapr's count deciding
 only whether a retry starts.
 
-### 5. Sequential fetching under `max_active` for the first release
+Since 2026-12-25 (#73) that count is the chain's own time: its lookups, its
+fetches and the waits before its retries. The waits for `request_throttle()`, and
+for other chains in a round, are not in it.
 
-`max_active` stays in the API. Values above 1 are accepted and run one at a
-time, and its help page says so in one line (owner, 2026-11-15). The output
-stays byte-identical by ADR-008 §0, so only speed changes. Concurrency in ssrfr
-is SSRF-vegopzkv, parked, and not a blocker. This ADR does not amend ADR-008.
+### 5. Fetching several children at once under `max_active`
+
+Since 2026-12-25 (#73) `max_active` above 1 fetches the children of an index
+side by side, through ssrfr's `ssrf_fetch_batch()` (ssrfr#5). Until then values
+above 1 were accepted and ran one at a time (owner, 2026-11-15).
+
+ssrfr fetches a list of hops that are prepared already, and returns when all are
+done. It follows no redirect, retries nothing and paces nothing. So
+`fetch_rounds()` (`R/fetch-rounds.R`) advances the children's chains in rounds,
+one hop of each chain in a round. Each chain keeps its own record and goes
+through the same steps as a chain that is followed alone (`fetch_chain()`), so
+every check, limit and header rule is the same code. ADR-008's amendment of
+2026-12-25 has the rules of a round.
+
+`max_active` is at most 100, as in `ssrf_fetch_batch()`; a higher value counts
+as 100. Each hop in flight needs about four open files. When they run out,
+libcurl never tries to connect, and ssrfr reports `pin-mismatch` with
+`detail$check` `"absent"`. Such a hop of a batch is prepared and fetched once
+more by itself (`lacked_files()`), so that `max_active` doesn't turn a sitemap
+that can be fetched into one that can't.
+
+A hostile child can hold R for some seconds with a body that is slow to unpack
+(`?ssrfr::ssrf_fetch_batch`), and the time counts against the hops beside it.
+The children of one index are fetched together all the same: with `max_active`
+at 1 such a child costs the call the same time, and a caller who doesn't trust
+the sitemaps of an index to leave each other alone keeps it at 1.
 
 ### 6. The no-restore credential rule
 
@@ -408,7 +437,8 @@ discarded and the outcome is `incomplete`.
 - Under the default, an https sitemap, index child, probe or discovery fetch
   that redirects to http is refused; before the switch it was followed.
   `"crawler"` will follow it (SITE-oxymkxdw).
-- Index expansion is sequential until ssrfr has concurrency.
+- Index expansion is sequential until ssrfr has concurrency (it has since
+  2026-12-24; see the amendment of 2026-12-25 to ADR-008).
 - A login flow that leaves the first origin and returns loses its auth.
 - Caller-supplied headers such as `X-Api-Key` no longer reach another origin
   on a redirect unless nominated as carryable.
@@ -439,7 +469,7 @@ discarded and the outcome is `incomplete`.
 ## Revisit conditions
 
 - ssrfr gains concurrency (SSRF-vegopzkv). `max_active` above 1 can then mean
-  what ADR-008 describes.
+  what ADR-008 describes. Done on 2026-12-25 (#73).
 - Corporate-proxy-only or broken-certificate sites come to matter. The support
   goes into ssrfr (§2).
 - Callers report login flows that the no-restore rule breaks.

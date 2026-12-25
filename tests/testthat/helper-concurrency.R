@@ -1,13 +1,14 @@
 # Test helpers for the ADR-008 bounded-concurrency contract
 # (tests/testthat/test-concurrency-contract.R).
 #
-# Two seams the scheduler exposes for deterministic testing without real
-# concurrency, network, or wall-clock sleeps:
-#   * permute_completion_order() forces the order child fetches COMPLETE while
-#     the input catalog order is fixed, so a test can prove committed output is
-#     byte-identical regardless of completion order (ADR-008 §0).
-#   * local_inflight_probe() records the peak number of fetches simultaneously
-#     in flight, so a test can assert the global worker cap is never exceeded.
+# Two options that the fake batch reads (bridge_fetch_hops() in
+# helper-fake-ssrfr.R), for tests without a network or a wait:
+#   * permute_completion_order() sets the order in which the hops of a batch are
+#     fetched, so a test can prove that the output does not depend on it
+#     (ADR-008 §0).
+#   * local_inflight_probe() records how many hops at most were in flight, so a
+#     test can check the cap. test-fetch-rounds.R also counts them on a real
+#     server.
 # Both scope their state to the calling test frame (withr), auto-reset on exit.
 #
 # The index-body builders and the `expand_root()` harness are the same ones
@@ -15,9 +16,8 @@
 # test files) lets the contract file reuse them. test-index-expansion.R's own
 # top-level copies shadow these within that file, so its behavior is unchanged.
 
-# Force child fetches to complete in `order` (a permutation of catalog
-# positions) for the duration of the calling test. Sets the scheduler's
-# `sitemapr.completion_order` seam; auto-restored when the test frame exits.
+# Fetch the hops of each batch in `order`, positions in the batch, for the
+# duration of the calling test.
 permute_completion_order <- function(order, env = parent.frame()) {
   withr::local_options(
     list(sitemapr.completion_order = as.integer(order)),
@@ -27,8 +27,7 @@ permute_completion_order <- function(order, env = parent.frame()) {
 }
 
 # Install an in-flight probe for the duration of the calling test. Returns a
-# list with `peak_inflight()`, the largest number of fetches the scheduler
-# dispatched concurrently (i.e. in one worker-cap window). Auto-removed on exit.
+# list with `peak_inflight()`, the most hops that a batch had in flight at once.
 local_inflight_probe <- function(env = parent.frame()) {
   probe <- new.env(parent = emptyenv())
   probe$peak <- 0L
@@ -37,6 +36,35 @@ local_inflight_probe <- function(env = parent.frame()) {
     .local_envir = env
   )
   list(peak_inflight = function() as.integer(probe$peak))
+}
+
+# What an index gets for its children `urls` when they are fetched side by side:
+# their chains first, then each child's turn. A list in the order of `urls`.
+fetch_side_by_side <- function(
+  urls,
+  limits = fetch_limits(),
+  policy = request_policy(),
+  max_active = 2L,
+  throttle_state = NULL
+) {
+  user_agent <- default_user_agent()
+  chains <- fetch_rounds(
+    urls,
+    limits,
+    user_agent,
+    policy = policy,
+    throttle_state = throttle_state,
+    max_active = max_active
+  )
+  lapply(seq_along(urls), function(i) {
+    fetch_child_source(
+      urls[[i]],
+      limits,
+      user_agent,
+      policy,
+      chain = chains[[i]]
+    )
+  })
 }
 
 # ---- index-body builders + expansion harness --------------------------------

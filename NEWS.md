@@ -34,7 +34,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A response header with bytes that are not UTF-8 no longer fails the sitemap it came with (RFC 9110 §5.5, #68).
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
-* `max_active` in `read_sitemap()`, `audit_sitemap()`, and `sitemap_tree()` is accepted, but fetches now run one at a time until `ssrfr` fetches concurrently (ADR-013).
+* `max_active` in `read_sitemap()`, `audit_sitemap()`, `sitemap_tree()` and `request_policy()` fetches up to 100 sitemaps of an index at once (#73).
 * With `max_active` above 1, a sitemap that two indexes list is fetched once, and its rows come from that answer (#110).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Sitemap and page fetches consistently refuse URLs with embedded credentials.
@@ -216,5 +216,5 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Requirements
 
 * sitemapr requires R >= 4.1.0, as its dependency `ssrfr` does.
-* `httr2` moves from Imports to Suggests; every fetch now goes through `ssrfr` >= 1.0.0.9001, installed from GitLab until it reaches CRAN.
+* `httr2` moves from Imports to Suggests; every fetch now goes through `ssrfr` >= 1.1.0, installed from GitLab until it reaches CRAN.
 * `rurl` now resolves from CRAN, at `rurl` >= 3.0.1 (SITE-ieajhiee).

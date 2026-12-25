@@ -12,9 +12,9 @@
 # conditions its callers already handle. There is no other network path
 # (ADR-013 §2).
 #
-# The two ssrfr calls go through `fetch_prepare_hop()` and `fetch_hop()`, and
-# the ssrfr policy through `fetch_ssrf_policy()`, so a test can replace them
-# (tests/testthat/helper-fake-ssrfr.R).
+# The ssrfr calls go through `fetch_prepare_hop()`, `fetch_hop()` and
+# `fetch_hops()`, and the ssrfr policy through `fetch_ssrf_policy()`, so a test
+# can replace them (tests/testthat/helper-fake-ssrfr.R).
 #
 # The 50 MB sitemap-protocol limit is not a fetch abort: it is a downstream
 # validation finding, and the record only carries the body size (`bytes`).
@@ -33,7 +33,7 @@
 
 # ---- the ssrfr boundary ------------------------------------------------------
 
-# The two ssrfr calls every hop makes. Kept as sitemapr functions so a test can
+# The ssrfr calls that hops make. Kept as sitemapr functions so a test can
 # replace them with a scripted server (helper-fake-ssrfr.R); production code
 # calls nothing else of ssrfr's on the network path.
 fetch_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
@@ -42,6 +42,12 @@ fetch_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
 
 fetch_hop <- function(binding) {
   ssrfr::ssrf_fetch(binding)
+}
+
+# Several hops, at most `max_active` of them at once. Returns their outcomes in
+# the order of `hops`, when all are done.
+fetch_hops <- function(hops, max_active) {
+  ssrfr::ssrf_fetch_batch(hops, max_active = max_active)
 }
 
 # A response whose header values are all text. ssrfr marks one that is not UTF-8
@@ -399,6 +405,19 @@ fetch_chain_prepare <- function(chain) {
   chain
 }
 
+# What fetching the prepared hop gives, or the refusal or failure that preparing
+# it gave.
+fetch_chain_hop <- function(chain) {
+  hop <- chain$prepared
+  if (inherits(hop, "ssrfr_binding")) fetch_hop(hop) else hop
+}
+
+# The seconds that ssrfr took over a hop it fetched, from its start. The budget
+# has what the hops of the chain before it took.
+fetch_hop_took <- function(hop) {
+  hop$state$elapsed - hop$budget$elapsed
+}
+
 # Take the `result` of the prepared hop: what fetching it gave, or the refusal
 # or failure that preparing it gave. The chain is then done, or its next hop
 # is due: a redirect at once, a retry after `wait` seconds.
@@ -407,8 +426,7 @@ fetch_chain_settle <- function(chain, result) {
   force(result)
   chain$wait <- 0
   if (inherits(chain$prepared, "ssrfr_binding")) {
-    hop <- chain$prepared
-    chain$used <- chain$used + hop$state$elapsed - hop$budget$elapsed
+    chain$used <- chain$used + fetch_hop_took(chain$prepared)
     result <- fetch_text_headers(result)
   }
   again <- fetch_chain_retry(chain, result)
@@ -637,12 +655,10 @@ fetch_chain <- function(
       retry_sleep(chain$wait)
     }
     chain <- fetch_chain_prepare(chain)
-    result <- chain$prepared
-    if (inherits(result, "ssrfr_binding")) {
+    if (inherits(chain$prepared, "ssrfr_binding")) {
       throttle_before_request(throttle_state, chain$current)
-      result <- fetch_hop(result)
     }
-    chain <- fetch_chain_settle(chain, result)
+    chain <- fetch_chain_settle(chain, fetch_chain_hop(chain))
   }
   fetch_chain_outcome(chain)
 }
@@ -944,61 +960,42 @@ fetch_terminal_record <- function(out, url) {
   rec
 }
 
-# ---- index children under max_active (ADR-008 §2, ADR-013 §5) ---------------
-#
-# The batch sibling of fetch_source(), for an index's prefetched children.
-# ssrfr has no concurrency yet, so `max_active` above 1 runs the children one
-# at a time (ADR-013 §5): each is a plain fetch_source() call, so a child
-# fetched here is indistinguishable from one fetched by the sequential path,
-# and the output stays byte-identical (ADR-008 §0). Returns a list parallel to
-# `urls`, each element as fetch_child_source() returns it, with the sites that
-# did not get every header of the caller as its attribute `held_back`.
-fetch_batch_follow <- function(
-  urls,
-  limits,
-  user_agent,
-  policy = request_policy(),
-  throttle_state = NULL,
-  max_active = 1L
-) {
-  lapply(urls, function(url) {
-    inflight_probe_note(1L)
-    policy <- held_back_log(policy)
-    rec <- fetch_child_source(url, limits, user_agent, policy, throttle_state)
-    if (length(policy$held_back$sites) > 0L) {
-      attr(rec, "held_back") <- policy$held_back$sites
-    }
-    rec
-  })
-}
+# ---- one index child ---------------------------------------------------------
 
 # One index child's fetch: a one-row source_metadata() record, or the
 # condition that aborted it. A refusal by the fetch policy is reported as
 # refused (ADR-013 §3); any other abort (a URL ssrfr could not parse, the
 # redirect limit, a transport failure, a timeout, the body ceiling) as
 # unfetchable, with the code fetch_failure_code() gives the condition
-# (SITE-dmpiqaum). An internal error is returned too, and not raised: a child
-# may be fetched ahead of its turn, and never be reached (ADR-008 §5).
-# fetch_index_child() raises it. The caller's time limit is not about the child
-# and ends the call at once.
+# (SITE-dmpiqaum). fetch_index_child() raises an internal error. The caller's
+# time limit is not about the child and ends the call at once.
+#
+# `chain` is the child's finished chain when it was fetched ahead of its turn
+# (fetch_rounds()). Its warning, its record and its note come only now, as when
+# the child is fetched at its turn.
 fetch_child_source <- function(
   url,
   limits,
   user_agent,
   policy = request_policy(),
-  throttle_state = NULL
+  throttle_state = NULL,
+  chain = NULL
 ) {
   tryCatch(
     with_phase(
       "fetch",
       url,
-      fetch_source(
-        url,
-        limits = limits,
-        user_agent = user_agent,
-        policy = policy,
-        throttle_state = throttle_state
-      )
+      if (is.null(chain)) {
+        fetch_source(
+          url,
+          limits = limits,
+          user_agent = user_agent,
+          policy = policy,
+          throttle_state = throttle_state
+        )
+      } else {
+        fetch_terminal_record(fetch_chain_outcome(chain), url)
+      }
     ),
     error = function(cnd) if (is_time_limit(cnd)) stop(cnd) else cnd
   )

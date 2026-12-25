@@ -729,7 +729,7 @@ test_that("dispatch stops at the remaining sitemap-count budget", {
   # One slot left in the aggregate budget: reserve-before-dispatch (§3) warms
   # the first child only.
   acc <- ix_prefetch_acc(total = 4L)
-  prefetch_index_children(
+  covered <- prefetch_index_children(
     c("https://example.com/c1.xml", "https://example.com/c2.xml"),
     c("k1", "k2"),
     1L,
@@ -740,6 +740,7 @@ test_that("dispatch stops at the remaining sitemap-count budget", {
     acc
   )
   expect_identical(ls(acc$fetch_cache), "https://example.com/c1.xml")
+  expect_identical(covered, 1L)
 })
 
 test_that("an Inf sitemap budget dispatches the whole batch", {

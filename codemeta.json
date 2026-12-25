@@ -216,7 +216,7 @@
       "@type": "SoftwareApplication",
       "identifier": "ssrfr",
       "name": "ssrfr",
-      "version": ">= 1.0.0.9001",
+      "version": ">= 1.1.0",
       "sameAs": "https://gitlab.com/bart-turczynski/ssrfr"
     },
     "5": {

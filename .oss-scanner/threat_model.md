@@ -37,7 +37,7 @@ Most important:
   numeric/hex/octal literal rejection on the raw host, IPv6 expansion and every IPv6-to-IPv4
   embedding decoder (mapped, translated, compatible, NAT64, 6to4, Teredo, ISATAP), the metadata
   hostnames, and `ssrf_raw_host_of()`, which recovers the raw host from the URL string.
-- `R/fetch.R`: manual redirect following (`fetch_follow()`, `fetch_batch_follow()`,
+- `R/fetch.R`: manual redirect following (`fetch_follow()`,
   `page_fetch_follow()`), the per-hop guard call `fetch_hop_ssrf_guard()`, the https-to-http
   fallback in `fetch_connection_failure()`, the body ceiling `read_capped_body()`, and the order
   in which caller policy and sitemapr's own transport controls are applied in
@@ -149,7 +149,6 @@ use of a dependency makes them reachable.
   that form.
 - An inferred `https://` for a bare host falls back to `http://` on a connection failure. That
   is the documented entry-point policy.
-- The `sitemapr.completion_order` and `sitemapr.inflight_probe` options are test seams.
 - Outdated dependencies with no exploit path through sitemapr.
 
 Patches: minimal R fixes in the package's style (air-formatted, 80 columns, classed `rlang`

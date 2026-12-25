@@ -45,11 +45,20 @@ request pacing. \code{NULL} (the default) means no pacing. When set, requests
 are keyed by canonical host:port, so different origins pace independently
 and a redirect onto another host pays that host's pace, not the origin's.}
 
-\item{max_active}{Optional worker cap for the expansion of a sitemap index
-(ADR-008). \code{NULL} (the default) and \code{1} fetch children one at a time.
-Values above 1 are accepted and also run one at a time, until the
-\code{ssrfr} transport fetches concurrently (ADR-013 §5). The output does not
-depend on it.}
+\item{max_active}{How many of the sitemaps that an index lists may be fetched
+at once, at most 100: a higher value counts as 100. \code{NULL}, the default,
+and \code{1} fetch one at a time. The result is the same whatever the value
+(ADR-008), as long as the servers answer a repeated request the same way
+and keep up: one that gets too many requests at once may answer some too
+late or turn them down. \code{throttle} still spaces the requests to one host,
+so with it a value above 1 helps only when the sitemaps are on several
+hosts that answer about equally fast.
+
+Sitemaps are fetched ahead of their turn, up to four times \code{max_active} for
+each level of nested indexes, and are kept in memory until then. When a
+limit in \code{\link[=index_limits]{index_limits()}} stops the reading, some have been fetched for
+nothing. Each fetch needs about four open files, so a high value can reach
+the limit of the R process (\code{ulimit -n}).}
 
 \item{carry}{Names of fields in \code{headers} that carry no credential, which
 other origins may get too: after a redirect, as a sitemap that an index or

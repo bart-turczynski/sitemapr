@@ -350,7 +350,7 @@ table (ADR-009 §5/§6).
 | Package | Role | Minimum version |
 |---|---|---|
 | `xml2` | XML parsing + XSD validation (libxml2) | TBD in M0 |
-| `ssrfr` | Guarded fetching, one hop at a time (ADR-013); sitemapr keeps redirects, retry/backoff, throttling | ≥ 1.0.0.9001 |
+| `ssrfr` | Guarded fetching, one hop or a batch of hops at a time (ADR-013); sitemapr keeps redirects, retry/backoff, throttling | ≥ 1.1.0 |
 | `rurl` | URL engine (parsing, normalization, IP detection, PSL) | 1.4.0 |
 | `pslr` | Public suffix list (normally indirect via `rurl`) | ≥ 1.0.2 |
 | `punycoder` | Punycode/IDNA (normally indirect via `rurl`) | ≥ 1.2.0 |

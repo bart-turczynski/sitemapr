@@ -43,11 +43,9 @@ robots.txt, discovery, redirects, and index children) — configure custom
 headers, authentication, retry/backoff, and per-host throttling there.
 Defaults to the no-op policy.}
 
-\item{max_active}{Optional worker cap for the expansion of a sitemap index
-(ADR-008). \code{NULL} (the default) and \code{1} fetch child sitemaps one at a
-time. A larger value is accepted, but child sitemaps are still fetched
-one at a time until \pkg{ssrfr} can fetch concurrently (ADR-013 §5). The
-result is the same whatever the value.}
+\item{max_active}{How many of the sitemaps that an index lists may be fetched
+at once. \code{NULL}, the default, leaves it to \code{policy}, where the default is
+one at a time. See \code{\link[=request_policy]{request_policy()}}.}
 
 \item{offline}{By default, a sitemap index in a local file has the sitemaps
 it lists fetched from the web. Set to \code{TRUE} to read local files only and

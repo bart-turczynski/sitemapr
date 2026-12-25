@@ -232,7 +232,7 @@ test_that("page inspection drops credentials on a cross-origin hop", {
   expect_identical(cred_header_names(seen$reqs[[2]]), character(0))
 })
 
-# ---- fetch_batch_follow() ----------------------------------------------------
+# ---- children fetched side by side -------------------------------------------
 
 test_that("the batch path drops credentials on a cross-origin hop only", {
   seen <- cred_mock_chain(list(
@@ -247,10 +247,8 @@ test_that("the batch path drops credentials on a cross-origin hop only", {
     "https://other.example/c1.xml" = cred_ok("https://other.example/c1.xml"),
     "https://example.com/c2b.xml" = cred_ok("https://example.com/c2b.xml")
   ))
-  fetch_batch_follow(
+  fetch_side_by_side(
     urls = c("https://example.com/c1.xml", "https://example.com/c2.xml"),
-    limits = fetch_limits(),
-    user_agent = default_user_agent(),
     policy = cred_policy(),
     max_active = 2L
   )
