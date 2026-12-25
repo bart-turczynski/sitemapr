@@ -394,6 +394,31 @@ test_that("a fetched tar.gz is refused in the same words everywhere (#101)", {
   expect_match(problems$message, message, fixed = TRUE)
 })
 
+test_that("a file compressed twice is refused everywhere (#98)", {
+  twice <- op_gzip(op_gzip(op_urlset("a1")))
+  op_serve(list("twice.gz" = twice))
+  message <- "Unsupported sitemap content (sniffed format: gzip)."
+  for (source in c(op_file(twice, ".xml.gz"), op_url("twice.gz"))) {
+    refused <- expect_error(
+      read_sitemap(source),
+      message,
+      fixed = TRUE,
+      class = "sitemapr_unsupported_format"
+    )
+    audit <- audit_sitemap(source)
+    expect_identical(nrow(audit_urls(audit)), 0L)
+    batch <- op_quiet(read_sitemap(c(source, op_url("other"))))
+    problems <- audit_problems(audit)
+    expect_identical(problems, attr(batch, "problems")[1L, ])
+    expect_match(problems$message, conditionMessage(refused), fixed = TRUE)
+    expect_in("UNSUPPORTED_FORMAT", audit_findings(audit)$code)
+    expect_identical(
+      finding_facts(audit_findings(audit)),
+      finding_facts(validate_sitemap(source))
+    )
+  }
+})
+
 test_that("rows that cannot be made leave the evidence of the checks", {
   withr::local_options(sitemapr.archive.max_files = 2)
   sources <- c(
