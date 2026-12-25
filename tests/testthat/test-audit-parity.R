@@ -362,6 +362,38 @@ test_that("a cut gzip stream has one gap, and a cut document another", {
   }
 })
 
+test_that("a corrupt gzip file behind a redirect has its final URL (#101)", {
+  op_serve(list(
+    "old.gz" = list(status = 301L, headers = list(Location = op_url("new.gz"))),
+    "new.gz" = head(op_gzip(op_urlset("a1")), -12L)
+  ))
+  broken <- function(findings) {
+    named <- findings$code == "UNSUPPORTED_MALFORMED_GZIP"
+    findings$subject_ref[named]
+  }
+  expect_identical(broken(validate_sitemap(op_url("old.gz"))), op_url("new.gz"))
+  audit <- audit_sitemap(op_url("old.gz"))
+  expect_identical(broken(audit_findings(audit)), op_url("new.gz"))
+  # The problem is about the source as it was given, as in a batch read.
+  expect_identical(audit_problems(audit)$subject_ref, op_url("old.gz"))
+})
+
+test_that("a fetched tar.gz is refused in the same words everywhere (#101)", {
+  op_serve(list("s.tar.gz" = op_gzip(op_tar(list("a.xml" = op_urlset("a"))))))
+  url <- op_url("s.tar.gz")
+  message <- paste(
+    "tar.gz archives are supported only as local files,",
+    "not over the network."
+  )
+  expect_error(read_sitemap(url), message, fixed = TRUE)
+  batch <- op_quiet(read_sitemap(c(url, op_url("other"))))
+  problems <- rbind(
+    attr(batch, "problems")[1L, ],
+    audit_problems(audit_sitemap(url))
+  )
+  expect_match(problems$message, message, fixed = TRUE)
+})
+
 test_that("rows that cannot be made leave the evidence of the checks", {
   withr::local_options(sitemapr.archive.max_files = 2)
   sources <- c(

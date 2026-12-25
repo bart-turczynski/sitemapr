@@ -77,9 +77,8 @@ document_rows <- function(src, run) {
   row_output(parsed$rows, src$meta, problems)
 }
 
-# The document, as the rows are made of it. An audit differs from a read in two
-# ways: it inflates a gzip stream inside another once more (#98), and names a
-# fetched tar.gz by what is in it, not as an archive (#101).
+# The document, as the rows are made of it. An audit differs from a read in one
+# way: it inflates a gzip stream inside another once more (#98).
 decoded_for_rows <- function(src, run) {
   decoded <- src$decoded
   if (decoded$format %in% xml_sitemap_formats) {
@@ -90,9 +89,6 @@ decoded_for_rows <- function(src, run) {
   }
   if (identical(decoded$format, "gzip")) {
     return(decode_document(decoded$bytes, src$base))
-  }
-  if (identical(decoded$format, "tar")) {
-    decoded$gzip <- FALSE
   }
   decoded
 }

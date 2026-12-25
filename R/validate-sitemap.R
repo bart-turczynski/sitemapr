@@ -39,11 +39,6 @@ source_findings <- function(src, run) {
 
 checked_findings <- function(src, run) {
   checks <- run$checks
-  # Validation names a corrupt gzip stream by the submitted URL, an audit by the
-  # one it was read from (#101).
-  if (!run$rows && identical(src$decoded$failure, "malformed-gzip")) {
-    src$base <- src$source$normalized_url[[1L]]
-  }
   # They ride on this copy of the source, so that every branch below can record
   # what it checks, and check robots and pages, without more arguments.
   src$layer_sink <- layer_sink_new()

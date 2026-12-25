@@ -51,6 +51,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Validating a large sitemap with hreflang links is much faster (#76).
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).
 * `mode = "non-strict"` drops strict-only findings.
+* `validate_sitemap()` names the final URL of a corrupt gzip file behind a redirect, and `audit_sitemap()` refuses a fetched `.tar.gz` in the words of `read_sitemap()` (#101).
 * RSS/Atom feeds are reported as an unsupported-feed finding rather than misparsed.
 * Sitemap, news and Atom dates are now read and accepted in exactly the six W3C forms, so `2024`, `2024-05` and a time without seconds are valid (W3C NOTE-datetime, #92).
 * A correct `<pubDate>` in an RSS feed no longer gives `PROTOCOL_LASTMOD_INVALID` (RFC 822 §5, #87).

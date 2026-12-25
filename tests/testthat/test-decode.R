@@ -198,17 +198,6 @@ test_that("validation takes only the lines of a text sitemap", {
   expect_null(lines$problems)
 })
 
-test_that("an audit names a fetched tar.gz by its content", {
-  tar <- charToRaw(strrep("x", 512))
-  tar[258:262] <- charToRaw("ustar")
-  body <- dc_gz(c(tar, raw(1024)))
-  httr2::local_mocked_responses(function(req) {
-    httr2::response(200L, url = req$url, body = body)
-  })
-  audit <- audit_sitemap("https://ex.com/s.tar.gz")
-  expect_match(audit$problems$message, "sniffed format: tar", fixed = TRUE)
-})
-
 test_that("an audit lists the URLs of a file compressed twice", {
   path <- withr::local_tempfile(fileext = ".xml.gz")
   writeBin(dc_gz(dc_gz(dc_bodies$urlset)), path)
