@@ -281,7 +281,8 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   no usable body. An index child that times out gets it on the child, as
   `FETCH_FAILED` above. `fatal`.
 - `FETCH_HEADER_HELD_BACK` — a header the caller set in `request_policy()` was
-  not sent to a site it is not for, because `carry` does not name it. One
+  not sent to a site it is not for, or to its own site after a redirect from
+  another one, because `carry` does not name it. One
   finding for each header and site, however many requests went there, and only
   for a site that answered. `evidence.excerpt` is the header's name; its value
   is in no result. Credentials are not mentioned, as `carry` cannot send them.

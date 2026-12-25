@@ -346,11 +346,9 @@ fetch_is_downgrade <- function(from_url, to_url) {
 # step. Every chain keeps its own record, so several can be followed side by
 # side:
 #   url, current  the first URL, and the one whose turn it is
-#   home          the URL whose origin gets the policy's headers (origin_url)
 #   chain, hops   the URLs before `current`, and one page_hop_record() for each
 #                 hop that was answered
-#   crossed       whether a hop left the first origin, which strips the plan
-#                 for good
+#   login         whether the last hop that was answered carried the login
 #   withheld      the names of the caller's headers that a hop went without,
 #   sites         and the sites that did not get them (R/held-back.R)
 #   used          the seconds the chain has taken itself: its lookups, fetches
@@ -374,10 +372,9 @@ fetch_chain_start <- function(
   list(
     url = url,
     current = url,
-    home = origin_url,
     chain = character(),
     hops = list(),
-    crossed = FALSE,
+    login = FALSE,
     withheld = character(),
     sites = character(),
     used = 0,
@@ -429,6 +426,11 @@ fetch_chain_settle <- function(chain, result) {
     chain$used <- chain$used + fetch_hop_took(chain$prepared)
     result <- fetch_text_headers(result)
   }
+  too_large <- identical(result$cause, "response-too-large")
+  if (inherits(result, "ssrfr_response") || too_large) {
+    # Before a retry, which may give no answer (#123).
+    chain <- fetch_chain_withhold(chain)
+  }
   again <- fetch_chain_retry(chain, result)
   if (!is.null(again)) {
     return(again)
@@ -439,7 +441,6 @@ fetch_chain_settle <- function(chain, result) {
     chain$hops <- c(chain$hops, fetch_oversized_hop(result, chain$current))
     return(fetch_chain_end(chain, failed))
   }
-  chain <- fetch_chain_withhold(chain)
   next_url <- fetch_redirect_target(result, chain$prepared, chain$current)
   hop <- page_hop_record(chain$current, result$status, next_url)
   chain$hops <- c(chain$hops, list(hop))
@@ -490,7 +491,6 @@ fetch_chain_follow <- function(chain, next_url) {
     over <- catch_source_failure(fetch_chain_over_budget(chain, next_url))
     return(fetch_chain_end(chain, over))
   }
-  chain$crossed <- chain$crossed || !fetch_same_origin(next_url, chain$url)
   chain$chain <- c(chain$chain, chain$current)
   chain$current <- next_url
   chain$from <- chain$prepared
@@ -505,11 +505,14 @@ fetch_chain_end <- function(chain, done) {
   chain
 }
 
-# Note the headers that the hop just answered went without.
+# Note the headers that the hop just answered went without, by the request that
+# ssrfr prepared for it.
 fetch_chain_withhold <- function(chain) {
-  held <- held_back_at(chain$policy, chain$current, home = chain$home)
+  carried <- names(chain$prepared$request$headers)
+  held <- held_back_at(chain$policy, chain$current, carried)
   chain$withheld <- union(chain$withheld, held$headers)
   chain$sites <- union(chain$sites, held$site)
+  chain$login <- any(ascii_lower(carried) %in% credential_headers)
   chain
 }
 
@@ -665,10 +668,10 @@ fetch_chain <- function(
 
 # The terminal response of a finished chain with the chain's facts: `final_url`
 # (the last hop's URL), `redirect_chain` (every URL before it), `hops`,
-# `elapsed`, `crossed`, whether its plan had `credentials`, and `held_back`. A
-# refusal or failure is raised as its classed condition, with the `hops` that
-# were answered before it. Either way the call's log gets the sites whose
-# headers were held back.
+# `elapsed`, whether a login of its plan was `dropped` on the way, and
+# `held_back`. A refusal or failure is raised as its classed condition, with the
+# `hops` that were answered before it. Either way the call's log gets the sites
+# whose headers were held back.
 fetch_chain_outcome <- function(chain) {
   add_held_back_sites(chain$policy, chain$sites)
   if (inherits(chain$done, "condition")) {
@@ -681,8 +684,7 @@ fetch_chain_outcome <- function(chain) {
     redirect_chain = chain$chain,
     hops = chain$hops,
     elapsed = chain$used,
-    crossed = chain$crossed,
-    credentials = fetch_plan_has_credentials(chain$request),
+    dropped = fetch_plan_has_credentials(chain$request) && !chain$login,
     held_back = chain$withheld
   )
 }
@@ -893,8 +895,9 @@ fetch_http_error_message <- function(
       if (length(held_back) > 0L) {
         sprintf(
           paste(
-            "Held back from it, as another site led there: %s. To send a",
-            "header there as well, name it in `carry` of request_policy()."
+            "Held back from it, as another site led there: %s. If a header is",
+            "no secret, you can name it in `carry` of request_policy(), which",
+            "sends it to every site a call reaches."
           ),
           paste0("'", held_back, "'", collapse = ", ")
         )
@@ -927,9 +930,7 @@ fetch_terminal_record <- function(out, url) {
   is_2xx <- status >= 200L && status < 300L
   error_class <- if (is_2xx) NA_character_ else "sitemapr_http_error"
   if (!is_2xx) {
-    dropped <- isTRUE(out$crossed) &&
-      isTRUE(out$credentials) &&
-      status %in% c(401L, 407L)
+    dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
     from_caller(rlang::warn(
       fetch_http_error_message(status, final_url, dropped, out$held_back),
       class = "sitemapr_http_error",

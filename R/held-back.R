@@ -31,15 +31,14 @@ held_back_headers <- function(policy) {
   names[!lower %in% sent & !duplicated(lower)]
 }
 
-# The `headers` that `url`, a hop that answered, was not sent, as it is not on
-# the site the policy is for: its pinned origin, or `home` without one. With the
-# `site` for the call's log.
-held_back_at <- function(policy, url, home) {
+# The `headers` that `url`, a hop that answered, was not sent: those of the
+# policy that its request `carried` not. That is another site than the policy is
+# for, or the same one after its chain was on another, as ssrfr then drops them
+# for good (#123). With the `site` for the call's log.
+held_back_at <- function(policy, url, carried) {
   headers <- held_back_headers(policy)
-  if (!is.null(policy$origin_url)) {
-    home <- policy$origin_url
-  }
-  if (length(headers) == 0L || fetch_same_origin(url, home)) {
+  headers <- headers[!ascii_lower(headers) %in% ascii_lower(carried)]
+  if (length(headers) == 0L) {
     return(NULL)
   }
   parsed <- parse_url_adapter(url)
@@ -68,8 +67,8 @@ held_back_rows <- function(policy) {
   rows$message <- sprintf(
     paste(
       "The header '%s' of the request policy was held back where another site",
-      "led to %s. To send it there as well, name it in `carry` of",
-      "request_policy()."
+      "led to %s. If it is no secret, you can name it in `carry` of",
+      "request_policy(), which sends it to every site a call reaches."
     ),
     rows$header,
     rows$site
