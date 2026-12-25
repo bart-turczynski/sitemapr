@@ -49,6 +49,8 @@ reach for \code{attr()}.
 \item On a \code{\link[=sitemap_audit]{sitemap_audit()}} object, they return the first-class \code{sources} /
 \code{problems} components, delegating to \code{\link[=audit_sources]{audit_sources()}} / \code{\link[=audit_problems]{audit_problems()}}
 for identical behavior.
+\item On a \code{\link[=sitemap_tree]{sitemap_tree()}}, \code{problems()} returns the headers of the request
+policy that were held back (\code{\link[=request_policy]{request_policy()}}), or \code{NULL} for none.
 }
 
 The default methods return the requested attribute (or \code{NULL} when the object

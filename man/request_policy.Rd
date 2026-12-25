@@ -51,11 +51,11 @@ Values above 1 are accepted and also run one at a time, until the
 \code{ssrfr} transport fetches concurrently (ADR-013 §5). The output does not
 depend on it.}
 
-\item{carry}{Names of fields in \code{headers} that carry no credential, which a
-redirect to another origin may keep (ssrfr's \code{carry}). Every other header
-is dropped on such a redirect. \code{Authorization}, \code{Proxy-Authorization} and
-\code{Cookie} can never be named, nor can \code{User-Agent}, which every request
-sends anyway.}
+\item{carry}{Names of fields in \code{headers} that carry no credential, which
+other origins may get too: after a redirect, as a sitemap that an index or
+a robots.txt lists, or as an inspected page. Every other header is held
+back there. \code{Authorization}, \code{Proxy-Authorization} and \code{Cookie} can never
+be named, nor can \code{User-Agent}, which every request sends anyway.}
 
 \item{safety_level}{A single string: what a fetch may do on the network.
 \code{"strict"}, the default, refuses an \code{https} to \code{http} redirect and every
@@ -104,39 +104,48 @@ The safety settings cover sitemapr's own fetches only. The robots facts
 (\code{check_robots}) are read through \code{robotstxtr} at its \code{"strict"} level, and
 without \code{fetch_allow_ranges}, whatever the policy says (ADR-013 §7).
 
-\strong{Credentials stay on the first origin.} A redirect hop on another origin
-(scheme, host or port) than the hop before it gets no \code{auth}, no custom
-header, and in particular no \code{Authorization}, \code{Proxy-Authorization} or
-\code{Cookie} header. A same-host move from \code{http} to \code{https}, or to another
-port, counts as another origin. Once a redirect chain has left the first
-origin, its credentials are gone for the rest of the chain, even when it
-returns (ADR-013 §6): a login flow that bounces through another origin loses
-its auth. A \code{401} or \code{407} response at the end of such a chain says so in
-its \code{sitemapr_http_error} warning.
+\strong{What you add goes to the site you named.} \code{auth} and \code{headers} are sent to
+the origin (scheme, host and port) of the URL you passed. Any other origin
+gets only the headers you name in \code{carry}, and never your credentials:
+\code{auth} and the \code{Authorization}, \code{Proxy-Authorization} and \code{Cookie} headers.
+A same-host move from \code{http} to \code{https}, or to another port, counts as
+another origin. This holds for everything the call leads to: a redirect, a
+child of a sitemap index, a robots.txt \verb{Sitemap:} URL, the \code{http} retry of a
+URL given without a scheme, and a page fetched for page inspection
+(\code{inspect_pages = TRUE}). The origin is the URL you passed, not where its
+redirects end. Of several URLs, each is the site you named for what it leads
+to, and a page needs to share the origin of one whose sitemap, or a sitemap
+below that index, lists the page.
 
-The same holds across every fetch chain one call starts: a child of a
-sitemap index, or a robots.txt \verb{Sitemap:} URL, on another origin than the
-URL you passed gets no credentials either, and neither does the \code{http}
-retry of a URL given without a scheme. The origin is the URL you passed, not
-where its redirects end. A page fetched for page inspection
-(\code{inspect_pages = TRUE}) carries them only when it shares an origin with the
-URL you passed whose sitemap, or one of its index children, lists it.
+Once a redirect chain has left the first origin, the rest of the chain goes
+without, even when it returns (ADR-013 §6): a login flow that bounces through
+another origin loses its auth. A \code{401} or \code{407} response at the end of such a
+chain says so in its \code{sitemapr_http_error} warning.
 
-\strong{A file has no origin}, so what you add can only be meant for what the file
+The result says which headers were held back, by name and site: \code{\link[=problems]{problems()}}
+of a read, an audit or a tree, and the \code{problems} of a \code{\link[=probe_url]{probe_url()}}, have a
+row for each, and validation and audits have a \code{FETCH_HEADER_HELD_BACK}
+finding. The \code{sitemapr_http_error} warning of a request that went without one
+names it too. Credentials are held back without being listed, as \code{carry}
+cannot send them.
+
+\strong{A file names no site}, so what you add can only be meant for what the file
 lists: every site listed in a file receives all of it, credentials included.
 These are the sitemaps that a local sitemap index lists, and with
-\code{inspect_pages = TRUE} the pages that a local sitemap lists. Use a policy
-with credentials only with a file you trust. Each address in the file is then
-the origin for what it leads to: your credentials go no further, while other
-headers also go to the sitemaps that an online index there lists, and to
-their pages (ADR-003 §2). A sitemap that the file lists and that an address
-before it led to is not read again with your credentials.
+\code{inspect_pages = TRUE} the pages that a local sitemap or a local \code{.tar.gz}
+archive lists. Use a policy with credentials or secret headers only with a
+file you trust. Each address in the file is then the site you named for what
+it leads to: its redirects, and the sitemaps and pages that an online index
+there lists, follow the rule above (ADR-003 §2). A sitemap that the file
+lists and that an address before it led to is not read again with your
+credentials.
 }
 \examples{
 # (1) A custom header (e.g. to satisfy a staging gateway).
 request_policy(headers = list("X-Env" = "staging"))
 
-# (2) A header that may follow a redirect to another origin.
+# (2) A header that other origins may get too, such as a CDN that serves
+# the sitemaps of an index.
 request_policy(headers = list("X-Env" = "staging"), carry = "X-Env")
 
 # (3) Basic and bearer authentication.

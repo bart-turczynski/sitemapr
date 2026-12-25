@@ -19,7 +19,11 @@ audit_sitemap(
   use_known_paths = TRUE,
   robots_txt = NULL,
   coverage = FALSE,
-  offline = FALSE
+  offline = FALSE,
+  checks = NULL,
+  ruleset_context = NULL,
+  robots_user_agent = "*",
+  robots_context = NULL
 )
 }
 \arguments{
@@ -70,17 +74,31 @@ local files. \code{"root"}: \code{x} is a single site-root URL, discovered first
 \item{use_robots, use_known_paths, robots_txt}{With \code{from = "root"}, the
 discovery sources, as in \code{\link[=sitemap_tree]{sitemap_tree()}}. \code{robots_txt} supplies the
 robots.txt text instead of fetching it, so the findings name
-\code{"supplied robots_txt"} as the declaring source.}
+\code{"supplied robots_txt"} as the declaring source. The \code{"robots"} check in
+\code{checks} uses that text for the site too.}
 
 \item{coverage}{Set to \code{TRUE} on both captures to retain XML location and
 discovery evidence for \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}. Defaults to \code{FALSE}.
 The optional \code{url_coverage} attribute adds no requests or component rows.}
 
-\item{offline}{Set to \code{TRUE} to read local files only and fetch nothing.
-What a file refers to on the web, such as the children of an index, is
-then left out and reported as not read. A source that is not a local file
-stops the call with a \code{sitemapr_offline} error, and so does another
-argument that needs the web, such as \code{inspect_pages = TRUE}.}
+\item{offline}{By default, a sitemap index in a local file has the sitemaps
+it lists fetched from the web. Set to \code{TRUE} to read local files only and
+fetch nothing. What a file refers to on the web, such as the children of an
+index, is then left out and reported as not read. A source that is not a
+local file stops the call with a \code{sitemapr_offline} error, and so does
+another argument that needs the web, such as \code{inspect_pages = TRUE}.}
+
+\item{checks}{What to check beside the sitemap's own rules: any of
+\code{"google"}, \code{"bing"}, \code{"yandex"} and \code{"robots"}, or \code{"all"}. \code{NULL} (the
+default) adds nothing. See the section Choosing what to check.}
+
+\item{ruleset_context}{How the sitemap was submitted, from
+\code{\link[=ruleset_context]{ruleset_context()}}, for the engine rules that depend on it, as \code{context}
+in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. It needs an engine in \code{checks}.}
+
+\item{robots_user_agent, robots_context}{Which crawler the \code{"robots"} check is
+for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: the robots.txt group to match, or
+a \code{\link[=robots_context]{robots_context()}}. They need \code{"robots"} in \code{checks}.}
 }
 \value{
 A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the components
@@ -104,7 +122,8 @@ guaranteed to describe the same snapshot of the source.
 }
 \details{
 \code{audit_urls()} on the result equals \code{\link[=read_sitemap]{read_sitemap()}} on the same source, and
-\code{audit_findings()} equals \code{\link[=validate_sitemap]{validate_sitemap()}} on the same source and \code{mode}.
+\code{audit_findings()} equals \code{\link[=validate_sitemap]{validate_sitemap()}} on the same source and \code{mode},
+unless \code{checks} adds others.
 The audit also carries the per-source fetch metadata, the non-fatal parse
 problems, and — for an expanded sitemap index — the discovery tree.
 A source failure produces a problem and a finding without stopping the
@@ -140,6 +159,45 @@ page count) and is never a finding.
 \code{audit_tree()} then holds the discovery tree, with every candidate and any
 expanded index children, as \code{\link[=sitemap_tree]{sitemap_tree()}} would return it.
 }
+\section{Choosing what to check}{
+
+The sitemap's own checks, by the rules of sitemaps.org, always run. To look
+at some of them alone, filter the findings by \code{layer}. \code{checks} adds others
+to the same audit, without reading a sitemap again:
+
+\itemize{
+\item \code{"google"}, \code{"bing"}, \code{"yandex"}: the rules of that engine, as
+\code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} applies them. They need no request.
+\item \code{"robots"}: whether robots.txt allows each listed URL and the sitemap
+itself, as \code{\link[=validate_sitemap]{validate_sitemap()}} checks with \code{check_robots = TRUE}. It
+requests the robots.txt of each site once, as \code{\link[=validate_sitemap]{validate_sitemap()}}
+describes. It needs the optional \code{robotstxtr} package, and without it is
+skipped with a warning.
+\item \code{"all"}: every check this version of sitemapr has. A later version
+can have more. A job that needs steady results should name its checks.
+}
+
+\code{"robots"} is not \code{use_robots}. With \code{from = "root"}, \code{use_robots} finds
+sitemaps through robots.txt, and \code{"robots"} checks whether URLs are allowed.
+The check requests robots.txt again for itself. Only a \code{robots_txt} that you
+supply serves both, so you can test a draft of it.
+
+With an engine in \code{checks}, \code{audit_findings()} has one row per problem and a
+column \code{rulesets} that names the rules it falls under. A problem that an
+engine rates differently has another row for it, and a problem that an engine
+does not mind is without its name:\tabular{lll}{
+   code \tab severity \tab rulesets \cr
+   \code{PROTOCOL_PRIORITY_OUT_OF_RANGE} \tab info \tab \verb{sitemaps.org, google, bing} \cr
+   \code{PROTOCOL_PRIORITY_OUT_OF_RANGE} \tab warning \tab \code{yandex} \cr
+   \code{PROTOCOL_URL_DECODED_TOO_LONG} \tab error \tab \code{yandex} \cr
+}
+
+
+\code{audit_findings(audit, ruleset = "google")} returns all that one engine makes
+of the sitemap. The printed audit and \code{\link[=report_sitemap]{report_sitemap()}} name the checks that
+did not run and how to add them.
+}
+
 \section{Internal errors}{
 
 An error that sitemapr did not foresee is a bug in the package. It ends the
@@ -167,6 +225,11 @@ writeLines(xml, path)
 audit <- audit_sitemap(path)
 audit_urls(audit)
 audit_findings(audit)
+
+# The same with the rules of two engines, each problem in one row.
+audit <- audit_sitemap(path, checks = c("google", "yandex"))
+audit_findings(audit)[c("code", "severity", "rulesets")]
+audit_findings(audit, ruleset = "yandex")
 
 # Streaming: consume each leaf's rows via a callback instead of collecting
 # them. `urls` comes back empty, with the streamed row count as an attribute.

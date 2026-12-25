@@ -38,6 +38,11 @@ hand, is \code{"unknown"}, and \code{differs} is \code{NA}. The settings come fr
 that made the findings. The user agent and the request policy are not
 recorded.
 
+Its \code{rulesets} element is a tibble with a row per \code{ruleset} that an audit
+checked, and whether the \code{old} and the \code{new} one did. The findings under
+those that both checked were compared, or all of them where the audits have
+no rules in common, as with findings joined by hand.
+
 With \code{coverage = TRUE}, two extra tibbles accompany the components.
 \code{coverage} has one row with the \code{old} and \code{new} capture states and their
 \code{comparison}. Only complete captures with matching requests, redirects
@@ -80,6 +85,14 @@ problems below it as removed and added.
 When the audits were made with different settings, for example under stricter
 rules, a finding can be new or gone for that reason alone. The result
 therefore has the settings of both, and \code{print()} shows those that differ.
+
+Of two audits made with other \code{checks} in \code{\link[=audit_sitemap]{audit_sitemap()}}, only the
+findings under the rules that both checked are compared, so that a new engine
+does not look like a change on the site. The column \code{rulesets} then names
+those a difference falls under. With the same engines in both audits, a
+finding that falls under other rules than before is changed too. Checks other
+than rules, such as \code{"robots"}, are a setting: their findings are new when
+the second audit adds them.
 
 Change detection ignores run-varying metadata so re-running the same audit
 does not show spurious diffs: the elapsed-fetch column \code{sources$timing} is
