@@ -164,11 +164,17 @@ fetch_total_timeout <- function(timeout) {
 #' retry of a URL given without a scheme. The origin is the URL you passed, not
 #' where its redirects end. A page fetched for page inspection
 #' (`inspect_pages = TRUE`) carries them only when it shares an origin with the
-#' URL you passed whose sitemap, or one of its index children, lists it. A
-#' local `urlset` file vouches for every page it lists. A local sitemap index
-#' has no origin, so the sitemaps it lists, and their pages, are fetched without
-#' credentials (ADR-015 §4). To check a site behind a login, pass the URL of its
-#' index.
+#' URL you passed whose sitemap, or one of its index children, lists it.
+#'
+#' **A file has no origin**, so what you add can only be meant for what the file
+#' lists: every site listed in a file receives all of it, credentials included.
+#' These are the sitemaps that a local sitemap index lists, and with
+#' `inspect_pages = TRUE` the pages that a local sitemap lists. Use a policy
+#' with credentials only with a file you trust. Each address in the file is then
+#' the origin for what it leads to: your credentials go no further, while other
+#' headers also go to the sitemaps that an online index there lists, and to
+#' their pages (ADR-003 §2). A sitemap that the file lists and that an address
+#' before it led to is not read again with your credentials.
 #'
 #' @param headers Optional named list or named character vector of HTTP
 #'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
@@ -184,8 +190,7 @@ fetch_total_timeout <- function(timeout) {
 #'   [request_auth_bearer()], sent as an `Authorization` header.
 #' @param carry Names of fields in `headers` that carry no credential, which a
 #'   redirect to another origin may keep (ssrfr's `carry`). Every other header
-#'   is dropped on such a redirect. What a local sitemap index lists is also
-#'   fetched with these fields only. `Authorization`, `Proxy-Authorization` and
+#'   is dropped on such a redirect. `Authorization`, `Proxy-Authorization` and
 #'   `Cookie` can never be named, nor can `User-Agent`, which every request
 #'   sends anyway.
 #' @param throttle Optional [request_throttle()] object enabling host-aware
@@ -839,18 +844,10 @@ throttle_before_request <- function(state, url) {
 credential_headers <- c("authorization", "proxy-authorization", "cookie")
 
 # The policy a chain off the pinned origin starts with: no `auth`, and no
-# credential-bearing header. For a file ("") there is no origin that the
-# caller named, and the file picks every host, so of the other headers only
-# those in `carry` go out: any of them may hold a key. Header names compare
-# case-insensitively.
+# credential-bearing header. Header names compare case-insensitively.
 request_policy_cross_origin <- function(policy) {
   policy$auth <- NULL
-  drop <- credential_headers
-  if (identical(policy$origin_url, "")) {
-    sent <- ascii_lower(names(policy$headers))
-    drop <- c(drop, setdiff(sent, ascii_lower(policy$carry)))
-  }
-  policy["headers"] <- list(drop_named(policy$headers, drop))
+  policy["headers"] <- list(drop_named(policy$headers, credential_headers))
   policy
 }
 
@@ -858,7 +855,8 @@ request_policy_cross_origin <- function(policy) {
 # call starts (an index child, a robots.txt `Sitemap:` line) carries
 # credentials on that origin only. A policy already pinned keeps its origin, so
 # a nested step never moves it. A local file has no origin: "" is none that a
-# URL can have, so what is fetched for a file carries no credentials.
+# URL can have. Each address the file names is pinned to itself where it is
+# fetched (child_home(), page_origin()); whatever is not carries no credentials.
 request_policy_pin <- function(policy, source) {
   if (!is.null(policy) && !is.list(policy)) {
     request_policy_refuse()

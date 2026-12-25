@@ -313,6 +313,7 @@ index_rows_parts <- function(src, run) {
   parts <- lapply(order(as.factor(urls)), function(i) {
     leaf <- leaves[[i]]
     rows <- src$ex$rows[last[[i]] - leaf$n + seq_len(leaf$n), , drop = FALSE]
+    page_sink_set_origin(src$page_sink, leaf$home)
     index_leaf_parts(rows, leaf$url, leaf$variant, run$checks, src$layer_sink)
   })
   unlist(parts, recursive = FALSE)
@@ -469,8 +470,9 @@ page_sink_new <- function() {
   # E.4 page-hreflang reconciliation; ignored by transport / canonical.
   sink$alt <- list()
   # Parallel to loc: the entry URL of the source that advertised it, NA for a
-  # local file. Set per source by page_sink_set_origin(); page inspection
-  # sends credentials only to a page on one of these origins (SITE-ksiytozz).
+  # local file. Set per source by page_sink_set_origin(), and per child of an
+  # index (child_home()); page inspection sends credentials only to a page on
+  # one of these origins (SITE-ksiytozz).
   # Until a source sets it, the origin is "", which matches no page: a loc
   # recorded without one fails closed.
   sink$origin <- character(0)
@@ -886,7 +888,9 @@ validate_sitemap_core <- function(
 #'   `PAGE_FETCH_FAILED`, `PAGE_SSRF_BLOCKED`); the run's coverage rides the
 #'   `page_coverage` attribute (see Value). Network expansion is never
 #'   implicit. Page inspection is batch-wide: one budget over the union of the
-#'   call's deduped page URLs.
+#'   call's deduped page URLs. Every site whose pages a local sitemap file
+#'   lists receives all headers and credentials of `policy`, so use them only
+#'   with a file you trust (see [request_policy()]).
 #' @param page_sample Integer sample size for `page_mode = "sample"`: how many
 #'   of the deduplicated page URLs to inspect, chosen by a deterministic stable
 #'   hash order so re-runs pick the same set. Ignored when `page_mode = "full"`.

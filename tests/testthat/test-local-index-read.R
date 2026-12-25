@@ -111,39 +111,174 @@ test_that("a URL means the web, whatever lies next to the index", {
   )
 })
 
-test_that("nothing that is fetched for a local index carries credentials", {
-  policy <- request_policy(
-    auth = request_auth_bearer("secret"),
-    headers = list(Cookie = "a=b", "X-Api-Key" = "1", "X-Env" = "2"),
-    carry = "x-env"
+# Two origins. `li_sent()` runs `call` on them and gives the names of the
+# caller's headers that each URL got. A Location in place of a body redirects.
+li_home <- op_site
+li_away <- "https://away.example.net/"
+li_all <- c("authorization", "cookie", "x-api-key", "x-env")
+li_policy <- function(...) {
+  request_policy(
+    auth = request_auth_bearer("s3cret-token"),
+    headers = list(Cookie = "a=s3cret", "X-Api-Key" = "s3cret", "X-Env" = "2"),
+    carry = "x-env",
+    ...
   )
-  pages <- c("a.xml", "nested.xml", "b.xml", "p", "q")
+}
+li_sent <- function(pages, call) {
   sent <- new.env(parent = emptyenv())
-  bodies <- list(
-    "a.xml" = op_urlset("p"),
-    "nested.xml" = op_index("b.xml"),
-    "b.xml" = op_urlset("q"),
-    "p" = "<html></html>",
-    "q" = "<html></html>"
-  )
   httr2::local_mocked_responses(function(req) {
-    path <- sub(op_site, "", req$url, fixed = TRUE)
-    assign(path, ascii_lower(names(req$headers)), envir = sent)
-    httr2::response(200L, url = req$url, body = charToRaw(bodies[[path]]))
+    got <- sort(intersect(ascii_lower(names(req$headers)), li_all))
+    # Each request of a URL that is asked for twice has to look the same.
+    if (!is.null(sent[[req$url]])) {
+      expect_identical(got, sent[[req$url]])
+    }
+    assign(req$url, got, envir = sent)
+    page <- pages[[req$url]]
+    if (startsWith(page, "https:")) {
+      return(httr2::response(301L, req$url, headers = list(Location = page)))
+    }
+    httr2::response(200L, url = req$url, body = charToRaw(page))
   })
-  index <- op_file(op_index("a.xml", "nested.xml"))
-  op_quiet(validate_sitemap(index, policy = policy, inspect_pages = TRUE))
-  expect_setequal(names(sent), pages)
-  for (headers in as.list(sent)) {
-    # The file picks the hosts, so only what the caller calls harmless goes out.
-    expect_in("x-env", headers)
-    expect_disjoint(c("authorization", "cookie", "x-api-key"), headers)
+  result <- op_quiet(call())
+  # No value of a header gets into a result.
+  expect_no_match(deparse(result), "s3cret")
+  mget(names(pages), envir = sent, ifnotfound = list("not asked for"))
+}
+li_at <- function(site, ...) paste0(site, c(...))
+li_list <- function(kind, ...) {
+  locs <- paste0("<loc>", c(...), "</loc>", collapse = "</E><E>")
+  root <- if (kind == "sitemap") "sitemapindex" else "urlset"
+  body <- sprintf("<%s %s><E>%s</E></%s>", root, op_ns, locs, root)
+  gsub("E>", paste0(kind, ">"), body, fixed = TRUE)
+}
+li_html <- "<html></html>"
+
+test_that("what a local index lists gets everything, not what it leads to", {
+  files <- list(
+    # Listed in the file, on two origins.
+    "home/leaf.xml" = li_list(
+      "url",
+      li_at(li_home, "p1"),
+      li_at(li_away, "p2")
+    ),
+    "away/leaf.xml" = li_list(
+      "url",
+      li_at(li_away, "p3"),
+      li_at(li_home, "p4")
+    ),
+    "home/moved.xml" = li_at(li_away, "landed.xml"),
+    "home/index.xml" = li_list(
+      "sitemap",
+      li_at(li_home, "in.xml"),
+      li_at(li_away, "out.xml")
+    ),
+    "home/turned.xml" = li_at(li_away, "index.xml"),
+    # Reached from those.
+    "away/landed.xml" = li_list("url", li_at(li_away, "p5")),
+    "away/index.xml" = li_list("sitemap", li_at(li_away, "deep.xml")),
+    "away/deep.xml" = li_list("url", li_at(li_away, "p9")),
+    "home/in.xml" = li_list("url", li_at(li_home, "p6")),
+    "away/out.xml" = li_list("url", li_at(li_home, "p7"), li_at(li_away, "p8")),
+    "home/p1" = li_html,
+    "away/p2" = li_html,
+    "away/p3" = li_html,
+    "home/p4" = li_html,
+    "away/p5" = li_html,
+    "home/p6" = li_html,
+    "home/p7" = li_html,
+    "away/p8" = li_html,
+    "away/p9" = li_html
+  )
+  full <- function(x) {
+    sub("^away/", li_away, sub("^home/", li_home, x))
   }
-  # A page that a local urlset lists keeps them (ADR-003 §2).
-  sent <- new.env(parent = emptyenv())
-  urlset <- op_file(op_urlset("p"))
-  op_quiet(validate_sitemap(urlset, policy = policy, inspect_pages = TRUE))
-  expect_in(c("authorization", "cookie", "x-api-key"), sent$p)
+  no_login <- c("x-api-key", "x-env")
+  want <- rep(list(li_all), length(files))
+  names(want) <- names(files)
+  want[c("away/landed.xml", "away/index.xml")] <- list("x-env")
+  others <- c("away/out.xml", "away/deep.xml", "home/p4")
+  others <- c(others, sprintf("away/p%d", c(2, 5, 8, 9)))
+  want[others] <- list(no_login)
+  pages <- files
+  names(pages) <- full(names(files))
+  names(want) <- full(names(want))
+  listed <- full(names(files)[1:5])
+  sitemaps <- grep("[.]xml$", names(pages), value = TRUE)
+  for (order in list(listed, rev(listed))) {
+    index <- op_file(li_list("sitemap", order))
+    for (max_active in 1:2) {
+      policy <- li_policy(max_active = max_active)
+      expect_identical(
+        li_sent(pages, function() {
+          validate_sitemap(index, policy = policy, inspect_pages = TRUE)
+        }),
+        want
+      )
+      for (call in list(
+        read_sitemap,
+        audit_sitemap,
+        function(...) audit_sitemap(..., collect = FALSE)
+      )) {
+        got <- li_sent(pages, function() call(index, policy = policy))
+        expect_identical(got[sitemaps], want[sitemaps])
+      }
+    }
+  }
+})
+
+test_that("a page of a local urlset gets everything, on any origin", {
+  pages <- list(li_html, li_html)
+  names(pages) <- c(li_at(li_home, "p1"), li_at(li_away, "p2"))
+  file <- op_file(li_list("url", names(pages)))
+  got <- li_sent(pages, function() {
+    validate_sitemap(file, policy = li_policy(), inspect_pages = TRUE)
+  })
+  expect_identical(unname(got), list(li_all, li_all))
+})
+
+test_that("a redirect that comes back does not get the credentials back", {
+  pages <- list(
+    li_at(li_away, "b.xml"),
+    li_at(li_home, "c.xml"),
+    li_list("url", li_at(li_home, "p"))
+  )
+  names(pages) <- c(li_at(li_home, "a.xml"), pages[[1L]], pages[[2L]])
+  index <- op_file(li_list("sitemap", names(pages)[[1L]]))
+  got <- li_sent(pages, function() read_sitemap(index, policy = li_policy()))
+  expect_identical(unname(got), list(li_all, "x-env", "x-env"))
+})
+
+test_that("fetching ahead does not change who gets the credentials", {
+  # The file lists `b.xml`, and so does the online index before it, there after
+  # a sitemap that cannot be fetched, which takes nothing from the limit below.
+  index <- li_at(li_home, "index.xml")
+  both <- li_at(li_away, "b.xml")
+  file <- op_file(li_list("sitemap", index, both))
+  read <- function(max_active, ...) {
+    httr2::local_mocked_responses(function(req) {
+      login <- "authorization" %in% ascii_lower(names(req$headers))
+      if (endsWith(req$url, "down.xml")) {
+        rlang::abort("no connection", class = "httr2_failure")
+      }
+      body <- if (req$url == index) {
+        li_list("sitemap", li_at(li_away, "down.xml"), both)
+      } else {
+        li_list("url", li_at(li_away, if (login) "login" else "public"))
+      }
+      httr2::response(200L, url = req$url, body = charToRaw(body))
+    })
+    policy <- li_policy(max_active = max_active)
+    limits <- index_limits(...)
+    op_quiet(read_sitemap(file, policy = policy, index_limits = limits))$loc
+  }
+  expect_identical(read(1L), li_at(li_away, "public"))
+  expect_identical(read(2L), read(1L))
+  # With one sitemap left to read, the index has only the first of its own
+  # fetched ahead, and finds `b.xml` as it was fetched for the file.
+  expect_identical(
+    read(2L, max_total_sitemaps = 2),
+    read(1L, max_total_sitemaps = 2)
+  )
 })
 
 test_that("what depends on the address of the index is not called checked", {

@@ -53,8 +53,7 @@ depend on it.}
 
 \item{carry}{Names of fields in \code{headers} that carry no credential, which a
 redirect to another origin may keep (ssrfr's \code{carry}). Every other header
-is dropped on such a redirect. What a local sitemap index lists is also
-fetched with these fields only. \code{Authorization}, \code{Proxy-Authorization} and
+is dropped on such a redirect. \code{Authorization}, \code{Proxy-Authorization} and
 \code{Cookie} can never be named, nor can \code{User-Agent}, which every request
 sends anyway.}
 
@@ -121,11 +120,17 @@ URL you passed gets no credentials either, and neither does the \code{http}
 retry of a URL given without a scheme. The origin is the URL you passed, not
 where its redirects end. A page fetched for page inspection
 (\code{inspect_pages = TRUE}) carries them only when it shares an origin with the
-URL you passed whose sitemap, or one of its index children, lists it. A
-local \code{urlset} file vouches for every page it lists. A local sitemap index
-has no origin, so the sitemaps it lists, and their pages, are fetched without
-credentials (ADR-015 §4). To check a site behind a login, pass the URL of its
-index.
+URL you passed whose sitemap, or one of its index children, lists it.
+
+\strong{A file has no origin}, so what you add can only be meant for what the file
+lists: every site listed in a file receives all of it, credentials included.
+These are the sitemaps that a local sitemap index lists, and with
+\code{inspect_pages = TRUE} the pages that a local sitemap lists. Use a policy
+with credentials only with a file you trust. Each address in the file is then
+the origin for what it leads to: your credentials go no further, while other
+headers also go to the sitemaps that an online index there lists, and to
+their pages (ADR-003 §2). A sitemap that the file lists and that an address
+before it led to is not read again with your credentials.
 }
 \examples{
 # (1) A custom header (e.g. to satisfy a staging gateway).

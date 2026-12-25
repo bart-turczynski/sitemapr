@@ -481,7 +481,7 @@ test_that("a caller row sink streams each leaf once, retaining no rows", {
   seen <- new.env(parent = emptyenv())
   seen$rows <- list()
   seen$srcs <- character(0)
-  sink <- function(rows, source, variant) {
+  sink <- function(rows, source, ...) {
     seen$rows[[length(seen$rows) + 1L]] <- rows
     seen$srcs <- c(seen$srcs, as.character(source$final_url))
   }

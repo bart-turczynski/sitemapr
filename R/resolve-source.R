@@ -20,8 +20,8 @@
 #              without a document; then it has nothing below
 #   policy     the request policy, pinned to the origin of the submitted URL. An
 #              index that a redirect led to must not get the credentials, so its
-#              children are fetched under this one. A file has no origin, so
-#              what is fetched for it carries no credentials.
+#              children are fetched under this one. A file has no origin:
+#              each address it lists is one of its own (child_home()).
 #   final_url  the URL it was read from, NA for a file
 #   base       what rows, problems and findings call it: that URL, or the path
 #   meta       its row of the `sources` table
@@ -263,15 +263,16 @@ expand_document <- function(src, run) {
     net_limits = run$limits,
     policy = src$policy,
     sink = src$leaves$take,
-    evidence = run$evidence
+    evidence = run$evidence,
+    from_file = src$is_local
   )
   src
 }
 
-# What page inspection takes for the origin of the pages a source lists. The
-# caller chose the pages in a file, so NA lets credentials go to them. The pages
-# of the sitemaps that such an index lists are a server's choice: "" is no
-# page's origin (ADR-003 §2).
+# What page inspection takes for the origin of the pages a source lists. A file
+# has no origin, so what the caller adds is meant for the pages it lists: NA
+# lets credentials go to them (ADR-003 §2). An index lists no pages. Its
+# children set their own origin (index_rows_parts()), and "" is no page's.
 page_origin <- function(src, index) {
   if (!src$is_local) {
     return(src$policy$origin_url)

@@ -89,8 +89,10 @@ record_outcome <- function(acc, kind, child, final = NA_character_, ...) {
   invisible(NULL)
 }
 
-index_child <- function(listed, parent, depth) {
-  list(listed = listed, parent = parent, depth = depth)
+# `home` is the URL whose origin gets the policy's credentials (child_home()):
+# "" is no URL's.
+index_child <- function(listed, parent, depth, home = "") {
+  list(listed = listed, parent = parent, depth = depth, home = home)
 }
 
 outcomes_of_kind <- function(outcomes, kinds) {

@@ -12,7 +12,8 @@
   second look (SITE-jtluuybg, SITE-trviouoh); amended 2026-10-23 — §2
   credentials stay on the origin of the URL the caller passed, across the
   fetch chains one call starts (SITE-ylpbrfyo), inspected pages included
-  (SITE-ksiytozz))
+  (SITE-ksiytozz); amended 2026-12-25 — §2 what a file names gets everything
+  (#69, #115))
 - Date: 2026-06-28
 - Deciders: Bart Turczyński
 - Related: `docs/PRD.md` (§2 scope — fetch & safety, §9 open decisions);
@@ -259,10 +260,17 @@ the first, so a page carries credentials only when some advertising source's
 entry is on its origin. A page a local file advertised keeps them: the caller
 chose the file's contents, and no remote party picked the destination.
 
-**A local index has no origin** (amended 2026-12-25, #69, ADR-015 §4). Its
-children are fetched, and carry no credentials: nothing in a file says which
-origin they are for. Neither do the pages its children list, which a server
-picked. Any other header goes out only if `carry` names it.
+**What a file names gets everything** (amended 2026-12-25, #69, #115, Bart). A
+file has no origin, so what the caller adds can only be meant for what the file
+lists. The children of a local index get the whole policy, `auth`, credential
+headers and every custom header, as the pages of a local `urlset` do, whatever
+hosts they are on. The help says so, and to use it only with a file one trusts.
+Each address the file names is then the origin for what it leads to
+(`child_home()`): a redirect to another origin drops credentials and every
+header not in `carry`, and the children of an online index that the file lists,
+and their pages, get credentials on that address's origin alone. A sitemap that
+the file lists, and that such an index or a redirect led to before, is read
+once, as what it was first: without credentials if on another origin.
 
 ### 3. Configurable limits and hard caps
 

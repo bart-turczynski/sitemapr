@@ -2,8 +2,9 @@
 
 - Status: Accepted (2026-12-25)
 - Date: 2026-12-25
-- Deciders: Bart Turczyński (§1 and the default, 2026-12-23; §2 to §5 were
-  settled while building and are open to his veto)
+- Deciders: Bart Turczyński (§1 and the default, 2026-12-23; §4,
+  2026-12-25; §2, §3 and §5 were settled while building and are open to his
+  veto)
 - Related: #69, #63, ADR-003 §2, ADR-009, ADR-014, `docs/architecture.md` §3,
   `docs/findings-contract.md` ("Index codes")
 
@@ -41,13 +42,12 @@ each `<loc>` is a complete address of its own.
    the same words. The run manifest records every stage from the fetch on as
    stopped by that code, so the report shows those checks as partly checked or
    not run (ADR-014 §7).
-4. **A file has no origin, so credentials stay at home.** ADR-003 §2 sends the
-   request policy's credentials only to the origin of the URL the caller passed.
-   For a local index there is none, so its children, and the pages those list,
-   are fetched without them. The file picks the hosts, so any other header goes
-   out only if `carry` names it: an API key can have any name. The pages that a
-   local `urlset` lists itself keep them, as ADR-003 says: the caller chose that
-   file's contents.
+4. **What a file lists gets the caller's headers and credentials** (Bart,
+   2026-12-25, #115). A file names no site of its own, so withholding them would
+   make the setting do nothing. Each address in the file is the origin for what
+   it leads to, so the credentials go no further than its own site. Other headers
+   also go to the children of an online index there, as for one given by URL
+   (ADR-003 §2, #115).
 5. **What still needs the address of the index.** Whether an engine takes a child
    from this index (`INDEX_CHILD_OUT_OF_SCOPE`) depends on where the index is
    published, which a file does not say. The check is recorded as missed. The
