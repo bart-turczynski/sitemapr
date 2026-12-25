@@ -1,6 +1,10 @@
-# The failures of a source (#68). For one submitted source, read_sitemap() and
-# validate_sitemap() raise such a failure. Several sources and an audit record
-# it, and go on.
+# Which errors are a fact about a source, and which are bugs (#68).
+#
+# read_sitemap(), validate_sitemap() and audit_sitemap() recover from the
+# failures listed here and from nothing else. For one submitted source the first
+# two raise such a failure. Several sources and an audit record it, and go on.
+# Any other error is one that nobody foresaw: it ends the call as a
+# `sitemapr_internal_error`, which says in which phase and at which source.
 #
 # A dependency's error gets its class where the dependency is called, because
 # only there is it known what failed.
@@ -31,6 +35,20 @@ source_failures <- c(
   sitemapr_caller_error = "fetch"
 )
 
+# What is wrong with the call and not with a source, or with the package. It
+# ends the call as it is.
+call_errors <- c(
+  "sitemapr_bad_input",
+  "sitemapr_input_type_error",
+  "sitemapr_input_empty_error",
+  "sitemapr_input_parse_error",
+  "sitemapr_submitted_list_cap_error",
+  "sitemapr_invalid_robots_context",
+  "sitemapr_invalid_ruleset_context",
+  "sitemapr_robotstxtr_contract",
+  "sitemapr_stream_callback_error"
+)
+
 source_failure_class <- function(cnd) {
   intersect(class(cnd), names(source_failures))
 }
@@ -39,15 +57,56 @@ is_source_failure <- function(cnd) {
   length(source_failure_class(cnd)) > 0L
 }
 
-# The value of `expr`, or the condition of what failed. A failed callback is the
-# caller's error and no failure of the source.
+# The value of `expr`, or the condition of the failure that ended it.
 catch_source_failure <- function(expr) {
   tryCatch(expr, error = function(cnd) {
-    if (inherits(cnd, "sitemapr_stream_callback_error")) {
+    if (!is_source_failure(cnd)) {
       stop(cnd)
     }
     cnd
   })
+}
+
+# ---- errors nobody foresaw ---------------------------------------------------
+
+# Run one phase of the work on `source`, a URL or a path, NA for work on the
+# call as a whole. An error that is neither a source's nor the caller's becomes
+# a `sitemapr_internal_error` with the fields `phase` and `source`, and with the
+# error as its parent. The innermost phase names it.
+with_phase <- function(phase, source, expr) {
+  withCallingHandlers(expr, error = function(cnd) {
+    known <- inherits(cnd, c("sitemapr_internal_error", call_errors))
+    if (!known && !is_source_failure(cnd)) {
+      abort_internal(cnd, phase, source)
+    }
+  })
+}
+
+abort_internal <- function(cnd, phase, source) {
+  source <- internal_error_source(source)
+  at <- if (is.na(source)) "" else paste(" at", source)
+  rlang::abort(
+    c(
+      sprintf("Internal error in sitemapr%s (phase: %s).", at, phase),
+      i = "This is a bug in the package. The call returns no partial result."
+    ),
+    class = "sitemapr_internal_error",
+    phase = phase,
+    source = source,
+    parent = cnd,
+    call = NULL
+  )
+}
+
+# The source without credentials, query and fragment: people paste errors into
+# bug reports. Not with the URL parser, which may be what failed.
+internal_error_source <- function(source) {
+  source <- as.character(source)[1L]
+  if (!grepl("^[A-Za-z][A-Za-z0-9+.-]*://", source, useBytes = TRUE)) {
+    return(source)
+  }
+  source <- sub("[?#].*$", "", source, useBytes = TRUE)
+  sub("^([^:]+://)[^/]*@", "\\1", source, useBytes = TRUE)
 }
 
 # ---- errors of the caller's --------------------------------------------------

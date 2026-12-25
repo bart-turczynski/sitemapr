@@ -134,9 +134,22 @@ classify_candidate <- function(kind, source, rec, provenance = "guessed-path") {
   list(status = "rejected", reason = reason, http_status = status)
 }
 
-# Fetch one candidate, suppressing the expected non-2xx warning (a missing
-# guessed path is normal during discovery), and turn a transport/SSRF/timeout
-# ABORT into a rejected outcome instead of letting it fail the whole discovery.
+# One fetch of discovery's, without the warning on a non-2xx status: a missing
+# guessed path or robots.txt is normal. Returns the fetch record, or the
+# condition of the fetch that failed.
+try_discovery_fetch <- function(url, ...) {
+  catch_source_failure(with_phase(
+    "fetch",
+    url,
+    withCallingHandlers(
+      fetch_source(url, ...),
+      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
+    )
+  ))
+}
+
+# Fetch one candidate, and turn a transport/SSRF/timeout ABORT into a rejected
+# outcome instead of letting it fail the whole discovery.
 # Returns list(rec, status, reason, http_status, final_url, cnd); `rec` is the
 # fetch record (carrying the body attribute) for an evaluated response, else
 # NULL, and `cnd` the aborting condition (a timeout, an SSRF block) or NULL.
@@ -150,36 +163,23 @@ fetch_candidate <- function(
   provenance = "guessed-path",
   throttle_state = NULL
 ) {
-  rec <- tryCatch(
-    withCallingHandlers(
-      fetch_source(
-        candidate_url,
-        user_agent = user_agent,
-        limits = limits,
-        policy = policy,
-        throttle_state = throttle_state
-      ),
-      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
-    ),
-    sitemapr_ssrf_blocked = function(e) {
-      structure(list(reason = "blocked", cnd = e), class = "discovery_abort")
-    },
-    error = function(e) {
-      structure(
-        list(reason = "unreachable", cnd = e),
-        class = "discovery_abort"
-      )
-    }
+  rec <- try_discovery_fetch(
+    candidate_url,
+    user_agent = user_agent,
+    limits = limits,
+    policy = policy,
+    throttle_state = throttle_state
   )
 
-  if (inherits(rec, "discovery_abort")) {
+  if (inherits(rec, "condition")) {
+    blocked <- inherits(rec, "sitemapr_ssrf_blocked")
     return(list(
       rec = NULL,
       status = "rejected",
-      reason = rec$reason,
+      reason = if (blocked) "blocked" else "unreachable",
       http_status = NA_integer_,
       final_url = NA_character_,
-      cnd = rec$cnd
+      cnd = rec
     ))
   }
 

@@ -274,8 +274,8 @@ index_missing_loc_child <- function(parent_url, child_depth, acc) {
 # parse_sitemapindex() matches them. index_missing_loc_schema_findings()
 # (R/index-findings.R) keeps what the XSD check gives `full` and not
 # `stripped`. Kept on `acc` by index URL until its entries are reported;
-# nothing is kept for an index with none, or whose bytes fail to parse again
-# (no finding, never an abort).
+# nothing is kept for an index with none, or whose bytes fail to parse again,
+# as they do when a session makes errors of warnings (no finding, no abort).
 index_note_missing_locs <- function(acc, final_url, decoded) {
   loc <- decoded$children$loc
   if (!any(is.na(loc) | !nzchar(loc))) {
@@ -283,7 +283,8 @@ index_note_missing_locs <- function(acc, final_url, decoded) {
   }
   docs <- tryCatch(
     index_missing_loc_docs(decoded),
-    error = function(cnd) NULL
+    sitemapr_xml_parse_error = function(cnd) NULL,
+    sitemapr_caller_error = function(cnd) NULL
   )
   if (!is.null(docs)) {
     acc$missing_loc_docs[[final_url]] <- docs
@@ -524,6 +525,9 @@ fetch_index_child <- function(child, acc) {
     acc$policy,
     acc
   )
+  if (inherits(crec, "sitemapr_internal_error")) {
+    stop(crec)
+  }
   if (inherits(crec, "condition")) {
     record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
     return(NULL)
@@ -581,21 +585,23 @@ child_refused_format <- function(decoded) {
 }
 
 # Decode a fetched child: list(decoded, failure), `failure` as child_failure()
-# has it. A child that passes the decompression ceiling, or fails for a reason
-# no decoder failure covers, is an outcome like any other.
+# has it. A child that passes the decompression ceiling, or whose content R
+# cannot hold, is an outcome like any other.
 decode_index_child <- function(crec, acc) {
   tryCatch(
-    {
+    with_phase("decode", crec$final_url, {
       decoded <- decode_document(attr(crec, "body"), crec$final_url)
       if (decoded$format %in% xml_sitemap_formats) {
         audit_record_locations(acc$evidence, decoded, crec$final_url)
       }
       list(decoded = decoded, failure = child_failure(decoded))
-    },
+    }),
     sitemapr_body_ceiling = function(e) {
       list(failure = list(kind = "inflated-too-big", cause = e))
     },
-    error = function(e) list(failure = list(kind = "unparseable"))
+    sitemapr_xml_content_error = function(e) {
+      list(failure = list(kind = "unparseable"))
+    }
   )
 }
 

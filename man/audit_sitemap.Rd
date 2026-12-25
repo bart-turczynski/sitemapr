@@ -132,6 +132,15 @@ page count) and is never a finding.
 \code{audit_tree()} then holds the discovery tree, with every candidate and any
 expanded index children, as \code{\link[=sitemap_tree]{sitemap_tree()}} would return it.
 }
+\section{Internal errors}{
+
+An error that sitemapr did not foresee is a bug in the package. It ends the
+call with a condition of class \code{sitemapr_internal_error}, also when several
+sources were given, and no partial result is returned. The condition has the
+\code{phase} of the work, the \code{source} (a URL without credentials, query and
+fragment) and the original error as its \code{parent}.
+}
+
 \examples{
 xml <- paste0(
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

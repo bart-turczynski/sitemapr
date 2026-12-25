@@ -30,7 +30,7 @@ root_mock <- function(
   function(req) {
     seen$urls <- c(seen$urls, req$url)
     if (req$url %in% fail) {
-      stop("connection refused")
+      op_unreachable()
     }
     if (req$url %in% timeout) {
       rlang::abort(

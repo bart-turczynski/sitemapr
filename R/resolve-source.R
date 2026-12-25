@@ -54,9 +54,10 @@ source_run <- function(
 # `rec`, a 2xx fetch record that root discovery already made, stands in for the
 # fetch.
 open_source <- function(source, run, rec = NULL) {
-  src <- catch_source_failure(
-    decode_source(obtain_source(source, run, rec), run)
-  )
+  src <- catch_source_failure({
+    src <- obtain_source(source, run, rec)
+    with_phase("decode", src$base, decode_source(src, run))
+  })
   if (inherits(src, "condition")) failed_source(source, src) else src
 }
 
@@ -70,16 +71,21 @@ is_local_source <- function(source) {
 
 # The source with its stored `bytes`, not looked at yet.
 obtain_source <- function(source, run, rec = NULL) {
-  policy <- request_policy_pin(run$policy, source)
+  policy <- request_policy_pin(from_caller(run$policy), source)
+  url <- source$normalized_url[[1L]]
   if (is_local_source(source)) {
-    return(read_local_source(source, policy))
+    return(with_phase("read", url, read_local_source(source, policy)))
   }
   if (is.null(rec)) {
-    rec <- fetch_source(
-      source,
-      user_agent = run$user_agent,
-      limits = run$limits,
-      policy = policy
+    rec <- with_phase(
+      "fetch",
+      url,
+      fetch_source(
+        source,
+        user_agent = run$user_agent,
+        limits = run$limits,
+        policy = policy
+      )
     )
   }
   if (!is.na(rec$error_class)) {
@@ -161,6 +167,10 @@ expand_source <- function(src, run) {
   if (!is.null(src$failure)) {
     return(src)
   }
+  with_phase("expand", src$base, expand_document(src, run))
+}
+
+expand_document <- function(src, run) {
   origin <- if (src$is_local) NA_character_ else src$policy$origin_url
   page_sink_set_origin(run$checks$page_sink, origin)
   decoded <- src$decoded

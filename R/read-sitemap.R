@@ -55,6 +55,10 @@ source_rows <- function(src, run) {
   if (!is.null(src$failure)) {
     rlang::cnd_signal(src$failure)
   }
+  with_phase("rows", src$base, document_rows(src, run))
+}
+
+document_rows <- function(src, run) {
   archive <- src$archive
   if (!is.null(archive$failure)) {
     rlang::cnd_signal(archive$failure)
@@ -235,6 +239,13 @@ combine_row_outputs <- function(outs) {
 #' contribute rows. Scalar calls keep the stricter historical behavior: an
 #' entry-point fetch failure or unsupported content raises a classed condition.
 #'
+#' @section Internal errors:
+#' An error that sitemapr did not foresee is a bug in the package. It ends the
+#' call with a condition of class `sitemapr_internal_error`, also when several
+#' sources were given, and no partial result is returned. The condition has the
+#' `phase` of the work, the `source` (a URL without credentials, query and
+#' fragment) and the original error as its `parent`.
+#'
 #' @param x One or more sitemap URLs or paths to local sitemap files (`.xml`,
 #'   `.txt`, `.gz`, or `.tar.gz`).
 #' @param user_agent The User-Agent header for HTTP fetches. Defaults to the
@@ -289,16 +300,17 @@ read_sitemap <- function(
   }
 
   run <- source_run(user_agent, limits, index_limits, policy, rows = TRUE)
-  out <- if (length(x) == 1L) {
-    read_one_source(sources[1L, , drop = FALSE], run)
-  } else {
-    read_sitemap_batch(sources, run)
-  }
-
-  result <- project_typed_rows(out$rows)
-  attr(result, "sources") <- out$sources
-  attr(result, "problems") <- out$problems
-  result
+  with_phase("combine", NA, {
+    out <- if (length(x) == 1L) {
+      read_one_source(sources[1L, , drop = FALSE], run)
+    } else {
+      read_sitemap_batch(sources, run)
+    }
+    result <- project_typed_rows(out$rows)
+    attr(result, "sources") <- out$sources
+    attr(result, "problems") <- out$problems
+    result
+  })
 }
 
 #' @rdname read_sitemap

@@ -139,7 +139,7 @@ test_that("discover_robots_sitemaps returns empty on a missing robots.txt", {
 })
 
 test_that("discover_robots_sitemaps swallows a transport failure", {
-  httr2::local_mocked_responses(function(req) stop("boom"))
+  httr2::local_mocked_responses(function(req) op_unreachable())
   expect_identical(discover_robots_sitemaps("https://ex.com"), character(0))
 })
 

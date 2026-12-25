@@ -232,6 +232,32 @@ test_that("a cut gzip stream has one gap, and a cut document another", {
   }
 })
 
+test_that("rows that cannot be made leave the evidence of the checks", {
+  withr::local_options(sitemapr.archive.max_files = 2)
+  sources <- c(
+    root = op_file("<foo><bar/></foo>"),
+    feed = op_file('<feed xmlns="urn:x"><entry/></feed>'),
+    html = op_file("<!doctype html><html><body>404</body></html>"),
+    cut = op_file("<urlset><url>"),
+    gzip = op_file(head(op_gzip(op_urlset("a")), -12L)),
+    files = op_file(op_gzip(op_tar(rep(list(a.xml = op_urlset("a")), 3L))))
+  )
+  for (name in names(sources)) {
+    path <- sources[[name]]
+    expect_error(read_sitemap(path), class = "rlang_error")
+    valid <- finding_facts(op_quiet(validate_sitemap(path)))
+    expect_gt(nrow(valid$findings), 0L)
+    for (collect in c(TRUE, FALSE)) {
+      audit <- op_quiet(audit_sitemap(path, collect = collect))
+      expect_identical(nrow(audit_problems(audit)), 1L)
+      facts <- finding_facts(audit_findings(audit))
+      for (part in names(valid)) {
+        expect_identical(facts[[part]], valid[[part]], label = c(name, part))
+      }
+    }
+  }
+})
+
 test_that("callback failures end the audit, whatever class they have", {
   op_serve(list(
     "index.xml" = op_index("a.xml", "b.xml"),

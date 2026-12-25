@@ -190,7 +190,7 @@ test_that("from = 'sitemap' returns a rejected seed row on a 404", {
 
 test_that("from = 'sitemap' returns a rejected row on transport failure", {
   httr2::local_mocked_responses(function(req) {
-    stop("simulated transport failure")
+    op_unreachable()
   })
   tree <- sitemap_tree("https://ex.com/sitemap.xml", from = "sitemap")
   expect_identical(tree$status, "rejected")

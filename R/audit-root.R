@@ -52,7 +52,7 @@ audit_robots_source <- function(robots_url, origin, robots_txt) {
 audit_url_host <- function(url) {
   origin <- tryCatch(
     create_source_records(url, as = "site")$normalized_url[[1L]],
-    error = function(e) NA_character_
+    sitemapr_input_parse_error = function(e) NA_character_
   )
   if (is.na(origin)) {
     return(NA_character_)
@@ -213,7 +213,11 @@ audit_sitemap_root <- function(
   # Every source of this call is pinned to the site, not to its own origin.
   run$policy <- request_policy_pin(run$policy, record)
 
-  found <- discover_site(x, run, use_robots, use_known_paths, robots_txt)
+  found <- with_phase(
+    "discover",
+    origin,
+    discover_site(x, run, use_robots, use_known_paths, robots_txt)
+  )
   disc <- found$disc
   # Keep the advertised URLs in the tree. Use the same safe references
   # as index expansion for findings, attribution and source evidence.

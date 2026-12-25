@@ -804,10 +804,19 @@ request_policy_cross_origin <- function(policy) {
 # credentials on that origin only. A policy already pinned keeps its origin, so
 # a nested step never moves it.
 request_policy_pin <- function(policy, source) {
+  if (!is.null(policy) && !is.list(policy)) {
+    request_policy_refuse()
+  }
   if (is.null(policy$origin_url)) {
     policy$origin_url <- fetch_source_input(source, FALSE)$url
   }
   policy
+}
+
+request_policy_refuse <- function() {
+  request_policy_reject(
+    "`policy` must be a sitemapr_request_policy (see request_policy())."
+  )
 }
 
 # `x` without its elements named (case-insensitively) in `drop`; NULL when
@@ -1190,10 +1199,7 @@ fetch_chain <- function(
   capture = NULL
 ) {
   if (!inherits(policy, "sitemapr_request_policy")) {
-    rlang::abort(
-      "`policy` must be a sitemapr_request_policy (see request_policy()).",
-      class = "sitemapr_invalid_request_policy"
-    )
+    request_policy_refuse()
   }
   start <- Sys.time()
   user_agent <- fetch_user_agent(policy, user_agent)
@@ -1542,7 +1548,9 @@ fetch_batch_follow <- function(
 # refused (ADR-013 §3); any other abort (a URL ssrfr could not parse, the
 # redirect limit, a transport failure, a timeout, the body ceiling) as
 # unfetchable, with the code fetch_failure_code() gives the condition
-# (SITE-dmpiqaum).
+# (SITE-dmpiqaum). An internal error is returned too, and not raised: a child
+# may be fetched ahead of its turn, and never be reached (ADR-008 §5).
+# fetch_index_child() raises it.
 fetch_child_source <- function(
   url,
   limits,
@@ -1551,12 +1559,16 @@ fetch_child_source <- function(
   throttle_state = NULL
 ) {
   tryCatch(
-    fetch_source(
+    with_phase(
+      "fetch",
       url,
-      limits = limits,
-      user_agent = user_agent,
-      policy = policy,
-      throttle_state = throttle_state
+      fetch_source(
+        url,
+        limits = limits,
+        user_agent = user_agent,
+        policy = policy,
+        throttle_state = throttle_state
+      )
     ),
     error = function(cnd) cnd
   )

@@ -34,6 +34,10 @@ source_findings <- function(src, run) {
   if (!is.null(src$failure)) {
     rlang::cnd_signal(src$failure)
   }
+  with_phase("validate", src$base, checked_findings(src, run))
+}
+
+checked_findings <- function(src, run) {
   checks <- run$checks
   # Validation names a corrupt gzip stream by the submitted URL, an audit by the
   # one it was read from (#101).
@@ -347,24 +351,26 @@ index_protocol_parts <- function(
     child_url <- names(groups)[[i]]
     child_base <- sitemap_subject_ref(child_url)
     child_rows <- rows[groups[[i]], , drop = FALSE]
-    parts[[length(parts) + 1L]] <- validate_protocol(
-      child_rows,
-      sitemap_url = child_url,
-      subject_ref = child_base,
-      feed = variants[[i]],
-      layer_sink = layer_sink,
-      source_meta = NULL,
-      ruleset = ruleset
-    )
-    parts <- append_robots_part(
-      parts,
-      child_rows$loc,
-      robots_ctx,
-      child_base,
-      page_sink,
-      child_rows$alternates,
-      layer_sink
-    )
+    with_phase("validate", child_base, {
+      parts[[length(parts) + 1L]] <- validate_protocol(
+        child_rows,
+        sitemap_url = child_url,
+        subject_ref = child_base,
+        feed = variants[[i]],
+        layer_sink = layer_sink,
+        source_meta = NULL,
+        ruleset = ruleset
+      )
+      parts <- append_robots_part(
+        parts,
+        child_rows$loc,
+        robots_ctx,
+        child_base,
+        page_sink,
+        child_rows$alternates,
+        layer_sink
+      )
+    })
   }
   parts
 }
@@ -759,8 +765,16 @@ validate_sitemap_core <- function(
   page_budget,
   page_user_agent
 ) {
-  # Refuse a bad cap before any fetch.
+  # Refuse a bad cap before any fetch, and the arguments that would otherwise be
+  # looked at only when a source has been read.
   findings_per_code_cap()
+  force(mode)
+  if (isTRUE(inspect_pages)) {
+    force(page_sample)
+    force(page_mode)
+    force(page_budget)
+    force(page_user_agent)
+  }
   sources <- sitemap_public_source_records(x)
   if (is.null(index_limits)) {
     index_limits <- index_limits()
@@ -797,34 +811,34 @@ validate_sitemap_core <- function(
       page_sink = page_sink
     )
   )
-  base <- if (length(x) == 1L) {
-    validate_one_source(sources[1L, , drop = FALSE], run)
-  } else {
-    validate_sitemap_batch(sources, run)
-  }
-
-  if (!isTRUE(inspect_pages)) {
-    findings <- findings_cap_per_code(base, ruleset)
-    return(add_call_evidence(findings, call_evidence(optional)))
-  }
-  # The page-layer findings are assembled + combined under the SAME `ruleset` as
-  # the base result, so an engine overlay's provenance / context columns
-  # (ADR-009 §5.2/§5.3) engage over the transport / canonical / hreflang page
-  # findings too rather than emitting as generic baseline diagnostics.
-  findings <- page_inspection_finalize(
-    base = base,
-    sink = page_sink,
-    mode = mode,
-    ruleset = ruleset,
-    budget = page_budget,
-    sample_size = page_sample,
-    page_mode = page_mode,
-    user_agent = page_user_agent,
-    limits = limits,
-    policy = policy
-  )
-  findings <- findings_cap_per_code(findings, ruleset)
-  add_call_evidence(findings, call_evidence(optional))
+  with_phase("combine", NA, {
+    findings <- if (length(x) == 1L) {
+      validate_one_source(sources[1L, , drop = FALSE], run)
+    } else {
+      validate_sitemap_batch(sources, run)
+    }
+    if (isTRUE(inspect_pages)) {
+      # The page-layer findings are assembled + combined under the SAME
+      # `ruleset` as the base result, so an engine overlay's provenance /
+      # context columns (ADR-009 §5.2/§5.3) engage over the transport /
+      # canonical / hreflang page findings too rather than emitting as generic
+      # baseline diagnostics.
+      findings <- page_inspection_finalize(
+        base = findings,
+        sink = page_sink,
+        mode = mode,
+        ruleset = ruleset,
+        budget = page_budget,
+        sample_size = page_sample,
+        page_mode = page_mode,
+        user_agent = page_user_agent,
+        limits = from_caller(limits),
+        policy = from_caller(policy)
+      )
+    }
+    findings <- findings_cap_per_code(findings, ruleset)
+    add_call_evidence(findings, call_evidence(optional))
+  })
 }
 
 #' Validate a sitemap source against the schema, protocol, and classification
@@ -902,6 +916,7 @@ validate_sitemap_core <- function(
 #'   (recorded for the "what did the inspector see" caveat; distinct from a
 #'   robots product token). Defaults to sitemapr's inspector UA.
 #' @inheritParams read_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return The findings tibble described in `docs/findings-contract.md`: the
 #'   columns `code`, `severity`, `layer`, `subject_type`, `subject_ref`,
 #'   `message`, `evidence`, `mode`, `is_strict_only`, and `remediation_hint`, in

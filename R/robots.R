@@ -28,9 +28,8 @@ robots_is_http_url <- function(url) {
   if (!grepl("^https?://", url, ignore.case = TRUE)) {
     return(FALSE)
   }
-  parsed <- tryCatch(parse_url_adapter(url), error = function(e) NULL)
-  !is.null(parsed) &&
-    url_parse_usable(parsed$parse_status[[1L]]) &&
+  parsed <- parse_url_adapter(url)
+  url_parse_usable(parsed$parse_status[[1L]]) &&
     !is.na(parsed$host[[1L]]) &&
     nzchar(parsed$host[[1L]])
 }
@@ -133,14 +132,8 @@ robots_declared <- function(text, evidence) {
 
 # The fetch record of a robots.txt, NULL when nothing answered.
 robots_record <- function(url, ...) {
-  tryCatch(
-    withCallingHandlers(
-      fetch_source(url, ...),
-      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
-    ),
-    sitemapr_ssrf_blocked = function(e) NULL,
-    error = function(e) NULL
-  )
+  rec <- try_discovery_fetch(url, ...)
+  if (inherits(rec, "condition")) NULL else rec
 }
 
 # Fetch and harvest `Sitemap:` URLs from an origin's robots.txt. Fetch failures

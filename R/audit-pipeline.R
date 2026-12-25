@@ -40,11 +40,13 @@ leaf_consumer <- function(run) {
   leaves$layer_sink <- layer_sink_new()
   leaves$take <- function(rows, source, feeds) {
     deliver_rows(run$delivery, rows, source)
-    leaves$parts <- c(
-      leaves$parts,
+    leaf <- stream_leaf_ref(source)
+    parts <- with_phase(
+      "validate",
+      leaf,
       index_protocol_parts(
         rows,
-        sitemap_subject_ref(stream_leaf_ref(source)),
+        sitemap_subject_ref(leaf),
         run$checks$robots_ctx,
         run$checks$ruleset,
         run$checks$page_sink,
@@ -52,6 +54,7 @@ leaf_consumer <- function(run) {
         feeds
       )
     )
+    leaves$parts <- c(leaves$parts, parts)
   }
   leaves
 }
@@ -180,6 +183,7 @@ audit_combine_trees <- function(parts) {
 #'   discovery evidence for [compare_sitemap_audits()]. Defaults to `FALSE`.
 #'   The optional `url_coverage` attribute adds no requests or component rows.
 #' @inheritParams read_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return A [sitemap_audit()] object: a classed list with the components
 #'   `urls`, `findings`, `sources`, `problems`, and `tree`. Access them with
 #'   [audit_urls()], [audit_findings()], [audit_sources()], [audit_problems()],
@@ -281,45 +285,51 @@ audit_sitemap <- function(
     evidence = evidence
   )
 
-  # Mirror read_sitemap()/validate_sitemap(): a scalar source is projected
-  # directly (so the outputs are byte-for-byte the scalar read/validate output),
-  # while a submitted vector is combined the same way the batch paths combine.
-  combined <- if (identical(from, "root")) {
-    audit_sitemap_root(x, run, use_robots, use_known_paths, robots_txt)
-  } else {
-    sources <- sitemap_public_source_records(x)
-    if (length(x) == 1L) {
-      audit_one_source(sources[1L, , drop = FALSE], run)
+  with_phase("combine", NA, {
+    combined <- if (identical(from, "root")) {
+      audit_sitemap_root(x, run, use_robots, use_known_paths, robots_txt)
     } else {
-      audit_sitemap_batch(sources, run)
+      audit_sources_of(x, run)
     }
-  }
+    audit_result(combined, run, root = identical(from, "root"))
+  })
+}
 
+# Mirror read_sitemap()/validate_sitemap(): a scalar source is projected
+# directly (so the outputs are byte-for-byte the scalar read/validate output),
+# while a submitted vector is combined the same way the batch paths combine.
+audit_sources_of <- function(x, run) {
+  sources <- sitemap_public_source_records(x)
+  if (length(x) == 1L) {
+    audit_one_source(sources[1L, , drop = FALSE], run)
+  } else {
+    audit_sitemap_batch(sources, run)
+  }
+}
+
+# The `sitemap_audit()` of what all sources gave together.
+audit_result <- function(combined, run, root) {
   # In streaming mode the rows were consumed per leaf, so `urls` is the empty
   # schema; the count of rows streamed out is recorded as an attribute.
   urls <- project_typed_rows(combined$rows)
-  if (!is.null(delivery)) {
-    attr(urls, "streamed_row_count") <- delivery$n_rows
+  if (!is.null(run$delivery)) {
+    attr(urls, "streamed_row_count") <- run$delivery$n_rows
   }
 
   audit <- sitemap_audit(
     urls = urls,
     findings = add_call_evidence(
       findings_cap_per_code(combined$findings),
-      call_evidence(option_evidence(
-        robots = FALSE,
-        pages = FALSE,
-        root = identical(from, "root")
-      ))
+      call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
     ),
     sources = combined$sources,
     problems = combined$problems,
     tree = combined$tree
   )
-  if (coverage) {
+  if (!is.null(run$evidence)) {
     attr(audit, "url_coverage") <- list(
-      discovery = evidence$discovery,
-      documents = do.call(rbind, evidence$documents)
+      discovery = run$evidence$discovery,
+      documents = do.call(rbind, run$evidence$documents)
     )
   }
   audit

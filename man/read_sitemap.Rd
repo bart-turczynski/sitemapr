@@ -89,6 +89,15 @@ are recorded in the \code{problems} attribute and successful sources still
 contribute rows. Scalar calls keep the stricter historical behavior: an
 entry-point fetch failure or unsupported content raises a classed condition.
 }
+\section{Internal errors}{
+
+An error that sitemapr did not foresee is a bug in the package. It ends the
+call with a condition of class \code{sitemapr_internal_error}, also when several
+sources were given, and no partial result is returned. The condition has the
+\code{phase} of the work, the \code{source} (a URL without credentials, query and
+fragment) and the original error as its \code{parent}.
+}
+
 \examples{
 # Read a local sitemap file into a tidy tibble of URLs.
 xml <- paste0(
