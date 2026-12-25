@@ -70,7 +70,8 @@ The `layer` column is constrained to this fixed set:
 
 Both Layer E layers ship and both are **opt-in**, so both stay empty on a default
 call. `"robots"` is emitted by `validate_sitemap(check_robots = TRUE)` and
-`"page"` by `validate_sitemap(inspect_pages = TRUE)`. Encoding findings
+`audit_sitemap(checks = "robots")`, `"page"` by
+`validate_sitemap(inspect_pages = TRUE)`. Encoding findings
 (`ENCODING_*`) are emitted under `"classification"`, not a separate encoding
 layer.
 
@@ -728,6 +729,29 @@ remaining axes live inside the `context` list-column to keep the top-level shape
 narrow. These fields are additive: legacy/baseline callers never see them, so the
 schema-v1 contract holds byte-for-byte.
 
+### An audit's table (`rulesets`)
+
+`audit_sitemap(checks =)` can apply several rulesets at once (ADR-009 §5). Its
+table then has the ten columns and one more:
+
+| Column | Type | Description |
+|---|---|---|
+| `rulesets` | `character` | The rules the finding falls under, in the order of `sitemap_rulesets()`, such as `"sitemaps.org, google, bing"`. |
+
+- One row per problem: the rows of the engines' tables with the same code,
+  subject, severity and message are one. Where an engine rates a problem
+  differently, it has a row of its own. An engine that accepts what the others
+  report is missing from the text.
+- `INDEX_CHILD_OUT_OF_SCOPE` names what an engine allows. A row for several
+  engines says "same site", which such a child breaks under each of them.
+- The cap per code counts these rows, and keeps at least one for each severity
+  and set of rulesets. `REPORT_TRUNCATED` names the rulesets of the rows it
+  stands for.
+- `audit_findings(x, ruleset = "google")` returns one engine's table with all its
+  additive fields, as `validate_sitemap_ruleset()` does.
+
+Without an engine in `checks` an audit has the ten columns.
+
 ### Provenance vocabulary
 
 `provenance` records how a rule's authority was established, and — critically —
@@ -811,8 +835,8 @@ report:
 |---|---|
 | `layers_run` | Layers that ran and may have left no finding: `robots`, `schema`, `discovery` |
 | `page_coverage` | What page inspection covered, only with `inspect_pages = TRUE` |
-| `ruleset_run` | The engine ruleset the call selected, only under an overlay |
-| `source_checks` | Page scope and lastmod checks per source, see below |
+| `ruleset_run` | The engine rulesets the call selected, only under an overlay |
+| `source_checks` | Page scope and lastmod checks per source, see below. In an audit of several rulesets a first column `ruleset` tells them apart |
 
 The manifest also holds what only the report needs: the real total of each code
 the report cap cut short, and the evidence below. When a call has several

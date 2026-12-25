@@ -248,7 +248,16 @@ sitemap_audit <- function(
 #' the non-fatal parse `problems` table, and `audit_tree()` the [sitemap_tree()]
 #' discovery/index structure.
 #'
+#' An audit made with engine rules ([audit_sitemap()] with `checks`) has one row
+#' per problem, and names the rules in the column `rulesets`.
+#' `audit_findings(x, ruleset = "google")` returns all that one engine makes of
+#' the sitemap, as [validate_sitemap_ruleset()] does, with the source of each
+#' rule (`provenance`).
+#'
 #' @param x A `sitemap_audit` object, as from [sitemap_audit()].
+#' @param ruleset `NULL` (the default) for the findings of the whole audit, or
+#'   one of [sitemap_rulesets()] for those under its rules. Rules that the audit
+#'   did not check are an error.
 #' @return The requested component: a tibble or data frame with the documented
 #'   columns (zero rows for an empty component).
 #' @name audit_accessors
@@ -266,6 +275,10 @@ sitemap_audit <- function(
 #' audit_sources(audit)
 #' audit_problems(audit)
 #' audit_tree(audit)
+#'
+#' # What Yandex makes of the sitemap.
+#' audit <- audit_sitemap(path, checks = "yandex")
+#' audit_findings(audit, ruleset = "yandex")
 NULL
 
 #' @rdname audit_accessors
@@ -277,9 +290,12 @@ audit_urls <- function(x) {
 
 #' @rdname audit_accessors
 #' @export
-audit_findings <- function(x) {
+audit_findings <- function(x, ruleset = NULL) {
   audit_check_class(x)
-  x$findings
+  if (is.null(ruleset)) {
+    return(x$findings)
+  }
+  audit_view(x, audit_ruleset_input(x, ruleset))
 }
 
 #' @rdname audit_accessors
@@ -403,8 +419,14 @@ print.sitemap_audit <- function(x, ...) {
   cat(sprintf("  sources:  %d\n", nrow(x$sources)))
   cat(sprintf("  problems: %d\n", nrow(x$problems)))
   cat(sprintf("  tree:     %d nodes\n", nrow(x$tree)))
-  # Checks the audit left out because nobody asked for them.
-  requests <- check_requests(check_verdicts(x$findings))
+  audit_print_checks(x$findings)
+  invisible(x)
+}
+
+# The checks an audit left out because nobody asked for them, each with the call
+# that adds it. A table built by hand does not know.
+audit_print_checks <- function(findings) {
+  requests <- check_requests(check_verdicts(findings))
   if (nrow(requests) > 0L) {
     cat("  not requested, by layer:\n")
     cat(
@@ -412,7 +434,14 @@ print.sitemap_audit <- function(x, ...) {
       sep = ""
     )
   }
-  invisible(x)
+  if (is.null(findings_manifest(findings))) {
+    return(invisible())
+  }
+  cat(sprintf("  rules: %s\n", toString(findings_rulesets(findings))))
+  request <- engines_request(findings)
+  if (!is.null(request)) {
+    cat(sprintf("    for every engine: %s\n", request))
+  }
 }
 
 #' @export

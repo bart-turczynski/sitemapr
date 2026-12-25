@@ -98,7 +98,8 @@ audit_combine_trees <- function(parts) {
 #' guaranteed to describe the same snapshot of the source.
 #'
 #' `audit_urls()` on the result equals [read_sitemap()] on the same source, and
-#' `audit_findings()` equals [validate_sitemap()] on the same source and `mode`.
+#' `audit_findings()` equals [validate_sitemap()] on the same source and `mode`,
+#' unless `checks` adds others.
 #' The audit also carries the per-source fetch metadata, the non-fatal parse
 #' problems, and — for an expanded sitemap index — the discovery tree.
 #' A source failure produces a problem and a finding without stopping the
@@ -134,6 +135,43 @@ audit_combine_trees <- function(parts) {
 #' `audit_tree()` then holds the discovery tree, with every candidate and any
 #' expanded index children, as [sitemap_tree()] would return it.
 #'
+#' @section Choosing what to check:
+#' The sitemap's own checks, by the rules of sitemaps.org, always run. To look
+#' at some of them alone, filter the findings by `layer`. `checks` adds others
+#' to the same audit, without reading a sitemap again:
+#'
+#' \itemize{
+#'   \item `"google"`, `"bing"`, `"yandex"`: the rules of that engine, as
+#'     [validate_sitemap_ruleset()] applies them. They need no request.
+#'   \item `"robots"`: whether robots.txt allows each listed URL and the sitemap
+#'     itself, as [validate_sitemap()] checks with `check_robots = TRUE`. It
+#'     requests the robots.txt of each site once, as [validate_sitemap()]
+#'     describes. It needs the optional `robotstxtr` package, and without it is
+#'     skipped with a warning.
+#'   \item `"all"`: every check this version of sitemapr has. A later version
+#'     can have more. A job that needs steady results should name its checks.
+#' }
+#'
+#' `"robots"` is not `use_robots`. With `from = "root"`, `use_robots` finds
+#' sitemaps through robots.txt, and `"robots"` checks whether URLs are allowed.
+#' The check requests robots.txt again for itself. Only a `robots_txt` that you
+#' supply serves both, so you can test a draft of it.
+#'
+#' With an engine in `checks`, `audit_findings()` has one row per problem and a
+#' column `rulesets` that names the rules it falls under. A problem that an
+#' engine rates differently has another row for it, and a problem that an engine
+#' does not mind is without its name:
+#'
+#' | code | severity | rulesets |
+#' |---|---|---|
+#' | `PROTOCOL_PRIORITY_OUT_OF_RANGE` | info | `sitemaps.org, google, bing` |
+#' | `PROTOCOL_PRIORITY_OUT_OF_RANGE` | warning | `yandex` |
+#' | `PROTOCOL_URL_DECODED_TOO_LONG` | error | `yandex` |
+#'
+#' `audit_findings(audit, ruleset = "google")` returns all that one engine makes
+#' of the sitemap. The printed audit and [report_sitemap()] name the checks that
+#' did not run and how to add them.
+#'
 #' @param mode `"strict"` (the default) or `"non-strict"`, passed through to the
 #'   findings projection exactly as [validate_sitemap()] uses it.
 #' @param collect When `TRUE` (the default) the tidy URL rows from every source
@@ -154,10 +192,20 @@ audit_combine_trees <- function(parts) {
 #' @param use_robots,use_known_paths,robots_txt With `from = "root"`, the
 #'   discovery sources, as in [sitemap_tree()]. `robots_txt` supplies the
 #'   robots.txt text instead of fetching it, so the findings name
-#'   `"supplied robots_txt"` as the declaring source.
+#'   `"supplied robots_txt"` as the declaring source. The `"robots"` check in
+#'   `checks` uses that text for the site too.
 #' @param coverage Set to `TRUE` on both captures to retain XML location and
 #'   discovery evidence for [compare_sitemap_audits()]. Defaults to `FALSE`.
 #'   The optional `url_coverage` attribute adds no requests or component rows.
+#' @param checks What to check beside the sitemap's own rules: any of
+#'   `"google"`, `"bing"`, `"yandex"` and `"robots"`, or `"all"`. `NULL` (the
+#'   default) adds nothing. See the section Choosing what to check.
+#' @param ruleset_context How the sitemap was submitted, from
+#'   [ruleset_context()], for the engine rules that depend on it, as `context`
+#'   in [validate_sitemap_ruleset()]. It needs an engine in `checks`.
+#' @param robots_user_agent,robots_context Which crawler the `"robots"` check is
+#'   for, as in [validate_sitemap_ruleset()]: the robots.txt group to match, or
+#'   a [robots_context()]. They need `"robots"` in `checks`.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Internal errors
 #' @return A [sitemap_audit()] object: a classed list with the components
@@ -187,6 +235,11 @@ audit_combine_trees <- function(parts) {
 #' audit <- audit_sitemap(path)
 #' audit_urls(audit)
 #' audit_findings(audit)
+#'
+#' # The same with the rules of two engines, each problem in one row.
+#' audit <- audit_sitemap(path, checks = c("google", "yandex"))
+#' audit_findings(audit)[c("code", "severity", "rulesets")]
+#' audit_findings(audit, ruleset = "yandex")
 #'
 #' # Streaming: consume each leaf's rows via a callback instead of collecting
 #' # them. `urls` comes back empty, with the streamed row count as an attribute.
@@ -224,7 +277,11 @@ audit_sitemap <- function(
   use_known_paths = TRUE,
   robots_txt = NULL,
   coverage = FALSE,
-  offline = FALSE
+  offline = FALSE,
+  checks = NULL,
+  ruleset_context = NULL,
+  robots_user_agent = "*",
+  robots_context = NULL
 ) {
   check_switch(collect, "collect")
   check_switch(use_robots, "use_robots")
@@ -239,28 +296,41 @@ audit_sitemap <- function(
   mode <- match.arg(mode)
   from <- match.arg(from)
   policy <- policy_set_max_active(policy, max_active)
-  if (!is.null(on_urls) && !is.function(on_urls)) {
-    rlang::abort(
-      "`on_urls` must be a function of (rows, source) or NULL.",
-      class = "sitemapr_bad_input"
-    )
-  }
+  wanted <- audit_checks_input(
+    checks,
+    ruleset_context,
+    robots_user_agent,
+    robots_context
+  )
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
   sources <- if (identical(from, "sitemap")) sitemap_public_source_records(x)
-  root <- c("from = \"root\"" = identical(from, "root"))
-  offline <- check_offline(offline, sources, root)
-  # Streaming mode: bound retained row memory to a single leaf. Active when the
-  # caller opts out of collection or supplies a per-leaf callback.
-  delivery <- if (!collect || !is.null(on_urls)) {
-    stream_delivery(on_urls)
-  }
+  offline <- check_offline(
+    offline,
+    sources,
+    c(
+      "from = \"root\"" = identical(from, "root"),
+      audit_checks_offline(checks, offline)
+    )
+  )
+  delivery <- audit_delivery(collect, on_urls)
+  robots_ctx <- resolve_robots_context(wanted$robots, wanted$robots_axis)
+  optional <- option_evidence(
+    robots = wanted$robots,
+    pages = FALSE,
+    root = identical(from, "root"),
+    skipped = wanted$robots && is.null(robots_ctx)
+  )
   run <- source_run(
     user_agent,
     limits,
     index_limits,
     policy,
     rows = TRUE,
-    checks = list(mode = mode, rulesets = ruleset_specs()),
+    checks = list(
+      mode = mode,
+      rulesets = wanted$rulesets,
+      robots_ctx = robots_ctx
+    ),
     delivery = delivery,
     evidence = evidence,
     offline = offline
@@ -281,8 +351,20 @@ audit_sitemap <- function(
       )
       from <- sprintf("root (%s)", setting_text(start))
     }
-    audit_result(combined, run, from)
+    audit_result(combined, run, from, optional, robots_context)
   })
+}
+
+# Streaming mode: bound retained row memory to a single leaf. Active when the
+# caller opts out of collection or supplies a per-leaf callback.
+audit_delivery <- function(collect, on_urls) {
+  if (!is.null(on_urls) && !is.function(on_urls)) {
+    rlang::abort(
+      "`on_urls` must be a function of (rows, source) or NULL.",
+      class = "sitemapr_bad_input"
+    )
+  }
+  if (!collect || !is.null(on_urls)) stream_delivery(on_urls)
 }
 
 # Where the robots.txt of an audit from a site root came from. The hash tells
@@ -309,8 +391,15 @@ audit_sources_of <- function(x, sources, run) {
 }
 
 # The `sitemap_audit()` of what all sources gave together. `from` is where the
-# audit started, "sitemap" or "root (<settings>)".
-audit_result <- function(combined, run, from) {
+# audit started, "sitemap" or "root (<settings>)", and `optional` the evidence
+# of the checks it left out (option_evidence()).
+audit_result <- function(
+  combined,
+  run,
+  from,
+  optional,
+  robots_context = NULL
+) {
   # In streaming mode the rows were consumed per leaf, so `urls` is the empty
   # schema; the count of rows streamed out is recorded as an attribute.
   urls <- project_typed_rows(combined$rows, combined$rss)
@@ -318,22 +407,15 @@ audit_result <- function(combined, run, from) {
     attr(urls, "streamed_row_count") <- run$delivery$n_rows
   }
 
-  root <- !identical(from, "sitemap")
-  findings <- add_held_back_findings(combined$findings[[1L]], run)
-  findings <- add_call_evidence(
-    findings_cap_per_code(findings),
-    call_evidence(option_evidence(robots = FALSE, pages = FALSE, root = root))
-  )
+  found <- audit_tables(combined$findings, run, from, optional, robots_context)
   audit <- sitemap_audit(
     urls = urls,
-    findings = run_manifest_set_settings(
-      findings,
-      run_settings(run, from = from)
-    ),
+    findings = found$shown,
     sources = combined$sources,
     problems = rbind(combined$problems, held_back_problems(run$policy)),
     tree = combined$tree
   )
+  attr(audit, "ruleset_findings") <- found$views
   if (!is.null(run$evidence)) {
     attr(audit, "url_coverage") <- list(
       discovery = run$evidence$discovery,

@@ -52,7 +52,10 @@ audit_source_failed <- function(findings, sources) {
 audit_capture_coverage <- function(x) {
   s <- x$sources
   tree <- x$tree
-  checks <- findings_source_checks(x$findings)
+  checks <- findings_source_checks(
+    x$findings,
+    findings_first_ruleset(x$findings)
+  )
   proof <- attr(x, "url_coverage", exact = TRUE)
   limits <- c(
     index_budget_codes,

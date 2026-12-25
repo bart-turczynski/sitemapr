@@ -125,8 +125,8 @@ report_ruleset_label <- function(ruleset) {
   ifelse(ruleset == "overlay", "any engine", ruleset)
 }
 
-# The checks this run's RULESET could not reach.
-report_checks_ruleset_note <- function(verdicts, run) {
+# The checks this run's RULESET could not reach, and the call that adds them.
+report_checks_ruleset_note <- function(verdicts, run, request = NULL) {
   gated <- verdicts[which(verdicts$why == "ruleset"), , drop = FALSE]
   if (nrow(gated) == 0L) {
     return(NULL)
@@ -134,7 +134,7 @@ report_checks_ruleset_note <- function(verdicts, run) {
   selected <- if (length(run) == 0L) {
     "sitemaps.org baseline"
   } else {
-    paste(run, "ruleset")
+    paste(toString(run), if (length(run) > 1L) "rulesets" else "ruleset")
   }
   labels <- unique(report_ruleset_label(gated$ruleset))
   htmltools::tags$p(
@@ -147,7 +147,8 @@ report_checks_ruleset_note <- function(verdicts, run) {
       report_count(nrow(gated)),
       toString(sort(labels, method = "radix")),
       selected
-    )
+    ),
+    if (!is.null(request)) sprintf("To add them: %s.", request)
   )
 }
 
@@ -180,7 +181,7 @@ report_source_check_rows <- function(checks) {
 }
 
 report_source_checks <- function(findings) {
-  checks <- findings_source_checks(findings)
+  checks <- findings_source_checks(findings, findings_first_ruleset(findings))
   if (is.null(checks) || !findings_unchanged(findings)) {
     return(htmltools::tags$p(
       class = "smr-note",
@@ -214,7 +215,11 @@ report_checks_section <- function(findings) {
     htmltools::tags$h2("Checks"),
     report_checks_summary(verdicts),
     report_checks_request_note(verdicts),
-    report_checks_ruleset_note(verdicts, findings_ruleset_run(findings)),
+    report_checks_ruleset_note(
+      verdicts,
+      findings_ruleset_run(findings),
+      engines_request(findings)
+    ),
     report_source_checks(findings),
     report_checks_table(pick("passed"), "passed"),
     report_checks_table(

@@ -792,19 +792,11 @@ validate_sitemap_core <- function(
     )
   )
   robots_ctx <- resolve_robots_context(check_robots, robots)
-  optional <- join_evidence(
-    option_evidence(
-      robots = check_robots,
-      pages = inspect_pages,
-      root = FALSE
-    ),
-    if (check_robots && is.null(robots_ctx)) {
-      stage_evidence(
-        c("robots-sitemap", check_stage_groups$robots),
-        "not-requested",
-        paste("Needs the robotstxtr package:", robotstxtr_install_hint())
-      )
-    }
+  optional <- option_evidence(
+    robots = check_robots,
+    pages = inspect_pages,
+    root = FALSE,
+    skipped = check_robots && is.null(robots_ctx)
   )
   # The page-inspection sink is created ONLY when inspect_pages is on; it stays
   # NULL otherwise so the loc-gathering plumbing is a strict no-op and the
@@ -1058,6 +1050,14 @@ validate_sitemaps <- function(
   )
 }
 
+check_ruleset_context <- function(context, arg) {
+  if (!inherits(context, "sitemapr_ruleset_context")) {
+    ruleset_context_reject(
+      sprintf("`%s` must be a `ruleset_context()` object.", arg)
+    )
+  }
+}
+
 # Resolve which of the two robots-axis surfaces a ruleset call is using, and
 # return the carrier `validate_sitemap_core()` wants. Both reach the same axis:
 # `robots_user_agent=` is the string shorthand that widens onto the Google
@@ -1225,11 +1225,7 @@ validate_sitemap_ruleset <- function(
   # the baseline path discards it, so the call "worked" and validated under
   # nothing the caller asked for. Mirrors the check validate_sitemap_robots()
   # has always applied to its own context.
-  if (!inherits(context, "sitemapr_ruleset_context")) {
-    ruleset_context_reject(
-      "`context` must be a `ruleset_context()` object."
-    )
-  }
+  check_ruleset_context(context, "context")
   check_switch(check_robots, "check_robots")
   robots <- resolve_ruleset_robots_axis(robots_context, robots_user_agent)
   findings <- validate_sitemap_core(

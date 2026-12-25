@@ -529,7 +529,7 @@ test_that("a call says which checks it did not ask for, and how to", {
   )
   expect_identical(
     stage_reason(f, "robots-rules", "not-requested"),
-    "validate_sitemap(check_robots = TRUE)"
+    "audit_sitemap(checks = \"robots\")"
   )
   expect_identical(
     stage_reason(f, "page-fetch", "not-requested"),

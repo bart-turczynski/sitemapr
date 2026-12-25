@@ -1258,16 +1258,22 @@ add_call_evidence <- function(findings, evidence) {
 
 # The optional stages, in a call that left them out. `robots` and `pages` say
 # whether the call asked for them, `root` whether it started from a site root.
-# The reason is the call that adds the stage.
-option_evidence <- function(robots, pages, root) {
+# The reason is the call that adds the stage, the same in an audit and in a
+# validation: an audit can add most of them. A robots.txt check that was asked
+# for is `skipped` without the robotstxtr package.
+option_evidence <- function(robots, pages, root, skipped = FALSE) {
   not_asked <- function(stages, how) {
     stage_evidence(stages, "not-requested", how)
   }
   join_evidence(
-    if (!robots) {
+    if (!robots || skipped) {
       not_asked(
         c("robots-sitemap", check_stage_groups$robots),
-        "validate_sitemap(check_robots = TRUE)"
+        if (skipped) {
+          paste("Needs the robotstxtr package:", robotstxtr_install_hint())
+        } else {
+          audit_checks_call("robots")
+        }
       )
     },
     if (!pages) {

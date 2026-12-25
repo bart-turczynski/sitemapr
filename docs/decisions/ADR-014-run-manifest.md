@@ -74,6 +74,14 @@ report gave the first one's total, and the result depended on source order.
    so they are added once, last. The request policy is left out, since it holds
    credentials, and so is the user agent.
 
+11. **A run can apply several rulesets** (#83, 2026-12-25). An audit with engines
+   has one `rulesets` entry per ruleset, each with its own check outcomes and
+   totals, and `settings` names them all in `sitemap_ruleset`. Every engine's own table
+   (its view) carries a manifest of its own ruleset only, the one
+   `validate_sitemap_ruleset()` would give. The audit keeps the views in its
+   attribute `ruleset_findings`, since the cap per code shortens the joined
+   table and an engine's totals can't be read back from it.
+
 ## Consequences
 
 - A new fact needs a field in `run_manifest()` and a joining rule in

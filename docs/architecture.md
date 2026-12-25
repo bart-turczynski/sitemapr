@@ -82,7 +82,9 @@ takes the rows of each leaf as they land (`leaf_consumer()` in
 A run can apply several rulesets (`R/ruleset-views.R`). Each check runs once. The
 few that depend on the rules mark their findings with the rulesets they are for,
 and `source_views()` then assembles one findings table per ruleset, a view. A
-validation runs one ruleset and returns its view.
+validation runs one ruleset and returns its view. An audit joins its views into
+one table with a row per problem and keeps the views beside it
+(`R/audit-rulesets.R`).
 
 `source_run()` says what a call wants, and a new option goes there: whether it
 wants rows, which checks (mode, rulesets, robots, page inspection), where

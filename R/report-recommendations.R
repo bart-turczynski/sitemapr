@@ -354,7 +354,7 @@ report_rec_pages_misdated <- function(findings) {
   ) {
     return(TRUE)
   }
-  checks <- findings_source_checks(findings)
+  checks <- findings_source_checks(findings, findings_first_ruleset(findings))
   index <- checks$source[checks$reason %in% source_check_index_reason]
   any(
     checks$code == "PROTOCOL_LASTMOD_INVALID" &
@@ -365,7 +365,7 @@ report_rec_pages_misdated <- function(findings) {
 
 # Whether an XML entity kept dates from being read, so that they may be there.
 report_rec_dates_hidden <- function(findings) {
-  checks <- findings_source_checks(findings)
+  checks <- findings_source_checks(findings, findings_first_ruleset(findings))
   any(
     checks$code == "PROTOCOL_LASTMOD_INVALID" &
       checks$reason %in% evidence_hidden

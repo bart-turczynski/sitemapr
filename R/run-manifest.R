@@ -78,7 +78,8 @@ layer_sink_join <- function(sink, from) {
 # One manifest. What depends on the rules a run applied is kept per ruleset, so
 # a run can hold several (#83); the rest describes the documents and is shared.
 #
-#   rulesets          named by ruleset, `sitemaps.org` for the baseline. Each
+#   rulesets          named by ruleset, `sitemaps.org` for the baseline, which
+#                     an audit always has (join_views()). Each
 #                     entry has `checks`, the source_check_rows() of every
 #                     source, or NULL when none were recorded, `evidence`, what
 #                     each stage did with each source (R/check-evidence.R), NULL
@@ -196,24 +197,29 @@ run_manifest_set_totals <- function(
 # ---- the settings of the call ------------------------------------------------
 
 # The settings that decide which findings a call gives, as text by name: of
-# `run`, a source_run(), under the ruleset `name`, and what its entry point
-# passes as `from` and `inspect_pages`. Every call has every name, so one that
-# is missing was not known to the version that recorded it. The request policy
-# is left out, as it holds credentials, and so is the user agent.
+# `run`, a source_run(), under `rulesets`, some of its own by name, and what its
+# entry point passes as `from` and `inspect_pages`. Every call has every name,
+# so one that is missing was not known to the version that recorded it. The
+# request policy is left out, as it holds credentials, and so is the user agent.
 run_settings <- function(
   run,
-  name = names(run$checks$rulesets)[[1L]],
+  rulesets = names(run$checks$rulesets),
   from = "sitemap",
   inspect_pages = FALSE
 ) {
   checks <- run$checks
   # A preset's name is no setting: its values are.
   robots <- checks$robots_ctx[names(formals(robots_context))]
+  revision <- lapply(stats::setNames(nm = rulesets), ruleset_revision)
+  engines <- setdiff(rulesets, run_manifest_baseline)
   settings <- list(
     mode = checks$mode,
-    sitemap_ruleset = name,
-    ruleset_revision = ruleset_revision(name),
-    context = checks$rulesets[[name]]$context,
+    sitemap_ruleset = toString(rulesets),
+    ruleset_revision = if (length(revision) > 1L) revision else revision[[1L]],
+    # The engines of one call have the same context.
+    context = if (length(engines) > 0L) {
+      checks$rulesets[[engines[[1L]]]]$context
+    },
     check_robots = if (is.null(robots)) FALSE else robots,
     inspect_pages = inspect_pages,
     from = from,
@@ -317,7 +323,7 @@ findings_unchanged <- function(findings) {
   identical(findings_manifest(findings)$rows, findings_row_counts(findings))
 }
 
-# One ruleset's part. `ruleset` may be left out where the run has just one.
+# One ruleset's part. `ruleset` may be left out for a run of one.
 findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   rulesets <- findings_manifest(findings)$rulesets
   if (!is.null(ruleset)) {
@@ -325,6 +331,12 @@ findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   }
   stopifnot(length(rulesets) <= 1L)
   if (length(rulesets) > 0L) rulesets[[1L]]
+}
+
+# The ruleset to ask about something that no ruleset changes, such as whether a
+# source was read: the first of a run, which is the baseline in an audit.
+findings_first_ruleset <- function(findings) {
+  names(findings_manifest(findings)$rulesets)[1L]
 }
 
 # The engine rulesets a run applied: none for a baseline run. The additive

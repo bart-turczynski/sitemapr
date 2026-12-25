@@ -180,8 +180,9 @@ robots_engine_failed_warn <- function(cnd) {
 # same server again for each. The context of a call therefore has `rules`: what
 # robotstxtr first got from each origin, by the address of its robots.txt. Later
 # URLs there are decided on that, also where the answer was an error, so that
-# all findings of a call rest on the same rules. A context without `rules`
-# remembers nothing.
+# all findings of a call rest on the same rules. A robots.txt that the caller
+# supplied for an origin is there from the start (robots_rules_supply()). A
+# context without `rules` remembers nothing.
 #
 # robotstxtr takes no earlier answer back. But where it consulted the body, its
 # function for a supplied body gives the same result, and where it did not, the
@@ -301,6 +302,25 @@ robots_decide_fetched <- function(urls, context) {
   decisions
 }
 
+# Put the robots.txt text of `origin` that the caller supplied among the rules,
+# as if it had been requested there.
+robots_rules_supply <- function(context, origin, text) {
+  id <- robots_txt_url(origin)
+  decisions <- robots_engine_text(text, paste0(origin, "/"), context, id)
+  robots_rules_keep(context$rules, decisions)
+}
+
+robots_engine_text <- function(text, urls, context, id) {
+  robotstxtr::robots_evaluate_text_v1(
+    text,
+    urls,
+    robots_product_token = robots_engine_product_token(context$product_token),
+    robots_policy_ruleset = context$policy_ruleset,
+    matcher_backend = context$matcher_backend,
+    source_id = id
+  )
+}
+
 # Remember what an evaluation got from each origin: its row of evidence, one row
 # of results, and the body as text. A body with a NUL byte cannot be text, so
 # that robots.txt is requested again.
@@ -332,14 +352,8 @@ robots_decide_known <- function(urls, known, context) {
   results <- known$result
   partial <- identical(known$evidence$evidence_status, "partial")
   if (identical(results$policy_action, "use_rules") && !partial) {
-    results <- robotstxtr::robots_evaluate_text_v1(
-      known$text,
-      urls,
-      robots_product_token = robots_engine_product_token(context$product_token),
-      robots_policy_ruleset = context$policy_ruleset,
-      matcher_backend = context$matcher_backend,
-      source_id = known$evidence$source_id
-    )$results
+    id <- known$evidence$source_id
+    results <- robots_engine_text(known$text, urls, context, id)$results
   } else {
     results <- results[rep(1L, length(urls)), , drop = FALSE]
     results$url <- urls

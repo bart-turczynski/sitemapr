@@ -186,13 +186,7 @@ audit_sitemap_root <- function(
   use_known_paths,
   robots_txt
 ) {
-  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
-    rlang::abort(
-      "With `from = \"root\"`, `x` must be a single site-root URL.",
-      class = "sitemapr_bad_input"
-    )
-  }
-  record <- create_source_records(x, as = "site")
+  record <- audit_root_record(x)
   origin <- record$normalized_url[[1L]]
   site <- list(
     origin = origin,
@@ -201,6 +195,10 @@ audit_sitemap_root <- function(
   )
   # Every source of this call is pinned to the site, not to its own origin.
   run$policy <- request_policy_pin(run$policy, record)
+  # A supplied robots.txt stands for the one of the site in the "robots" check.
+  if (!is.null(robots_txt) && !is.null(run$checks$robots_ctx)) {
+    robots_rules_supply(run$checks$robots_ctx, origin, robots_txt)
+  }
 
   found <- with_phase(
     "discover",
@@ -248,6 +246,17 @@ audit_sitemap_root <- function(
   )
   combined$tree <- audit_combine_trees(list(base, combined$tree))
   combined
+}
+
+audit_root_record <- function(x) {
+  if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
+    rlang::abort(
+      "With `from = \"root\"`, `x` must be a single site-root URL.",
+      class = "sitemapr_bad_input",
+      call = rlang::caller_env()
+    )
+  }
+  create_source_records(x, as = "site")
 }
 
 # Discovery for one site:

@@ -30,10 +30,8 @@ each_ruleset <- function(rulesets, make) {
 
 # ---- marks -------------------------------------------------------------------
 
-# Several rulesets are one text, in the order of the run.
-ruleset_mark <- function(names) {
-  paste(names, collapse = ", ")
-}
+# Several rulesets are one text, in the order of the run: "google, bing". Text
+# prints in a table and survives a CSV file.
 
 # Which of the texts `marks` name the ruleset `name`.
 marks_ruleset <- function(marks, name) {
@@ -65,18 +63,19 @@ flag_marks <- function(flags, at) {
   if (all(flags)) {
     return(NULL)
   }
-  # As few texts as there are different rows.
+  marks <- ruleset_marks(flags)
+  marks[rowSums(flags) == ncol(flags)] <- NA
+  marks
+}
+
+# The mark of each row of `flags`, a logical matrix with a column per ruleset.
+# Makes only as many texts as there are different rows.
+ruleset_marks <- function(flags) {
   set <- as.vector(flags %*% 2^(seq_len(ncol(flags)) - 1L))
   first <- which(!duplicated(set))
   marks <- vapply(
     first,
-    function(i) {
-      if (all(flags[i, ])) {
-        NA_character_
-      } else {
-        ruleset_mark(colnames(flags)[flags[i, ]])
-      }
-    },
+    function(i) toString(colnames(flags)[flags[i, ]]),
     ""
   )
   marks[match(set, set[first])]
