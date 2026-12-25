@@ -210,7 +210,8 @@ audit_sitemap_root <- function(
     host = audit_url_host(origin),
     robots_txt = robots_txt
   )
-  # Every source of this call is pinned to the site, not to its own origin.
+  # Every source of this call is pinned to the site, not to its own origin. The
+  # caller holds the same `run` and sees the pinned policy too.
   run$policy <- request_policy_pin(run$policy, record)
 
   found <- with_phase(

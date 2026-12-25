@@ -377,7 +377,10 @@ test_that("a text guess qualifies despite an undecodable line (#54)", {
 
 test_that("each discovered sitemap is parsed once", {
   site <- "https://ex.com/"
-  declared <- paste0(site, c("a.xml", "b.xml.gz", "big.gz", "gone.xml"))
+  declared <- paste0(
+    site,
+    c("a.xml", "b.xml.gz", "big.gz", "gone.xml", "index.xml")
+  )
   parsed <- new.env()
   xml <- read_sitemap_xml
   text <- parse_text_document
@@ -401,6 +404,8 @@ test_that("each discovered sitemap is parsed once", {
     "a.xml" = root_urlset(paste0(site, c("1", "2"))),
     "b.xml.gz" = op_gzip(root_urlset(paste0(site, "3"))),
     "big.gz" = op_gzip(strrep("<!-- x -->", 500L)),
+    "index.xml" = index_xml(paste0(site, "child.xml")),
+    "child.xml" = root_urlset(paste0(site, "4")),
     "sitemap.txt" = paste0(site, "t\n"),
     "sitemap.xml" = html_page
   )
@@ -413,9 +418,9 @@ test_that("each discovered sitemap is parsed once", {
     robots_txt = paste("Sitemap:", declared, collapse = "\n")
   ))
 
-  # Two XML documents, one text document and two streams. The HTML guess is none
-  # of these.
-  expect_length(parsed$xml, 2L)
+  # Four XML documents, an index and its child among them, one text document and
+  # two streams. The HTML guess is none of these.
+  expect_length(parsed$xml, 4L)
   expect_length(parsed$text, 1L)
   expect_length(parsed$gzip, 2L)
   expect_identical(anyDuplicated(seen$urls), 0L)

@@ -269,6 +269,79 @@ test_that("an error of the caller's own is not called internal", {
   expect_s3_class(cnd, "sitemapr_invalid_request_policy")
 })
 
+test_that("a warning of ours that the session makes an error is no bug", {
+  withr::local_options(warn = 2)
+  expect_theirs <- function(expr, message) {
+    cnd <- rlang::catch_cnd(expr, "error")
+    expect_s3_class(cnd, "sitemapr_caller_error")
+    expect_match(conditionMessage(cnd), message, fixed = TRUE)
+  }
+  op_serve(list("a.xml" = op_urlset("a"), "robots.txt" = "User-agent: *"))
+  bad <- "Sitemap: nowhere"
+  expect_theirs(
+    audit_sitemap(op_site, from = "root", robots_txt = bad),
+    "Skipped 1 Sitemap: directive(s)"
+  )
+
+  skip_if_not_installed("robotstxtr")
+  local_mocked_bindings(
+    robots_evaluate_url_v1 = function(...) stop("engine"),
+    .package = "robotstxtr"
+  )
+  expect_theirs(
+    validate_sitemap(op_url("a.xml"), check_robots = TRUE),
+    "robots allow/disallow check skipped"
+  )
+})
+
+test_that("an error from the caller's warning handler stays as it is", {
+  op_serve(list("a.xml" = list(status = 404L)))
+  mine <- function(w) stop("mine")
+  for (call in list(read_sitemap, validate_sitemap, audit_sitemap)) {
+    cnd <- raised(withCallingHandlers(call(op_url("a.xml")), warning = mine))
+    expect_s3_class(cnd, c("simpleError", "error", "condition"), exact = TRUE)
+  }
+})
+test_that("a time limit of the caller's keeps R's own error", {
+  # The page sets the limit, so that it always runs out during the fetch.
+  slow <- function() {
+    setTimeLimit(elapsed = 0.1, transient = TRUE)
+    repeat {
+      Sys.sleep(0.02)
+    }
+  }
+  index <- op_index("a.xml", "b.xml")
+  seen <- op_serve(list("a.xml" = slow, "index.xml" = index))
+  withr::defer(setTimeLimit())
+  calls <- list(
+    read = read_sitemap,
+    validate = validate_sitemap,
+    audit = audit_sitemap,
+    ahead = function(x) audit_sitemap(x, max_active = 2)
+  )
+  for (call in calls) {
+    for (source in op_url(c("a.xml", "index.xml"))) {
+      cnd <- raised(call(source))
+      setTimeLimit()
+      expect_s3_class(cnd, c("simpleError", "error", "condition"), exact = TRUE)
+      expect_match(
+        conditionMessage(cnd),
+        gettext("reached elapsed time limit", domain = "R"),
+        fixed = TRUE
+      )
+    }
+  }
+  # Nothing is fetched after the child that took too long.
+  expect_false(op_url("b.xml") %in% seen$urls)
+})
+
+test_that("a fault while a page is inspected ends the call", {
+  op_serve(list("a.xml" = op_urlset("a"), "a" = "<html></html>"))
+  inspect <- list(pages = function(x) validate_sitemap(x, inspect_pages = TRUE))
+  page <- op_url("a")
+  expect_fault("page_fetch_follow", "fetch", page, inspect, op_url("a.xml"))
+})
+
 # Every class the package raises has to be sorted, or a known failure would be
 # reported as a bug.
 raised_classes <- function(x) {

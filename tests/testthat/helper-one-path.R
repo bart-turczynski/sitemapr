@@ -85,7 +85,10 @@ op_serve <- function(pages, env = parent.frame()) {
       httr2::response(
         status_code = if (is.null(page$status)) 200L else page$status,
         url = req$url,
-        headers = c(list("Content-Type" = "application/xml"), page$headers),
+        headers = utils::modifyList(
+          list("Content-Type" = "application/xml"),
+          as.list(page$headers)
+        ),
         body = if (is.character(body)) charToRaw(body) else as.raw(body)
       )
     },

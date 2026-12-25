@@ -289,7 +289,7 @@ finding, not assumed:
   the param surface.
 - `audit_sitemap()` (`R/audit-pipeline.R:648`) has **neither** ruleset nor robots
   args today and **streams** (the combined `urls` tibble retains no rows in
-  streaming mode — `audit_stream_read`). Whether/how it gains page inspection is
+  streaming mode — `audit_rows()`). Whether/how it gains page inspection is
   an explicit Contract-D decision, not assumed.
 
 ---
@@ -762,7 +762,7 @@ in the coverage attribute only, so no legacy findings widen.
 
 - **`audit_sitemap()` (`R/audit-pipeline.R:648`): out of scope for v0.2.** It
   carries neither ruleset nor robots args and **streams** (the combined `urls`
-  tibble retains no rows — `audit_stream_read`), so per-URL page findings have
+  tibble retains no rows — `audit_rows()`), so per-URL page findings have
   nowhere to attach. Page inspection is **validate-side only** for v0.2; the audit
   path is a later decision (§10 open decision 4) — stated as an explicit exclusion,
   not assumed away.

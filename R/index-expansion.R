@@ -525,10 +525,10 @@ fetch_index_child <- function(child, acc) {
     acc$policy,
     acc
   )
-  if (inherits(crec, "sitemapr_internal_error")) {
-    stop(crec)
-  }
   if (inherits(crec, "condition")) {
+    if (!is_source_failure(crec)) {
+      stop(crec)
+    }
     record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
     return(NULL)
   }

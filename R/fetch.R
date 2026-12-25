@@ -44,6 +44,22 @@ fetch_hop <- function(binding) {
   ssrfr::ssrf_fetch(binding)
 }
 
+# A response whose header values are all text. ssrfr marks one that is not UTF-8
+# as "bytes", and chartr(), sprintf() and others refuse such a string. HTTP once
+# allowed Latin-1 (RFC 9110 section 5.5), which reads any byte.
+fetch_text_headers <- function(result) {
+  odd <- Encoding(as.character(result$headers)) == "bytes"
+  if (any(odd)) {
+    result$headers[odd] <- iconv(
+      result$headers[odd],
+      "latin1",
+      "UTF-8",
+      sub = "byte"
+    )
+  }
+  result
+}
+
 # ssrfr policies already built, by their settings. ssrf_policy() validates
 # `allow_ports = 1:65535` entry by entry, which costs tens of milliseconds, and
 # an index expansion builds the same policy for every child.
@@ -679,15 +695,15 @@ retry_backoff_seconds <- function(i, backoff_min, backoff_max) {
 # Honor a response's `Retry-After`, but BOUND it by `backoff_max` so a hostile
 # or misconfigured server cannot force an unbounded sleep. `resp` is an ssrfr
 # response, whose header names are lowercase. Returns `NA_real_` when the
-# header is absent or non-numeric (e.g. an HTTP-date form), which falls back to
-# `retry_backoff_seconds()`, itself bounded.
+# header is absent, negative or non-numeric (e.g. an HTTP-date form), which
+# falls back to `retry_backoff_seconds()`, itself bounded.
 retry_after_bounded <- function(resp, backoff_max) {
   value <- fetch_response_header(resp, "retry-after")
   if (is.na(value)) {
     return(NA_real_)
   }
   after <- suppressWarnings(as.numeric(value))
-  if (is.na(after)) {
+  if (is.na(after) || after < 0) {
     return(NA_real_)
   }
   min(after, backoff_max)
@@ -1023,7 +1039,7 @@ fetch_chain_hop <- function(
     result <- binding
     if (inherits(binding, "ssrfr_binding")) {
       throttle_before_request(throttle_state, url)
-      result <- fetch_hop(binding)
+      result <- fetch_text_headers(fetch_hop(binding))
     } else {
       binding <- NULL
     }
@@ -1550,7 +1566,8 @@ fetch_batch_follow <- function(
 # unfetchable, with the code fetch_failure_code() gives the condition
 # (SITE-dmpiqaum). An internal error is returned too, and not raised: a child
 # may be fetched ahead of its turn, and never be reached (ADR-008 §5).
-# fetch_index_child() raises it.
+# fetch_index_child() raises it. The caller's time limit is not about the child
+# and ends the call at once.
 fetch_child_source <- function(
   url,
   limits,
@@ -1570,7 +1587,7 @@ fetch_child_source <- function(
         throttle_state = throttle_state
       )
     ),
-    error = function(cnd) cnd
+    error = function(cnd) if (is_time_limit(cnd)) stop(cnd) else cnd
   )
 }
 

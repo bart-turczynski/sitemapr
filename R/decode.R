@@ -5,7 +5,8 @@
 # The answer is always data. A file that cannot be read comes back with the
 # reason, and each caller decides what that means: read_sitemap() raises
 # (parse_dispatch()), validation makes a finding, and index expansion records an
-# outcome. Only passing the decompression ceiling raises here, at once.
+# outcome. Two things raise here, at once: a file that inflates past the
+# ceiling, and an XML attribute whose name R cannot hold.
 #
 # Two steps:
 #   open_document()  inflates a gzip stream and sniffs what is in it. That is
@@ -213,7 +214,7 @@ decode_release <- function(decoded) {
 # the document itself. The first parse signals them as they come.
 replay_xml_warnings <- function(decoded) {
   for (w in decoded$warnings) {
-    from_caller(warning(w))
+    warning(w)
   }
 }
 

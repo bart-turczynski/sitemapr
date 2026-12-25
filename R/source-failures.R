@@ -76,10 +76,22 @@ catch_source_failure <- function(expr) {
 with_phase <- function(phase, source, expr) {
   withCallingHandlers(expr, error = function(cnd) {
     known <- inherits(cnd, c("sitemapr_internal_error", call_errors))
-    if (!known && !is_source_failure(cnd)) {
+    if (!known && !is_source_failure(cnd) && !is_time_limit(cnd)) {
       abort_internal(cnd, phase, source)
     }
   })
+}
+
+# Whether the caller's setTimeLimit() ran out. R gives that error no class, and
+# R.utils::withTimeout() knows it by its text, so the text has to stay.
+is_time_limit <- function(cnd) {
+  limits <- c(
+    "reached elapsed time limit",
+    "reached session elapsed time limit",
+    "reached CPU time limit",
+    "reached session CPU time limit"
+  )
+  conditionMessage(cnd) %in% gettext(limits, domain = "R")
 }
 
 abort_internal <- function(cnd, phase, source) {
@@ -111,9 +123,11 @@ internal_error_source <- function(source) {
 
 # ---- errors of the caller's --------------------------------------------------
 
-# Run code of the caller's inside ours: a lazily evaluated argument, or what a
-# handler or `options(warn = 2)` makes of a warning. Its error is no bug of the
-# package, so it keeps its message, and gets the class that says so.
+# Run code of the caller's inside ours: a lazily evaluated argument, or a
+# warning that `options(warn = 2)` makes an error of. That error is no bug of
+# the package, so it keeps its message, and gets the class that says so. (An
+# error from the caller's own warning handler never comes by here: R looks for
+# its handlers outside of ours.)
 from_caller <- function(expr) {
   tryCatch(expr, error = function(cnd) {
     if (!is_source_failure(cnd)) {

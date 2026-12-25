@@ -1119,6 +1119,7 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   axis, and honoring both would make it ambiguous which one decided the
 #'   findings.
 #' @inheritParams validate_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return The findings tibble of [validate_sitemap()]. Under the baseline
 #'   `sitemap_ruleset` it is exactly the pinned ten columns; under an engine
 #'   overlay it additionally carries `ruleset` (character), `ruleset_revision`
@@ -1315,6 +1316,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   always applied. Carried into the `robots_context` list-column of the
 #'   result.
 #' @inheritParams validate_sitemap
+#' @inheritSection read_sitemap Internal errors
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns
 #'   — plus a `robots_context` list-column of the context as a named list,
 #'   appended last. The same source, mode and context yield a row-for-row

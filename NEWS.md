@@ -22,6 +22,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * One `<lastmod>` or feed date over 1,000 characters no longer stops the whole sitemap from being read or validated (#91).
 * Problem and finding messages now escape control characters in archive member names (#23).
 * A remote sitemap index is expanded recursively, cycle-safe and capped, and every child sitemap's rows carry provenance.
+* A response header with bytes that are not UTF-8 no longer fails the sitemap it came with (RFC 9110 §5.5, #68).
 * `read_sitemap()` and `audit_sitemap()` report the unread children of a local sitemap index as a problem (#68).
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).

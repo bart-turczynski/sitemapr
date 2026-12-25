@@ -68,6 +68,9 @@ call:
    response that discovery fetched (ADR-012 §2).
 2. `expand_source()` reads the children of a remote index.
 
+One exception: when a DTD hides the root element from the sniffer, it parses the
+document as well, to name the format.
+
 Two projections of the result follow. `source_rows()` (`R/read-sitemap.R`) makes
 the rows and problems, `source_findings()` (`R/validate-sitemap.R`) the
 findings. A read wants the first, a validation the second and an audit both. A

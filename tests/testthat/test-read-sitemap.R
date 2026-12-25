@@ -521,3 +521,24 @@ test_that("read_sitemap default call matches an explicit no-op policy", {
   explicit <- read_sitemap(url, policy = request_policy())
   expect_identical(default$loc, explicit$loc)
 })
+
+test_that("a read lets go of the index before it fetches the children", {
+  read_xml <- read_sitemap_xml
+  seen <- new.env()
+  seen$freed <- 0L
+  local_mocked_bindings(read_sitemap_xml = function(...) {
+    doc <- read_xml(...)
+    reg.finalizer(doc$doc, function(e) seen$freed <- seen$freed + 1L)
+    doc
+  })
+  op_serve(list(
+    "index.xml" = op_index("a.xml"),
+    "a.xml" = function() {
+      gc()
+      seen$at_child <- seen$freed
+      list(body = op_urlset("a1"))
+    }
+  ))
+  expect_identical(read_sitemap(op_url("index.xml"))$loc, op_url("a1"))
+  expect_identical(seen$at_child, 1L)
+})

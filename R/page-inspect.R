@@ -148,8 +148,8 @@ page_inspection_cap_hit <- function(st, budget, clock, start) {
 # Fetch one page with failure isolation. page_fetch() already captures
 # safety_refused / transport_fail / http_status / redirect_over_budget etc. as a
 # per-URL artifact WITHOUT throwing, so the loop continues on any such outcome.
-# The tryCatch here is a defensive belt for an unexpected error: it still yields
-# an artifact (transport_fail) so one failure NEVER aborts the sample.
+# Another known failure, such as a bad `limits`, gives a transport_fail artifact
+# here. An unforeseen error ends the call (R/source-failures.R).
 page_inspection_fetch_one <- function(
   url,
   budget,
@@ -159,7 +159,9 @@ page_inspection_fetch_one <- function(
   throttle_state,
   fetch
 ) {
-  tryCatch(
+  page <- catch_source_failure(with_phase(
+    "fetch",
+    url,
     fetch(
       url,
       page_body_cap = budget$page_body_cap,
@@ -167,14 +169,15 @@ page_inspection_fetch_one <- function(
       user_agent = user_agent,
       policy = policy,
       throttle_state = throttle_state
-    ),
-    error = function(cnd) {
-      page_fetch_artifact(
-        requested_url = url,
-        outcome = "transport_fail",
-        request_user_agent = user_agent
-      )
-    }
+    )
+  ))
+  if (!inherits(page, "condition")) {
+    return(page)
+  }
+  page_fetch_artifact(
+    requested_url = url,
+    outcome = "transport_fail",
+    request_user_agent = user_agent
   )
 }
 

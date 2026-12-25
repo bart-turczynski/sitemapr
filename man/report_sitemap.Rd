@@ -112,6 +112,18 @@ the findings). To avoid re-fetching a URL source, or to render results you
 have already computed, pass them via \code{urls} and/or \code{findings}; in that case
 \code{x} is used only as the report's source label.
 }
+\section{Internal errors}{
+
+An error that sitemapr did not foresee is a bug in the package. It ends the
+call with a condition of class \code{sitemapr_internal_error}, also when several
+sources were given, and no partial result is returned. The condition has the
+\code{phase} of the work (\code{"discover"}, \code{"fetch"}, \code{"read"}, \code{"decode"},
+\code{"expand"}, \code{"rows"}, \code{"validate"} or \code{"combine"}), the \code{source} (a URL
+without credentials, query and fragment, or \code{NA}) and the original error as
+its \code{parent}. A limit set with \code{\link[=setTimeLimit]{setTimeLimit()}} normally ends the call with
+R's own error.
+}
+
 \examples{
 # Render a report for a local sitemap file to a temporary HTML file.
 xml <- paste0(

@@ -263,3 +263,42 @@ test_that("a call's own bad settings are recorded for every source", {
   expect_identical(nrow(audit_urls(audit_sitemap(local, limits = bad()))), 1L)
   expect_no_error(validate_sitemap(local, limits = bad()))
 })
+
+test_that("a header that is not UTF-8 or no number fails no source", {
+  odd <- rawToChar(as.raw(c(0xe9, 0xff)))
+  answer <- function(headers, status = 200L) {
+    list(status = status, headers = headers, body = op_urlset("a"))
+  }
+  serve_children(list(
+    "charset" = answer(list(
+      "Content-Type" = paste0("application/xml; charset=", odd)
+    )),
+    "negative" = answer(list("Retry-After" = "-1"), 503L),
+    "latin" = answer(list("Retry-After" = odd), 503L)
+  ))
+  url <- op_url("charset")
+  audit <- audit_sitemap(c(url, op_url("good.xml")))
+  expect_identical(audit_urls(audit)$loc, op_url(c("a", "a")))
+  expect_identical(audit_sources(audit)$charset[[1L]], "\u00e9\u00ff")
+  expect_false("FETCH_FAILED" %in% audit_findings(audit)$code)
+  expect_identical(
+    audit_findings(audit)$code,
+    validate_sitemap(c(url, op_url("good.xml")))$code
+  )
+
+  # A wait that the server words badly is the policy's own.
+  slept <- new.env()
+  local_mocked_bindings(
+    retry_sleep = function(seconds) slept$s <- c(slept$s, seconds)
+  )
+  retry <- request_retry(max_tries = 2L, backoff_min = 0.5)
+  for (name in c("negative", "latin")) {
+    slept$s <- NULL
+    read <- op_quiet(read_sitemap(
+      index_url(name),
+      policy = request_policy(retry = retry)
+    ))
+    expect_identical(read$loc, op_url("a"))
+    expect_identical(slept$s, 0.5)
+  }
+})

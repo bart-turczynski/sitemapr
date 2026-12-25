@@ -105,11 +105,13 @@ fake_httr2_request <- function(binding) {
 }
 
 # An httr2 response as an ssrfr response: status, lowercase-named headers (a
-# repeated field stays repeated) and the raw body.
+# repeated field stays repeated), a value that is not UTF-8 marked as bytes, and
+# the raw body.
 fake_from_httr2 <- function(resp) {
   headers <- httr2::resp_headers(resp)
   values <- vapply(headers, toString, "")
   names(values) <- ascii_lower(names(headers))
+  Encoding(values)[!validUTF8(values)] <- "bytes"
   body <- if (httr2::resp_has_body(resp)) httr2::resp_body_raw(resp) else raw()
   structure(
     list(status = as.integer(resp$status_code), headers = values, body = body),

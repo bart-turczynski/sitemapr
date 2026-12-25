@@ -8,8 +8,9 @@
 #   expand_source()  fetches and decodes the sitemaps a remote index lists.
 #
 # Two projections follow, source_rows() (R/read-sitemap.R) and source_findings()
-# (R/validate-sitemap.R). An audit wants both. A projection fetches nothing and
-# leaves the source as it was.
+# (R/validate-sitemap.R). An audit wants both. A projection reads no sitemap
+# again and leaves the source as it was. The checks may fetch other things: the
+# robots.txt files and the pages.
 #
 # A resolved source is a list, made of what each step learned:
 #   source     its row of create_source_records()
@@ -156,6 +157,11 @@ decode_source <- function(src, run) {
     return(src)
   }
   src$decoded <- decode_opened(opened, src$base, lines_only = !run$rows)
+  if (is.null(run$checks)) {
+    # A read is done with the bytes and the tree. Not later: R keeps what a
+    # function was given until it returns, and expansion takes long.
+    src$decoded <- decode_release(src$decoded)
+  }
   src
 }
 
@@ -187,10 +193,6 @@ expand_document <- function(src, run) {
       return(src)
     }
     replay_xml_warnings(decoded)
-  }
-  if (is.null(run$checks)) {
-    # A read needs no more than what the index lists.
-    src$decoded <- decode_release(decoded)
   }
   if (!is.null(run$delivery)) {
     src$leaves <- leaf_consumer(run)

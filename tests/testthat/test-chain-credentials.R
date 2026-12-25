@@ -294,3 +294,25 @@ test_that("a discovered cross-origin index keeps children credential-free", {
     character(0)
   )
 })
+
+test_that("a root audit keeps credentials to the site, at any depth", {
+  site <- "https://example.com/"
+  index <- "https://other.example/index.xml"
+  child <- "https://other.example/c.xml"
+  routes <- list()
+  routes[[index]] <- chain_index(index, child)
+  routes[[child]] <- chain_urlset(child)
+  seen <- chain_mock(routes)
+  suppressWarnings(audit_sitemap(
+    site,
+    from = "root",
+    robots_txt = paste("Sitemap:", index),
+    policy = chain_policy()
+  ))
+  # The index is declared by the site and lies on another host, and so does what
+  # it lists. Neither gets what belongs to the site.
+  expect_identical(chain_cred_names(seen$reqs[[index]]), character(0))
+  expect_identical(chain_cred_names(seen$reqs[[child]]), character(0))
+  guess <- seen$reqs[["https://example.com/sitemap.xml"]]
+  expect_setequal(chain_cred_names(guess), c("authorization", "cookie"))
+})

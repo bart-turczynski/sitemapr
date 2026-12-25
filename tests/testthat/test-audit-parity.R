@@ -278,3 +278,46 @@ test_that("callback failures end the audit, whatever class they have", {
   expect_s3_class(boom$parent, "sitemapr_timeout")
   expect_identical(seen$calls, 2L)
 })
+
+test_that("the shared path runs engine rules and robots checks for an audit", {
+  skip_if_not_installed("robotstxtr")
+  # audit_sitemap() has no arguments for them yet (#83).
+  op_serve(list(
+    "index.xml" = op_index("a.xml", "feed.xml"),
+    "a.xml" = op_urlset("a1", "private/a2", lastmod = c("bad", "2024-01-02")),
+    "feed.xml" = '<rss version="2.0"><channel/></rss>',
+    "robots.txt" = "User-agent: *\nDisallow: /private/"
+  ))
+  source <- sitemap_public_source_records(op_url("index.xml"))
+  for (engine in c("google", "yandex")) {
+    ruleset <- findings_ruleset_spec(engine, ruleset_context())
+    want <- op_quiet(validate_sitemap_ruleset(
+      op_url("index.xml"),
+      sitemap_ruleset = engine,
+      check_robots = TRUE
+    ))
+    expect_in("ROBOTS_DISALLOWED", want$code)
+    for (delivery in list(NULL, stream_delivery(NULL))) {
+      robots <- resolve_ruleset_robots_axis(NULL, "*")
+      run <- source_run(
+        default_user_agent(),
+        fetch_limits(),
+        index_limits(),
+        request_policy(),
+        rows = TRUE,
+        checks = list(
+          mode = "strict",
+          ruleset = ruleset,
+          robots_ctx = resolve_robots_context(TRUE, robots)
+        ),
+        delivery = delivery
+      )
+      out <- op_quiet(audit_one_source(source, run))
+      got <- add_call_evidence(
+        findings_cap_per_code(out$findings, ruleset),
+        call_evidence(option_evidence(TRUE, pages = FALSE, root = FALSE))
+      )
+      expect_identical(as.data.frame(got), as.data.frame(want))
+    }
+  }
+})

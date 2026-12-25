@@ -241,8 +241,11 @@ combine_row_outputs <- function(outs) {
 #' An error that sitemapr did not foresee is a bug in the package. It ends the
 #' call with a condition of class `sitemapr_internal_error`, also when several
 #' sources were given, and no partial result is returned. The condition has the
-#' `phase` of the work, the `source` (a URL without credentials, query and
-#' fragment) and the original error as its `parent`.
+#' `phase` of the work (`"discover"`, `"fetch"`, `"read"`, `"decode"`,
+#' `"expand"`, `"rows"`, `"validate"` or `"combine"`), the `source` (a URL
+#' without credentials, query and fragment, or `NA`) and the original error as
+#' its `parent`. A limit set with [setTimeLimit()] normally ends the call with
+#' R's own error.
 #'
 #' @param x One or more sitemap URLs or paths to local sitemap files (`.xml`,
 #'   `.txt`, `.gz`, or `.tar.gz`).
