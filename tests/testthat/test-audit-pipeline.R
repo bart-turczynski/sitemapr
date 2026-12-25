@@ -110,6 +110,11 @@ test_that("audit rows and findings equal read/validate on every fixture", {
         ignore_attr = TRUE,
         info = paste("rows:", f)
       )
+      expect_identical(
+        audit_problems(a),
+        problems(rs),
+        info = paste("problems:", f)
+      )
     }
 
     validate_ok <- tryCatch(

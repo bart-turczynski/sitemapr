@@ -350,3 +350,9 @@ test_that("a depth rejection is truncation even without a retained finding", {
   new$findings <- sitemap_audit()$findings
   expect_unobserved(old, new, "truncated")
 })
+
+test_that("a local index covers no URL, because its children were not read", {
+  index <- op_file(op_index("a.xml"))
+  audit <- audit_sitemap(index, coverage = TRUE)
+  expect_identical(audit_capture_coverage(audit), "incomplete")
+})

@@ -69,11 +69,9 @@ document_rows <- function(src, run) {
   if (!is.null(src$ex)) {
     return(index_row_output(src))
   }
-  audit <- !is.null(run$checks)
   parsed <- parse_dispatch(decoded_for_rows(src, run))
   problems <- document_problems(parsed, src$base)
-  unread <- identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L
-  if (unread && !audit) {
+  if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
     problems <- rbind(unread_children_problem(src$base), problems)
   }
   row_output(parsed$rows, src$meta, problems)

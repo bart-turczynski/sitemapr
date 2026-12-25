@@ -743,7 +743,7 @@ test_that("empty urlset and a local index file replay as zero rows", {
       state = "1/0/0 47f3d9e6"
     )
   )
-  expected <- rp_expected(rp_rows_of(), rp_found(), state = "1/0/0 1128e0e7")
+  expected <- rp_expected(rp_rows_of(), rp_found(), state = "1/1/0 798b04cc")
   expected$read$problems <- list(
     category = "index-expansion",
     subject_ref = "<src>"
