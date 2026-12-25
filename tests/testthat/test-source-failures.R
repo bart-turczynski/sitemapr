@@ -127,6 +127,7 @@ test_that("an unreadable document is a finding, unless no check can use it", {
   text <- "sitemapr_text_parse_error"
   format <- "sitemapr_unsupported_format ok classification"
   ceiling <- "sitemapr_body_ceiling"
+  content <- "sitemapr_xml_content_error"
   cases <- c(
     "cut.xml sitemapr_xml_parse_error ok classification UNSUPPORTED_FORMAT",
     paste("cut.gz sitemapr_decompression_error ok decompression", gzip),
@@ -137,7 +138,7 @@ test_that("an unreadable document is a finding, unless no check can use it", {
     "feed.xml sitemapr_unsupported_feed ok classification UNSUPPORTED_ROOT",
     paste("utf16.txt", text, text, "classification UNSUPPORTED_FORMAT"),
     paste("large.gz", ceiling, ceiling, "fetch FETCH_BODY_CEILING_EXCEEDED"),
-    "name.xml simpleError simpleError fetch FETCH_FAILED"
+    paste("name.xml", content, content, "fetch FETCH_FAILED")
   )
   serve_children(unreadable)
   feed <- startsWith(cases, "feed.xml")
@@ -182,6 +183,7 @@ test_that("an archive that cannot be read whole is refused", {
   tar <- "decompression UNSUPPORTED_MALFORMED_ARCHIVE -"
   empty <- "sitemapr_empty_archive"
   limit <- "sitemapr_archive_limit"
+  content <- "sitemapr_xml_content_error"
   covered <- expect_failures(
     c(
       paste("cut sitemapr_decompression_error", gzip),
@@ -191,7 +193,7 @@ test_that("an archive that cannot be read whole is refused", {
       paste("files", limit, "ok decompression DECOMPRESS_TOO_MANY_FILES -"),
       paste("inflated", limit, limit, "decompression FETCH_FAILED -"),
       paste("stored", limit, limit, "decompression FETCH_FAILED -"),
-      "name simpleError simpleError fetch FETCH_FAILED -"
+      paste("name", content, content, "fetch FETCH_FAILED -")
     ),
     function(name) file.path(dir, name)
   )
@@ -208,7 +210,7 @@ test_that("a local file that cannot be opened is a fetch failure", {
   # It passes the check, and is gone when it is opened.
   local_mocked_bindings(assert_local_readable = function(path) invisible(path))
   row <- failure_row(gone)
-  expect_identical(row, paste("simpleError simpleError", failed))
+  expect_identical(row, paste(class, class, failed))
 })
 
 test_that("a 404 that the session turns into an error is still a 404", {
@@ -218,7 +220,32 @@ test_that("a 404 that the session turns into an error is still a 404", {
   expect_identical(tree$reason, c("unfetchable", NA))
   audit <- audit_sitemap(op_url("404"))
   expect_identical(audit_findings(audit)$code, "FETCH_FAILED")
-  expect_error(read_sitemap(op_url("404")), "HTTP 404")
+  expect_error(
+    read_sitemap(op_url("404")),
+    "HTTP 404",
+    class = "sitemapr_caller_error"
+  )
+})
+
+test_that("an attribute name that R cannot hold is refused", {
+  # Elements take the list of a document with entities apart from the rest.
+  read <- function(image) {
+    read_sitemap(op_file(sprintf(
+      '%s<urlset %s xmlns:image="%s"><url><loc>%s</loc>%s</url></urlset>',
+      '<!DOCTYPE urlset [<!ENTITY e "v">]>',
+      op_ns,
+      "http://www.google.com/schemas/sitemap-image/1.1",
+      op_url("a"),
+      image
+    )))
+  }
+  image <- '<image:image %s="1">&e;</image:image>'
+  expect_error(
+    read(sprintf(image, strrep("a", 10001L))),
+    class = "sitemapr_xml_content_error"
+  )
+  # One byte less is read.
+  expect_identical(nrow(read(sprintf(image, strrep("a", 10000L)))), 1L)
 })
 
 test_that("a call's own bad settings are recorded for every source", {

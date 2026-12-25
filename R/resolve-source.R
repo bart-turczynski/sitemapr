@@ -109,7 +109,7 @@ read_local_source <- function(source, policy) {
   path <- source$normalized_url[[1L]]
   assert_local_readable(path)
   size <- file.info(path)$size
-  bytes <- readBin(path, what = "raw", n = size)
+  bytes <- read_local_bytes(path, size)
   list(
     source = source,
     is_local = TRUE,
@@ -123,6 +123,21 @@ read_local_source <- function(source, policy) {
       format = sniff_format(bytes)
     ),
     bytes = bytes
+  )
+}
+
+# The file can go away between the check and here.
+read_local_bytes <- function(path, size) {
+  tryCatch(
+    readBin(path, what = "raw", n = size),
+    error = function(cnd) {
+      rlang::abort(
+        conditionMessage(cnd),
+        class = "sitemapr_local_read_error",
+        path = path,
+        cause = cnd
+      )
+    }
   )
 }
 
@@ -194,17 +209,4 @@ replay_in_audit <- function(decoded, run) {
   if (run$rows && !is.null(run$checks)) {
     replay_xml_warnings(decoded)
   }
-}
-
-# ---- failures ----------------------------------------------------------------
-
-# The value of `expr`, or the condition of what failed. A failed callback is the
-# caller's error and no failure of the source.
-catch_source_failure <- function(expr) {
-  tryCatch(expr, error = function(cnd) {
-    if (inherits(cnd, "sitemapr_stream_callback_error")) {
-      stop(cnd)
-    }
-    cnd
-  })
 }

@@ -213,7 +213,7 @@ decode_release <- function(decoded) {
 # the document itself. The first parse signals them as they come.
 replay_xml_warnings <- function(decoded) {
   for (w in decoded$warnings) {
-    warning(w)
+    from_caller(warning(w))
   }
 }
 

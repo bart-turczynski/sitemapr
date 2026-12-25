@@ -51,7 +51,7 @@ parse_robots_sitemaps <- function(text) {
 
   valid <- vapply(vals, robots_is_http_url, logical(1L), USE.NAMES = FALSE)
   if (!all(valid)) {
-    rlang::warn(
+    from_caller(rlang::warn(
       sprintf(
         paste(
           "Skipped %d Sitemap: directive(s) in robots.txt that are not usable",
@@ -61,7 +61,7 @@ parse_robots_sitemaps <- function(text) {
         toString(vals[!valid])
       ),
       class = "sitemapr_robots_bad_directive"
-    )
+    ))
   }
 
   good <- vals[valid]

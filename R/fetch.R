@@ -1386,6 +1386,8 @@ fetch_source <- function(
   throttle_state = NULL
 ) {
   input <- fetch_source_input(url, scheme_inferred)
+  # A call evaluates its limits for the first time here.
+  from_caller(limits)
   url_str <- input$url
   scheme_inferred <- input$scheme_inferred
   requested_url <- url_str
@@ -1484,14 +1486,14 @@ fetch_terminal_record <- function(out, url) {
     dropped <- isTRUE(out$crossed) &&
       isTRUE(out$credentials) &&
       status %in% c(401L, 407L)
-    rlang::warn(
+    from_caller(rlang::warn(
       fetch_http_error_message(status, final_url, dropped),
       class = "sitemapr_http_error",
       status = status,
       url = final_url,
       error_class = error_class,
       credentials_dropped = dropped
-    )
+    ))
   }
   rec <- source_metadata(
     requested_url = url,

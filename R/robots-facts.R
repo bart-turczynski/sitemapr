@@ -159,7 +159,7 @@ robots_decision_trichotomy <- function(results, evidence) {
 # own message is quoted so the cause stays diagnosable, and the install hint
 # names the upgrade that fixes it.
 robots_engine_failed_warn <- function(cnd) {
-  rlang::warn(
+  from_caller(rlang::warn(
     sprintf(
       paste0(
         "robots allow/disallow check skipped: the 'robotstxtr' engine failed ",
@@ -170,7 +170,7 @@ robots_engine_failed_warn <- function(cnd) {
     ),
     class = "sitemapr_robots_engine_failed",
     parent = cnd
-  )
+  ))
 }
 
 # The facts producer. Evaluates every testable advertised loc ONCE through the

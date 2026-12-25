@@ -154,24 +154,7 @@ sitemap_public_source_records <- function(x) {
 
 # Turn one batched read failure into the parse-layer `problems` attribute.
 read_source_failure_problem <- function(source, cnd) {
-  category <- if (
-    inherits(cnd, "sitemapr_unsupported_format") ||
-      inherits(cnd, "sitemapr_unsupported_feed") ||
-      inherits(cnd, "sitemapr_xml_parse_error") ||
-      inherits(cnd, "sitemapr_unsupported_root") ||
-      inherits(cnd, "sitemapr_text_parse_error")
-  ) {
-    "classification"
-  } else if (
-    inherits(cnd, "sitemapr_decompression_error") ||
-      inherits(cnd, "sitemapr_malformed_archive") ||
-      inherits(cnd, "sitemapr_archive_limit") ||
-      inherits(cnd, "sitemapr_empty_archive")
-  ) {
-    "decompression"
-  } else {
-    "fetch"
-  }
+  category <- source_failures[[source_failure_class(cnd)[[1L]]]]
   subject <- source$normalized_url[[1L]]
   parse_problems(
     severity = "warning",
