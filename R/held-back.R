@@ -16,10 +16,16 @@
 
 held_back_log <- function(policy) {
   policy$held_back <- list2env(
-    list(sites = character()),
+    list(sites = character(), sent = list(), own = character()),
     parent = emptyenv()
   )
   policy
+}
+
+# The site of a URL as the log has it, NA for one without a host.
+url_site <- function(url) {
+  parsed <- parse_url_adapter(url)
+  if (is.na(parsed$host)) NA_character_ else ascii_lower(url_origin(parsed))
 }
 
 # The names of the headers that only the caller's own site gets. The User-Agent
@@ -41,17 +47,36 @@ held_back_at <- function(policy, url, carried) {
   if (length(headers) == 0L) {
     return(NULL)
   }
-  parsed <- parse_url_adapter(url)
-  list(
-    headers = headers,
-    site = if (!is.na(parsed$host)) ascii_lower(url_origin(parsed))
-  )
+  site <- url_site(url)
+  list(headers = headers, site = if (!is.na(site)) site)
 }
 
-add_held_back_sites <- function(policy, sites) {
+# `sent`, a list by site, with the names of the headers and the login that the
+# hop just answered carried there.
+add_sent_headers <- function(sent, url, headers) {
+  if (length(headers) == 0L) {
+    return(sent)
+  }
+  site <- url_site(url)
+  if (!is.na(site)) {
+    sent[[site]] <- union(sent[[site]], headers)
+  }
+  sent
+}
+
+# Put what a chain withheld and what it sent on the call's log, and add the site
+# of `home`, which the caller named, to its `own` ones: they get the login.
+log_chain_headers <- function(policy, home, sites, sent) {
   log <- policy$held_back
-  if (!is.null(log)) {
-    log$sites <- union(log$sites, sites)
+  if (is.null(log)) {
+    return(invisible(NULL))
+  }
+  log$sites <- union(log$sites, sites)
+  if (length(sent) > 0L) {
+    log$own <- union(log$own, url_site(home))
+  }
+  for (site in names(sent)) {
+    log$sent[[site]] <- union(log$sent[[site]], sent[[site]])
   }
 }
 
@@ -81,30 +106,39 @@ held_back_problems <- function(policy) {
   parse_problems("info", "fetch", rows$site, rows$message)
 }
 
-# `findings` under `ruleset` with those of a run. It is about the run, like a
-# budget, and no fault of a sitemap.
-add_held_back_findings <- function(findings, run, ruleset = NULL) {
-  rows <- held_back_rows(run$policy)
-  if (nrow(rows) == 0L) {
-    return(findings)
-  }
-  held <- build_findings(
+held_back_findings <- function(policy) {
+  rows <- held_back_rows(policy)
+  build_findings(
     layer = "fetch",
     code = "FETCH_HEADER_HELD_BACK",
     severity = "info",
     subject_type = "report",
-    subject_ref = paste0(rows$site, "#report:held-back-headers"),
+    subject_ref = paste0(
+      rows$site,
+      "#report:held-back-headers",
+      recycle0 = TRUE
+    ),
     message = rows$message,
     excerpt = rows$header
   )
-  held <- assemble_findings(list(held), run$checks$mode, ruleset)
+}
+
+# `findings` under `ruleset` with those on what its requests, and those of the
+# robots check, went without. They are about the run, like a budget, and no
+# fault of a sitemap.
+add_held_back_findings <- function(findings, run, ruleset = NULL) {
+  held <- list(held_back_findings(run$policy), robots_held_back_findings(run))
+  if (sum(vapply(held, nrow, 0L)) == 0L) {
+    return(findings)
+  }
+  held <- assemble_findings(held, run$checks$mode, ruleset)
   combine_findings_contracts(list(findings, held), ruleset)
 }
 
 # `tree` with the problems of its call, for problems(). A tree has no column
 # for what is not about one of its sitemaps.
 tree_with_problems <- function(tree, policy) {
-  problems <- held_back_problems(policy)
+  problems <- call_problems(policy)
   if (nrow(problems) > 0L) {
     attr(tree, "problems") <- problems
   }

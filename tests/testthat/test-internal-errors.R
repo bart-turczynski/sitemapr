@@ -338,9 +338,16 @@ test_that("a warning of ours that the session makes an error is no bug", {
     "Skipped 1 Sitemap: directive(s)"
   )
 
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   local_mocked_bindings(
-    robots_evaluate_url_v1 = function(...) stop("engine"),
+    robots_evaluate_url_v1 = function(
+      ...,
+      safety_level,
+      fetch_allow_ranges,
+      fetch_user_agent
+    ) {
+      stop("engine")
+    },
     .package = "robotstxtr"
   )
   expect_theirs(

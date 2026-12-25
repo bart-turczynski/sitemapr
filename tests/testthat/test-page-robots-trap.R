@@ -61,7 +61,7 @@ test_that("the trap mechanic is documented for google and bing only", {
 test_that("yandex stays a documentation_gap and never stamps", {
   # §13.5: the Yandex URL-only-indexing case has no primary source, so it must
   # not be inferred from the Google/Bing mechanics.
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   expect_identical(
     page_trap_mechanic_provenance("yandex"),
     "documentation_gap"
@@ -73,19 +73,19 @@ test_that("yandex stays a documentation_gap and never stamps", {
 # ---- gate 2: own-matcher attribution -----------------------------------------
 
 test_that("google stamps when its own matcher produced the decision", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   expect_true(page_trap_stampable("google", prt_facts()))
 })
 
 test_that("a decision from another engine's matcher is never laundered", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The Google matcher evaluated the access decision; claiming it as Bing's
   # would be a Google verdict wearing a Bing label (§13.1 anti-laundering).
   expect_false(page_trap_stampable("bing", prt_facts()))
 })
 
 test_that("an unavailable matcher declines even for a documented engine", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   contract <- robotstxtr_engine_contract()
   contract$matcher_availability[["google"]] <- "capability_unavailable"
   local_mocked_bindings(robotstxtr_engine_contract = function() contract)
@@ -93,7 +93,7 @@ test_that("an unavailable matcher declines even for a documented engine", {
 })
 
 test_that("a matcher whose semantics are not its own engine declines", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   contract <- robotstxtr_engine_contract()
   contract$matcher_capability[["google"]]$matcher_semantics <- "rfc9309"
   local_mocked_bindings(robotstxtr_engine_contract = function() contract)
@@ -101,7 +101,7 @@ test_that("a matcher whose semantics are not its own engine declines", {
 })
 
 test_that("no engine and non-consultable facts both decline", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   expect_false(page_trap_stampable(NULL, prt_facts()))
   expect_false(page_trap_stampable("google", NULL))
   expect_false(page_trap_stampable(
@@ -113,7 +113,7 @@ test_that("no engine and non-consultable facts both decline", {
 })
 
 test_that("the synthesis declines when robotstxtr is unavailable", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   facts <- prt_facts()
   local_mocked_bindings(robotstxtr_available = function() FALSE)
   expect_false(page_trap_stampable("google", facts))
@@ -147,7 +147,7 @@ test_that("the channel phrase follows the code", {
 # ---- the decorator -----------------------------------------------------------
 
 test_that("a disallowed noindex URL gains the trap hint and context", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   out <- page_noindex_attach_trap(prt_findings(), prt_facts(), "google")
   expect_identical(nrow(out), 1L)
   expect_match(out$remediation_hint[[1L]], "never sees the noindex")
@@ -158,7 +158,7 @@ test_that("a disallowed noindex URL gains the trap hint and context", {
 })
 
 test_that("an allowed or undetermined URL gains no hint column at all", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   for (decision in c("allow", "undetermined")) {
     out <- page_noindex_attach_trap(
       prt_findings(),
@@ -171,7 +171,7 @@ test_that("an allowed or undetermined URL gains no hint column at all", {
 })
 
 test_that("a URL the robots facts never saw gains no hint", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   out <- page_noindex_attach_trap(
     prt_findings(loc = "https://example.com/a"),
     prt_facts(urls = "https://example.com/other"),
@@ -181,7 +181,7 @@ test_that("a URL the robots facts never saw gains no hint", {
 })
 
 test_that("the decorator adds and removes no rows", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   before <- prt_findings()
   after <- page_noindex_attach_trap(before, prt_facts(), "google")
   expect_identical(after$code, before$code)
@@ -191,7 +191,7 @@ test_that("the decorator adds and removes no rows", {
 })
 
 test_that("a zero-row noindex tibble passes through untouched", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   empty <- empty_findings()
   expect_identical(
     page_noindex_attach_trap(empty, prt_facts(), "google"),
@@ -202,7 +202,7 @@ test_that("a zero-row noindex tibble passes through untouched", {
 # ---- the facts merge (the call-wide sink) ------------------------------------
 
 test_that("per-source facts merge into one consultable object", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   merged <- robots_facts_merge(list(
     prt_facts("https://example.com/a", "disallow"),
     prt_facts("https://example.com/b", "allow")
@@ -215,7 +215,7 @@ test_that("per-source facts merge into one consultable object", {
 })
 
 test_that("a URL two sitemaps both advertise is merged once", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   merged <- robots_facts_merge(list(
     prt_facts("https://example.com/a", "disallow"),
     prt_facts("https://example.com/a", "disallow")
@@ -266,7 +266,7 @@ prt_urlset <- function(locs) {
 }
 
 test_that("the trap hint reaches the assembled findings under google", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- prt_urlset("https://blocked.example/private/x")
   out <- httr2::with_mocked_responses(
     prt_mock,
@@ -287,7 +287,7 @@ test_that("the trap hint reaches the assembled findings under google", {
 })
 
 test_that("an allowed noindex URL carries no hint end-to-end", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- prt_urlset("https://blocked.example/public/x")
   out <- httr2::with_mocked_responses(
     prt_mock,
@@ -306,7 +306,7 @@ test_that("an allowed noindex URL carries no hint end-to-end", {
 })
 
 test_that("no robots check means no synthesis, and the noindex row stands", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- prt_urlset("https://blocked.example/private/x")
   out <- httr2::with_mocked_responses(
     prt_mock,
@@ -318,7 +318,7 @@ test_that("no robots check means no synthesis, and the noindex row stands", {
 })
 
 test_that("inspect_pages = FALSE stays byte-identical with the sink live", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- prt_urlset("https://blocked.example/private/x")
   off <- httr2::with_mocked_responses(
     prt_mock,
@@ -341,7 +341,7 @@ test_that("inspect_pages = FALSE stays byte-identical with the sink live", {
 })
 
 test_that("the bing preset's assumed policy is never attributed to Bing", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Its verdict comes from the Bing matcher under RFC 9309 fetch rules, not a
   # policy Bing documents (it documents none), so the Bing fold may not claim
   # it.
@@ -376,7 +376,7 @@ test_that("the trap's remediation hint reaches the rendered report", {
   # The synthesis exists to produce this hint, and report_sitemap() used to
   # drop it. Drive the real producer rather than a literal, so the chain
   # producer -> assembler -> renderer is what is under test.
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   findings <- page_noindex_attach_trap(prt_findings(), prt_facts(), "google")
   hint <- findings$remediation_hint[!is.na(findings$remediation_hint)]
   expect_gt(length(hint), 0L)

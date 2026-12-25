@@ -53,6 +53,10 @@ source_run <- function(
   limits <- check_limits_arg(limits, "limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- held_back_log(check_policy_arg(policy))
+  if (!is.null(checks$robots_ctx)) {
+    settings <- robots_fetch_settings(policy, user_agent)
+    checks$robots_ctx$settings <- settings
+  }
   list(
     user_agent = user_agent,
     limits = limits,

@@ -110,15 +110,7 @@ audit_declared_fetch_finding <- function(
   declared,
   cnd = NULL
 ) {
-  why <- if (identical(reason, "blocked") && !is.null(cnd$reason)) {
-    sprintf("blocked (%s)", cnd$reason)
-  } else if (!is.na(http_status)) {
-    sprintf("HTTP %d", http_status)
-  } else if (!is.null(cnd)) {
-    sprintf("%s (%s)", reason, conditionMessage(cnd))
-  } else {
-    reason
-  }
+  why <- failed_fetch_reason(reason, http_status, cnd)
   code <- fetch_failure_code(cnd)
   build_findings(
     code = code,
@@ -132,8 +124,25 @@ audit_declared_fetch_finding <- function(
       declared,
       why
     ),
-    excerpt = sprintf("%s declares %s (%s)", declared, url, why)
+    excerpt = sprintf("%s declares %s (%s)", declared, url, why),
+    reason_code = fetch_reason_code(cnd)
   )
+}
+
+# Why discovery got nothing from an address, for a message: a refusal with its
+# code, a status, or how the request failed.
+failed_fetch_reason <- function(reason, http_status, cnd) {
+  if (fetch_policy_refusal(cnd)) {
+    return(sprintf("refused (%s)", fetch_refusal_text(cnd)))
+  }
+  if (!is.na(http_status)) {
+    return(sprintf("HTTP %d", http_status))
+  }
+  if (is.null(cnd)) {
+    reason
+  } else {
+    sprintf("%s (%s)", reason, conditionMessage(cnd))
+  }
 }
 
 # Name the robots.txt in the source-level findings on a declared sitemap
@@ -205,17 +214,29 @@ audit_sitemap_root <- function(
     origin,
     discover_site(x, run, use_robots, use_known_paths, robots_txt)
   )
+  notes <- run$checks$robots_ctx$notes
+  if (!is.null(notes)) {
+    notes$read <- found$read
+  }
   disc <- found$disc
   # Keep the advertised URLs in the tree. Use the same safe references
   # as index expansion for findings, attribution and source evidence.
   refs <- disc$candidate_url
-  for (i in which(disc$reason == "blocked")) {
+  for (i in which(!is.na(disc$reason_code))) {
     refs[i] <- refused_source_ref(refs[i])
   }
   audited <- lapply(seq_len(nrow(disc)), function(i) {
     audit_candidate(discovered_candidate(disc, refs, i), run, site)
   })
   joined <- join_candidates(audited)
+  unread <- if (
+    length(joined$outs) == 0L && !any(disc$provenance == "robots")
+  ) {
+    unread_site_finding(found, origin, run$policy)
+  }
+  if (!is.null(unread)) {
+    joined$own <- c(joined$own, list(unread))
+  }
   rulesets <- run$checks$rulesets
   combined <- audit_combine_outputs(joined$outs, rulesets)
   manifest <- audit_discovery_manifest(
@@ -225,7 +246,8 @@ audit_sitemap_root <- function(
     robots = found$robots,
     supplied = !is.null(robots_txt),
     full = found$full,
-    read = length(joined$outs)
+    read = length(joined$outs),
+    unread = unread$code
   )
   # Discovery's own part is the same under every ruleset.
   own <- each_ruleset(rulesets, function(ruleset, name) {
@@ -242,10 +264,105 @@ audit_sitemap_root <- function(
     gzip = vapply(audited, `[[`, NA, "gzip"),
     status = disc$status,
     reason = disc$reason,
+    reason_code = disc$reason_code,
     provenance = disc$provenance
   )
   combined$tree <- audit_combine_trees(list(base, combined$tree))
   combined
+}
+
+# Why an audit from the root of a site read no sitemap at all, as a finding on
+# the site. NULL where the site answered and has none: robots.txt was read, or
+# is not there, and so is some usual address (spec §9).
+unread_site_finding <- function(found, origin, policy) {
+  failed <- unread_site_request(found)
+  if (is.null(failed)) {
+    return(NULL)
+  }
+  code <- fetch_failure_code(failed$cnd)
+  why <- failed_fetch_reason("unreachable", failed$status, failed$cnd)
+  build_findings(
+    code = code,
+    severity = fetch_failure_severity(code),
+    layer = "fetch",
+    subject_type = "source",
+    subject_ref = sitemap_subject_ref(origin),
+    message = paste(
+      c(
+        sprintf(
+          "No sitemap of %s could be read. The request for %s: %s.",
+          origin,
+          failed$url,
+          why
+        ),
+        login_sent_message(failed, policy)
+      ),
+      collapse = " "
+    ),
+    excerpt = sprintf("%s (%s)", failed$url, why),
+    reason_code = fetch_reason_code(failed$cnd)
+  )
+}
+
+# The request that kept discovery from a site: the one for robots.txt, which
+# may name sitemaps anywhere, or else the first one for a usual address when
+# none of these was answered. NULL without either.
+unread_site_request <- function(found) {
+  answered <- function(status) {
+    !is.na(status) & (status %in% c(404L, 410L) | status %/% 100L == 2L)
+  }
+  read <- found$read
+  if (!is.null(read) && !answered(read$status)) {
+    return(list(
+      url = read$id,
+      status = read$status,
+      cnd = read$cnd,
+      at_home = read$at_home
+    ))
+  }
+  disc <- found$disc
+  if (nrow(disc) == 0L || any(answered(disc$http_status))) {
+    return(NULL)
+  }
+  url <- disc$candidate_url[[1L]]
+  cnd <- attr(disc, "conditions")[[1L]]
+  answer <- if (is.null(cnd)) attr(disc, "records")[[1L]] else cnd
+  list(
+    url = url,
+    status = disc$http_status[[1L]],
+    cnd = cnd,
+    at_home = answer_at_home(answer, url)
+  )
+}
+
+# Whether the failed request to the site had the caller's login and headers, or
+# NULL where that does not matter: a refused address and a dead one got nothing.
+login_sent_message <- function(failed, policy) {
+  if (fetch_policy_refusal(failed$cnd)) {
+    return(NULL)
+  }
+  names <- policy_headers_for(policy, failed$url)
+  if (!failed$at_home) {
+    # The other site got those in `carry`.
+    names <- names[!ascii_lower(names) %in% ascii_lower(policy$carry)]
+  }
+  if (length(names) == 0L) {
+    asks <- failed$at_home && failed$status %in% c(401L, 403L)
+    return(if (asks) "It carried no login.")
+  }
+  if (is.na(failed$status) && length(failed$cnd$hops) == 0L) {
+    # Nothing answered, so nobody knows whether anything was sent.
+    return(NULL)
+  }
+  names <- paste0("'", names, "'", collapse = ", ")
+  if (failed$at_home) {
+    return(sprintf("It carried %s of the request policy.", names))
+  }
+  sprintf(
+    "A redirect led to another site, which does not get %s of the %s.",
+    names,
+    "request policy"
+  )
 }
 
 audit_root_record <- function(x) {
@@ -262,6 +379,7 @@ audit_root_record <- function(x) {
 # Discovery for one site:
 #   disc    the candidates, from discover_candidates()
 #   robots  what became of robots.txt, "off" when it was not asked for
+#   read    what its request got (discovery_robots_read()), NULL without one
 #   full    did discovery stop at its candidate ceiling?
 discover_site <- function(x, run, use_robots, use_known_paths, robots_txt) {
   bound <- discovery_limits()
@@ -287,6 +405,7 @@ discover_site <- function(x, run, use_robots, use_known_paths, robots_txt) {
   list(
     disc = disc,
     robots = if (use_robots) noted$robots else "off",
+    read = noted$robots_read,
     full = full
   )
 }
@@ -410,7 +529,7 @@ join_candidates <- function(audited) {
 # (discovery_evidence()). The `discovery` layer keeps its documented meaning
 # (ADR-012 §7): robots.txt was `supplied`, or fetched and declares a sitemap.
 # A declared sitemap discovery rejected was never read, so its page checks
-# are blocked.
+# are blocked. `unread` is the code of unread_site_finding(), if there is one.
 audit_discovery_manifest <- function(
   disc,
   refs,
@@ -418,7 +537,8 @@ audit_discovery_manifest <- function(
   robots,
   supplied,
   full,
-  read
+  read,
+  unread = NULL
 ) {
   declared <- any(disc$provenance == "robots")
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
@@ -440,7 +560,8 @@ audit_discovery_manifest <- function(
       empty = read == 0L && !declared,
       rejected = refs[rejected],
       codes = vapply(conditions[rejected], fetch_failure_code, ""),
-      unanswered = refs[unanswered]
+      unanswered = refs[unanswered],
+      unread = unread
     ),
     layers = if (supplied || declared) "discovery" else character(0)
   )

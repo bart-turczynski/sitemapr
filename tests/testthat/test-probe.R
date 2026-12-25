@@ -69,6 +69,7 @@ test_that("a local urlset is detected as a sitemap with a child count", {
       "status_code",
       "content_type",
       "detected_type",
+      "reason_code",
       "xml_root",
       "is_compressed",
       "child_count",

@@ -42,7 +42,7 @@ robots_ssrfr_failure <- function(cause, hop, ...) {
   robots_ssrfr_outcome(list(cause = cause), hop, list(...), "ssrfr_failure")
 }
 
-robots_mock_prepare_hop <- function(url, policy, from = NULL) {
+robots_mock_prepare_hop <- function(url, policy, from = NULL, request = NULL) {
   base <- if (is.null(from)) NULL else from$url
   hop <- if (is.null(from)) 1L else from$hop + 1L
   inspection <- robots_ssrfr_fn("ssrf_inspect_url")(url, policy, base = base)
@@ -63,20 +63,35 @@ robots_mock_prepare_hop <- function(url, policy, from = NULL) {
       hop = hop,
       url = sub("#.*$", "", target),
       policy = policy,
+      request = if (is.null(from)) request else from$request,
       state = state
     ),
     class = "ssrfr_binding"
   )
 }
 
+# The request that the mock is shown, with the User-Agent and the headers that
+# ssrfr would send, so that a test can look for a login in it.
+robots_mock_request <- function(binding) {
+  req <- httr2::request(binding$url)
+  if (!is.null(binding$policy$user_agent)) {
+    req <- httr2::req_user_agent(req, binding$policy$user_agent)
+  }
+  headers <- as.list(binding$request$headers)
+  if (length(headers)) {
+    do.call(httr2::req_headers, c(list(req), headers))
+  } else {
+    req
+  }
+}
+
 robots_mock_fetch <- function(binding) {
   # The mock is called directly: httr2 reads a NULL answer as "not mocked" and
   # goes to the network, which these tests must never do.
   mock <- getOption("httr2_mock")
-  resp <- tryCatch(
-    mock(httr2::request(binding$url)),
-    error = function(cnd) NULL
-  )
+  resp <- tryCatch(mock(robots_mock_request(binding)), error = function(cnd) {
+    NULL
+  })
   if (is.null(resp)) {
     return(robots_ssrfr_failure("connect-failed", binding$hop))
   }
@@ -134,7 +149,7 @@ local_robots_ssrfr_transport <- function(env) {
   testthat::local_mocked_bindings(
     ssrf_prepare_hop = function(url, policy, request = NULL, from = NULL) {
       if (mocked()) {
-        return(robots_mock_prepare_hop(url, policy, from))
+        return(robots_mock_prepare_hop(url, policy, from, request))
       }
       real_prepare(url, policy, request = request, from = from)
     },

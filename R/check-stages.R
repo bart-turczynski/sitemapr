@@ -139,7 +139,10 @@ check_stages <- rbind(
   check_stage("index-sitemap-budget", "INDEX_TOTAL_SITEMAPS_EXCEEDED"),
   check_stage("index-url-budget", "INDEX_TOTAL_URLS_EXCEEDED"),
   # The pages it lists.
-  check_stage("robots-read", "ROBOTS_INDETERMINATE"),
+  check_stage(
+    "robots-read",
+    c("ROBOTS_INDETERMINATE", "ROBOTS_HEADER_HELD_BACK")
+  ),
   check_stage("robots-rules", "ROBOTS_DISALLOWED"),
   check_stage(
     "page-fetch",

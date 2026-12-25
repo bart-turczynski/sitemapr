@@ -103,12 +103,15 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Page and robots checking (Layer E)
 
 * `check_robots`, `inspect_pages`, `collect`, `use_robots`, `use_known_paths` and `retry_on_failure` must be `TRUE` or `FALSE`; another value, such as `1`, once meant `FALSE` (#111).
+* The robots check now follows the `safety_level`, `fetch_allow_ranges` and User-Agent of the call, where it always used its own (#125).
+* The robots check needs `robotstxtr` 0.4.0 or later, and is skipped with a warning when an older one is installed (#125).
+* `ROBOTS_HEADER_HELD_BACK` names the login and headers the robots check did not send; after a 401 or 403 it uses the file an audit read with them (#125).
 * A call that checks robots.txt now requests it once per origin, not again for each source and each child of an index (#113).
 * `check_robots` in `validate_sitemap()` and `validate_sitemaps()` opts into checking the advertised URLs against the host's `robots.txt`, as `robots_user_agent` (`"*"` by default).
 * `validate_sitemap_robots()` and `validate_sitemaps_robots()` run that check under a `robots_context()`, with engine presets from `robots_context_preset()` (ADR-009).
 * `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and a non-default `robots_user_agent` is an error.
 * A matcher backend `robotstxtr` reports as unavailable yields `ROBOTS_INDETERMINATE` for every URL rather than a guessed allow.
-* `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr` >= 0.3.0.
+* `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr`.
 * `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.
 * `inspect_pages` opts into budgeted, deterministically sampled page inspection of transport outcome, canonical, `noindex` signals, and hreflang reciprocity, under eleven `page`-layer codes.
 * Page inspection now reads canonical and hreflang tags whose `rel` holds several words (HTML §4.2.4, #74).
@@ -121,6 +124,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `sitemap_tree()` discovers a site's sitemaps from a root URL as a tree of accepted and rejected candidates.
 * An unexpected internal error in `sitemap_tree()` or `sitemap_tree_from_bytes()` now ends the call, where some calls reported an unreadable sitemap (#108).
 * Candidates come from robots.txt `Sitemap:` directives, explicit seeds, and an ordered catalog of guessed paths; `sitemap_tree_from_bytes()` classifies an already-fetched document (ADR-006).
+* `audit_sitemap(from = "root")` now says why it read nothing from a site that was refused, asked for a login or did not answer (#125).
 * `audit_sitemap(from = "root")` audits a site from its root: a robots-declared sitemap that fails becomes a finding naming the robots.txt, and a recognized guess is audited (ADR-012).
 * An invalid UTF-8 line in a site's `robots.txt` no longer hides its `Sitemap:` directives (#54).
 * `sitemap_tree()` now reads an index that lists itself once, not twice, when its address redirects (#116).
@@ -188,6 +192,8 @@ First development release: a deterministic toolkit for reading and validating XM
 ## Network safety
 
 * Every request, each redirect hop included, now goes through the `ssrfr` guard, which makes the checks below (ADR-013).
+* A refused request now gives a `reason_code` in findings, trees, `problems()` and `probe_url()`; the message names the host and the finding has a hint (#125).
+* `problems()` of an audit or a tree now lists a robots.txt that was refused, which left the sitemaps it names out without a word (#125).
 * A refusal's `reason` can now also be `userinfo`, `port`, `parse`, `multicast`, or `reserved`.
 * An `https` sitemap that redirects to `http` is now refused as `sitemapr_scheme_downgrade`, also a `sitemapr_ssrf_blocked`, rather than followed.
 * A sitemap or index child the guard refuses now reports `FETCH_SSRF_BLOCKED` rather than `FETCH_FAILED`, and a refused child's tree row says `blocked` (ADR-013).

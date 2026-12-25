@@ -60,8 +60,9 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 
 \item{policy}{A \code{\link[=request_policy]{request_policy()}} applied to every HTTP hop (root,
 robots.txt, discovery, redirects, and index children) — configure custom
-headers, authentication, retry/backoff, and per-host throttling there.
-Defaults to the no-op policy.}
+headers, authentication, retry/backoff, and per-host throttling there. The
+requests of the robots check follow only its \code{safety_level},
+\code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
 \item{inspect_pages}{Logical; the master opt-in for per-URL page inspection
 (Layer E). When \code{FALSE} (the default) no page is fetched and the result is
@@ -126,6 +127,8 @@ present. To select both axes, call \code{\link[=validate_sitemap_ruleset]{valida
 not that they cannot be chosen together. This entry point remains the
 shorthand for the robots axis alone, and is exactly
 \code{validate_sitemap_ruleset(x, "sitemaps.org", robots_context = context)}.
+
+It needs \code{robotstxtr} 0.4.0 or later, as \code{check_robots = TRUE} does.
 
 A backend the installed \code{robotstxtr} reports as \code{capability_unavailable}
 decides nothing rather than guessing: every advertised URL comes back as

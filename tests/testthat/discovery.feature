@@ -41,11 +41,6 @@ Feature: Discovery of sitemap candidates from a site root
     And the result contains a row for the rejected URL
     And both rows carry provenance "guessed-path"
 
-  Scenario: sitemap_tree includes depth, parent, URL, page count, gzip, status, reason, provenance
-    Given a resolved discovery candidate
-    When I call sitemap_tree("https://example.com")
-    Then each result row has columns depth, parent_sitemap, sitemap_url, page_count, gzip, status, reason, provenance
-
   Scenario: robots.txt Sitemap directives are added as discovery candidates
     Given a fixture whose robots.txt lists a non-catalog sitemap
     When discovery runs against "https://example.com"

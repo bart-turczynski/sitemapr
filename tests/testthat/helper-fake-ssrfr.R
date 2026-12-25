@@ -78,13 +78,24 @@ fake_verdict <- function(url, base, policy) {
   fake_verdicts[[key]]
 }
 
+# A refused address as ssrfr gives it: without its login, or not at all.
+fake_shown_url <- function(url) {
+  known <- validUTF8(url) &&
+    url_parse_usable(parse_url_adapter(url)$parse_status)
+  if (!known) {
+    return("<withheld: not a parseable URL>")
+  }
+  sub("^([a-z]+://)[^/?#]*@", "\\1", url)
+}
+
 fake_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   base <- if (is.null(from)) NULL else from$url
   hop <- if (is.null(from)) 1L else from$hop + 1L
   verdict <- fake_verdict(url, base, policy)
   target <- verdict$target
   if (!is.na(verdict$code)) {
-    return(fake_refusal(verdict$code, hop = hop, url = target))
+    shown <- fake_shown_url(target)
+    return(fake_refusal(verdict$code, hop = hop, url = shown))
   }
   plan <- request
   if (!is.null(from)) {

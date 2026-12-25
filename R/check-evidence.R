@@ -1049,15 +1049,30 @@ robots_evidence <- function(locs, facts) {
   }
   allowed <- facts$view$allowed
   if (!robots_facts_consultable(facts) || length(allowed) == 0L) {
-    return(stage_evidence(stages, "missed", "robotstxtr gave no answer"))
+    return(stage_evidence(stages, "missed", robots_no_answer(facts)))
   }
   join_evidence(
+    if (isTRUE(facts$unasked)) {
+      stage_evidence(stages, "missed", robots_no_answer(facts))
+    },
     stage_evidence("robots-read", "checked"),
     if (!all(is.na(allowed))) stage_evidence("robots-rules", "checked"),
     if (anyNA(allowed)) {
       stage_evidence("robots-rules", "missed", "ROBOTS_INDETERMINATE")
     }
   )
+}
+
+evidence_no_robotstxtr <- function() {
+  sprintf("Needs %s: %s", robotstxtr_needed, robotstxtr_install_hint())
+}
+
+# Why `facts` has no decision on a URL.
+robots_no_answer <- function(facts) {
+  if (isTRUE(facts$unasked)) {
+    return(evidence_no_robotstxtr())
+  }
+  "robotstxtr gave no answer"
 }
 
 # The sitemap's own URL, against robots.txt.
@@ -1067,11 +1082,13 @@ robots_sitemap_evidence <- function(url, facts) {
   }
   allowed <- facts$view$allowed
   if (!robots_facts_consultable(facts) || length(allowed) == 0L) {
-    reason <- "robotstxtr gave no answer"
-    return(stage_evidence("robots-sitemap", "missed", reason))
+    return(stage_evidence("robots-sitemap", "missed", robots_no_answer(facts)))
   }
   if (all(is.na(allowed))) {
-    reason <- "robots.txt could not be read"
+    reason <- sprintf(
+      "robots.txt could not be read (%s)",
+      robots_undecided_because(facts$view)[[1L]]
+    )
     return(stage_evidence("robots-sitemap", "missed", reason))
   }
   stage_evidence("robots-sitemap", "checked")
@@ -1260,7 +1277,7 @@ add_call_evidence <- function(findings, evidence) {
 # whether the call asked for them, `root` whether it started from a site root.
 # The reason is the call that adds the stage, the same in an audit and in a
 # validation: an audit can add most of them. A robots.txt check that was asked
-# for is `skipped` without the robotstxtr package.
+# for is `skipped` without a robotstxtr that can make it.
 option_evidence <- function(robots, pages, root, skipped = FALSE) {
   not_asked <- function(stages, how) {
     stage_evidence(stages, "not-requested", how)
@@ -1270,7 +1287,7 @@ option_evidence <- function(robots, pages, root, skipped = FALSE) {
       not_asked(
         c("robots-sitemap", check_stage_groups$robots),
         if (skipped) {
-          paste("Needs the robotstxtr package:", robotstxtr_install_hint())
+          evidence_no_robotstxtr()
         } else {
           audit_checks_call("robots")
         }
@@ -1302,7 +1319,8 @@ option_evidence <- function(robots, pages, root, skipped = FALSE) {
 # full, it may name sitemaps the run knows nothing of. `declared` is whether it
 # names a usable one, and `rejected` the declared sitemaps that were not read,
 # with the `codes` of their findings. `unanswered` are the usual addresses that
-# gave no answer, so there may be a sitemap there.
+# gave no answer, so there may be a sitemap there. `unread` is the code of the
+# finding that says why nothing was read, if there is one.
 discovery_evidence <- function(
   origin,
   robots,
@@ -1311,7 +1329,8 @@ discovery_evidence <- function(
   empty,
   rejected,
   codes,
-  unanswered = character(0)
+  unanswered = character(0),
+  unread = NULL
 ) {
   sink <- layer_sink_new()
   record <- function(source, ...) record_evidence(sink, source, ...)
@@ -1346,7 +1365,8 @@ discovery_evidence <- function(
     record(origin, stage_evidence("fetch", "stopped", gap))
   }
   if (empty) {
-    record(origin, stage_evidence("fetch", "stopped", "No sitemap was found"))
+    why <- if (is.null(unread)) "No sitemap was found" else unread
+    record(origin, stage_evidence("fetch", "stopped", why))
   }
   for (i in seq_along(rejected)) {
     record(rejected[[i]], stage_evidence("fetch", "stopped", codes[[i]]))

@@ -68,6 +68,8 @@ page_body_cap_default <- function() {
 #'   page_evidence_status_values()).
 #' @param request_user_agent The HTTP User-Agent header actually sent (distinct
 #'   from any engine product token; ADR-009 §1).
+#' @param refusal For an address that ssrfr refused or could not read, a list
+#'   of its reason `code` and the `text` that names the host (R/refusal.R).
 #' @return An object of class `page_fetch_artifact` (a named list).
 #' @keywords internal
 #' @noRd
@@ -79,7 +81,8 @@ page_fetch_artifact <- function(
   body = raw(),
   truncated = FALSE,
   outcome,
-  request_user_agent
+  request_user_agent,
+  refusal = NULL
 ) {
   outcome <- match.arg(outcome, page_evidence_status_values())
   structure(
@@ -91,7 +94,8 @@ page_fetch_artifact <- function(
       body = if (is.raw(body)) body else raw(),
       truncated = isTRUE(truncated),
       outcome = outcome,
-      request_user_agent = as.character(request_user_agent)[[1L]]
+      request_user_agent = as.character(request_user_agent)[[1L]],
+      refusal = refusal
     ),
     class = "page_fetch_artifact"
   )
@@ -133,7 +137,8 @@ page_fetch_requested_url <- function(url) {
 #' truncate-and-retain body cap (ADR-010 §2) on top of the 500 MB per-resource
 #' ceiling. Classification of the outcome follows §3.2 + ADR-010:
 #'   * SSRF block / non-HTTP(S) scheme / a redirect hop stepping https->http
-#'     -> `safety_refused` (never a page verdict);
+#'     -> `safety_refused` (never a page verdict), and an address that cannot
+#'     be read -> `transport_fail`, both with ssrfr's code in `refusal`;
 #'   * per-page body cap reached -> `partial`, prefix RETAINED, `truncated`;
 #'   * 500 MB ceiling discard OR deadline/transport with no body -> `incomplete`
 #'     / `transport_fail` (no usable body);
@@ -178,6 +183,20 @@ page_fetch <- function(
   failed <- function(outcome) {
     function(cnd) list(outcome = outcome, hops = as.list(cnd$hops))
   }
+  refused <- function(cnd) {
+    list(
+      outcome = if (fetch_policy_refusal(cnd)) {
+        "safety_refused"
+      } else {
+        "transport_fail"
+      },
+      hops = as.list(cnd$hops),
+      refusal = list(
+        code = fetch_reason_code(cnd),
+        text = fetch_refusal_text(cnd)
+      )
+    )
+  }
   terminal <- tryCatch(
     page_fetch_follow(
       url = requested,
@@ -187,8 +206,7 @@ page_fetch <- function(
       policy = policy,
       throttle_state = throttle_state
     ),
-    sitemapr_ssrf_blocked = failed("safety_refused"),
-    sitemapr_scheme_downgrade = failed("safety_refused"),
+    sitemapr_ssrf_blocked = refused,
     sitemapr_redirect_limit = failed("redirect_over_budget"),
     sitemapr_body_ceiling = failed("incomplete"),
     sitemapr_timeout = failed("transport_fail"),
@@ -209,7 +227,8 @@ page_fetch_assemble <- function(requested, terminal, user_agent) {
       requested_url = requested,
       hops = terminal$hops,
       outcome = terminal$outcome,
-      request_user_agent = user_agent
+      request_user_agent = user_agent,
+      refusal = terminal$refusal
     ))
   }
   page_fetch_artifact(

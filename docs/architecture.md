@@ -160,7 +160,7 @@ the combined order before Layer F sorts findings.
 | IP-host detection | `rurl` |
 | Public suffix / registered domain | `rurl` (via `pslr`) |
 | Sitemap entrypoint policy (bare domain → `https://`) | `sitemapr` |
-| SSRF guard (range and pattern matching) | `sitemapr` |
+| Guard for outbound requests, and the reason code of a refusal | `ssrfr`, also for robotstxtr's requests |
 | `loc` full-URL identity key (for dedup, scoping) | `sitemapr` (assembled from `rurl` components; not `rurl::clean_url`) |
 | Sitemap protocol URL rules (absolute http/https, host present, scoping) | `sitemapr` Layer D |
 
@@ -253,7 +253,8 @@ the raw doc. See ADR-004.
 ### `sitemap_tree()` → discovery/index structure
 
 Columns: `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`,
-`status`, `reason`, `provenance`.
+`status`, `reason`, `reason_code`, `provenance`. `reason_code` is `ssrfr`'s code
+for a refused request or an address that cannot be read, `NA` for any other row.
 
 Includes accepted and rejected discovery candidates as well as expanded index
 children.

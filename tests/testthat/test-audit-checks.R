@@ -138,7 +138,7 @@ test_that("several sources have the views of a batch validation", {
 })
 
 test_that("a robots check uses a robots.txt that was supplied", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   pages <- list(
     "s.xml" = rs_urls(op_url(c("draft/a", "live/b", "c"))),
     "robots.txt" = "User-agent: *\nDisallow: /live/"
@@ -174,7 +174,7 @@ test_that("a robots check uses a robots.txt that was supplied", {
 })
 
 test_that("a robots check is that of a validation", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   url <- op_url("deep/index.xml")
   bing <- robots_context_preset("bing")
   calls <- list(
@@ -260,7 +260,7 @@ test_that("a message is true for every engine its row names", {
 })
 
 test_that("an audit without engines keeps its ten columns", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   for (checks in list(NULL, character(0), "robots")) {
     audit <- ac_audit(op_url("deep/index.xml"), checks = checks)
     expect_named(audit_findings(audit), names(empty_findings_contract()))
@@ -312,7 +312,7 @@ test_that("a cap on one engine's findings names that engine alone", {
 # ---- every kind of audit -----------------------------------------------------
 
 test_that("collected, streamed and root audits agree", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   pages <- rs_pages()
   pages[["robots.txt"]] <- paste0(
     "User-agent: *\nDisallow: /deep/private/\n",
@@ -382,7 +382,7 @@ test_that("a held-back header is one row for all rulesets", {
 # ---- requests ----------------------------------------------------------------
 
 test_that("engine rules cost no request, and robots.txt one per site", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   requests <- function(checks, ...) {
     seen <- op_serve(rs_pages())
     op_quiet(audit_sitemap(rs_sources(), checks = checks, ...))
@@ -428,8 +428,16 @@ test_that("without robotstxtr the other checks run", {
     verdicts <- check_verdicts(audit_findings(audit))
     robots <- verdicts[verdicts$layer == "robots", ]
     expect_identical(unique(robots$verdict), "not-run")
-    expect_match(unlist(robots$request), "Needs the robotstxtr package")
+    expect_match(
+      unlist(robots$request),
+      "Needs robotstxtr (>= 0.4.0)",
+      fixed = TRUE
+    )
+    out <- paste(capture.output(print(audit)), collapse = "\n")
+    expect_match(out, "robots check not run. Needs robotstxtr", fixed = TRUE)
   }
+  out <- paste(capture.output(print(audit_sitemap(file))), collapse = "\n")
+  expect_no_match(out, "robots check not run", fixed = TRUE)
   expect_in("yandex", audit_findings(audit)$rulesets)
 })
 

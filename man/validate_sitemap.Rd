@@ -59,12 +59,14 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 
 \item{policy}{A \code{\link[=request_policy]{request_policy()}} applied to every HTTP hop (root,
 robots.txt, discovery, redirects, and index children) — configure custom
-headers, authentication, retry/backoff, and per-host throttling there.
-Defaults to the no-op policy.}
+headers, authentication, retry/backoff, and per-host throttling there. The
+requests of the robots check follow only its \code{safety_level},
+\code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
 \item{check_robots}{Logical; when \code{TRUE}, run the robots.txt allow/disallow
 check over the advertised URLs and the sitemap document itself (requires
-the optional \code{robotstxtr} package). Defaults to \code{FALSE}.}
+the optional \code{robotstxtr} package, version 0.4.0 or later). Defaults to
+\code{FALSE}.}
 
 \item{robots_user_agent}{The robots.txt group to match against when
 \code{check_robots = TRUE}, e.g. \code{"*"} (the catch-all group, the default) or a
@@ -162,14 +164,16 @@ tested against its governing robots.txt (via the optional \code{robotstxtr}
 engine), emitting \code{robots}-layer findings for URLs that are disallowed
 (\code{ROBOTS_DISALLOWED}, \code{error}) or that cannot be decided because robots.txt
 would not fetch (\code{ROBOTS_INDETERMINATE}, \code{info}). Each distinct origin's
-robots.txt is fetched once under the SSRF-guarded fetch policy (once for each
-source and index child if there is a zero byte in it); matching is offline,
-so every advertised URL is checked with no sampling. The sitemap
-document's own URL is tested too: a sitemap published at a path its own
-robots.txt disallows yields \code{ROBOTS_SITEMAP_DISALLOWED} (\code{error}, scoped to
-the source). When \code{robotstxtr} is not installed, a classed warning naming the
-install command is signaled and the check is skipped; every other layer is
-unaffected.
+robots.txt is fetched once under the safety settings and the User-Agent of
+the call, and without your headers and credentials (see \code{\link[=request_policy]{request_policy()}});
+once for each source and index child if there is a zero byte in it. Matching
+is offline, so every advertised URL is checked with no sampling. The sitemap
+document's own URL is tested too, but not those of the sitemaps an index
+lists: a sitemap published at a path its own robots.txt disallows yields
+\code{ROBOTS_SITEMAP_DISALLOWED} (\code{error}, scoped to the source). When
+\code{robotstxtr} is not installed, or is older than 0.4.0 and so cannot apply
+the safety settings, a classed warning naming the install command is
+signaled and the check is skipped; every other layer is unaffected.
 }
 \section{Internal errors}{
 

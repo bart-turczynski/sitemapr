@@ -54,13 +54,13 @@ contract_versions <- function() {
 # is obliged to maintain, which is worse than publishing nothing. Keep it a
 # literal string: the host gate reads the base's value from the parse tree.
 findings_registry_revision <- function() {
-  "2026-12-25.2"
+  "2026-12-25.3"
 }
 
 # md5 of the registry bytes the revision above describes. Paired with it, never
 # read on its own; see `findings_registry_revision()` for why it exists.
 findings_registry_digest <- function() {
-  "35479ea180770912fc922e2bc9296874"
+  "40629698a630e01424fe65d92950b0ed"
 }
 
 # TRUE where `revision` has the published form: a real ISO date, optionally
@@ -283,15 +283,17 @@ registry_revision_check <- function(
 #                      "robotstxtr.engine-aware/v1", gates on
 #                      `matcher_capability` (R/robots-validate.R) and calls
 #                      robots_resolve_matcher_profile_v1(), first exported in
-#                      0.3.0 (SITE-bthekpqx). The 0.3.x line is the one
-#                      exercised here; a 0.4.0 would be unseen.
+#                      0.3.0 (SITE-bthekpqx). It passes `safety_level` and
+#                      `fetch_allow_ranges`, which 0.3.1 does not take (seor
+#                      ADR 0016 §2). The code that becomes 0.4.0 is the one
+#                      exercised here; a 0.5.0 would be unseen.
 #
 # Reciprocal by construction: both siblings declare sitemapr at
 # ">= 0.0.0.9000, < 0.1.0", which this build's DESCRIPTION Version satisfies.
 contract_sibling_versions <- function() {
   c(
     "sitemap-validator" = ">= 1.0.0, < 2.0.0",
-    "robotstxtr" = ">= 0.3.0, < 0.4.0"
+    "robotstxtr" = ">= 0.3.1.9000, < 0.5.0"
   )
 }
 

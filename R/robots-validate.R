@@ -16,19 +16,18 @@
 # and it fetches each distinct origin's robots.txt once for the URLs it is given
 # together. For the rest of a call the answer is kept (robots_decide(),
 # R/robots-facts.R). sitemapr does NOT reimplement fetching or matching.
-# robotstxtr's guard stays at its default,
-# on, so the robots.txt fetch honors the same SSRF posture as the rest of
-# sitemapr (ADR-003; robotstxtr ROBO-quovenef). sitemapr does not pass
-# `ssrf_guard`: robotstxtr is removing it (ROBO-jzoptbrw).
+# That fetch goes through ssrfr, like sitemapr's own, under the safety settings
+# and the User-Agent of the caller (robots_fetch_settings(); seor ADR 0016 §1).
+# A robotstxtr that cannot take them makes no request (§2).
 #
 # Since E.1b (SITE-kwkggijf) evaluation itself lives in R/robots-facts.R and
 # routes through the v1 engine contract, so the robots axes and `matcher_status`
 # flow through for E.3's per-engine synthesis gate. THIS file only derives
 # findings from that already-evaluated facts object. The derivation reads the
-# facts' legacy-SHAPED row view (`robots_findings_view()`) so E.5's output
-# stayed byte-identical across the refactor — and, since SITE-fsawklnl derives
-# that view here rather than through the sibling's Google-bounded legacy shim,
-# every ROBOTS_* finding is now available under any robots context.
+# facts' legacy-SHAPED row view (`robots_findings_view()`) — and, since
+# SITE-fsawklnl derives that view here rather than through the sibling's
+# Google-bounded legacy shim, every ROBOTS_* finding is now available under any
+# robots context.
 #
 # `robotstxtr` is an OPTIONAL dependency (DESCRIPTION Suggests). Availability is
 # resolved once by the caller (R/validate-sitemap.R): this producer is only ever
@@ -47,6 +46,10 @@ robotstxtr_available <- function() {
 robotstxtr_install_hint <- function() {
   "pak::pak('bart-turczynski/robotstxtr')"
 }
+
+# What the robots check needs, for messages: the first release that takes the
+# caller's safety settings (robotstxtr_takes_settings()).
+robotstxtr_needed <- "robotstxtr (>= 0.4.0)"
 
 # The `robotstxtr` engine-aware contract sitemapr is built against
 # (docs/design/layer-e-page-inspection.md §0.9; robotstxtr v0.3.0). Pinned as a
@@ -103,9 +106,10 @@ robotstxtr_engine_contract_raw <- function() {
       sprintf(
         paste0(
           "the installed 'robotstxtr' does not expose ",
-          "robots_engine_contract_v1(); sitemapr requires robotstxtr ",
-          "(>= 0.3.0) carrying engine contract '%s'. Update it with %s."
+          "robots_engine_contract_v1(); sitemapr requires %s carrying ",
+          "engine contract '%s'. Update it with %s."
         ),
+        robotstxtr_needed,
         robotstxtr_contract_id(),
         robotstxtr_install_hint()
       ),
@@ -195,17 +199,51 @@ robots_disallowed_messages <- function(loc, rows) {
 }
 
 # The ROBOTS_INDETERMINATE message for a vector of URLs whose robots.txt could
-# not be evaluated (a 5xx/timeout/network/TLS failure or an SSRF block:
-# `allowed` is NA). Evidence records the robotstxtr fetch outcome in `excerpt`.
+# not be evaluated: a 5xx, a time-out, a dead connection, a request that was
+# refused, or an address that cannot be read (`allowed` is NA).
 robots_indeterminate_messages <- function(loc, rows) {
   sprintf(
     paste0(
-      "robots.txt for %s could not be evaluated (fetch outcome: %s); ",
+      "robots.txt for %s could not be evaluated (%s); ",
       "allow/disallow is undetermined."
     ),
     loc,
-    robots_result_col(rows, "fetch_outcome")
+    robots_undecided_because(rows)
   )
+}
+
+# Why each of `rows` has no decision.
+robots_undecided_because <- function(rows) {
+  code <- robots_result_col(rows, "reason_code")
+  host <- robots_result_col(rows, "refused_host")
+  why <- sprintf("fetch outcome: %s", robots_result_col(rows, "fetch_outcome"))
+  coded <- which(!is.na(code))
+  why[coded] <- vapply(
+    coded,
+    function(i) {
+      sprintf(
+        if (code[[i]] %in% fetch_unreadable_reasons) {
+          "its address cannot be read: %s"
+        } else {
+          "the request for it was refused: %s"
+        },
+        refusal_text(code[[i]], host[[i]])
+      )
+    },
+    ""
+  )
+  why
+}
+
+# What became of the robots.txt, as the excerpt of ROBOTS_INDETERMINATE: a
+# refusal with ssrfr's code, or else robotstxtr's fetch outcome.
+robots_indeterminate_excerpts <- function(rows) {
+  code <- robots_result_col(rows, "reason_code")
+  excerpt <- robots_result_col(rows, "fetch_outcome")
+  coded <- !is.na(code)
+  said <- ifelse(code %in% fetch_unreadable_reasons, "unreadable", "refused")
+  excerpt[coded] <- sprintf("%s (%s)", said, code)[coded]
+  excerpt
 }
 
 # Reject a facts object that carries no row view. A MERGED facts object
@@ -433,12 +471,13 @@ robots_findings_from_facts <- function(facts, base = NA_character_) {
         robots_result_col(rows, "matched_rule_type"),
         robots_result_col(rows, "matched_rule_value")
       ),
-      robots_result_col(rows, "fetch_outcome")
+      robots_indeterminate_excerpts(rows)
     ),
     line = ifelse(
       is_dis,
       robots_result_col(rows, "matched_line", NA_integer_),
       NA_integer_
-    )
+    ),
+    reason_code = robots_result_col(rows, "reason_code")
   )
 }

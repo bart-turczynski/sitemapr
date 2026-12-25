@@ -186,7 +186,8 @@ read_source_failure_problem <- function(source, cnd) {
       "Submitted sitemap source %s failed: %s",
       subject,
       conditionMessage(cnd)
-    )
+    ),
+    reason_code = fetch_reason_code(cnd)
   )
 }
 
@@ -284,8 +285,9 @@ combine_row_outputs <- function(outs) {
 #'   `index_limits()`.
 #' @param policy A [request_policy()] applied to every HTTP hop (root,
 #'   robots.txt, discovery, redirects, and index children) — configure custom
-#'   headers, authentication, retry/backoff, and per-host throttling there.
-#'   Defaults to the no-op policy.
+#'   headers, authentication, retry/backoff, and per-host throttling there. The
+#'   requests of the robots check follow only its `safety_level`,
+#'   `fetch_allow_ranges` and `User-Agent`. Defaults to the no-op policy.
 #' @param max_active How many of the sitemaps that an index lists may be fetched
 #'   at once. `NULL`, the default, leaves it to `policy`, where the default is
 #'   one at a time. See [request_policy()].
@@ -356,7 +358,7 @@ read_sitemap <- function(
     attr(result, "sources") <- out$sources
     attr(result, "problems") <- rbind(
       out$problems,
-      held_back_problems(run$policy)
+      call_problems(run$policy)
     )
     result
   })

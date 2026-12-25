@@ -204,7 +204,8 @@ index_child_fetch_finding <- function(outcome, rule) {
     subject_type = "source",
     subject_ref = sitemap_subject_ref(url),
     message = index_outcome_message(outcome),
-    excerpt = url
+    excerpt = url,
+    reason_code = outcome_detail(list(outcome), "reason_code")
   )
 }
 

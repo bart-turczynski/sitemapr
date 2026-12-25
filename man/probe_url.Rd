@@ -24,11 +24,14 @@ package User-Agent.}
 }
 \value{
 A \code{sitemapr_probe} object: a classed list with the fields \code{url},
-\code{final_url}, \code{status_code}, \code{content_type}, \code{detected_type}, \code{xml_root},
-\code{is_compressed}, \code{child_count}, \code{sample}, \code{problems}, and \code{suggested_next}.
+\code{final_url}, \code{status_code}, \code{content_type}, \code{detected_type},
+\code{reason_code}, \code{xml_root}, \code{is_compressed}, \code{child_count}, \code{sample},
+\code{problems}, and \code{suggested_next}.
 \code{detected_type} is one of \code{"sitemap"}, \code{"sitemap_index"}, \code{"feed"},
 \code{"robots_txt"}, \code{"html"}, \code{"xml_other"}, \code{"not_found"}, \code{"fetch_error"},
-or \code{"parse_error"}.
+or \code{"parse_error"}. \code{reason_code} says why the request was refused, or
+that the address cannot be read, and is \code{NA} otherwise (see
+\code{\link[=request_policy]{request_policy()}}).
 }
 \description{
 \code{probe_url()} is a lightweight, \strong{non-resolving} inspection: it fetches

@@ -564,6 +564,7 @@ assemble_findings <- function(parts, mode, ruleset = NULL) {
   } else {
     findings$remediation_hint <- as.character(findings$remediation_hint)
   }
+  findings <- add_refusal_hints(findings)
 
   if (nrow(findings) == 0L) {
     return(findings_stamp_ruleset(empty_findings_contract(), ruleset))

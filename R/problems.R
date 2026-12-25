@@ -21,6 +21,8 @@
 #   subject_ref  character  stable reference to the subject, e.g. an
 #                           "<archive>#archive-member:<path>" ref
 #   message      character  human-readable explanation
+#   reason_code  character  ssrfr's code for a refused request, else NA
+#                           (R/refusal.R)
 
 #' Construct a parse-problems tibble
 #'
@@ -28,21 +30,24 @@
 #' recycle to the row count implied by the longest argument; an all-default call
 #' yields the zero-row schema.
 #'
-#' @param severity,category,subject_ref,message Character vectors (recycled).
-#' @return A tibble with the four `problems` columns.
+#' @param severity,category,subject_ref,message,reason_code Character vectors
+#'   (recycled).
+#' @return A tibble with the five `problems` columns.
 #' @keywords internal
 #' @noRd
 parse_problems <- function(
   severity = character(0),
   category = character(0),
   subject_ref = character(0),
-  message = character(0)
+  message = character(0),
+  reason_code = if (length(message) > 0L) NA_character_
 ) {
   tibble::tibble(
     severity = as.character(severity),
     category = as.character(category),
     subject_ref = as.character(subject_ref),
-    message = as.character(message)
+    message = as.character(message),
+    reason_code = as.character(reason_code)
   )
 }
 

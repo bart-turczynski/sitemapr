@@ -29,15 +29,17 @@
 #    against the sibling's Google-bounded `as_legacy_robots_decisions_v1()`.
 
 # A zero-URL facts object: nothing testable was advertised, so no evaluation
-# ran. Consulting it always yields "undetermined".
-robots_facts_empty <- function(context) {
+# ran. Consulting it always yields "undetermined". `unasked` says that there
+# were URLs, on sites whose robots.txt this robotstxtr may not be asked for.
+robots_facts_empty <- function(context, unasked = FALSE) {
   structure(
     list(
       context = context,
       urls = character(0),
       decision = character(0),
       decisions = NULL,
-      view = NULL
+      view = NULL,
+      unasked = unasked
     ),
     class = "sitemapr_robots_facts"
   )
@@ -76,7 +78,8 @@ robots_row_flags <- function(results, evidence) {
 # Only the six columns with a reader are built. The rest of the legacy schema
 # (`input_id`, `decision_source`, `robots_url`, `http_status`, `error_*`) is
 # consumed nowhere in sitemapr, and deriving it would be an unread copy of the
-# sibling's shim rather than the minimum a finding needs.
+# sibling's shim rather than the minimum a finding needs. The shim has no reason
+# for a refusal, so `reason_code` and `refused_host` are added here.
 robots_findings_view <- function(results, evidence) {
   n <- nrow(results)
   flags <- robots_row_flags(results, evidence)
@@ -110,7 +113,36 @@ robots_findings_view <- function(results, evidence) {
     matched_line = matched_line,
     matched_rule_type = matched_rule_type,
     matched_rule_value = matched_rule_value,
+    reason_code = robots_reason_code(evidence)[flags$idx],
+    refused_host = robots_refused_host(evidence)[flags$idx],
     stringsAsFactors = FALSE
+  )
+}
+
+# ssrfr's code for each robots.txt that was refused, or whose address could not
+# be read; NA for any other. robotstxtr has one spelling of its own.
+robots_reason_code <- function(evidence) {
+  code <- evidence$safety_block_reason
+  code[which(code == "https_downgrade")] <- "downgrade"
+  code
+}
+
+# The host that was refused: where the last redirect led, or else the site that
+# was asked. robotstxtr keeps no address of it.
+robots_refused_host <- function(evidence) {
+  vapply(
+    seq_len(nrow(evidence)),
+    function(i) {
+      if (is.na(evidence$safety_block_reason[[i]])) {
+        return(NA_character_)
+      }
+      hops <- evidence$redirect_hops[[i]]
+      if (length(hops) == 0L) {
+        return(refused_host(evidence$requested_url[[i]]))
+      }
+      refused_host(hops[[length(hops)]]$location_target)
+    },
+    ""
   )
 }
 
@@ -241,7 +273,8 @@ robots_decide_asked <- function(urls, context) {
   if (length(new) > 0L) {
     fetched <- robots_decide_fetched(new, context)
     robots_rules_keep(context$rules, fetched)
-    parts <- c(parts, list(fetched))
+    robots_note_asked(context, fetched$evidence)
+    parts <- c(parts, robots_own_copy(fetched, context))
   }
   if (length(parts) == 1L) {
     return(parts[[1L]])
@@ -282,12 +315,41 @@ robots_known_origins <- function(urls, rules) {
   at
 }
 
+# The caller's safety settings hold for the robots check too (seor ADR 0016 §1),
+# and it names itself as sitemapr's own requests do. Timeouts, retries, the
+# throttle, and the size and redirect limits stay with each package.
+robots_fetch_settings <- function(policy, user_agent) {
+  list(
+    # Checked again, as in fetch_ssrf_policy(): a policy can be edited.
+    safety_level = request_policy_check_safety_level(
+      policy_safety_level(policy)
+    ),
+    fetch_allow_ranges = fetch_checked_allow_ranges(
+      policy_allow_ranges(policy)
+    ),
+    fetch_user_agent = fetch_user_agent(policy, user_agent)
+  )
+}
+
+# Does the installed robotstxtr take the caller's safety settings? One that does
+# not (0.3.1) also fetches without ssrfr, so sitemapr makes no request through
+# it (seor ADR 0016 §2). The arguments decide, and not the version number, so
+# that a development version which has them works.
+robotstxtr_takes_settings <- function() {
+  known <- names(formals(robotstxtr::robots_evaluate_url_v1))
+  all(c("safety_level", "fetch_allow_ranges", "fetch_user_agent") %in% known)
+}
+
+# A context without `settings` fetches as robotstxtr does by default, at
+# "strict" and with no range reopened.
 robots_engine_decisions <- function(urls, context) {
-  robotstxtr::robots_evaluate_url_v1(
+  rlang::exec(
+    robotstxtr::robots_evaluate_url_v1,
     urls,
     robots_product_token = robots_engine_product_token(context$product_token),
     robots_policy_ruleset = context$policy_ruleset,
-    matcher_backend = context$matcher_backend
+    matcher_backend = context$matcher_backend,
+    !!!context$settings
   )
 }
 
@@ -368,8 +430,13 @@ robots_decide_known <- function(urls, known, context) {
 # rather than an error.
 robots_evaluate_facts <- function(locs, context = robots_context()) {
   testable <- robots_testable_locs(locs)
+  all <- length(testable)
+  if (isFALSE(context$asks)) {
+    testable <- robots_supplied_locs(testable, context)
+  }
+  unasked <- length(testable) < all
   if (length(testable) == 0L) {
-    return(robots_facts_empty(context))
+    return(robots_facts_empty(context, unasked))
   }
   # Gate the sibling's contract before touching the v1 API, so an incompatible
   # robotstxtr fails loudly here rather than erroring on a missing field.
@@ -407,10 +474,18 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
         decisions$evidence
       ),
       decisions = decisions,
-      view = robots_findings_view(decisions$results, decisions$evidence)
+      view = robots_findings_view(decisions$results, decisions$evidence),
+      unasked = unasked
     ),
     class = "sitemapr_robots_facts"
   )
+}
+
+# The `locs` on a site whose robots.txt the caller supplied: the only ones that
+# can be decided without a request.
+robots_supplied_locs <- function(locs, context) {
+  known <- robots_known_origins(robots_engine_urls(locs), context$rules)
+  locs[!is.na(known)]
 }
 
 # Merge the per-source facts a validate call accumulated into ONE consultable

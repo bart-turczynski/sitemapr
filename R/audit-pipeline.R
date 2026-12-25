@@ -129,7 +129,11 @@ audit_combine_trees <- function(parts) {
 #'     format (gzip, a `urlset` or `sitemapindex`, a feed, or text holding a
 #'     URL). A guess that 404s, or answers with an HTML page or another XML
 #'     root, stays a row of `audit_tree()` (`rejected`, or `accepted` with no
-#'     page count) and is never a finding.
+#'     page count) and is never a finding;
+#'   \item when no sitemap could be read because the site itself could not be
+#'     (its address was refused, it asked for a login, it timed out), one
+#'     finding with the site as its subject says why, and whether the request
+#'     had your login. A site that answers and has no sitemap gets no finding.
 #' }
 #'
 #' `audit_tree()` then holds the discovery tree, with every candidate and any
@@ -144,18 +148,21 @@ audit_combine_trees <- function(parts) {
 #'   \item `"google"`, `"bing"`, `"yandex"`: the rules of that engine, as
 #'     [validate_sitemap_ruleset()] applies them. They need no request.
 #'   \item `"robots"`: whether robots.txt allows each listed URL and the sitemap
-#'     itself, as [validate_sitemap()] checks with `check_robots = TRUE`. It
+#'     itself (of an index, not the sitemaps it lists), as [validate_sitemap()]
+#'     checks with `check_robots = TRUE`. It
 #'     requests the robots.txt of each site once, as [validate_sitemap()]
-#'     describes. It needs the optional `robotstxtr` package, and without it is
-#'     skipped with a warning.
+#'     describes. It needs the optional `robotstxtr` package, version 0.4.0 or
+#'     later, and without it is skipped with a warning.
 #'   \item `"all"`: every check this version of sitemapr has. A later version
 #'     can have more. A job that needs steady results should name its checks.
 #' }
 #'
 #' `"robots"` is not `use_robots`. With `from = "root"`, `use_robots` finds
 #' sitemaps through robots.txt, and `"robots"` checks whether URLs are allowed.
-#' The check requests robots.txt again for itself. Only a `robots_txt` that you
-#' supply serves both, so you can test a draft of it.
+#' The check requests robots.txt again for itself, without your headers and
+#' credentials, and uses what `use_robots` read with them only where the site
+#' answers it with `401` or `403` (see [request_policy()]). A `robots_txt` that
+#' you supply serves both, so you can test a draft of it.
 #'
 #' With an engine in `checks`, `audit_findings()` has one row per problem and a
 #' column `rulesets` that names the rules it falls under. A problem that an
@@ -219,7 +226,8 @@ audit_combine_trees <- function(parts) {
 #'   and `tree` are UNCHANGED from a collected audit, so index-protocol findings
 #'   stay complete because they are derived incrementally per leaf.
 #' @seealso [read_sitemap()] and [validate_sitemap()] for the equivalent
-#'   two-call path, and [report_sitemap()], which accepts the returned object.
+#'   two-call path, and [report_sitemap()], which takes the returned object as
+#'   its `audit`.
 #' @export
 #' @examples
 #' xml <- paste0(
@@ -314,7 +322,11 @@ audit_sitemap <- function(
     )
   )
   delivery <- audit_delivery(collect, on_urls)
-  robots_ctx <- resolve_robots_context(wanted$robots, wanted$robots_axis)
+  robots_ctx <- resolve_robots_context(
+    wanted$robots,
+    wanted$robots_axis,
+    supplied = !is.null(robots_txt)
+  )
   optional <- option_evidence(
     robots = wanted$robots,
     pages = FALSE,
@@ -413,7 +425,7 @@ audit_result <- function(
     urls = urls,
     findings = found$shown,
     sources = combined$sources,
-    problems = rbind(combined$problems, held_back_problems(run$policy)),
+    problems = rbind(combined$problems, call_problems(run$policy)),
     tree = combined$tree
   )
   attr(audit, "ruleset_findings") <- found$views

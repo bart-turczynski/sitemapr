@@ -1,7 +1,7 @@
 # One robots.txt per origin and call (#113): what a call got from an origin
 # decides all its URLs there (robots_decide(), R/robots-facts.R).
 
-skip_if_not_installed("robotstxtr")
+skip_if_no_robots_check()
 skip_if_not_installed("httr2")
 
 robots_requests <- function(seen) {

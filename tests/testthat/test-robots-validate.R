@@ -9,7 +9,7 @@
 skip_if_not_installed("httr2")
 
 test_that("a disallowed URL yields a ROBOTS_DISALLOWED error with evidence", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- with_robots(validate_robots(
     "https://disallow.example/private/page",
     context = robots_context(),
@@ -34,7 +34,7 @@ test_that("a disallowed URL yields a ROBOTS_DISALLOWED error with evidence", {
 })
 
 test_that("an allowed URL and a 404 (allow-all) robots.txt yield no rows", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- with_robots(validate_robots(
     c("https://allow.example/ok", "https://missing.example/anything"),
     context = robots_context(),
@@ -44,7 +44,7 @@ test_that("an allowed URL and a 404 (allow-all) robots.txt yield no rows", {
 })
 
 test_that("an unfetchable robots.txt yields ROBOTS_INDETERMINATE info", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- with_robots(validate_robots(
     "https://boom.example/page",
     context = robots_context(),
@@ -57,7 +57,7 @@ test_that("an unfetchable robots.txt yields ROBOTS_INDETERMINATE info", {
 })
 
 test_that("non-absolute and non-http locs are skipped (not tested)", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # No mock needed: relative / non-http locs never reach the fetcher.
   f <- validate_robots(
     c("/relative/path", "ftp://host/x", "mailto:a@b.com", NA_character_, ""),
@@ -68,7 +68,7 @@ test_that("non-absolute and non-http locs are skipped (not tested)", {
 })
 
 test_that("duplicate locs are checked once", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- with_robots(validate_robots(
     c(
       "https://disallow.example/private/a",
@@ -118,11 +118,14 @@ test_that("a bare user-agent widens onto the Google axes", {
 })
 
 test_that("a context argument passes through with every axis intact", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   ctx <- resolve_robots_context(TRUE, robots_context_preset("yandex"))
-  # The one field more is for the rules this call fetches.
+  # The two fields more are for what this call fetches: the rules, and what each
+  # request got.
   expect_length(ctx$rules, 0L)
+  expect_length(ctx$notes, 0L)
   ctx$rules <- NULL
+  ctx$notes <- NULL
   expect_identical(ctx, robots_context_preset("yandex"))
 })
 
@@ -159,7 +162,7 @@ write_urlset <- function(locs) {
 }
 
 test_that("validate_sitemap(check_robots = TRUE) emits robots-layer findings", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- write_urlset(c(
     "https://disallow.example/private/x",
     "https://allow.example/ok",
@@ -184,7 +187,7 @@ test_that("the default call runs no robots check (no robots-layer rows)", {
 # ---- engine-contract gate (SITE-ykagmqdd) ------------------------------------
 
 test_that("the pinned contract id matches the installed robotstxtr", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   contract <- robotstxtr_engine_contract()
   expect_identical(contract$contract_id, robotstxtr_contract_id())
   # The gate returns the whole public contract object, not just the id.
@@ -192,7 +195,7 @@ test_that("the pinned contract id matches the installed robotstxtr", {
 })
 
 test_that("a contract id that has moved on aborts loudly", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   local_mocked_bindings(
     robotstxtr_contract_id = function() "robotstxtr.engine-aware/v99"
   )
@@ -210,7 +213,7 @@ test_that("a contract id that has moved on aborts loudly", {
 })
 
 test_that("an incompatible engine aborts rather than skipping silently", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   local_mocked_bindings(
     robotstxtr_contract_id = function() "robotstxtr.engine-aware/v99"
   )
@@ -223,14 +226,14 @@ test_that("an incompatible engine aborts rather than skipping silently", {
 })
 
 test_that("the gated contract carries a matcher capability table", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Read off the public contract object, as the per-engine consumer
   # (R/page-robots-trap.R) does -- no internal reach-in.
   expect_false(is.null(robotstxtr_engine_contract()$matcher_capability))
 })
 
 test_that("a stale build with the right id but no capability aborts", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Reproduces the pre-#43 robotstxtr: SAME contract id, older schema, and no
   # matcher_capability. The contract id alone cannot discriminate this, so the
   # gate must catch it on the capability field.
@@ -257,7 +260,7 @@ test_that("a stale build with the right id but no capability aborts", {
 })
 
 test_that("a stale build reporting no schema at all is named 'unknown'", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # A build older still than the one above: right contract id, no capability,
   # and no `schema_revision` to quote back. The gate must still abort, naming
   # the schema it could not read rather than interpolating an empty string.
@@ -275,7 +278,7 @@ test_that("a stale build reporting no schema at all is named 'unknown'", {
 })
 
 test_that("an install without the contract accessor aborts loudly", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The oldest failure shape: a robotstxtr that does not expose
   # robots_engine_contract_v1() at all. Stood in by swapping the namespace the
   # gate reads, so no such build has to be installed to exercise it.
@@ -293,14 +296,14 @@ test_that("an install without the contract accessor aborts loudly", {
     "robots_engine_contract_v1()",
     fixed = TRUE
   )
-  expect_match(conditionMessage(cnd), "0.3.0", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "0.4.0", fixed = TRUE)
   expect_match(conditionMessage(cnd), "pak::pak", fixed = TRUE)
 })
 
 # ---- document-level check: the sitemap itself (§0.6, SITE-zfggbgsj) ---------
 
 test_that("a disallowed sitemap document yields ROBOTS_SITEMAP_DISALLOWED", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- with_robots(validate_robots_sitemap(
     "https://disallow.example/private/sitemap.xml",
     context = robots_context(),
@@ -322,7 +325,7 @@ test_that("a disallowed sitemap document yields ROBOTS_SITEMAP_DISALLOWED", {
 })
 
 test_that("an allowed sitemap document yields no row", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- with_robots(validate_robots_sitemap(
     "https://allow.example/sitemap.xml",
     context = robots_context(),
@@ -332,7 +335,7 @@ test_that("an allowed sitemap document yields no row", {
 })
 
 test_that("an undecidable robots.txt yields no document-level row", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # There is deliberately no source-scoped analog of ROBOTS_INDETERMINATE.
   f <- with_robots(validate_robots_sitemap(
     "https://boom.example/sitemap.xml",
@@ -343,7 +346,7 @@ test_that("an undecidable robots.txt yields no document-level row", {
 })
 
 test_that("a non-http(s) sitemap source is skipped (no robots.txt governs)", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # A local file path never reaches the fetcher, so no mock is needed.
   f <- validate_robots_sitemap(
     "/var/tmp/sitemap.xml",
@@ -354,7 +357,7 @@ test_that("a non-http(s) sitemap source is skipped (no robots.txt governs)", {
 })
 
 test_that("a facts object with nothing evaluated yields no document row", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The document check short-circuits on non-consultable facts before it ever
   # reaches for the row view, so a NULL (robots evaluation off) and a facts
   # object carrying no urls both yield the empty producer shape, not an error.
@@ -371,7 +374,7 @@ test_that("a facts object with nothing evaluated yields no document row", {
 })
 
 test_that("the document check honors a non-Google robots context", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # SITE-fsawklnl: this used to abort, because the document-level finding was
   # derived through the sibling's Google-bounded legacy shim. The derivation is
   # sitemapr's own now, so a Yandex context reaches the same verdict.
@@ -406,7 +409,7 @@ mock_sitemap_and_robots <- function(req) {
 }
 
 test_that("validate_sitemap flags a sitemap its own robots.txt disallows", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- httr2::with_mocked_responses(
     mock_sitemap_and_robots,
     validate_sitemap(
@@ -426,7 +429,7 @@ test_that("validate_sitemap flags a sitemap its own robots.txt disallows", {
 })
 
 test_that("the document check stays off on a default call", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   f <- httr2::with_mocked_responses(
     mock_sitemap_and_robots,
     validate_sitemap(
@@ -518,10 +521,11 @@ mock_sitemap_and_nul_robots <- function(req) {
 }
 
 test_that("a NUL-bearing robots.txt degrades instead of aborting the run", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Only an old robotstxtr aborts on the NUL byte; 0.3.0 decodes it (SITE-
   # ubnaeanf). So the engine's abort is mocked, with the error such a build
   # raised, and the degrade path is tested whatever robotstxtr is installed.
+  local_mocked_bindings(robotstxtr_takes_settings = function() TRUE)
   local_mocked_bindings(
     robots_evaluate_url_v1 = function(...) {
       stop(simpleError("embedded nul in string: 'User-agent: *\\n\\0'"))
@@ -553,7 +557,7 @@ test_that("a NUL-bearing robots.txt degrades instead of aborting the run", {
 })
 
 test_that("the engine-failure warning quotes the cause and the upgrade hint", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   cnd <- simpleError("embedded nul in string: 'User-agent: *'")
 
   w <- tryCatch(

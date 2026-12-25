@@ -44,8 +44,9 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 
 \item{policy}{A \code{\link[=request_policy]{request_policy()}} applied to every HTTP hop (root,
 robots.txt, discovery, redirects, and index children) — configure custom
-headers, authentication, retry/backoff, and per-host throttling there.
-Defaults to the no-op policy.}
+headers, authentication, retry/backoff, and per-host throttling there. The
+requests of the robots check follow only its \code{safety_level},
+\code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
 \item{collect}{When \code{TRUE} (the default) the tidy URL rows from every source
 are collected into the returned \code{urls} component, exactly as before. When
@@ -152,7 +153,11 @@ declares it yields the info finding
 format (gzip, a \code{urlset} or \code{sitemapindex}, a feed, or text holding a
 URL). A guess that 404s, or answers with an HTML page or another XML
 root, stays a row of \code{audit_tree()} (\code{rejected}, or \code{accepted} with no
-page count) and is never a finding.
+page count) and is never a finding;
+\item when no sitemap could be read because the site itself could not be
+(its address was refused, it asked for a login, it timed out), one
+finding with the site as its subject says why, and whether the request
+had your login. A site that answers and has no sitemap gets no finding.
 }
 
 \code{audit_tree()} then holds the discovery tree, with every candidate and any
@@ -168,18 +173,21 @@ to the same audit, without reading a sitemap again:
 \item \code{"google"}, \code{"bing"}, \code{"yandex"}: the rules of that engine, as
 \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} applies them. They need no request.
 \item \code{"robots"}: whether robots.txt allows each listed URL and the sitemap
-itself, as \code{\link[=validate_sitemap]{validate_sitemap()}} checks with \code{check_robots = TRUE}. It
+itself (of an index, not the sitemaps it lists), as \code{\link[=validate_sitemap]{validate_sitemap()}}
+checks with \code{check_robots = TRUE}. It
 requests the robots.txt of each site once, as \code{\link[=validate_sitemap]{validate_sitemap()}}
-describes. It needs the optional \code{robotstxtr} package, and without it is
-skipped with a warning.
+describes. It needs the optional \code{robotstxtr} package, version 0.4.0 or
+later, and without it is skipped with a warning.
 \item \code{"all"}: every check this version of sitemapr has. A later version
 can have more. A job that needs steady results should name its checks.
 }
 
 \code{"robots"} is not \code{use_robots}. With \code{from = "root"}, \code{use_robots} finds
 sitemaps through robots.txt, and \code{"robots"} checks whether URLs are allowed.
-The check requests robots.txt again for itself. Only a \code{robots_txt} that you
-supply serves both, so you can test a draft of it.
+The check requests robots.txt again for itself, without your headers and
+credentials, and uses what \code{use_robots} read with them only where the site
+answers it with \code{401} or \code{403} (see \code{\link[=request_policy]{request_policy()}}). A \code{robots_txt} that
+you supply serves both, so you can test a draft of it.
 
 With an engine in \code{checks}, \code{audit_findings()} has one row per problem and a
 column \code{rulesets} that names the rules it falls under. A problem that an
@@ -254,5 +262,6 @@ attr(audit_urls(streamed), "streamed_row_count")
 }
 \seealso{
 \code{\link[=read_sitemap]{read_sitemap()}} and \code{\link[=validate_sitemap]{validate_sitemap()}} for the equivalent
-two-call path, and \code{\link[=report_sitemap]{report_sitemap()}}, which accepts the returned object.
+two-call path, and \code{\link[=report_sitemap]{report_sitemap()}}, which takes the returned object as
+its \code{audit}.
 }

@@ -41,7 +41,7 @@ tree_mock <- function(body_map) {
   }
 }
 
-test_that("sitemap_tree_cols() is the documented 8-column contract", {
+test_that("sitemap_tree_cols() is the documented 9-column contract", {
   expect_identical(
     sitemap_tree_cols(),
     c(
@@ -52,6 +52,7 @@ test_that("sitemap_tree_cols() is the documented 8-column contract", {
       "gzip",
       "status",
       "reason",
+      "reason_code",
       "provenance"
     )
   )

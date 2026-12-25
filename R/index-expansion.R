@@ -572,11 +572,13 @@ fetch_index_child <- function(child, acc) {
     if (!is_source_failure(crec)) {
       stop(crec)
     }
+    code <- fetch_reason_code(crec)
     record_outcome(
       acc,
       fetch_failure_kind(crec),
       child,
-      reason = crec$reason,
+      reason_code = if (!is.na(code)) code,
+      refusal = if (!is.na(code)) fetch_refusal_text(crec),
       max_redirects = crec$max_redirects,
       chain = crec$redirect_chain
     )

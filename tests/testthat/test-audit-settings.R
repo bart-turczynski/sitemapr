@@ -167,7 +167,7 @@ test_that("words that name an engine do not change a finding", {
 })
 
 test_that("a robots context is a setting, and its preset's name is none", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   op_serve(list("robots.txt" = "User-agent: *\nDisallow: /2"))
   file <- as_file()
   plain <- as_audit(op_quiet(validate_sitemap(file, check_robots = TRUE)))

@@ -42,7 +42,12 @@ sample_outcomes <- function() {
     docs = list(full = doc(paste0(ok, "<sitemap/>")), stripped = doc(ok))
   )
   add("hidden-loc", index)
-  add("refused", child, reason = "private address")
+  add(
+    "refused",
+    child,
+    reason_code = "private",
+    refusal = "private; host ex.com at 10.0.0.1"
+  )
   add("timeout", child)
   add("too-large", child)
   add("redirect-limit", child, max_redirects = 20L, chain = c("a", "b", "a"))

@@ -57,12 +57,9 @@ When \code{robotstxtr} is installed the token is checked here with
 refuses is an error (class \code{robotstxtr_unresolvable_matcher_profile}).
 Without that check every URL would come back undecided and surface as
 \code{ROBOTS_INDETERMINATE}. What a backend refuses depends on its published
-\code{token_policy} and so on the installed \code{robotstxtr} release. Under
-\code{bounded_profiles} (Bing and Yandex in 0.3.x) only the vendor's own group
-labels are accepted and the error names them: Yandex accepts \code{"Yandex"} but
-not \code{"YandexBot"}. Later releases accept any well-formed token on those
-backends, \code{"YandexBot"} included. \code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens
-known to be accepted.
+\code{token_policy} and so on the installed \code{robotstxtr} release: 0.4.0 accepts
+any well-formed token. \code{\link[=robots_context_preset]{robots_context_preset()}} carries tokens known to be
+accepted.
 }
 \examples{
 robots_context()

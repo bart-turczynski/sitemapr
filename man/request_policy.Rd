@@ -72,17 +72,32 @@ address the guard refuses. \code{"crawler"} fetches as a public crawler does:
 it follows an \code{https} to \code{http} redirect as an ordinary hop within the
 redirect budget, and still refuses every address the guard refuses. The
 \code{http} hop is another origin, so it carries no credentials. Any other
-value is an error when the policy is built.}
+value is an error when the policy is built. This has nothing to do with
+\code{mode = "strict"} of \code{\link[=validate_sitemap]{validate_sitemap()}}, which is about how a sitemap is
+judged.}
 
 \item{fetch_allow_ranges}{A character vector of CIDR ranges, such as
 \code{"10.0.0.0/8"} or \code{"fd00::/8"}, whose addresses are fetched although the
 guard would refuse them, at either safety level: for example to read the
 sitemaps of a staging host on a private network. Defaults to
-\code{character()}, which reopens nothing. Each entry is an address and a
-prefix length with no host bits set. The metadata host names are never
-reopened, and an entry naming exactly one cloud-metadata endpoint (such
-as \code{"169.254.169.254/32"}) is an error, as is \code{NA}, an empty string or
-any other entry the guard cannot read.}
+\code{character()}, which reopens nothing.
+
+A listed range is open to every request the call leads to, not only to
+yours. Any site that a sitemap lists or redirects to can send sitemapr to
+any path and port on an address in the range, and so can the robots.txt of
+each listed site with the robots check. Such a request is a \code{GET} and
+carries nothing you added, except the headers in \code{carry}. Parts of the
+answer can get into the result, such as the rule of a robots.txt that
+disallows a URL. So list the
+smallest range that works, such as \code{"10.20.0.7/32"} for one host. For a
+server on your own machine, list \code{c("127.0.0.0/8", "::1/128")}, as
+\code{localhost} usually has both addresses.
+
+Each entry is an address and a prefix length with no host bits set. The
+metadata addresses and host names of cloud providers are never reopened,
+and an entry naming exactly one of them (such as \code{"169.254.169.254/32"}) is
+an error, as is \code{NA}, an empty string or any other entry the guard cannot
+read.}
 }
 \value{
 An object of class \code{sitemapr_request_policy}.
@@ -98,20 +113,63 @@ and no reopened range.
 \details{
 Every request goes through the \code{ssrfr} guard (ADR-013): the URL of each hop
 is checked, resolved once and pinned before sitemapr connects, so a policy
-cannot reach a private or cloud-metadata address unless \code{fetch_allow_ranges}
-lists its range. There is no proxy, no TLS option and no request hook.
+cannot reach a private address unless \code{fetch_allow_ranges} lists its range,
+and never reaches a cloud provider's metadata address. There is no proxy, no
+TLS option and no request hook.
 
-\strong{Refused is not invalid.} A fetch the guard refuses (a private address, a
-downgrade under \code{"strict"}, an embedded credential) is reported as refused:
-the \code{FETCH_SSRF_BLOCKED} finding for a sitemap you passed or one a
-robots.txt declares, a rejected tree row with reason \code{"blocked"} for an
-index child or a discovery candidate, and \code{safety_refused} for an inspected
-page. A sitemap that was fetched and is invalid gets the findings of its
-content instead.
+\strong{The robots check follows the policy too.} \code{check_robots}, and \code{"robots"}
+in the \code{checks} of \code{\link[=audit_sitemap]{audit_sitemap()}}, ask for robots.txt through the
+\code{robotstxtr} package. These requests use the \code{safety_level}, the
+\code{fetch_allow_ranges} and the User-Agent of the call. They do not use \code{auth},
+\code{headers}, \code{carry}, \code{retry}, \code{throttle} or the limits in \code{\link[=fetch_limits]{fetch_limits()}}.
+The check asks every site that a sitemap lists, however many there are.
+}
+\section{Requests that are refused}{
 
-The safety settings cover sitemapr's own fetches only. The robots facts
-(\code{check_robots}) are read through \code{robotstxtr} at its \code{"strict"} level, and
-without \code{fetch_allow_ranges}, whatever the policy says (ADR-013 §7).
+A refused request says nothing about the sitemap. It is reported as refused,
+and not as a sitemap that is missing or invalid:
+\itemize{
+\item a sitemap: the finding \code{FETCH_SSRF_BLOCKED}, and in a tree the reason
+\code{"blocked"}. Where a call reads or validates a single URL, it stops with an
+error of class \code{sitemapr_ssrf_blocked} instead;
+\item a robots.txt that is read to find sitemaps: a row of \code{\link[=problems]{problems()}}, as the
+sitemaps it names stay unknown;
+\item an inspected page: the finding \code{PAGE_SSRF_BLOCKED};
+\item a robots.txt that the robots check asks for: the finding
+\code{ROBOTS_INDETERMINATE}, which says "refused".
+}
+
+A code says why, such as \code{"private"} or \code{"loopback"} for an internal address,
+\code{"cloud-metadata"}, \code{"downgrade"} for a redirect from \code{https} to \code{http}, or
+\code{"userinfo"} for a login in the URL.
+\code{ssrfr::ssrf_vocabulary("reason_codes")} lists them all. A finding has the
+code as \code{reason_code} in its \code{evidence}, and its \code{remediation_hint} says what
+you can do. \code{\link[=sitemap_tree]{sitemap_tree()}}, \code{\link[=audit_tree]{audit_tree()}} and \code{\link[=problems]{problems()}} have a column
+\code{reason_code}, \code{\link[=probe_url]{probe_url()}} a field of that name, and the error a field
+\code{reason}.
+
+The message also names the host that was refused, which after a redirect is
+not the one you typed, and its address, so you can see what to list in
+\code{fetch_allow_ranges}. A finding of the robots check names the host only: call
+\code{\link[=probe_url]{probe_url()}} on that robots.txt with the same policy to see the address.
+
+\code{"parse"} and \code{"malformed-address"} are for an address that cannot be read.
+That is reported as a failed request, with the code.
+
+If you run sitemapr as a service that checks URLs for other people:
+\itemize{
+\item Accept only input that starts with \verb{http://} or \verb{https://}. Anything else
+is read as a file on your server.
+\item Do not let them set \code{fetch_allow_ranges}, \code{auth}, \code{headers} or \code{carry}.
+\item Leave the robots check out, or limit the number of sites first.
+\item Do not show them why a request was refused. A code such as \code{"private"}, the
+host or its address tells a stranger what is on your network. Answer with
+one fixed sentence, the same for a refused request as for one that failed,
+and do not pass on the tables or the report.
+}
+}
+
+\section{Where headers and credentials go}{
 
 \strong{What you add goes to the site you named.} \code{auth} and \code{headers} are sent to
 the origin (scheme, host and port) of the URL you passed. Any other origin
@@ -138,6 +196,24 @@ finding. The \code{sitemapr_http_error} warning of a request that went without o
 names it too. Credentials are held back without being listed, as \code{carry}
 cannot send them.
 
+\strong{The robots check asks as a crawler does}, without any of your headers and
+credentials, since a crawler has none. Its answer is the result, with one
+exception: when the site answers \code{401} or \code{403}, and an audit with
+\code{from = "root"} has read that robots.txt with what you added, the check uses
+that text. Where sitemapr's own requests to a site carry something of yours,
+the finding \code{ROBOTS_HEADER_HELD_BACK} names it, and says when the two got a
+different answer. For a site behind a login, use
+\code{\link[=audit_sitemap]{audit_sitemap()}} with the site, \code{from = "root"} and \code{checks = "robots"}: it
+reads robots.txt both ways. This takes care of a \code{401} or \code{403} only. If
+strangers get a login page instead, also after a redirect, the check finds no
+rules in it and reports no URL as disallowed. Then download robots.txt while
+you are logged in and pass its text as \code{robots_txt}. A redirect that ends at
+another robots.txt counts: the check applies the rules there.
+
+A crawler follows a redirect from \code{https} to \code{http}. Under
+\code{safety_level = "strict"} such a robots.txt is refused, so the check cannot
+tell what is allowed there.
+
 \strong{A file names no site}, so what you add can only be meant for what the file
 lists: every site listed in a file receives all of it, credentials included.
 These are the sitemaps that a local sitemap index lists, and with
@@ -149,6 +225,7 @@ there lists, follow the rule above (ADR-003 §2). A sitemap that the file
 lists and that an address before it led to is not read again with your
 credentials.
 }
+
 \examples{
 # (1) A custom header (e.g. to satisfy a staging gateway).
 request_policy(headers = list("X-Env" = "staging"))
@@ -171,6 +248,9 @@ request_policy(
 # internal range.
 request_policy(safety_level = "crawler")
 request_policy(fetch_allow_ranges = "10.20.0.0/16")
+
+# (6) Reach a server on this machine.
+request_policy(fetch_allow_ranges = c("127.0.0.0/8", "::1/128"))
 }
 \seealso{
 Other request-policy:

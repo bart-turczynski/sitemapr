@@ -36,10 +36,10 @@ the `inst/` one** or the check fails.
 | `subject_type` | `character` | What the finding refers to (`"document"`, `"entry"`, `"field"`, `"index-child"`, `"archive-member"`, `"page-url"`, `"source"`, `"report"`). |
 | `subject_ref` | `character` | Stable reference within the subject (e.g. `"https://example.com/sitemap.xml"`, `"https://…#entry:42"`, `"https://…#field:loc"`). Never a raw integer offset; always anchored to a stable identifier. |
 | `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. An address that a sitemap, a robots.txt or a page gives can be quoted as it stands there, a login in it included. |
-| `evidence` | `list` | Named list: `excerpt` (character ≤ 500 chars; ≤ 200 chars for text-sitemap lines), `line` (integer or `NA`), `column` (integer or `NA`). Always a normalized snippet, never raw parser output. |
+| `evidence` | `list` | Named list: `excerpt` (character ≤ 500 chars; ≤ 200 chars for text-sitemap lines), `line` (integer or `NA`), `column` (integer or `NA`). Always a normalized snippet, never raw parser output. A finding about a request that was refused, or about an address that cannot be read, has a fourth field, `reason_code` (character): `ssrfr`'s code, such as `private` or `downgrade` ([Refused requests](#refused-requests)). Other findings do not have it. |
 | `mode` | `character` | The mode under which the finding was produced: `"strict"` or `"non-strict"`. |
 | `is_strict_only` | `logical` | `TRUE` if the rule only fires in `strict` mode and is suppressed in `non-strict`. |
-| `remediation_hint` | `character` | Optional. A short actionable suggestion. `NA` when not applicable. |
+| `remediation_hint` | `character` | Optional. A short actionable suggestion, as for every refused request. `NA` when not applicable. |
 
 These ten columns are the **stable, legacy-compatible contract** (schema v1). A
 default or baseline (`sitemap_ruleset = "sitemaps.org"`) `validate_sitemap()` call
@@ -140,6 +140,7 @@ document member. The aggregate traversal budgets
 (`INDEX_CHILDREN_NOT_READ`) uses `#report:offline`. The notice of a held-back
 header (`FETCH_HEADER_HELD_BACK`) is about a site, not about one of the call's
 sitemaps, so it anchors to that site: `https://cdn.example.com#report:held-back-headers`.
+So does `ROBOTS_HEADER_HELD_BACK`, with `#report:robots-headers`.
 Anchoring a run-level event to whichever child was
 in hand when a budget ran out would read as an accusation against a document
 that is not at fault; the child URL is carried as `evidence` instead.
@@ -271,8 +272,9 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
 - `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
   guard refused an address, a scheme or an embedded credential, or an
   `https` to `http` redirect under `safety_level = "strict"`. The sitemap
-  was not read, so this says nothing about its content. `fatal`. (See
-  ADR-013 §3.)
+  was not read, so this says nothing about its content. `evidence.reason_code`
+  says why, and the message names the host and its address. `fatal`. (See
+  ADR-013 §3 and [Refused requests](#refused-requests).)
 - `FETCH_BODY_CEILING_EXCEEDED` — the per-resource safety ceiling (default
   500 MB of decompressed/effective bytes) was exceeded; the body is discarded
   and the source returns a partial result. An index child over the ceiling
@@ -294,6 +296,26 @@ surface these as classed conditions where that was the historical behavior.
 Batched `validate_sitemap()` / `validate_sitemaps()` calls emit the fetch
 finding and continue with other submitted sources; batched `read_sitemap()` /
 `read_sitemaps()` records the failed source in the `problems` attribute.
+
+#### Refused requests
+
+A refused request is reported as refused, with `ssrfr`'s reason code unchanged
+(seor ADR 0016 §4). The code is in one field, `reason_code`, wherever a caller
+reads results by program:
+
+| Where | Field |
+|---|---|
+| `FETCH_SSRF_BLOCKED`, `PAGE_SSRF_BLOCKED`, `ROBOTS_INDETERMINATE` | `evidence$reason_code` |
+| `sitemap_tree()`, `audit_tree()` | column `reason_code`; `reason` is `blocked` |
+| `problems()` of a read, an audit or a tree | column `reason_code`; also for a robots.txt refused in the search for sitemaps |
+| `probe_url()` | field `reason_code` |
+
+The message names the refused host, which after a redirect is not the one the
+caller gave, and for sitemapr's own requests its address. `parse` and
+`malformed-address` are not refusals: the address cannot be read. They come with
+`FETCH_FAILED`, `PAGE_FETCH_FAILED` or `ROBOTS_INDETERMINATE`, and with the
+`reason` `unreachable` in a tree. robotstxtr's `https_downgrade` is shown as
+`downgrade`.
 
 ### Schema codes (`SCHEMA_*`)
 - `SCHEMA_INVALID` — document fails XSD validation (Layer C). The XSD check
@@ -499,6 +521,13 @@ declaration order.
 A guessed path that 404s, or that serves HTML or another XML root, is never a
 finding.
 
+When no sitemap was read and none is declared because the site itself could not
+be read, one finding says why: `FETCH_SSRF_BLOCKED` when its address was
+refused, and otherwise `FETCH_TIMEOUT`, `FETCH_REDIRECT_LIMIT` or `FETCH_FAILED`
+with the status, and whether the request had the caller's login. It is about the
+robots.txt when that request failed (a 404 or 410 is an answer), or else about
+the first usual address when none was answered. `subject_ref` is the site.
+
 ### Classification / unsupported input codes
 - `UNSUPPORTED_ROOT` — root element is neither `urlset` nor `sitemapindex`
 - `UNSUPPORTED_HTML_MASQUERADE` — document looks like HTML at the URL that
@@ -661,21 +690,34 @@ indexable, the finding is a `warning`.
 ### Robots codes (`ROBOTS_*`)
 Emitted under `layer = "robots"` by the opt-in
 robots allow/disallow check (`validate_sitemap(check_robots = TRUE)`). Two of
-the three codes are `subject_type = "page-url"` (the listed-URL check); the
-third is `subject_type = "source"` (the sitemap document itself). The
+the four codes are `subject_type = "page-url"` (the listed-URL check); one is
+`subject_type = "source"` (the sitemap document itself), and one is
+`subject_type = "report"` (what the check left out of its requests). The
 listed-URL check
 tests every absolute http(s) `<loc>` a sitemap advertises against its governing
 robots.txt, using the sibling `robotstxtr` package (its faithful Google matcher
 and HTTP-status→policy semantics). Each distinct origin's robots.txt is fetched
-once under the SSRF-guarded fetch policy; matching is offline, so all advertised
-URLs are checked with no sampling. An allowed URL produces no row.
+once, under the safety settings and the User-Agent of the call and without the
+caller's other headers and login (seor ADR 0016 §1 and §3); matching is offline,
+so all advertised URLs are checked with no sampling. An allowed URL produces no
+row.
 - `ROBOTS_DISALLOWED` — a sitemap-listed URL is disallowed by robots.txt
   (`error`). Evidence carries the matched rule: `type: value` in `excerpt`
   (e.g. `disallow: /private`) and the one-based robots.txt line in `line`.
   Advertising a URL that robots.txt blocks is a well-known SEO defect.
 - `ROBOTS_INDETERMINATE` — robots.txt could not be fetched or evaluated (a
-  5xx/timeout/network/TLS failure or an SSRF block), so the decision is
-  undetermined (`info`). A 404/410 robots.txt is allow-all and produces no row.
+  5xx/timeout/network/TLS failure or a refused request), so the decision is
+  undetermined (`info`). For a refused request `evidence` has the `reason_code`,
+  the excerpt is `refused (<code>)` and the message names the host. A 404/410
+  robots.txt is allow-all and produces no row.
+- `ROBOTS_HEADER_HELD_BACK` — sitemapr's own requests to a site carried a header
+  or the login of `request_policy()`, and the check asked for the robots.txt of
+  that site without it, as a crawler does. One finding for each site, whatever
+  the answer was. `evidence.excerpt` has the names of the headers; their values
+  are in no result. When root discovery had read the same robots.txt with them,
+  the message says whether the two got the same answer, and whether the check
+  used that copy: it does when the site answers the check 401 or 403 itself. Not
+  a fault of the sitemap. `info`. (See seor ADR 0016 §3.)
 - `ROBOTS_SITEMAP_DISALLOWED` — the **sitemap document itself** is disallowed by
   its own robots.txt (`error`, `subject_type = "source"`). A site that both
   advertises a sitemap and forbids crawlers from fetching it contradicts itself;
@@ -691,10 +733,13 @@ URLs are checked with no sampling. An allowed URL produces no row.
     skipped.
   - An undecidable robots.txt produces **no** document-level row: there is no
     `source`-scoped analog of `ROBOTS_INDETERMINATE`, and the listed-URL check
-    already reports the same unfetchable robots.txt for that origin.
+    already reports the same unfetchable robots.txt for that origin. Where the
+    sitemap lists no URL there, the run manifest alone gives the reason, a
+    refusal's code included.
 
-`robotstxtr` is an optional dependency (`Suggests`); when it is not installed
-and `check_robots = TRUE`, `validate_sitemap()` signals a classed warning
+`robotstxtr` is an optional dependency (`Suggests`); when it is not installed,
+or cannot take the safety settings (before 0.4.0), and `check_robots = TRUE`,
+`validate_sitemap()` makes no robots.txt request and signals a classed warning
 (`sitemapr_robots_unavailable`) naming the install command rather than emitting
 a finding — the findings table describes the sitemap, not the user's setup.
 
@@ -971,9 +1016,9 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_id` | `sitemapr.findings/v2` | Findings-contract generation |
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
-| `registry_revision` | `2026-12-25.2` | Revision of `findings-registry.csv` |
+| `registry_revision` | `2026-12-25.3` | Revision of `findings-registry.csv` |
 | `ruleset_revisions` | `google` at `2026-12-25`, the others at `2026-12-24` | Same values `ruleset_revision()` returns singly |
-| `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
+| `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.1.9000, < 0.5.0` | Ranges this build is known to work against |
 
 Three decisions are embedded in that table and are the contract, not incidental:
 
@@ -1110,10 +1155,10 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 98 rows:
+Two values occur in the registry today, across 99 rows:
 
-- `active` — emitted by the sitemapr pipeline today (**82 codes**). Some fire
-  only under an opt-in: the three `ROBOTS_*` codes need
+- `active` — emitted by the sitemapr pipeline today (**83 codes**). Some fire
+  only under an opt-in: the four `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one
   `ruleset = overlay` code needs *any* engine overlay selected. "Active"
@@ -1184,7 +1229,7 @@ Every registry row reconciles or is documented below, except these:
 
 - **`ROBOTS_INDETERMINATE`** — sitemapr collapses the two "cannot decide"
   outcomes into ONE `info` code: robots.txt would not fetch (a
-  5xx/timeout/network/TLS failure or an SSRF block), or the decision is
+  5xx/timeout/network/TLS failure or a refused request), or the decision is
   otherwise NA. The sibling validator split this across `ROBOTS_FETCH_FAILED`
   and `ROBOTS_NOT_TESTABLE`. Per the "sitemapr names canonical" rule it adopted
   `ROBOTS_INDETERMINATE` and folded both codes into it (sitemap-validator

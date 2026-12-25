@@ -102,7 +102,7 @@ test_that("\"*\" reaches robotstxtr as a valid token no group names", {
 })
 
 test_that("the default context reads the * group, not a named one", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   mock <- function(req) {
     httr2::response(
       status_code = 200L,
@@ -120,7 +120,7 @@ test_that("the default context reads the * group, not a named one", {
 })
 
 test_that("robots_context rejects an axis the sibling does not publish", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   expect_error(
     robots_context(policy_ruleset = "altavista"),
     class = "sitemapr_invalid_robots_context"
@@ -132,7 +132,7 @@ test_that("robots_context rejects an axis the sibling does not publish", {
 })
 
 test_that("presets retain their EXPANDED axis values", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   g <- robots_context_preset("google")
   expect_identical(g$product_token, "Googlebot")
   expect_identical(g$policy_ruleset, "google")
@@ -156,7 +156,7 @@ test_that("presets retain their EXPANDED axis values", {
 })
 
 test_that("a token its backend refuses fails at construction", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The mistake the `yandex` preset shipped until SITE-fsawklnl: a token the
   # bounded Yandex profile refused. What a backend refuses differs by robotstxtr
   # release: 0.3.x accepts only vendor group labels, and later releases accept
@@ -175,7 +175,7 @@ test_that("a token its backend refuses fails at construction", {
 })
 
 test_that("a robotstxtr without the profile resolver is rejected loudly", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # A pre-0.3.0 build carries the v1 contract but not the resolver; letting it
   # through would silently skip the construction check.
   old <- new.env(parent = emptyenv())
@@ -185,12 +185,12 @@ test_that("a robotstxtr without the profile resolver is rejected loudly", {
     robots_context_preset("google"),
     class = "sitemapr_robotstxtr_contract"
   )
-  expect_match(conditionMessage(cnd), "0.3.0", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "0.4.0", fixed = TRUE)
   expect_match(conditionMessage(cnd), "pak::pak", fixed = TRUE)
 })
 
 test_that("every preset's product token is honored by its own backend", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The construction check above answers "does the backend accept this token".
   # This one answers what it cannot: does each preset actually reach an
   # `evaluated` decision end to end, through the availability skip and the
@@ -222,7 +222,7 @@ test_that("every preset's product token is honored by its own backend", {
 })
 
 test_that("the robots axes are independent of the sitemap ruleset", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # ADR-009 independence: nothing derives a robots axis from sitemap_ruleset.
   # A Bing SITEMAP ruleset does not imply a Bing ROBOTS policy.
   expect_identical(robots_context()$policy_ruleset, "google")
@@ -235,7 +235,7 @@ test_that("the robots axes are independent of the sitemap ruleset", {
 # ---- the consult trichotomy --------------------------------------------------
 
 test_that("the trichotomy classifies all outcomes, 403 separately from 404", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   facts <- rf_with(robots_evaluate_facts(rf_locs()))
   decision <- robots_decision_for(facts, rf_locs())
   expect_identical(
@@ -251,7 +251,7 @@ test_that("the trichotomy classifies all outcomes, 403 separately from 404", {
 })
 
 test_that("the trichotomy agrees with the view's allowed column", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The anti-drift pin: the v1 fields alone cannot separate the 403 and 404
   # cases (both report not_needed / allow / policy_allow_all), so the
   # trichotomy mirrors the shim's status rule. This asserts they agree.
@@ -264,7 +264,7 @@ test_that("the trichotomy agrees with the view's allowed column", {
 })
 
 test_that("consulting an unevaluated URL yields undetermined", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   facts <- rf_with(robots_evaluate_facts("https://allow.example/ok"))
   expect_identical(
     robots_decision_for(facts, "https://never.example/seen"),
@@ -316,7 +316,7 @@ rf_view_cols <- function() {
 }
 
 test_that("evaluation leaves robotstxtr's ssrf_guard at its default", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # robotstxtr is removing the argument (ROBO-jzoptbrw). Passing it would then
   # be an unused-argument error, which robots_evaluate_facts() turns into a
   # warning and empty facts, so every robots check would drop out.
@@ -334,7 +334,7 @@ test_that("evaluation leaves robotstxtr's ssrf_guard at its default", {
 })
 
 test_that("robotstxtr's default guard refuses a loopback robots.txt", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # sitemapr's SSRF posture on this fetch now rests on that default (ADR-003).
   calls <- new.env(parent = emptyenv())
   calls$n <- 0L
@@ -353,7 +353,7 @@ test_that("robotstxtr's default guard refuses a loopback robots.txt", {
 })
 
 test_that("a transport error leaves the URL undetermined", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Pins helper-robots-transport.R's failure cause: one robotstxtr cannot map
   # raises an invariant error, which would empty the facts here.
   facts <- httr2::with_mocked_responses(
@@ -368,7 +368,7 @@ test_that("a transport error leaves the URL undetermined", {
 })
 
 test_that("the facts row view matches the legacy facade row-for-row", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   locs <- rf_locs()
   # NEW path: v1 evaluation, then sitemapr's own context-agnostic derivation.
   new <- rf_with(robots_evaluate_facts(locs))$view
@@ -383,7 +383,7 @@ test_that("the facts row view matches the legacy facade row-for-row", {
 })
 
 test_that("the facts row view matches the sibling's legacy shim", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The anti-drift pin SITE-fsawklnl rests on. `robots_findings_view()`
   # reproduces `as_legacy_robots_decisions_v1()`'s arithmetic so that a
   # non-Google context can derive findings the Google-bounded shim refuses to
@@ -398,7 +398,7 @@ test_that("the facts row view matches the sibling's legacy shim", {
 })
 
 test_that("findings derived from facts equal the pre-refactor findings", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   locs <- rf_locs()
   base <- "https://s.example/sitemap.xml"
 
@@ -473,7 +473,7 @@ test_that("findings derived from facts equal the pre-refactor findings", {
 # ---- findings under a non-Google context (SITE-fsawklnl) ---------------------
 
 test_that("a non-Google context derives findings rather than refusing", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The boundary SITE-fsawklnl removed. Evaluation always honored every
   # engine; only the FINDINGS derivation was bounded to the sibling's
   # Google-only legacy shim, so a Yandex context used to abort here.
@@ -495,15 +495,11 @@ test_that("a non-Google context derives findings rather than refusing", {
 })
 
 test_that("a backend with no matcher capability yields indeterminate rows", {
-  skip_if_not_installed("robotstxtr")
-  # `rfc9309` is published as a policy/backend but reports
-  # `capability_unavailable` in this build, so no row is ever `evaluated`.
-  # That must surface as ROBOTS_INDETERMINATE — the honest "cannot decide" —
-  # never as a silently empty findings tibble or a manufactured allow.
-  skip_if(
-    robotstxtr_engine_contract()$matcher_availability[["rfc9309"]] ==
-      "available"
-  )
+  skip_if_no_robots_check()
+  # A backend can report `capability_unavailable`, so no row is ever
+  # `evaluated`. That must surface as ROBOTS_INDETERMINATE — the honest "cannot
+  # decide" — never as a silently empty findings tibble or a manufactured allow.
+  local_no_matcher()
   facts <- rf_with(robots_evaluate_facts(
     rf_locs(),
     context = robots_context_preset("rfc9309")
@@ -516,7 +512,7 @@ test_that("a backend with no matcher capability yields indeterminate rows", {
 })
 
 test_that("a merged facts object is refused as a findings source", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # A merged object drops its row view on purpose: it exists to be CONSULTED,
   # and each finding must anchor to its own advertising sitemap base. Deriving
   # from one would silently emit zero rows, so it aborts.
@@ -543,7 +539,7 @@ test_that("a merged facts object is refused as a findings source", {
 # ---- one evaluation, both consumers ------------------------------------------
 
 test_that("one evaluation serves findings AND the synthesis consult", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   facts <- rf_with(robots_evaluate_facts(rf_locs()))
   findings <- robots_findings_from_facts(facts, base = "https://s.xml")
 

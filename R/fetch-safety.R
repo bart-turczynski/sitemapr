@@ -2,8 +2,8 @@
 # ADR 0001 §1 and §6): `safety_level` and `fetch_allow_ranges`. Both ride on
 # `request_policy()`, so every fetch a call makes reads them from the policy it
 # already carries, and `fetch_ssrf_policy()` turns them into ssrfr's
-# `allow_downgrade` and `allow_ranges`. The robots facts never see them: they
-# read robotstxtr at "strict" (ADR-013 §7).
+# `allow_downgrade` and `allow_ranges`. The robots check passes both to
+# robotstxtr (robots_fetch_settings(); seor ADR 0016 §1).
 #
 # The validators follow robotstxtr's (`R/fetch-policy.R` there), so the names,
 # the checks and the wording match; the condition classes are sitemapr's.
@@ -69,7 +69,8 @@ request_policy_check_fetch_allow_ranges <- function(fetch_allow_ranges) {
     safety_reject(
       paste(
         "`fetch_allow_ranges` must be a character vector of CIDR ranges, such",
-        "as \"10.0.0.0/8\" or \"fd00::/8\", with no host bits set.",
+        "as \"10.0.0.0/8\", \"fd00::/8\", or \"10.20.0.7/32\" for one address,",
+        "with no host bits set.",
         detail
       ),
       "sitemapr_invalid_fetch_allow_ranges"

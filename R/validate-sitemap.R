@@ -400,7 +400,8 @@ validate_failure_finding <- function(source, cnd) {
       subject,
       conditionMessage(cnd)
     ),
-    excerpt = subject
+    excerpt = subject,
+    reason_code = fetch_reason_code(cnd)
   )
 }
 
@@ -473,30 +474,66 @@ as_robots_context <- function(x) {
 # (robotstxtr_engine_contract()): wrong matcher semantics would silently corrupt
 # robots findings, which is worse than failing.
 #
+# An installed robotstxtr that cannot take the caller's safety settings is not
+# asked for any robots.txt (robotstxtr_takes_settings()), with the same warning.
+# `supplied` says that the caller gave the robots.txt of a site as text. That
+# one is evaluated still, as it takes no request: the context then has `asks`,
+# FALSE.
+#
 # The context is built only AFTER those gates, so its axis validation reads the
 # installed sibling's published value sets rather than being skipped. Its
-# `rules` collect each robots.txt the call has fetched (robots_decide()).
-resolve_robots_context <- function(check_robots, robots) {
+# `rules` collect each robots.txt the call has fetched (robots_decide()), and
+# `notes` what each request for one got (R/robots-login.R). source_run() adds
+# the `settings` of these requests.
+resolve_robots_context <- function(check_robots, robots, supplied = FALSE) {
   if (!check_robots) {
     return(NULL)
   }
   if (!robotstxtr_available()) {
-    rlang::warn(
-      sprintf(
-        paste0(
-          "robots allow/disallow check skipped: the optional 'robotstxtr' ",
-          "package is not installed. Install it with %s."
-        ),
-        robotstxtr_install_hint()
-      ),
-      class = "sitemapr_robots_unavailable"
-    )
+    robots_unavailable_warn(paste(
+      "robots allow/disallow check skipped: the optional 'robotstxtr' package",
+      "is not installed. Install it"
+    ))
     return(NULL)
   }
   robotstxtr_engine_contract()
+  asks <- robotstxtr_takes_settings()
+  if (!asks) {
+    robots_unavailable_warn(sprintf(
+      paste(
+        "robots allow/disallow check skipped%s: it needs %s, which can apply",
+        "the safety settings of `policy` to its requests. Update it"
+      ),
+      if (supplied) {
+        " for every site but the one whose `robots_txt` you supplied"
+      } else {
+        ""
+      },
+      robotstxtr_needed
+    ))
+    if (!supplied) {
+      return(NULL)
+    }
+  }
   context <- as_robots_context(robots)
   context$rules <- robots_rules_new()
+  context$notes <- robots_rules_new()
+  if (!asks) {
+    context$asks <- FALSE
+  }
   context
+}
+
+# `message` ends with how to get the package, and the command follows it.
+robots_unavailable_warn <- function(message) {
+  rlang::warn(
+    sprintf(
+      "%s with %s. All other checks go on.",
+      message,
+      robotstxtr_install_hint()
+    ),
+    class = "sitemapr_robots_unavailable"
+  )
 }
 
 # A page-inspection loc sink: a mutable env accumulating every advertised loc
@@ -896,21 +933,24 @@ validate_sitemap_core <- function(
 #' engine), emitting `robots`-layer findings for URLs that are disallowed
 #' (`ROBOTS_DISALLOWED`, `error`) or that cannot be decided because robots.txt
 #' would not fetch (`ROBOTS_INDETERMINATE`, `info`). Each distinct origin's
-#' robots.txt is fetched once under the SSRF-guarded fetch policy (once for each
-#' source and index child if there is a zero byte in it); matching is offline,
-#' so every advertised URL is checked with no sampling. The sitemap
-#' document's own URL is tested too: a sitemap published at a path its own
-#' robots.txt disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to
-#' the source). When `robotstxtr` is not installed, a classed warning naming the
-#' install command is signaled and the check is skipped; every other layer is
-#' unaffected.
+#' robots.txt is fetched once under the safety settings and the User-Agent of
+#' the call, and without your headers and credentials (see [request_policy()]);
+#' once for each source and index child if there is a zero byte in it. Matching
+#' is offline, so every advertised URL is checked with no sampling. The sitemap
+#' document's own URL is tested too, but not those of the sitemaps an index
+#' lists: a sitemap published at a path its own robots.txt disallows yields
+#' `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to the source). When
+#' `robotstxtr` is not installed, or is older than 0.4.0 and so cannot apply
+#' the safety settings, a classed warning naming the install command is
+#' signaled and the check is skipped; every other layer is unaffected.
 #'
 #' @param mode `"strict"` (the default) or `"non-strict"`. In `non-strict`,
 #'   strict-only findings are dropped; in `strict`, the documented
 #'   info-to-warning codes are elevated.
 #' @param check_robots Logical; when `TRUE`, run the robots.txt allow/disallow
 #'   check over the advertised URLs and the sitemap document itself (requires
-#'   the optional `robotstxtr` package). Defaults to `FALSE`.
+#'   the optional `robotstxtr` package, version 0.4.0 or later). Defaults to
+#'   `FALSE`.
 #' @param robots_user_agent The robots.txt group to match against when
 #'   `check_robots = TRUE`, e.g. `"*"` (the catch-all group, the default) or a
 #'   specific crawler token such as `"Googlebot"`.
@@ -1343,6 +1383,8 @@ findings_add_robots_context <- function(findings, context) {
 #' not that they cannot be chosen together. This entry point remains the
 #' shorthand for the robots axis alone, and is exactly
 #' `validate_sitemap_ruleset(x, "sitemaps.org", robots_context = context)`.
+#'
+#' It needs `robotstxtr` 0.4.0 or later, as `check_robots = TRUE` does.
 #'
 #' A backend the installed `robotstxtr` reports as `capability_unavailable`
 #' decides nothing rather than guessing: every advertised URL comes back as

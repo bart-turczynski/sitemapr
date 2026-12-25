@@ -225,7 +225,7 @@ test_that("no header reaches another site because fetches overlap", {
 })
 
 test_that("robots.txt is requested once for each site at any max_active", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   pages <- fr_site()[paste0(fr_a, sprintf("n%d.xml", 1:6))]
   pages[[paste0(fr_a, "index.xml")]] <- do.call(
     index_xml,

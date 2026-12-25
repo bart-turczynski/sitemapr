@@ -30,7 +30,8 @@ build_findings <- function(
   is_strict_only = FALSE,
   excerpt_max = 500L,
   context = NULL,
-  provenance = NULL
+  provenance = NULL,
+  reason_code = NA_character_
 ) {
   if (is.null(subject_ref)) {
     subject_ref <- NA_character_
@@ -42,7 +43,13 @@ build_findings <- function(
     subject_type = as.character(subject_type),
     subject_ref = as.character(subject_ref),
     message = as.character(message),
-    evidence = finding_evidence(excerpt, line, column, excerpt_max),
+    evidence = finding_evidence(
+      excerpt,
+      line,
+      column,
+      excerpt_max,
+      reason_code
+    ),
     is_strict_only = as.logical(is_strict_only)
   )
   cols$context <- context
@@ -74,12 +81,14 @@ empty_findings <- function() {
 }
 
 # The `evidence` column: a list of `list(excerpt, line, column)` cells, each
-# excerpt cut to the contract's cap (findings-contract.md).
+# excerpt cut to the contract's cap (findings-contract.md). A cell has a fourth
+# field, `reason_code`, only where ssrfr gave a code (R/refusal.R).
 finding_evidence <- function(
   excerpt = NA_character_,
   line = NA_integer_,
   column = NA_integer_,
-  excerpt_max = 500L
+  excerpt_max = 500L,
+  reason_code = NA_character_
 ) {
   if (length(excerpt) == 0L) {
     return(list())
@@ -88,7 +97,7 @@ finding_evidence <- function(
   if (any(present)) {
     excerpt[present] <- substr(excerpt[present], 1L, excerpt_max)
   }
-  .mapply(
+  cells <- .mapply(
     function(excerpt, line, column) {
       list(excerpt = excerpt, line = line, column = column)
     },
@@ -99,6 +108,11 @@ finding_evidence <- function(
     ),
     NULL
   )
+  reason_code <- rep_len(as.character(reason_code), length(cells))
+  for (i in which(!is.na(reason_code))) {
+    cells[[i]]$reason_code <- reason_code[[i]]
+  }
+  cells
 }
 
 # Join producer tables in the order given; NULL and zero-row ones drop out. A

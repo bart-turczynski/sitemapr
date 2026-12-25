@@ -222,12 +222,16 @@ rp_findings <- function(f, src) {
 }
 
 # Audit's own sources, problems and tree: the row counts, then a digest of
-# every column but the fetch timing (a problem's message by its first line).
+# every column but the fetch timing (a problem's message by its first line). A
+# `reason_code` is left out where nothing was refused, as the pins are older.
 rp_audit_state <- function(a, src) {
   flat <- function(col) {
     vapply(col, function(v) paste(unlist(v), collapse = ","), character(1))
   }
   cells <- function(tbl) {
+    if (all(is.na(tbl[["reason_code"]]))) {
+      tbl$reason_code <- NULL
+    }
     cols <- lapply(tbl, function(col) {
       rp_token(if (is.list(col)) flat(col) else as.character(col), src)
     })
@@ -1058,7 +1062,7 @@ cdtaemxi_intended_index <- rp_found(
     cdtaemxi_later,
     substr(cdtaemxi_long, 1L, 500L)
   ),
-  detail = "2de09fed"
+  detail = "0ac66992"
 )
 
 test_that("SITE-cdtaemxi: a 10,001-byte index child is reported on read", {
@@ -1089,7 +1093,7 @@ test_that("SITE-cdtaemxi: a 10,001-byte index child is reported on read", {
       validate = cdtaemxi_intended_index,
       audit_urls = rp_rows_of(),
       audit_findings = cdtaemxi_intended_index,
-      audit_state = "1/2/2 00a9044a"
+      audit_state = "1/2/2 70440b7e"
     )
   )
   expect_identical(tracker$urls, rep(root, 3L))

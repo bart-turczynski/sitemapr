@@ -33,7 +33,7 @@ vrr_locs <- function() {
 }
 
 test_that("both axes take effect in one call, neither deriving the other", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   skip_if(
     robotstxtr_engine_contract()$matcher_availability[["yandex"]] != "available"
   )
@@ -58,7 +58,7 @@ test_that("both axes take effect in one call, neither deriving the other", {
 })
 
 test_that("each axis governs its own columns", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- vrr_urlset("https://allow.example/ok")
   pinned <- names(empty_findings_contract())
   additive <- c("ruleset", "ruleset_revision", "context", "provenance")
@@ -82,7 +82,7 @@ test_that("each axis governs its own columns", {
 })
 
 test_that("a baseline call with a robots context IS validate_sitemap_robots", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The documented equivalence. It is what makes the two entry points a
   # hierarchy rather than two overlapping ways to ask the same question.
   path <- vrr_urlset(vrr_locs())
@@ -102,7 +102,7 @@ test_that("a baseline call with a robots context IS validate_sitemap_robots", {
 })
 
 test_that("supplying a robots context turns the layer on by construction", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Mirrors validate_sitemap_robots(): the context IS the request, so a caller
   # does not additionally have to remember check_robots = TRUE.
   path <- vrr_urlset("https://disallow.example/private/x")
@@ -137,7 +137,7 @@ test_that("the two robots-axis surfaces cannot both be supplied", {
 })
 
 test_that("each context argument rejects the other's object", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The `context` name collision this slice had to resolve. Before it, a
   # robots_context() passed as `context` was accepted in silence.
   path <- vrr_urlset("https://allow.example/ok")
@@ -160,7 +160,7 @@ test_that("each context argument rejects the other's object", {
 })
 
 test_that("the single-axis calls are unchanged", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # Back-compat: adding the argument must not perturb any existing call.
   path <- vrr_urlset(vrr_locs())
 
@@ -185,7 +185,7 @@ test_that("the single-axis calls are unchanged", {
 })
 
 test_that("the string shorthand still works alongside the ruleset axis", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # robots_user_agent= remains the widening shorthand; it adds no column.
   path <- vrr_urlset(vrr_locs())
   f <- with_robots(validate_sitemap_ruleset(
@@ -201,7 +201,7 @@ test_that("the string shorthand still works alongside the ruleset axis", {
 })
 
 test_that("validate_sitemaps_ruleset forwards both axes", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The plural twin delegates by forwarding every argument explicitly, which is
   # why the conflict check reads values rather than missing().
   a <- vrr_urlset("https://disallow.example/private/x")
