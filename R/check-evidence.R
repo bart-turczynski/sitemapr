@@ -342,35 +342,23 @@ no_entries_evidence <- function() {
     check_stage_groups$robots,
     check_stage_groups$page
   )
-  join_evidence(
-    stage_evidence(stages, "excluded", "No URL entries"),
-    stage_evidence("size", "missed", "Not checked without URL entries")
-  )
+  stage_evidence(stages, "excluded", "No URL entries")
+}
+
+# The uncompressed size of a document that was read, of any kind.
+size_evidence <- function(limits = protocol_limits()) {
+  limit_evidence("size", limits$max_uncompressed_bytes)
 }
 
 # The values and limits of a document's entries. The validators of URLs and
-# hreflang links note their own. `unproven` is why `byte_size` is not the size
-# the limit is about.
-entry_evidence <- function(
-  rows,
-  byte_size,
-  unproven = NULL,
-  limits = protocol_limits()
-) {
-  if (is.null(unproven) && is.na(byte_size)) {
-    unproven <- "Uncompressed size not known"
-  }
+# hreflang links note their own.
+entry_evidence <- function(rows, limits = protocol_limits()) {
   has <- function(stage, applies, what) {
     checked_or_excluded(stage, applies, sprintf("No %s", what))
   }
   join_evidence(
     stage_evidence("tag-limits", "checked"),
     limit_evidence("url-count", limits$max_url_count),
-    if (is.null(unproven)) {
-      limit_evidence("size", limits$max_uncompressed_bytes)
-    } else {
-      stage_evidence("size", "missed", unproven)
-    },
     has("priority", !all(is.na(rows$priority)), "<priority> values"),
     has("changefreq", !all(is.na(rows$changefreq)), "<changefreq> values"),
     has("images", any(lengths(rows$images) > 0L), "image entries"),
@@ -481,7 +469,6 @@ text_evidence <- function(
     } else {
       stage_evidence("url-rules", "excluded", "No URLs with a host")
     },
-    stage_evidence("size", "missed", "Not checked in text sitemaps"),
     stage_evidence(
       c(
         "priority",
@@ -593,6 +580,11 @@ archive_evidence <- function(res) {
     },
     if (seen$encoding_unread) {
       stage_evidence("encoding", "missed", evidence_unread_member)
+    },
+    if (length(archive_sized_members(res$members)) > 0L) {
+      size_evidence()
+    } else {
+      stage_evidence("size", "excluded", none)
     },
     if (length(kinds) > 0L) stage_evidence(kind, "checked"),
     # A member the extractor passed over is not shown to be anything.
@@ -720,7 +712,7 @@ index_document_evidence <- function() {
     ),
     stage_evidence(check_stage_groups$text, "excluded", "Not a text sitemap"),
     stage_evidence(
-      c("size", "tag-limits"),
+      "tag-limits",
       "missed",
       "Not checked on sitemap indexes"
     )
@@ -833,20 +825,7 @@ child_evidence <- function(case, limits) {
   kind <- case$kind
   code <- index_outcome_rules$code[match(kind, index_outcome_rules$kind)]
   if (kind %in% c("accepted", "nested", "url-budget")) {
-    return(join_evidence(
-      opening_evidence(FALSE, case$gzip, child = TRUE),
-      if (case$cut) cut_evidence(index = kind == "nested"),
-      switch(
-        kind,
-        accepted = accepted_child_evidence(
-          case$document,
-          case$empty,
-          case$lost
-        ),
-        nested = nested_index_evidence(case$empty, case$followed, limits),
-        `url-budget` = stage_evidence("namespace", "stopped", code)
-      )
-    ))
+    return(read_child_evidence(case, code, limits))
   }
   if (identical(kind, "unparseable")) {
     return(join_evidence(
@@ -866,6 +845,21 @@ child_evidence <- function(case, limits) {
     return(stage_evidence("fetch", "stopped", code))
   }
   opening_evidence(FALSE, case$gzip, code, child = TRUE)
+}
+
+# A child that was read, `code` being that of the budget it did not fit.
+read_child_evidence <- function(case, code, limits) {
+  join_evidence(
+    opening_evidence(FALSE, case$gzip, child = TRUE),
+    if (case$cut) cut_evidence(index = case$kind == "nested"),
+    if (case$kind != "url-budget") size_evidence(),
+    switch(
+      case$kind,
+      accepted = accepted_child_evidence(case$document, case$empty, case$lost),
+      nested = nested_index_evidence(case$empty, case$followed, limits),
+      `url-budget` = stage_evidence("namespace", "stopped", code)
+    )
+  )
 }
 
 accepted_child_evidence <- function(document, empty, lost) {

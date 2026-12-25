@@ -781,8 +781,7 @@ test_that("archive gzip errors are mapped inside archive validation", {
   src <- list(
     opened = list(),
     base = "https://archive.tar.gz",
-    final_url = NA_character_,
-    byte_size = 10
+    final_url = NA_character_
   )
   testthat::local_mocked_bindings(
     parse_sitemap_archive = function(...) {
@@ -1167,26 +1166,8 @@ test_that("an unsupported feed dialect falls through to the XML branch", {
   expect_identical(unique(out$code), "UNSUPPORTED_ROOT")
 })
 
-test_that("index_source_row returns NULL when there is nothing to match", {
-  sources <- tibble::tibble(final_url = "https://example.com/c1.xml")
-  expect_null(index_source_row(NULL, "https://example.com/c1.xml"))
-  expect_null(index_source_row(sources, NA_character_))
-  # Present sources, but no row for this sitemap.
-  expect_null(index_source_row(sources, "https://example.com/zzz.xml"))
-})
-
-test_that("a byte size is withheld when it would not be the protocol's", {
-  expect_identical(index_source_byte_size(NULL), NA_real_)
-  # A gzip child records its COMPRESSED size; the limit is on the uncompressed
-  # bytes, so no size is claimed rather than a wrong one.
-  expect_identical(
-    index_source_byte_size(tibble::tibble(format = "gzip", bytes = 10)),
-    NA_real_
-  )
-})
-
 test_that("index_protocol_parts is empty without rows", {
-  expect_identical(index_protocol_parts(NULL, NULL, "https://x"), list())
+  expect_identical(index_protocol_parts(NULL, "https://x"), list())
 })
 
 test_that("rows with no known source sitemap validate against the fallback", {
@@ -1194,7 +1175,7 @@ test_that("rows with no known source sitemap validate against the fallback", {
     loc = "https://example.com/a",
     source_sitemap = NA_character_
   )
-  parts <- index_protocol_parts(rows, NULL, "https://example.com/s.xml")
+  parts <- index_protocol_parts(rows, "https://example.com/s.xml")
   # One ungrouped protocol part, anchored on the fallback base.
   expect_length(parts, 1L)
 })

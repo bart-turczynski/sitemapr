@@ -98,6 +98,16 @@ index_outcome_findings <- function(outcomes, base) {
   }))
 }
 
+# The size limit, for every sitemap and index below `base` that was read. Two
+# entries that lead to one document give one finding.
+index_child_size_findings <- function(outcomes) {
+  read <- outcomes_of_kind(outcomes, c("accepted", "nested"))
+  url <- outcome_url(read)
+  size <- as.numeric(outcome_detail(read, "size"))
+  once <- !duplicated(url)
+  validate_doc_size(size[once], url[once])
+}
+
 # The findings of one outcome with a code, or NULL for none.
 index_outcome_finding <- function(outcome, rule, base) {
   if (identical(outcome$kind, "missing-loc")) {

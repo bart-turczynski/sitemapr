@@ -288,6 +288,10 @@ finding and continue with other submitted sources; batched `read_sitemap()` /
 - `PROTOCOL_URL_COUNT_EXCEEDED` — more than 50 000 URL entries
 - `PROTOCOL_SIZE_EXCEEDED` — sitemap exceeds 50 MB uncompressed (the protocol
   size limit). Non-fatal: the body is still read so other findings surface.
+  Checked on every document that was read as a sitemap: a URL set, an index, a
+  text file or a feed, submitted or listed by an index, compressed or not. Each
+  sitemap in an archive is checked on its own, under its `#archive-member:` ref,
+  also one that is not read there, such as an index.
 - `PROTOCOL_DUPLICATE_LOC` — two entries share a **byte-identical** `loc`
   (`info`: Google counts duplicates once). A sitemapr lint: sitemaps.org is
   silent on duplicates (ADR-005).

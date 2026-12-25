@@ -54,14 +54,12 @@ test_that("count, field, and corpus findings combine in one tibble", {
   out <- validate_protocol(
     rows,
     sitemap_url = sm_url,
-    byte_size = 60 * 1024^2,
     limits = protocol_limits(max_url_count = 1L)
   )
   expect_setequal(
     out$code,
     c(
       "PROTOCOL_URL_COUNT_EXCEEDED",
-      "PROTOCOL_SIZE_EXCEEDED",
       "PROTOCOL_PRIORITY_OUT_OF_RANGE",
       "PROTOCOL_CHANGEFREQ_INVALID",
       "PROTOCOL_LASTMOD_DATE_ONLY",
@@ -81,8 +79,7 @@ test_that("D.2 rules are deterministic across repeated calls", {
   call <- function() {
     validate_protocol(
       rows,
-      sitemap_url = sm_url,
-      byte_size = 60 * 1024^2
+      sitemap_url = sm_url
     )
   }
   expect_identical(call(), call())
@@ -106,7 +103,6 @@ test_that("validate_protocol keeps cross-family finding order", {
   out <- validate_protocol(
     rows,
     sitemap_url = sm_url,
-    byte_size = 60 * 1024^2,
     source_meta = source_meta(
       bom_encoding = "UTF-8",
       declared_encoding = "UTF-16"
@@ -121,7 +117,6 @@ test_that("validate_protocol keeps cross-family finding order", {
       "ENCODING_BOM_DECLARATION_CONFLICT",
       "PROTOCOL_URL_FRAGMENT",
       "PROTOCOL_URL_COUNT_EXCEEDED",
-      "PROTOCOL_SIZE_EXCEEDED",
       "PROTOCOL_PRIORITY_OUT_OF_RANGE",
       "PROTOCOL_CHANGEFREQ_INVALID",
       "PROTOCOL_LASTMOD_DATE_ONLY",

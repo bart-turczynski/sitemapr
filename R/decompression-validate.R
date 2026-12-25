@@ -167,6 +167,28 @@ archive_member_encoding_findings <- function(members, base) {
   }))
 }
 
+# The members held to the size limit, each on its own: the sitemaps, by name or
+# by content, read or passed over. One that did not parse is not a sitemap.
+archive_sized_members <- function(members) {
+  Filter(
+    function(m) {
+      by_content <- c("xml-urlset", "xml-sitemapindex", "feed")
+      m$outcome %in%
+        c("read", "skipped") &&
+        (!is.null(m$encoding) || m$format %in% by_content)
+    },
+    members
+  )
+}
+
+archive_member_size_findings <- function(members, base) {
+  sized <- archive_sized_members(members)
+  validate_doc_size(
+    vapply(sized, `[[`, numeric(1L), "size"),
+    archive_member_ref(base, vapply(sized, `[[`, character(1L), "ref"))
+  )
+}
+
 archive_gzip_error_part <- function(cnd, src) {
   list(
     finding = decompression_source_finding(
@@ -252,7 +274,10 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   }
   parts <- c(
     unname(found),
-    list(archive_member_encoding_findings(members, src$base)),
+    list(
+      archive_member_encoding_findings(members, src$base),
+      archive_member_size_findings(members, src$base)
+    ),
     archive_missing_loc_parts(members, src$base)
   )
   if (nrow(res$rows) > 0L) {
@@ -261,11 +286,8 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       sitemap_url = src$final_url,
       layer_sink = src$layer_sink,
       subject_ref = src$base,
-      byte_size = src$byte_size,
       source_meta = NULL,
-      ruleset = ruleset,
-      # That is the size of the archive, not of a sitemap in it.
-      size_unproven = evidence_members
+      ruleset = ruleset
     )
     parts <- append_robots_part(
       parts,

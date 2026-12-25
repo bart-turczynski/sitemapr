@@ -81,7 +81,7 @@ expect_answers <- function(findings) {
 }
 
 # The stages a call did not ask for are left out.
-expect_stages <- function(findings, checked, missed) {
+expect_stages <- function(findings, checked, missed = character()) {
   states <- stage_states(findings)
   # Silence is no answer: each stage says something.
   expect_setequal(names(states), check_stage_names)
@@ -153,8 +153,7 @@ test_that("a sitemap without entries has nothing to check them for", {
   f <- validate_sitemap(evidence_corpus("xml", "empty-urlset.xml"))
   expect_stages(
     f,
-    checked = c(opened, "namespace", "schema"),
-    missed = "size"
+    checked = c(opened, "namespace", "schema", "size")
   )
   # The entries of a text sitemap do not speak for an empty XML one beside it.
   tar <- withr::local_tempfile(fileext = ".tar.gz")
@@ -196,10 +195,11 @@ test_that("a text sitemap has line checks, and no XML ones", {
       "url-host",
       "url-duplicate",
       "url-count",
+      "size",
       "text-blank",
       "text-length"
     ),
-    missed = c("url-rules", "url-scope", "size")
+    missed = c("url-rules", "url-scope")
   )
 
   path <- withr::local_tempfile(fileext = ".txt")
@@ -268,7 +268,7 @@ test_that("a source that is no sitemap misses every later stage", {
   ends(evidence_corpus("compressed", "invalid.gz"), "gzip", "gzip")
 })
 
-test_that("an archive never had its members' schema or size checked", {
+test_that("an archive never had its members' schema checked", {
   f <- validate_sitemap(evidence_corpus("compressed", "valid.tar.gz"))
   expect_stages(
     f,
@@ -279,9 +279,10 @@ test_that("an archive never had its members' schema or size checked", {
       "missing-loc",
       url_stages,
       "url-count",
+      "size",
       "tag-limits"
     ),
-    missed = c("namespace", "schema", "size", "url-scope")
+    missed = c("namespace", "schema", "url-scope")
   )
   expect_identical(stage_reason(f, "schema"), "Not checked in archive members")
 })
@@ -334,7 +335,12 @@ test_that("each sitemap an index lists has evidence of its own", {
   expect_identical(of("bad.xml")[["format"]], "checked")
   expect_identical(of("bad.xml")[["missing-loc"]], "missed")
   expect_identical(of("none.xml")[["url-rules"]], "excluded")
-  expect_identical(of("none.xml")[["size"]], "missed")
+  for (path in c("a.xml", "t.txt", "none.xml", "index.xml")) {
+    expect_identical(of(path)[["size"]], "checked", label = path)
+  }
+  # The sitemap it does not name was not read, whatever its size.
+  expect_identical(of("nested.xml")[["size"]], "checked+missed")
+  expect_identical(of("bad.xml")[["size"]], "missed")
   expect_identical(of("none.xml")[["missing-loc"]], "excluded")
   expect_identical(of("nested.xml")[["url-rules"]], "missed")
   # Its own entries were looked at, and one of them names no sitemap.

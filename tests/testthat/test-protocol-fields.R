@@ -33,34 +33,6 @@ test_that("a URL count at the limit does not fire", {
   expect_false("PROTOCOL_URL_COUNT_EXCEEDED" %in% out$code)
 })
 
-# --- Uncompressed size -----------------------------------------------------
-
-test_that("an oversized document produces PROTOCOL_SIZE_EXCEEDED", {
-  out <- validate_protocol(
-    rows_for("https://example.com/a"),
-    sitemap_url = sm_url,
-    byte_size = 60 * 1024^2
-  )
-  sz <- out[out$code == "PROTOCOL_SIZE_EXCEEDED", ]
-  expect_identical(nrow(sz), 1L)
-  expect_identical(sz$severity, "error")
-  expect_identical(sz$subject_type, "document")
-})
-
-test_that("size within the limit, or an unknown size, does not fire", {
-  small <- validate_protocol(
-    rows_for("https://example.com/a"),
-    sitemap_url = sm_url,
-    byte_size = 1024
-  )
-  unknown <- validate_protocol(
-    rows_for("https://example.com/a"),
-    sitemap_url = sm_url
-  )
-  expect_false("PROTOCOL_SIZE_EXCEEDED" %in% small$code)
-  expect_false("PROTOCOL_SIZE_EXCEEDED" %in% unknown$code)
-})
-
 # --- priority --------------------------------------------------------------
 
 test_that("priority outside [0,1] produces PROTOCOL_PRIORITY_OUT_OF_RANGE", {

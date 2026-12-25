@@ -37,6 +37,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
 * Severity now says what is lost: an `error` is something listed that won't be used, and 15 codes changed level (#80).
+* The 50 MB limit on the uncompressed size now also applies to indexes, text sitemaps, compressed index children and each sitemap in an archive (sitemaps.org protocol, #67).
 * Schema validation (Layer C) runs against bundled XSD profiles for the core protocol and the image, video, news, pagemap, and xhtml-hreflang extensions.
 * Schema validation now reports unknown namespace URIs containing apostrophes (#48).
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.

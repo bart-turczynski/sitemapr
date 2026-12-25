@@ -121,7 +121,6 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
     return(list(
       kind = "archive",
       opened = opened,
-      byte_size = opened$stored,
       final_url = final_url,
       base = base
     ))
@@ -176,6 +175,7 @@ validate_feed_parts <- function(
   record_evidence(src$layer_sink, src$base, document_evidence("feed"))
   append_robots_part(
     list(
+      check_doc_size(src),
       validate_engine_format(parsed$variant, src$base, ruleset),
       validate_protocol(
         parsed$rows,
@@ -183,7 +183,6 @@ validate_feed_parts <- function(
         feed = parsed$variant,
         layer_sink = src$layer_sink,
         subject_ref = src$base,
-        byte_size = src$byte_size,
         source_meta = NULL,
         ruleset = ruleset
       )
@@ -224,8 +223,9 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
     lost_entry_evidence(xml$missing_locs)
   )
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
+  size <- check_doc_size(src)
   if (identical(xml$kind, "sitemapindex")) {
-    return(list(schema, no_loc))
+    return(list(schema, no_loc, size))
   }
 
   replay_xml_warnings(xml)
@@ -238,12 +238,12 @@ validate_xml_document <- function(xml, src, ruleset = NULL) {
   list(
     schema,
     no_loc,
+    size,
     validate_protocol(
       xml$rows,
       sitemap_url = src$final_url,
       layer_sink = src$layer_sink,
       subject_ref = src$base,
-      byte_size = src$byte_size,
       source_meta = NULL,
       ruleset = ruleset
     )
@@ -332,6 +332,7 @@ validate_index_parts <- function(
 
   parts[[length(parts) + 1L]] <- index_outcome_findings(ex$outcomes, src$base)
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
+  parts[[length(parts) + 1L]] <- index_child_size_findings(ex$outcomes)
   record_index_evidence(src$layer_sink, src$base, children, ex)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
@@ -360,7 +361,6 @@ validate_index_parts <- function(
       parts,
       index_protocol_parts(
         ex$rows,
-        ex$sources,
         src$base,
         src$robots_ctx,
         ruleset,
@@ -374,32 +374,8 @@ validate_index_parts <- function(
   parts
 }
 
-index_source_row <- function(sources, sitemap_url) {
-  if (is.null(sources) || nrow(sources) == 0L || is.na(sitemap_url)) {
-    return(NULL)
-  }
-  i <- match(sitemap_url, as.character(sources$final_url))
-  if (is.na(i)) {
-    return(NULL)
-  }
-  sources[i, , drop = FALSE]
-}
-
-index_source_byte_size <- function(source) {
-  if (is.null(source) || nrow(source) == 0L) {
-    return(NA_real_)
-  }
-  # `source_metadata()$bytes` records the fetched body size. For gzip children
-  # that is the compressed size, while the protocol limit is uncompressed.
-  if (identical(as.character(source$format)[[1L]], "gzip")) {
-    return(NA_real_)
-  }
-  as.numeric(source$bytes[[1L]])
-}
-
 index_protocol_parts <- function(
   rows,
-  sources,
   fallback_base,
   robots_ctx = NULL,
   ruleset = NULL,
@@ -420,7 +396,6 @@ index_protocol_parts <- function(
         sitemap_url = NA_character_,
         subject_ref = fallback_base,
         layer_sink = layer_sink,
-        byte_size = NA_real_,
         source_meta = NULL,
         ruleset = ruleset
       )),
@@ -439,7 +414,6 @@ index_protocol_parts <- function(
   for (i in seq_along(groups)) {
     child_url <- names(groups)[[i]]
     child_base <- sitemap_subject_ref(child_url)
-    child_source <- index_source_row(sources, child_url)
     child_rows <- rows[groups[[i]], , drop = FALSE]
     parts[[length(parts) + 1L]] <- validate_protocol(
       child_rows,
@@ -447,7 +421,6 @@ index_protocol_parts <- function(
       subject_ref = child_base,
       feed = variants[[i]],
       layer_sink = layer_sink,
-      byte_size = index_source_byte_size(child_source),
       source_meta = NULL,
       ruleset = ruleset
     )
@@ -745,7 +718,10 @@ validate_sitemap_source <- function(
   } else if (identical(src$format, "text")) {
     lines <- decoded_or_abort(src$decoded)$lines
     append_robots_part(
-      list(validate_text_lines(lines, src$base, layer_sink = layer_sink)),
+      list(
+        check_doc_size(src),
+        validate_text_lines(lines, src$base, layer_sink = layer_sink)
+      ),
       text_sitemap_locs(lines),
       src$robots_ctx,
       src$base,

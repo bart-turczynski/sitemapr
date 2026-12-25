@@ -606,6 +606,7 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
     child,
     crec$final_url,
     page_count = nrow(decoded$children),
+    size = decoded$size,
     gzip = gzip,
     cut = isTRUE(crec$status == 206L)
   )
@@ -701,6 +702,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
     child,
     crec$final_url,
     page_count = n,
+    size = decoded$size,
     gzip = gzip,
     cut = isTRUE(crec$status == 206L),
     document = decoded$kind,

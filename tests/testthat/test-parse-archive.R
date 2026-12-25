@@ -519,7 +519,7 @@ test_that("encoding checks pass only when every member was checked (#56)", {
   html <- as.character(report_checks_section(
     audit_findings(audit_sitemap(unsafe))
   ))
-  expect_match(html, "20 checks partly checked, with nothing found")
+  expect_match(html, "21 checks partly checked, with nothing found")
   expect_match(html, "ENCODING_CONFLICT.*>Unsafe archive member path</td>")
 })
 

@@ -153,8 +153,7 @@ audit_artifact_archive <- function(source, target, opened, base) {
     path = target,
     opened = opened,
     base = base,
-    final_url = NA_character_,
-    byte_size = opened$stored
+    final_url = NA_character_
   )
 }
 
@@ -263,7 +262,6 @@ audit_index_sink <- function(strm) {
       sst$parts,
       index_protocol_parts(
         rows,
-        source,
         base,
         layer_sink = sst$layer_sink,
         feeds = feeds
@@ -456,11 +454,15 @@ audit_findings_document <- function(artifact) {
     )))
   }
   if (identical(fmt, "text")) {
-    return(list(validate_text_lines(
-      decoded_or_abort(artifact$decoded)$lines,
-      artifact$base,
-      layer_sink = artifact$layer_sink
-    )))
+    lines <- decoded_or_abort(artifact$decoded)$lines
+    return(list(
+      check_doc_size(artifact),
+      validate_text_lines(
+        lines,
+        artifact$base,
+        layer_sink = artifact$layer_sink
+      )
+    ))
   }
   if (identical(fmt, "feed")) {
     return(xml_parts_or_format_finding(
@@ -490,15 +492,17 @@ audit_validate_feed_parts <- function(artifact) {
     return(audit_validate_xml_parts(artifact))
   }
   record_evidence(artifact$layer_sink, artifact$base, document_evidence("feed"))
-  list(validate_protocol(
-    parsed$rows,
-    sitemap_url = artifact$final_url,
-    feed = parsed$variant,
-    layer_sink = artifact$layer_sink,
-    subject_ref = artifact$base,
-    byte_size = artifact$byte_size,
-    source_meta = NULL
-  ))
+  list(
+    check_doc_size(artifact),
+    validate_protocol(
+      parsed$rows,
+      sitemap_url = artifact$final_url,
+      feed = parsed$variant,
+      layer_sink = artifact$layer_sink,
+      subject_ref = artifact$base,
+      source_meta = NULL
+    )
+  )
 }
 
 # Reuse the decoded document and the single expand_index() result.
@@ -533,6 +537,7 @@ audit_validate_xml_parts <- function(artifact) {
     artifact$base
   )
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
+  parts[[length(parts) + 1L]] <- index_child_size_findings(ex$outcomes)
   record_index_evidence(artifact$layer_sink, artifact$base, children, ex)
   # Streaming derived each leaf's protocol parts incrementally (rows were not
   # retained); the default path derives them from the full `ex$rows`. Both yield
@@ -545,7 +550,6 @@ audit_validate_xml_parts <- function(artifact) {
       parts,
       index_protocol_parts(
         ex$rows,
-        ex$sources,
         artifact$base,
         layer_sink = artifact$layer_sink,
         feeds = ex$feeds
