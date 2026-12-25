@@ -42,6 +42,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Schema validation now reports unknown namespace URIs containing apostrophes (#48).
 * Protocol validation (Layer D) checks `<loc>` URL rules, encoding conformance, counts, field values, hreflang tokens, extension fields, and text-sitemap lines.
 * Hreflang cluster findings flag a missing self-reference, a non-reciprocal return link, and inconsistent language annotations across the corpus.
+* `HREFLANG_INCONSISTENT_LANGUAGE` no longer fires when `x-default`, or one region of the same language, shares a language's URL (Google's hreflang documentation, #97).
 * Validating a large sitemap with a finding on most entries, such as date-only `<lastmod>` values, is much faster (#75).
 * Validating a large sitemap with hreflang links is much faster (#76).
 * Validation checks hreflang tokens over 10,000 bytes for duplicates without aborting (#38).

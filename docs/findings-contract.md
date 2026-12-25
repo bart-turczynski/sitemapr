@@ -438,7 +438,13 @@ still ignore an incomplete cluster.
 - `HREFLANG_INCONSISTENT_LANGUAGE` — the same target URL is annotated with two
   or more conflicting language tokens across the corpus. Comparison is
   case-insensitive (BCP 47), so a pure casing difference is left to
-  `HREFLANG_NONSTANDARD_CASE`, not treated as a language conflict.
+  `HREFLANG_NONSTANDARD_CASE`, not treated as a language conflict. `x-default`
+  is no language and never counts
+  ([Google](https://developers.google.com/search/blog/2023/05/x-default)), and a
+  language with one region of it, `en` and `en-GB`, is no conflict: the page for
+  a whole language
+  ["can be one of the specific pages"](https://developers.google.com/search/docs/specialty/international/localized-versions).
+  Two regions, `en-GB` and `en-US`, are one.
 
 ### Discovery codes (`DISCOVERY_*`)
 Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`

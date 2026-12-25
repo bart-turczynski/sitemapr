@@ -157,6 +157,63 @@ test_that("a pure casing difference is not a language conflict", {
   expect_false("HREFLANG_INCONSISTENT_LANGUAGE" %in% f$code)
 })
 
+test_that("which tokens may share a URL (#97)", {
+  # What the finding names when one URL has `tokens`, from one page or several.
+  named <- function(...) {
+    links <- lapply(c(...), mk_link, "https://a.com/target")
+    pages <- paste0("https://a.com/", seq_along(links))
+    split <- mk_rows(pages, lapply(links, list))
+    joined <- mk_rows("https://a.com/target", list(links))
+    found <- lapply(list(split, joined), function(rows) {
+      f <- validate_hreflang_graph(rows, base = "https://a.com/s.xml")
+      f$message[f$code == "HREFLANG_INCONSISTENT_LANGUAGE"]
+    })
+    expect_identical(found[[1L]], found[[2L]])
+    sub(".*sitemap: (.*)[.]$", "\\1", found[[1L]])
+  }
+  # Google: x-default may point to the page of a language, and the page for a
+  # whole language may be that of one region.
+  expect_identical(named("en", "x-default"), character())
+  expect_identical(named("X-Default", "en-GB"), character())
+  expect_identical(named("en", "en-GB"), character())
+  expect_identical(named("EN", "en-gb", "x-default"), character())
+  # Two languages or two regions are a conflict, whatever stands beside them.
+  expect_identical(named("en", "de"), "'de', 'en'")
+  expect_identical(named("en", "de", "x-default"), "'de', 'en'")
+  expect_identical(named("en-GB", "en-US"), "'en-GB', 'en-US'")
+  expect_identical(named("en", "en-GB", "en-US"), "'en', 'en-GB', 'en-US'")
+  expect_identical(named("en", "de-AT"), "'de-AT', 'en'")
+  expect_identical(named("en", "en-GB", "de"), "'de', 'en', 'en-GB'")
+  # A script is no region.
+  expect_identical(named("zh", "zh-Hant"), "'zh', 'zh-Hant'")
+})
+
+test_that("a language page that is also x-default is no conflict (#97)", {
+  links <- paste0(
+    '<xhtml:link rel="alternate" hreflang="',
+    c("en", "de", "x-default"),
+    '" href="https://example.com/',
+    c("en", "de", "en"),
+    '"/>',
+    collapse = ""
+  )
+  path <- withr::local_tempfile(fileext = ".xml")
+  writeLines(
+    c(
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
+      'xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+      sprintf(
+        "<url><loc>https://example.com/%s</loc>%s</url>",
+        c("en", "de"),
+        links
+      ),
+      "</urlset>"
+    ),
+    path
+  )
+  expect_identical(nrow(validate_sitemap(path)), 0L)
+})
+
 test_that("findings are invariant to input row order", {
   loc <- c("https://a.com/a", "https://a.com/b", "https://a.com/c")
   alternates <- list(
