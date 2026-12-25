@@ -90,8 +90,9 @@ layer_sink_join <- function(sink, from) {
 #                     this is not the sum of theirs, and cannot be worked out
 #                     from them once rows are gone.
 #   levels            the same count per severity of each capped code: a data
-#                     frame of the findings_level_key(), its `total` and the
-#                     rows the cap `kept`. NULL when nothing was capped.
+#                     frame of the findings_level_key(), its `total`, the rows
+#                     the cap `kept`, and the `problems` counted at this level
+#                     (findings_counted()). NULL when nothing was capped.
 #   rows              the number of rows per code of the table the manifest was
 #                     put on (run_manifest_stamp()). A table with others is no
 #                     longer what this run found.
@@ -390,7 +391,12 @@ findings_precap_totals <- function(findings, ruleset = NULL) {
 
 # The same per code and severity, as in run_manifest(). A table that no longer
 # has the rows `kept` says was filtered or joined since the cap, so its rows are
-# all that can be counted.
+# all that can be counted. A manifest from before audits had several rulesets
+# has no `problems`: each row was one.
 findings_precap_levels <- function(findings) {
-  findings_manifest(findings)$levels
+  levels <- findings_manifest(findings)$levels
+  if (!is.null(levels) && is.null(levels[["problems"]])) {
+    levels$problems <- levels$total
+  }
+  levels
 }

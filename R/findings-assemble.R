@@ -467,10 +467,12 @@ findings_cap_per_code <- function(
   cut <- findings$code %in% omitted
   keys <- findings_level_key(findings)
   level <- unique(keys[cut])
+  number <- function(rows) tabulate(match(keys[rows], level), length(level))
   levels <- data.frame(
     level = level,
-    total = tabulate(match(keys, level), length(level)),
-    kept = tabulate(match(keys[keep], level), length(level))
+    total = number(TRUE),
+    kept = number(keep),
+    problems = number(findings_counted(findings))
   )
   manifest <- run_manifest_set_totals(
     findings_manifest(findings),
@@ -493,10 +495,31 @@ findings_cap_keep <- function(findings, cap) {
   keep
 }
 
+# Which rows count a problem, each of them once. In a joined table, one that an
+# engine rates differently has a row for each severity, and the most serious one
+# counts.
+findings_counted <- function(findings) {
+  if (is.null(findings[["rulesets"]])) {
+    return(rep(TRUE, nrow(findings)))
+  }
+  ord <- order(match(findings$severity, findings_severity_order))
+  level <- findings_level_key(findings)
+  findings$severity <- rep("", nrow(findings))
+  key <- findings_key(findings, join_message_codes)
+  # Rows that are equal are as many problems.
+  key <- paste(key, nth_of_equal(paste(level, key)), sep = "\x1f")
+  repeated <- duplicated(key[ord])
+  counted <- logical(nrow(findings))
+  counted[ord] <- !repeated
+  counted
+}
+
 findings_level_key <- function(findings) {
   key <- paste(findings$code, findings$severity)
-  marks <- findings[["rulesets"]]
-  if (is.null(marks)) key else paste(key, marks)
+  if (is.null(findings[["rulesets"]])) {
+    return(key)
+  }
+  paste(key, findings_row_rulesets(findings))
 }
 
 #' Assemble producer finding tibbles into the final contract tibble (Layer F)

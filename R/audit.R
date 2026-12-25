@@ -427,7 +427,8 @@ print.sitemap_audit <- function(x, ...) {
 # The checks an audit left out because nobody asked for them, each with the call
 # that adds it. A table built by hand does not know.
 audit_print_checks <- function(findings) {
-  requests <- check_requests(check_verdicts(findings))
+  verdicts <- verdicts_keep_engines(check_verdicts(findings), findings)
+  requests <- check_requests(verdicts)
   if (nrow(requests) > 0L) {
     cat("  not requested, by layer:\n")
     cat(

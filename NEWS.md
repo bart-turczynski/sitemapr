@@ -158,6 +158,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Reporting
 
+* `report_sitemap(audit =)` now covers several engines in one report: each finding names its rules, and a table shows where the engines disagree (#84).
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).

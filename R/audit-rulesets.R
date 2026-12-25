@@ -122,6 +122,9 @@ audit_checks_offline <- function(checks, offline) {
 
 # Values of `checks` as R code.
 audit_checks_code <- function(values) {
+  if (setequal(values, c(audit_engines(), "robots"))) {
+    values <- "all"
+  }
   code <- toString(dQuote(values, FALSE))
   if (length(values) == 1L) code else sprintf("c(%s)", code)
 }
@@ -139,6 +142,18 @@ engines_request <- function(findings, engines = audit_engines()) {
   }
   robots <- intersect("robots", findings_manifest(findings)$layers)
   audit_checks_call(c(intersect(audit_engines(), c(run, engines)), robots))
+}
+
+# The verdicts of a run, with the call that adds the robots.txt check. It also
+# names the engines of the run, so that who pastes it keeps them.
+verdicts_keep_engines <- function(verdicts, findings) {
+  engines <- intersect(audit_engines(), findings_rulesets(findings))
+  alone <- audit_checks_call("robots")
+  both <- audit_checks_call(c(engines, "robots"))
+  verdicts$request <- lapply(verdicts$request, function(request) {
+    replace(request, request == alone, both)
+  })
+  verdicts
 }
 
 # ---- the joined table --------------------------------------------------------

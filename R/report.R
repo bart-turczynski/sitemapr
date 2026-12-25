@@ -125,7 +125,11 @@ report_count_parts <- function(counts) {
 report_status <- function(findings) {
   counts <- report_severity_counts(findings)
   if (sum(counts[c("fatal", "error")]) > 0L) {
-    return(list(icon = "\u26a0\ufe0f", label = "Issues found"))
+    under <- report_error_rules(findings)
+    return(list(
+      icon = "\u26a0\ufe0f",
+      label = paste0("Issues found", under)
+    ))
   }
   count <- function(severity, noun) {
     n <- counts[[severity]]
@@ -163,7 +167,8 @@ report_hero <- function(source_label, urls, sources, findings, mode) {
           if (length(count_parts) > 0L) {
             htmltools::tags$span(toString(count_parts))
           },
-          htmltools::tags$span(class = "smr-hero-mode", paste0(mode, " mode"))
+          htmltools::tags$span(class = "smr-hero-mode", paste0(mode, " mode")),
+          report_hero_rules(findings)
         )
       ),
       htmltools::tags$button(
@@ -492,34 +497,53 @@ report_url_tree <- function(urls) {
 
 # ---- section: severity dashboard ---------------------------------------------
 
-# How often each code and severity in `findings` really occurred: its rows, or
-# the cap's pre-cap tally while the rows the cap kept are all there. The one
-# place the report takes a count from, so the headline, the dashboard and the
-# findings section agree. `[` keeps the attribute with the tally, so a filtered
-# table still has one that no longer fits it.
+# How often each code and severity in `findings` really occurred, in a table of
+# several rulesets under each set of them: its rows, or the cap's pre-cap tally
+# while the rows the cap kept are all there. `problems` counts those that have
+# their most serious rating here, so that adding up counts each problem once.
+# The one place the report takes a count from, so the headline, the dashboard
+# and the findings section agree. `[` keeps the attribute with the tally, so a
+# filtered table still has one that no longer fits it.
 report_level_counts <- function(findings, levels) {
   keys <- findings_level_key(findings)
   first <- !duplicated(keys)
   key <- keys[first]
-  shown <- tabulate(match(keys, key), length(key))
-  at <- match(key, levels$level)
-  count <- shown
-  whole <- which(shown == levels$kept[at])
-  count[whole] <- levels$total[at[whole]]
-  data.frame(
+  number <- function(rows) tabulate(match(keys[rows], key), length(key))
+  out <- data.frame(
     key = key,
+    code = findings$code[first],
     severity = findings$severity[first],
-    shown = shown,
-    count = count
+    rulesets = findings_row_rulesets(findings)[first],
+    shown = number(TRUE),
+    count = number(TRUE),
+    problems = number(findings_counted(findings))
   )
+  at <- match(key, levels$level)
+  whole <- which(out$shown == levels$kept[at])
+  out$count[whole] <- levels$total[at[whole]]
+  tallied <- sub(" .*", "", levels$level)
+  for (code in unique(out$code[whole])) {
+    rows <- which(out$code == code)
+    if (!all(rows %in% whole)) {
+      next
+    }
+    # A tally of problems holds beside those of the code's other levels only: a
+    # filter can have removed the level at which these problems count.
+    if (length(rows) == sum(tallied == code)) {
+      out$problems[rows] <- levels$problems[at[rows]]
+    } else if (length(rows) == 1L) {
+      out$problems[rows] <- out$count[rows]
+    }
+  }
+  out
 }
 
-# Findings per severity. They add up to the total of the findings section.
+# Problems per severity. They add up to the total of the findings section.
 report_severity_counts <- function(findings) {
   counts <- report_level_counts(findings, findings_precap_levels(findings))
   vapply(
     report_severity_levels,
-    function(s) sum(counts$count[counts$severity == s]),
+    function(s) sum(counts$problems[counts$severity == s]),
     integer(1)
   )
 }
@@ -536,10 +560,20 @@ report_severity_dashboard <- function(findings) {
       htmltools::tags$div(class = "smr-sev-lbl", s)
     )
   })
+  twice <- report_level_counts(findings, findings_precap_levels(findings))
   htmltools::tags$section(
     class = "smr-section",
     htmltools::tags$h2("Severity"),
-    htmltools::tags$div(class = "smr-sevgrid", tiles)
+    htmltools::tags$div(class = "smr-sevgrid", tiles),
+    if (sum(twice$count) > sum(twice$problems)) {
+      htmltools::tags$p(
+        class = "smr-note",
+        paste(
+          "A problem that engines rate differently is counted once, at its",
+          "most serious level."
+        )
+      )
+    }
   )
 }
 
@@ -603,10 +637,10 @@ report_finding_samples <- function(sub, sev_rank, levels) {
   samples[ord]
 }
 
-# The real total across a set of findings rows, the ones the cap left out
-# included.
+# The real number of problems in a set of findings rows, the ones the cap left
+# out included.
 report_real_total <- function(sub, levels) {
-  sum(report_level_counts(sub, levels)$count)
+  sum(report_level_counts(sub, levels)$problems)
 }
 
 # One optional cell of a single-row findings tibble. The four ADR-009 additive
@@ -634,6 +668,16 @@ report_provenance_executable <- c(
   "application_choice"
 )
 
+# The distinction in text, so it survives for a reader who never sees the color
+# (screen reader, printed report).
+report_provenance_title <- function(prov) {
+  if (prov %in% report_provenance_executable) {
+    "Executable provenance: this finding may drive a validity failure."
+  } else {
+    "Diagnostic provenance: annotates only, never fails under this ruleset."
+  }
+}
+
 report_provenance_badge <- function(prov) {
   if (is.null(prov) || is.na(prov)) {
     return(NULL)
@@ -644,13 +688,7 @@ report_provenance_badge <- function(prov) {
       "smr-badge smr-prov smr-prov-",
       if (executable) "exec" else "diag"
     ),
-    # The title carries the distinction in text, so it survives for a reader
-    # who never sees the color (screen reader, printed report).
-    title = if (executable) {
-      "Executable provenance: this finding may drive a validity failure."
-    } else {
-      "Diagnostic provenance: annotates only, never fails under this ruleset."
-    },
+    title = report_provenance_title(prov),
     if (executable) prov else paste0(prov, " (diagnostic)")
   )
 }
@@ -760,6 +798,7 @@ report_finding_row <- function(sample) {
         report_opt_cell(r, "ruleset"),
         report_opt_cell(r, "ruleset_revision")
       ),
+      report_rules_badges(r$code, report_opt_cell(r, "rulesets")),
       report_provenance_badge(report_opt_cell(r, "provenance"))
     ),
     htmltools::tags$td(
@@ -1127,6 +1166,13 @@ a.smr-url:hover{text-decoration:underline;}
 .smr-context-list dt{font-family:monospace;color:var(--muted);}
 .smr-context-list dd{margin:0;word-break:break-word;}
 .smr-ruleset{font-family:monospace;}
+.smr-rules th,.smr-rules td{white-space:nowrap;}
+.smr-rules tbody th{padding:6px 8px;border-bottom:1px solid var(--border);
+  vertical-align:top;font-weight:400;color:inherit;}
+@media (max-width:640px){
+.smr-rules thead th,.smr-rules tbody th,.smr-rules td{white-space:normal;
+  padding:6px 4px;font-size:.72rem;}
+.smr-rules .smr-code{font-size:.7rem;}}
 /* Executable vs diagnostic provenance (ADR-009 0): a diagnostic finding may
    never read as a hard verdict, so it is muted and dashed, not solid. */
 .smr-prov-exec{border:1px solid var(--accent2);color:var(--accent2);}
@@ -1251,6 +1297,7 @@ report_scripts <- function() {
 # `urls` tibble (with its `sources` attribute) and `findings` contract tibble.
 report_render_html <- function(source_label, urls, findings, mode, title) {
   sources <- attr(urls, "sources")
+  verdicts <- report_verdicts(findings)
 
   body <- htmltools::tags$main(
     class = "smr-main",
@@ -1259,8 +1306,9 @@ report_render_html <- function(source_label, urls, findings, mode, title) {
     report_lastmod_section(urls),
     report_url_tree(urls),
     report_severity_dashboard(findings),
+    report_differences_section(findings, verdicts),
     report_findings_section(findings),
-    report_checks_section(findings),
+    report_checks_section(findings, verdicts),
     report_recommendations_section(urls, sources, findings),
     report_url_table(urls),
     htmltools::tags$footer(
@@ -1398,6 +1446,13 @@ report_return <- function(html, output) {
 #' prescriptive recommendations, and a searchable, sortable, CSV-exportable URL
 #' table.
 #'
+#' The report of an [audit_sitemap()] with engines in `checks` covers all of
+#' them. Each finding names the rules it falls under. The section **Where the
+#' rules differ** lists the checks on which the engines disagree, with what each
+#' says of it, and **Checks** gives the verdicts under every engine. The counts
+#' are of problems: one that engines rate differently has a row for each level,
+#' and is counted once, at its most serious level.
+#'
 #' Two sections read the run rather than the findings. The **Checks** section is
 #' driven by the finding-code registry: it gives every check this package
 #' implements one verdict, so an empty findings table can be told apart from a
@@ -1470,6 +1525,10 @@ report_return <- function(html, output) {
 #'
 #' # Render directly from a sitemap URL (fetches twice: read + validate).
 #' # report_sitemap("https://example.com/sitemap.xml", output = "report.html")
+#'
+#' # One report for several engines.
+#' audit <- audit_sitemap(path, checks = c("google", "bing", "yandex"))
+#' report_sitemap(path, audit = audit, output = out)
 #'
 #' # Reuse results you have already computed to avoid re-fetching.
 #' # u <- read_sitemap("https://example.com/sitemap.xml")
