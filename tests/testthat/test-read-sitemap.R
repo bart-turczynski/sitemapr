@@ -271,12 +271,14 @@ test_that("read_sitemap_batch handles an empty source table", {
     "https://example.com/sitemap.xml"
   )[0L, ]
 
-  out <- read_sitemap_batch(
-    empty_sources,
-    user_agent = default_user_agent(),
-    limits = fetch_limits(),
-    index_limits = index_limits()
+  run <- source_run(
+    default_user_agent(),
+    fetch_limits(),
+    index_limits(),
+    request_policy(),
+    rows = TRUE
   )
+  out <- read_sitemap_batch(empty_sources, run)
 
   expect_identical(nrow(out$rows), 0L)
   expect_named(out$rows, names(empty_sitemap_rows()))

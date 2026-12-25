@@ -54,8 +54,12 @@ decode_failed <- function(opened, failure, cause = NULL) {
 
 # ---- first step: inflate and sniff -------------------------------------------
 
-open_document <- function(bytes, max_bytes = default_max_decompressed()) {
-  outer <- sniff_format(bytes)
+# `outer` is what the bytes sniff as, for a caller who knows.
+open_document <- function(
+  bytes,
+  max_bytes = default_max_decompressed(),
+  outer = sniff_format(bytes)
+) {
   opened <- list(
     outer = outer,
     gzip = identical(outer, "gzip"),

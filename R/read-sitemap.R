@@ -45,120 +45,68 @@ combine_source_metadata <- function(parts) {
   do.call(rbind, parts)
 }
 
-# Read and dispatch a local file. A local `.tar.gz` (gzip whose inner stream is
-# tar) goes to the bounded archive extractor; everything else is parsed as one
-# document. Returns list(rows, sources, problems).
-read_sitemap_local <- function(path) {
-  assert_local_readable(path)
-  size <- file.info(path)$size
-  opened <- open_document(readBin(path, what = "raw", n = size))
-  meta <- function(format) {
-    source_metadata(
-      requested_url = path,
-      final_url = path,
-      bytes = as.integer(size),
-      format = format
-    )
-  }
+# ---- the rows of a resolved source -------------------------------------------
 
-  if (is_local_archive(opened)) {
-    res <- parse_sitemap_archive(opened, source_ref = path)
-    return(list(
-      rows = res$rows,
-      sources = meta("tar"),
-      problems = res$problems
-    ))
+# What read_sitemap() makes of a resolved source (R/resolve-source.R): a list of
+# the faithful `rows` (typed later, ADR-004), the `sources` table, the
+# `problems` and the `tree` of an expanded index. A source that cannot be read
+# raises its condition.
+source_rows <- function(src, run) {
+  if (!is.null(src$failure)) {
+    rlang::cnd_signal(src$failure)
   }
-
-  parsed <- parse_dispatch(decode_opened(opened, path))
-  meta <- meta(opened$outer)
-  problems <- document_problems(parsed, path)
+  if (!is.null(src$archive)) {
+    res <- parse_sitemap_archive(src$archive, source_ref = src$base)
+    return(row_output(res$rows, src$meta, res$problems))
+  }
+  if (!is.null(src$ex)) {
+    return(index_row_output(src))
+  }
+  parsed <- parse_dispatch(src$decoded)
+  problems <- document_problems(parsed, src$base)
   if (identical(parsed$kind, "sitemapindex") && nrow(parsed$children) > 0L) {
-    unread <- parse_problems(
-      severity = "warning",
-      category = "index-expansion",
-      subject_ref = path,
-      message = paste(
-        "Local indexes are not expanded,",
-        "so child sitemaps were not read."
-      )
-    )
-    problems <- rbind(unread, problems)
+    problems <- rbind(unread_children_problem(src$base), problems)
   }
-  list(rows = parsed$rows, sources = meta, problems = problems)
+  row_output(parsed$rows, src$meta, problems)
 }
 
-# Fetch and dispatch a URL source record. Returns list(rows, sources, problems).
-# A top-level sitemapindex is handed to the recursive index-expansion engine;
-# the root's own fetch record is prepended to the engine's per-child source
-# records.
-read_sitemap_url <- function(source, user_agent, limits, idx_limits, policy) {
-  policy <- request_policy_pin(policy, source)
-  rec <- fetch_source(
-    source,
-    user_agent = user_agent,
-    limits = limits,
-    policy = policy
-  )
-  if (!is.na(rec$error_class)) {
-    rlang::abort(
-      sprintf(
-        "Entry-point fetch of %s failed with HTTP %s.",
-        rec$final_url,
-        rec$status
-      ),
-      class = "sitemapr_entrypoint_error",
-      url = rec$final_url,
-      status = rec$status
-    )
-  }
+row_output <- function(
+  rows = empty_sitemap_rows(),
+  sources = NULL,
+  problems = empty_problems(),
+  tree = empty_sitemap_tree()
+) {
+  list(rows = rows, sources = sources, problems = problems, tree = tree)
+}
 
-  parsed <- parse_dispatch(decode_document(attr(rec, "body"), rec$final_url))
-  if (identical(parsed$kind, "sitemapindex")) {
-    ex <- expand_index(
-      rec$final_url,
-      parsed$children,
-      depth = 0L,
-      user_agent = user_agent,
-      limits = idx_limits,
-      net_limits = limits,
-      policy = policy
-    )
-    sources <- if (is.null(ex$sources)) rec else rbind(rec, ex$sources)
-    problems <- rbind(
+# The rows of an index are those of its children. Its own fetch record comes
+# before theirs.
+index_row_output <- function(src) {
+  ex <- src$ex
+  row_output(
+    ex$rows,
+    if (is.null(ex$sources)) src$meta else rbind(src$meta, ex$sources),
+    rbind(
       ex$problems,
       expanded_missing_loc_problems(
-        parsed$missing_locs,
-        rec$final_url,
+        src$decoded$missing_locs,
+        src$base,
         ex$no_loc_indexes
       )
-    )
-    return(list(rows = ex$rows, sources = sources, problems = problems))
-  }
-  list(
-    rows = parsed$rows,
-    sources = rec,
-    problems = document_problems(parsed, rec$final_url)
+    ),
+    ex$tree
   )
 }
 
-# Read one normalized source record.
-read_sitemap_source <- function(
-  source,
-  user_agent,
-  limits,
-  index_limits,
-  policy
-) {
-  if (isTRUE(source$is_local_file[[1L]])) {
-    return(read_sitemap_local(source$normalized_url[[1L]]))
-  }
-  read_sitemap_url(
-    source,
-    user_agent = user_agent,
-    limits = limits,
-    idx_limits = index_limits,
-    policy = policy
+unread_children_problem <- function(path) {
+  parse_problems(
+    severity = "warning",
+    category = "index-expansion",
+    subject_ref = path,
+    message = paste(
+      "Local indexes are not expanded,",
+      "so child sitemaps were not read."
+    )
   )
 }
 
@@ -212,46 +160,33 @@ read_source_failure_problem <- function(source, cnd) {
   )
 }
 
-# Read multiple normalized source records, continuing after per-source failures.
-read_sitemap_batch <- function(
-  sources,
-  user_agent,
-  limits,
-  index_limits,
-  policy
-) {
-  row_parts <- list()
-  source_parts <- list()
-  problem_parts <- list()
+# The output of a source that could not be read: its problem.
+failed_row_output <- function(source, cnd) {
+  row_output(problems = read_source_failure_problem(source, cnd))
+}
 
-  for (i in seq_len(nrow(sources))) {
+read_one_source <- function(source, run) {
+  source_rows(resolve_source(source, run), run)
+}
+
+# Read several sources, continuing after one that fails.
+read_sitemap_batch <- function(sources, run) {
+  outs <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
-    out <- tryCatch(
-      suppressWarnings(
-        read_sitemap_source(source, user_agent, limits, index_limits, policy)
-      ),
-      error = function(cnd) {
-        list(
-          rows = empty_sitemap_rows(),
-          sources = NULL,
-          problems = read_source_failure_problem(source, cnd)
-        )
-      }
-    )
-    row_parts[[length(row_parts) + 1L]] <- out$rows
-    source_parts[[length(source_parts) + 1L]] <- out$sources
-    problem_parts[[length(problem_parts) + 1L]] <- out$problems
-  }
+    out <- catch_source_failure(suppressWarnings(read_one_source(source, run)))
+    if (inherits(out, "condition")) failed_row_output(source, out) else out
+  })
+  combine_row_outputs(outs)
+}
 
-  rows <- if (length(row_parts) == 0L) {
-    empty_sitemap_rows()
-  } else {
-    do.call(rbind, row_parts)
-  }
-  list(
-    rows = rows,
-    sources = combine_source_metadata(source_parts),
-    problems = combine_problems(problem_parts)
+# Join the outputs of several sources, in order. None gives empty tables.
+combine_row_outputs <- function(outs) {
+  field <- function(name) lapply(outs, `[[`, name)
+  row_output(
+    do.call(rbind, c(list(empty_sitemap_rows()), field("rows"))),
+    combine_source_metadata(field("sources")),
+    combine_problems(field("problems")),
+    audit_combine_trees(field("tree"))
   )
 }
 
@@ -345,22 +280,11 @@ read_sitemap <- function(
     index_limits <- index_limits()
   }
 
+  run <- source_run(user_agent, limits, index_limits, policy, rows = TRUE)
   out <- if (length(x) == 1L) {
-    read_sitemap_source(
-      sources[1L, , drop = FALSE],
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy
-    )
+    read_one_source(sources[1L, , drop = FALSE], run)
   } else {
-    read_sitemap_batch(
-      sources,
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy
-    )
+    read_sitemap_batch(sources, run)
   }
 
   result <- project_typed_rows(out$rows)
