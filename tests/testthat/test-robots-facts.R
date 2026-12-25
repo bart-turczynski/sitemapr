@@ -389,11 +389,12 @@ test_that("the facts row view matches the sibling's legacy shim", {
   # non-Google context can derive findings the Google-bounded shim refuses to
   # produce. Under a Google context the two must therefore agree exactly, or
   # sitemapr's copy has drifted away from the semantics it borrowed.
-  facts <- rf_with(robots_evaluate_facts(rf_locs()))
-  shim <- robotstxtr::as_legacy_robots_decisions_v1(facts$decisions)$results
+  theirs <- rf_with(robots_engine_decisions(rf_locs(), robots_context()))
+  view <- robots_findings_view(theirs$results, theirs$evidence)
+  shim <- robotstxtr::as_legacy_robots_decisions_v1(theirs)$results
 
   for (col in rf_view_cols()) {
-    expect_identical(facts$view[[col]], shim[[col]], info = col)
+    expect_identical(view[[col]], shim[[col]], info = col)
   }
 })
 

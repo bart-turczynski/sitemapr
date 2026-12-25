@@ -110,6 +110,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * The robots check needs `robotstxtr` 0.4.0 or later, and is skipped with a warning when an older one is installed (#125).
 * `ROBOTS_HEADER_HELD_BACK` names the login and headers the robots check did not send; after a 401 or 403 it uses the file an audit read with them (#125).
 * A call that checks robots.txt now requests it once per origin, not again for each source and each child of an index (#113).
+* The robots check decides all addresses on a site together, so a large sitemap takes far less time (#135).
 * `check_robots` in `validate_sitemap()` and `validate_sitemaps()` opts into checking the advertised URLs against the host's `robots.txt`, as `robots_user_agent` (`"*"` by default).
 * `validate_sitemap_robots()` and `validate_sitemaps_robots()` run that check under a `robots_context()`, with engine presets from `robots_context_preset()` (ADR-009).
 * `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and a non-default `robots_user_agent` is an error.

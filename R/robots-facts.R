@@ -262,20 +262,27 @@ robots_engine_urls <- function(urls) {
   urls
 }
 
+# Each site that `rules` does not have is asked first, with one plain address,
+# and then all of its addresses are decided on the answer together: robotstxtr
+# parses each address that it gets with a request on its own, which takes minutes
+# for a large sitemap (#135). What is left goes to it one by one: an address that
+# it refuses, for which it makes no request, and one on a site whose answer
+# cannot be kept (robots_rules_keep()).
 robots_decide_asked <- function(urls, context) {
-  known <- robots_known_origins(urls, context$rules)
-  groups <- split(urls, known)
+  if (is.null(context$rules)) {
+    context$rules <- robots_rules_new()
+  }
+  at <- robots_sites(urls)
+  robots_ask_sites(setdiff(at, c(NA, names(context$rules))), context)
+  at[!at %in% robots_kept(context$rules)] <- NA_character_
+  groups <- split(urls, at)
   parts <- Map(
     function(urls, id) robots_decide_known(urls, context$rules[[id]], context),
     groups,
     names(groups)
   )
-  new <- urls[is.na(known)]
-  if (length(new) > 0L) {
-    fetched <- robots_decide_fetched(new, context)
-    robots_rules_keep(context$rules, fetched)
-    robots_note_asked(context, fetched$evidence)
-    parts <- c(parts, robots_own_copy(fetched, context))
+  if (anyNA(at)) {
+    parts <- c(parts, list(robots_decide_fetched(urls[is.na(at)], context)))
   }
   if (length(parts) == 1L) {
     return(parts[[1L]])
@@ -287,33 +294,50 @@ robots_decide_asked <- function(urls, context) {
   list(results = results, evidence = evidence)
 }
 
-# For each URL the address of its robots.txt, where `rules` has that and
-# robotstxtr would ask for it; otherwise NA. robotstxtr refuses some URLs that
-# parse here, such as one with a space. An evaluation without a product token
-# names them, and makes no request.
-robots_known_origins <- function(urls, rules) {
-  none <- rep(NA_character_, length(urls))
-  if (length(rules) == 0L) {
-    return(none)
+# Request the robots.txt at each address in `sites`, and remember the answers.
+robots_ask_sites <- function(sites, context) {
+  if (length(sites) == 0L) {
+    return(invisible(NULL))
   }
+  asked <- robots_decide_fetched(sub("robots\\.txt$", "", sites), context)
+  robots_rules_keep(context$rules, asked)
+  robots_note_asked(context, asked$evidence)
+  robots_own_copy(asked$evidence, context)
+}
+
+# For each URL the address of its robots.txt, or NA where robotstxtr would not
+# ask for it: it refuses some URLs that parse here, such as one with a tab.
+# `known` keeps that question to the URLs on those sites, and the rest are NA.
+robots_sites <- function(urls, known = NULL) {
   parsed <- parse_url_adapter(urls)
   at <- robots_txt_url(url_origin(parsed))
-  at[!at %in% names(rules)] <- NA_character_
+  if (!is.null(known)) {
+    at[!at %in% known] <- NA_character_
+  }
   plain <- !is.na(parsed$parse_status) & parsed$parse_status == "ok-fast"
   unsure <- which(!is.na(at) & !plain)
-  if (length(unsure) > 0L) {
-    row <- robots_engine_decisions(
-      urls[unsure],
-      list(
-        product_token = NA_character_,
-        policy_ruleset = "google",
-        matcher_backend = "google"
-      )
-    )$results
-    invalid <- which(row$error_class == "robots_invalid_url")
-    at[unsure[invalid]] <- NA_character_
-  }
+  at[unsure[robots_refused(urls[unsure])]] <- NA_character_
   at
+}
+
+# Which of `urls` robotstxtr refuses. It has a function for that, which 0.3.1
+# lacks. There, an evaluation without a product token names them, and makes no
+# request.
+robots_refused <- function(urls) {
+  if (length(urls) == 0L) {
+    return(logical(0))
+  }
+  if ("robots_origin_key" %in% getNamespaceExports("robotstxtr")) {
+    origin_key <- getExportedValue("robotstxtr", "robots_origin_key")
+    return(is.na(origin_key(urls)))
+  }
+  none <- list(
+    product_token = NA_character_,
+    policy_ruleset = "google",
+    matcher_backend = "google"
+  )
+  error <- robots_engine_decisions(urls, none)$results$error_class
+  !is.na(error) & error == "robots_invalid_url"
 }
 
 # The caller's safety settings hold for the robots check too (seor ADR 0016 §1),
@@ -386,7 +410,7 @@ robots_engine_text <- function(text, urls, context, id) {
 
 # Remember what an evaluation got from each origin: its row of evidence, one row
 # of results, and the body as text. A body with a NUL byte cannot be text, so
-# that robots.txt is requested again.
+# that robots.txt is requested again for each source, and the entry has no text.
 robots_rules_keep <- function(rules, decisions) {
   if (is.null(rules)) {
     return(invisible(NULL))
@@ -394,12 +418,13 @@ robots_rules_keep <- function(rules, decisions) {
   evidence <- decisions$evidence
   for (i in seq_len(nrow(evidence))) {
     body <- as.raw(evidence$body[[i]])
+    id <- evidence$source_id[[i]]
     if (any(body == as.raw(0L))) {
+      rules[[id]] <- list(text = NULL)
       next
     }
     text <- rawToChar(body)
     Encoding(text) <- "bytes"
-    id <- evidence$source_id[[i]]
     row <- match(id, decisions$results$source_id)
     rules[[id]] <- list(
       evidence = evidence[i, , drop = FALSE],
@@ -408,6 +433,11 @@ robots_rules_keep <- function(rules, decisions) {
     )
   }
   invisible(NULL)
+}
+
+# The sites in `rules` whose answer could be kept.
+robots_kept <- function(rules) {
+  Filter(function(id) !is.null(rules[[id]]$text), names(rules))
 }
 
 # Decide with what `rules` has on the origin of these URLs.
@@ -485,8 +515,8 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
 # The `locs` on a site whose robots.txt the caller supplied: the only ones that
 # can be decided without a request.
 robots_supplied_locs <- function(locs, context) {
-  known <- robots_known_origins(robots_engine_urls(locs), context$rules)
-  locs[!is.na(known)]
+  at <- robots_sites(robots_engine_urls(locs), robots_kept(context$rules))
+  locs[!is.na(at)]
 }
 
 # Merge the per-source facts a validate call accumulated into ONE consultable
