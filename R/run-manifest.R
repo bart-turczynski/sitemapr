@@ -16,7 +16,7 @@
 # This file owns the shape (run_manifest()), the joining across sources
 # (run_manifest_combine()), the attribute (run_manifest_stamp()), and the
 # readers (findings_*()). What each fact means is with its producer:
-# R/source-checks.R, R/missing-loc.R and R/page-findings.R.
+# R/check-evidence.R, R/source-checks.R and R/page-findings.R.
 
 # ---- recording ---------------------------------------------------------------
 
@@ -33,6 +33,10 @@ layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
   sink$checks <- list()
+  # An environment and a counter, as an index can add 50,000 records.
+  sink$evidence <- new.env(parent = emptyenv())
+  sink$count <- 0L
+  sink$profiles <- list()
   sink
 }
 
@@ -48,6 +52,17 @@ layer_sink_record <- function(sink, layer) {
   invisible(NULL)
 }
 
+# Add what `from`, the sink of a streamed expansion, recorded to `sink`.
+layer_sink_join <- function(sink, from) {
+  sink$checks <- c(sink$checks, from$checks)
+  for (record in sink_records(from)) {
+    sink_add_record(sink, record)
+  }
+  new <- setdiff(names(from$profiles), names(sink$profiles))
+  sink$profiles <- c(sink$profiles, from$profiles[new])
+  invisible(NULL)
+}
+
 # ---- shape -------------------------------------------------------------------
 
 # One manifest. What depends on the rules a run applied is kept per ruleset, so
@@ -55,9 +70,10 @@ layer_sink_record <- function(sink, layer) {
 #
 #   rulesets          named by ruleset, `sitemaps.org` for the baseline. Each
 #                     entry has `checks`, the source_check_rows() of every
-#                     source, or NULL when none were recorded, and `totals`,
-#                     the real count of each capped code under that ruleset
-#                     (named integer).
+#                     source, or NULL when none were recorded, `evidence`, what
+#                     each stage did with each source (R/check-evidence.R), NULL
+#                     when nothing was recorded, and `totals`, the real count
+#                     of each capped code under that ruleset (named integer).
 #   totals            the real count of each capped code in the whole table, one
 #                     per row. A row can fall under several rulesets (#83), so
 #                     this is not the sum of theirs, and cannot be worked out
@@ -65,31 +81,33 @@ layer_sink_record <- function(sink, layer) {
 #   levels            the same count per severity of each capped code: a data
 #                     frame of the findings_level_key(), its `total` and the
 #                     rows the cap `kept`. NULL when nothing was capped.
+#   rows              the number of rows per code of the table the manifest was
+#                     put on (run_manifest_stamp()). A table with others is no
+#                     longer what this run found.
 #   layers            layers that ran and may have left no trace.
 #   page_coverage     page_coverage_attr() of the call, NULL without page
 #                     inspection.
-#   loc_check         TRUE, FALSE, NA or NULL: see record_loc_check().
-#   archive_encoding  TRUE, FALSE, NA or NULL: see record_archive_encoding().
 #
 # `ruleset` is a name or the spec of findings_ruleset_spec(), whose NULL is the
 # baseline.
 run_manifest <- function(
   ruleset = NULL,
   checks = NULL,
+  evidence = NULL,
   layers = character(0),
-  page_coverage = NULL,
-  loc_check = NULL,
-  archive_encoding = NULL
+  page_coverage = NULL
 ) {
-  entry <- list(checks = checks, totals = no_capped_codes())
+  entry <- list(
+    checks = checks,
+    evidence = evidence,
+    totals = no_capped_codes()
+  )
   list(
     rulesets = stats::setNames(list(entry), run_manifest_ruleset_name(ruleset)),
     totals = no_capped_codes(),
     levels = NULL,
     layers = layers,
-    page_coverage = page_coverage,
-    loc_check = loc_check,
-    archive_encoding = archive_encoding
+    page_coverage = page_coverage
   )
 }
 
@@ -122,20 +140,22 @@ run_manifest_combine <- function(manifests) {
   rulesets <- unique(unlist(lapply(by_ruleset, names)))
   entries <- lapply(rulesets, function(ruleset) {
     checks <- lapply(by_ruleset, function(x) x[[ruleset]]$checks)
-    list(checks = do.call(rbind, checks), totals = no_capped_codes())
+    evidence <- lapply(by_ruleset, function(x) x[[ruleset]]$evidence)
+    list(
+      checks = do.call(rbind, checks),
+      evidence = combine_evidence(evidence),
+      totals = no_capped_codes()
+    )
   })
   # Page inspection runs once per call, over every source's pages together.
   coverage <- Filter(Negate(is.null), field("page_coverage"))
   stopifnot(length(coverage) <= 1L)
-  loc_checks <- unlist(field("loc_check"))
   list(
     rulesets = stats::setNames(entries, rulesets),
     totals = no_capped_codes(),
     levels = NULL,
     layers = as.character(unique(unlist(field("layers")))),
-    page_coverage = if (length(coverage) > 0L) coverage[[1L]],
-    loc_check = if (!is.null(loc_checks)) loc_check_union(loc_checks),
-    archive_encoding = archive_encoding_union(field("archive_encoding"))
+    page_coverage = if (length(coverage) > 0L) coverage[[1L]]
   )
 }
 
@@ -168,6 +188,7 @@ run_manifest_set_totals <- function(
 # table starts out with the first source's manifest.
 run_manifest_stamp <- function(findings, manifest) {
   overlays <- setdiff(names(manifest$rulesets), run_manifest_baseline)
+  manifest$rows <- findings_row_counts(findings)
   attr(findings, "run_manifest") <- manifest
   attr(findings, "layers_run") <- if (length(manifest$layers) > 0L) {
     manifest$layers
@@ -176,6 +197,13 @@ run_manifest_stamp <- function(findings, manifest) {
   attr(findings, "ruleset_run") <- if (length(overlays) > 0L) overlays
   attr(findings, "source_checks") <- run_manifest_checks(manifest)
   findings
+}
+
+# The number of rows per code, which a filtered or joined table does not keep.
+findings_row_counts <- function(findings) {
+  codes <- sort(unique(as.character(findings$code)), method = "radix")
+  table <- tabulate(match(findings$code, codes), length(codes))
+  stats::setNames(table, codes)
 }
 
 # Every ruleset's checks as one table. A `ruleset` column tells them apart, but
@@ -204,6 +232,13 @@ findings_manifest <- function(findings) {
   attr(findings, "run_manifest", exact = TRUE)
 }
 
+# Whether the table still has the rows it was stamped with. `[` and rbind() keep
+# the attribute, so a table a user filtered or joined carries the manifest of a
+# run whose findings it no longer shows.
+findings_unchanged <- function(findings) {
+  identical(findings_manifest(findings)$rows, findings_row_counts(findings))
+}
+
 # One ruleset's part. `ruleset` may be left out where the run has just one.
 findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   rulesets <- findings_manifest(findings)$rulesets
@@ -214,11 +249,6 @@ findings_manifest_ruleset <- function(findings, ruleset = NULL) {
   if (length(rulesets) > 0L) rulesets[[1L]]
 }
 
-# The layers a run recorded.
-findings_layers_run <- function(findings) {
-  as.character(findings_manifest(findings)$layers)
-}
-
 # The engine rulesets a run applied: none for a baseline run. The additive
 # `ruleset` column has the name too, but per ROW, so a clean run has no value
 # there just when the report needs it (SITE-lbhbltzf).
@@ -227,20 +257,20 @@ findings_ruleset_run <- function(findings) {
   setdiff(as.character(names), run_manifest_baseline)
 }
 
-findings_page_coverage <- function(findings) {
-  findings_manifest(findings)$page_coverage
-}
-
-findings_loc_check <- function(findings) {
-  findings_manifest(findings)$loc_check
-}
-
-findings_archive_encoding <- function(findings) {
-  findings_manifest(findings)$archive_encoding
-}
-
 findings_source_checks <- function(findings, ruleset = NULL) {
   findings_manifest_ruleset(findings, ruleset)$checks
+}
+
+# What each stage did with each source, as one row per piece of evidence.
+# NULL where nothing was recorded.
+findings_evidence <- function(findings, ruleset = NULL) {
+  part <- findings_manifest_ruleset(findings, ruleset)
+  if (is.null(part$evidence)) {
+    return(NULL)
+  }
+  rows <- evidence_rows(part$evidence)
+  rows <- rbind(rows, source_check_evidence(part$checks, rows))
+  exclude_strict_stages(rows, part$evidence$strict)
 }
 
 # The real count of every capped code, in the whole table or under one ruleset.

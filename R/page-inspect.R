@@ -341,8 +341,23 @@ page_inspection_run <- function(
     partial_run = length(st$caps_hit) > 0L
   )
 
+  unread <- setdiff(names(entries), names(st$artifacts))
+  locs <- lapply(unname(entries[unread]), `[[`, "advertised")
+  reason <- ifelse(
+    unread %in% selected,
+    sprintf("The page inspection limit was reached (%s)", st$caps_hit[1L]),
+    "Not in the sample of pages"
+  )
   structure(
-    list(artifacts = st$artifacts, coverage = coverage),
+    list(
+      artifacts = st$artifacts,
+      coverage = coverage,
+      # The pages nobody fetched, and why, for the run manifest.
+      unread = data.frame(
+        loc = as.character(unlist(locs)),
+        reason = as.character(rep(reason, lengths(locs)))
+      )
+    ),
     class = "page_inspection_run"
   )
 }

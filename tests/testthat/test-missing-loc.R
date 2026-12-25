@@ -53,6 +53,11 @@ ml_serve <- function(bodies, env = parent.frame()) {
 ml_code <- "PROTOCOL_LOC_MISSING"
 ml_findings <- function(f) f[f$code == ml_code, ]
 
+ml_verdict <- function(findings) {
+  verdicts <- check_verdicts(findings)
+  verdicts[verdicts$code == ml_code, c("verdict", "missed")]
+}
+
 # Every view of one source. The audit agrees with the two calls it stands for.
 ml_all <- function(x) {
   rows <- suppressWarnings(read_sitemap(x))
@@ -66,8 +71,8 @@ ml_all <- function(x) {
       as.data.frame(ml_findings(findings))
     )
     expect_identical(
-      findings_loc_check(audit_findings(a)),
-      findings_loc_check(findings)
+      ml_verdict(audit_findings(a)),
+      ml_verdict(findings)
     )
   }
   mine <- function(p) p[p$category == "protocol", ]
@@ -82,12 +87,8 @@ ml_all <- function(x) {
 
 ml_state <- function(...) {
   audit <- suppressWarnings(audit_sitemap(c(...)))
-  states <- report_check_states(
-    audit_urls(audit),
-    audit_sources(audit),
-    audit_findings(audit)
-  )
-  states$state[states$code == ml_code]
+  states <- check_verdicts(audit_findings(audit))
+  states$verdict[states$code == ml_code]
 }
 
 ml_kept <- "Entry 2 has an empty or missing <loc>; kept without a URL."
@@ -310,7 +311,7 @@ test_that("feeds and text sitemaps never get the code", {
   writeLines(c("https://e.com/a", "", "https://e.com/b"), text)
   for (path in c(feed, text)) {
     expect_identical(nrow(ml_all(path)$findings), 0L)
-    expect_identical(ml_state(path), "not-run")
+    expect_identical(ml_state(path), "not-applicable")
   }
 })
 
@@ -359,15 +360,15 @@ test_that("the check passes only when every sitemap was read for it", {
   expect_identical(ml_state(clean), "passed")
   expect_identical(ml_state(clean, text), "passed")
   expect_identical(ml_state(bad), "fired")
-  expect_identical(ml_state(clean, html), "not-run")
+  expect_identical(ml_state(clean, html), "partial")
 
   body <- ml_urlset(ml_url("https://e.com/a"))
   expect_identical(ml_state(ml_archive(list("a.xml" = body))), "passed")
   # An index, or a sitemap that does not parse, inside an archive is not read.
   for (unread in list(ml_index(ml_child("https://e.com/s.xml")), "<urlset><")) {
     path <- ml_archive(list("a.xml" = body, "b.xml" = unread))
-    expect_identical(ml_state(path), "not-run")
-    expect_identical(ml_state(clean, path), "not-run")
+    expect_identical(ml_state(path), "partial")
+    expect_identical(ml_state(clean, path), "partial")
   }
 
   root <- "https://e.com/index.xml"
@@ -384,21 +385,17 @@ test_that("the check passes only when every sitemap was read for it", {
   serve(one)
   expect_identical(ml_state(root), "passed")
   serve(one, ml_child("https://e.com/gone.xml"))
-  expect_identical(ml_state(root), "not-run")
+  expect_identical(ml_state(root), "partial")
 })
 
 test_that("a check left open is named in the report", {
   clean <- ml_file(ml_urlset(ml_url("https://e.com/a")))
   html <- ml_file("<html><body>no</body></html>")
   audit <- suppressWarnings(audit_sitemap(c(clean, html)))
-  section <- as.character(report_checks_section(
-    audit_urls(audit),
-    audit_sources(audit),
-    audit_findings(audit)
-  ))
+  section <- as.character(report_checks_section(audit_findings(audit)))
   expect_match(
     section,
-    "Not proven for every XML sitemap in this run \\(2\\): PROTOCOL_LOC_MISSING"
+    "PROTOCOL_LOC_MISSING.*>UNSUPPORTED_HTML_MASQUERADE</td>"
   )
 })
 
@@ -407,11 +404,14 @@ test_that("a sitemap the run never read keeps the check open", {
   clean <- ml_file(body)
   # A local index: its children are not fetched.
   index <- ml_file(ml_index(ml_child("https://e.com/s.xml")))
-  expect_identical(ml_state(index, clean), "not-run")
-  expect_false(findings_loc_check(validate_sitemap(index)))
+  expect_identical(ml_state(index, clean), "partial")
+  expect_identical(
+    ml_verdict(validate_sitemap(index))$missed[[1L]],
+    "The sitemaps of a local index are not read"
+  )
   # An archive member skipped for its name. A feed or a note is no gap.
   named <- ml_archive(list("a.xml" = body, "sitemap" = ml_urlset("<url/>")))
-  expect_identical(ml_state(named), "not-run")
+  expect_identical(ml_state(named), "partial")
   feed <- '<rss version="2.0"><channel/></rss>'
   other <- ml_archive(list("a.xml" = body, "f.xml" = feed, "note.md" = "x"))
   expect_identical(ml_state(other), "passed")
@@ -425,15 +425,11 @@ test_that("a sitemap the run never read keeps the check open", {
       use_known_paths = FALSE,
       robots_txt = paste0("Sitemap: https://e.com/", c(...), collapse = "\n")
     ))
-    states <- report_check_states(
-      audit_urls(audit),
-      audit_sources(audit),
-      audit_findings(audit)
-    )
-    states$state[states$code == ml_code]
+    states <- check_verdicts(audit_findings(audit))
+    states$verdict[states$code == ml_code]
   }
   expect_identical(root_state("ok.xml"), "passed")
-  expect_identical(root_state("ok.xml", "gone.xml"), "not-run")
+  expect_identical(root_state("ok.xml", "gone.xml"), "partial")
 })
 
 test_that("a child listed again is no unread sitemap", {
@@ -482,15 +478,10 @@ test_that("the report says when there was no XML sitemap to check", {
   text <- withr::local_tempfile(fileext = ".txt")
   writeLines("https://e.com/a", text)
   audit <- audit_sitemap(text)
-  section <- as.character(report_checks_section(
-    audit_urls(audit),
-    audit_sources(audit),
-    audit_findings(audit)
-  ))
+  section <- as.character(report_checks_section(audit_findings(audit)))
   expect_match(
     section,
-    "this run read no XML sitemap: PROTOCOL_LOC_MISSING",
-    fixed = TRUE
+    "PROTOCOL_LOC_MISSING.*>Text sitemap</td>"
   )
-  expect_no_match(section, "Not proven for every XML sitemap", fixed = TRUE)
+  expect_identical(ml_state(text), "not-applicable")
 })

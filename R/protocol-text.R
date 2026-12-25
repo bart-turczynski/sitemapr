@@ -185,15 +185,17 @@ text_duplicate_findings <- function(url_idx, abs_k, vals, hosts, subject_ref) {
 validate_text_protocol <- function(
   text,
   subject_ref = NA_character_,
-  limits = protocol_limits()
+  limits = protocol_limits(),
+  layer_sink = NULL
 ) {
-  validate_text_lines(text_sitemap_lines(text), subject_ref, limits)
+  validate_text_lines(text_sitemap_lines(text), subject_ref, limits, layer_sink)
 }
 
 validate_text_lines <- function(
   lines,
   subject_ref,
-  limits = protocol_limits()
+  limits = protocol_limits(),
+  layer_sink = NULL
 ) {
   # Undecodable lines are parse problems, neither blank lines nor URLs.
   trimmed <- trim_space(lines)
@@ -202,7 +204,22 @@ validate_text_lines <- function(
   out <- text_blank_findings(blank, subject_ref)
 
   url_idx <- which(!blank)
+  see <- function(absolute, hosted) {
+    record_evidence(
+      layer_sink,
+      subject_ref,
+      text_evidence(
+        length(lines) > 0L,
+        length(url_idx) > 0L,
+        absolute,
+        hosted,
+        limits
+      ),
+      if (anyNA(blank)) lost_lines_evidence(submitted = TRUE)
+    )
+  }
   if (length(url_idx) == 0L) {
+    see(FALSE, FALSE)
     return(out)
   }
 
@@ -210,6 +227,7 @@ validate_text_lines <- function(
   kind <- loc_absoluteness(vals)
   abs_k <- which(kind == "http(s)")
   hosts <- text_absolute_hosts(vals[abs_k])
+  see(length(abs_k) > 0L, any(nzchar(hosts)))
 
   # The count rule is document-level, so it takes every URL line — including
   # the malformed and repeated ones, matching the XML path where `nrow(rows)`

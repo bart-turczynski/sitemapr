@@ -401,6 +401,15 @@ print.sitemap_audit <- function(x, ...) {
   cat(sprintf("  sources:  %d\n", nrow(x$sources)))
   cat(sprintf("  problems: %d\n", nrow(x$problems)))
   cat(sprintf("  tree:     %d nodes\n", nrow(x$tree)))
+  # Checks the audit left out because nobody asked for them.
+  requests <- check_requests(check_verdicts(x$findings))
+  if (nrow(requests) > 0L) {
+    cat("  not requested, by layer:\n")
+    cat(
+      sprintf("    %s: %s\n", requests$layer, requests$request),
+      sep = ""
+    )
+  }
   invisible(x)
 }
 

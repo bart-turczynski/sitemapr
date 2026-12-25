@@ -178,6 +178,7 @@ index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
 # leaf's row count and sets `acc$stopped` for this gate to honor.
 index_budget_stop <- function(parent_url, child_depth, acc) {
   if (isTRUE(acc$stopped)) {
+    acc$children_left <- acc$stop_code
     return(TRUE)
   }
   if (acc$total_sitemaps < acc$limits$max_total_sitemaps) {
@@ -191,6 +192,7 @@ index_budget_stop <- function(parent_url, child_depth, acc) {
     max_total_sitemaps = acc$limits$max_total_sitemaps
   )
   acc$stopped <- TRUE
+  acc$stop_code <- "INDEX_TOTAL_SITEMAPS_EXCEEDED"
   TRUE
 }
 
@@ -606,7 +608,8 @@ add_nested_index_child <- function(child, crec, cparsed, gzip, acc) {
     child,
     crec$final_url,
     page_count = nrow(cparsed$children),
-    gzip = gzip
+    gzip = gzip,
+    cut = isTRUE(crec$status == 206L)
   )
   index_note_missing_locs(acc, crec, cparsed)
   note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
@@ -681,10 +684,12 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
       crec$final_url,
       page_count = n,
       gzip = gzip,
+      cut = isTRUE(crec$status == 206L),
       gathered = acc$total_urls,
       max_total_urls = acc$limits$max_total_urls
     )
     acc$stopped <- TRUE
+    acc$stop_code <- "INDEX_TOTAL_URLS_EXCEEDED"
     return(invisible(NULL))
   }
   note_missing_locs(acc, crec$final_url, cparsed$missing_locs)
@@ -699,7 +704,10 @@ add_leaf_index_child <- function(child, crec, cparsed, gzip, acc) {
     child,
     crec$final_url,
     page_count = n,
-    gzip = gzip
+    gzip = gzip,
+    cut = isTRUE(crec$status == 206L),
+    document = cparsed$kind,
+    lines_lost = identical(cparsed$kind, "text") && NROW(cparsed$problems) > 0L
   )
 }
 
@@ -716,7 +724,8 @@ expand_index_child <- function(child, acc) {
       cparsed$kind,
       child,
       crec$final_url,
-      cause = cparsed$cause
+      cause = cparsed$cause,
+      compressed = identical(as.character(crec$format), "gzip")
     )
     return(invisible(NULL))
   }
@@ -790,8 +799,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 # identity key seeds the visited set, so a child pointing back at the root is a
 # cycle.
 #
-# Returns `list(rows, sources, problems, tree, outcomes, feeds, missing_locs,
-# no_loc_indexes)`:
+# Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
+# feeds, missing_locs, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -802,6 +811,9 @@ expand_index_node <- function(parent_url, children, parent_depth, acc) {
 #   outcomes    what happened to each child, in order (R/index-outcomes.R).
 #               `problems`, `tree` and `no_loc_indexes` are derived from it, and
 #               so are the findings (index_outcome_findings()).
+#   limits      the limits the expansion ran under.
+#   children_left the code of the limit that stopped it before it came to every
+#                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
@@ -888,6 +900,8 @@ index_expansion_result <- function(acc) {
     ),
     tree = index_outcome_tree(acc$outcomes),
     outcomes = acc$outcomes,
+    limits = acc$limits,
+    children_left = acc$children_left,
     feeds = acc$feeds,
     missing_locs = acc$missing_locs,
     no_loc_indexes = no_loc_indexes

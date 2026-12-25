@@ -361,8 +361,9 @@ hreflang_no_xdefault_findings <- function(links, tokens, base) {
 # href) and per-`<url>` set checks (duplicate token, duplicate / missing
 # `x-default`) are emitted as protocol findings. Returns a (possibly empty)
 # protocol-findings tibble.
-validate_hreflang <- function(rows, base) {
+validate_hreflang <- function(rows, base, seen = NULL) {
   links <- hreflang_link_table(rows$alternates)
+  note_evidence(seen, hreflang_link_evidence(links))
   if (length(links$entry) == 0L) {
     return(empty_findings())
   }

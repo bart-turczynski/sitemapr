@@ -6,7 +6,7 @@
 #   problems   index_outcome_problems()  the code-free parse companion
 #   tree rows  index_outcome_tree()      the `sitemap_tree` rows
 #   findings   index_outcome_findings()  R/index-findings.R
-#   gaps       R/source-checks.R and R/missing-loc.R, for the run manifest
+#   gaps       R/source-checks.R and R/check-evidence.R, for the run manifest
 #
 # An outcome is a list of:
 #   kind    what happened, from index_outcome_kinds

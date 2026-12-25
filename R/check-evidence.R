@@ -1,0 +1,1234 @@
+# What each stage did with each source: the evidence in the run manifest (#63).
+#
+# A finding says that a check fired. It cannot say that a check ran and found
+# nothing, or that it had nothing to look at, or that something was not read.
+# So the code that runs a check records which of these it was, where it happens.
+# Nothing here is worked out later from the rows or the source records.
+#
+# One piece of evidence is a stage (R/check-stages.R), a state and a reason:
+#
+#   checked        the stage ran on something in the source it applies to
+#   excluded       the source proves there is nothing the stage applies to
+#   missed         the stage applies, or may, and did not run
+#   stopped        the source was not read any further: this stage and every
+#                  later one missed it
+#   not-requested  the call did not ask for the stage
+#
+# A source can have several pieces for one stage: `checked` for the part that
+# was read and `missed` for the rest. A stage nobody recorded has no evidence,
+# and that is not a pass.
+#
+# `reason` is a finding code when that finding is what got in the way, else a
+# few words for the reader. For `not-requested` it is the call that asks for it,
+# or why there was nothing to ask.
+#
+# An index can have 50,000 children, which nearly all have the same evidence. So
+# evidence is kept once per distinct set, a profile, and a source names its
+# profile:
+#   sources   a data frame of `source` and `profile`
+#   profiles  the sets, by profile name
+#   strict    whether the call was in strict mode
+
+evidence_states <- c(
+  "checked",
+  "excluded",
+  "missed",
+  "stopped",
+  "not-requested"
+)
+
+# ---- pieces ------------------------------------------------------------------
+
+# Evidence for `stages`, which share a state and a reason.
+stage_evidence <- function(stages, state, reason = NA_character_) {
+  stopifnot(all(stages %in% check_stage_names), state %in% evidence_states)
+  n <- length(stages)
+  list(stage = stages, state = rep(state, n), reason = rep(reason, n))
+}
+
+# Several sets as one. NULL adds nothing.
+join_evidence <- function(...) {
+  sets <- Filter(Negate(is.null), list(...))
+  pick <- function(name) as.character(unlist(lapply(sets, `[[`, name)))
+  list(stage = pick("stage"), state = pick("state"), reason = pick("reason"))
+}
+
+# `checked` against a limit, which an option can take away.
+limit_evidence <- function(stage, limit) {
+  if (is.na(limit) || is.infinite(limit)) {
+    return(stage_evidence(stage, "not-requested", "No limit is set"))
+  }
+  stage_evidence(stage, "checked")
+}
+
+# `checked` where `applies`, else `excluded` for `reason`.
+checked_or_excluded <- function(stages, applies, reason) {
+  if (applies) {
+    return(stage_evidence(stages, "checked"))
+  }
+  stage_evidence(stages, "excluded", reason)
+}
+
+# ---- recording ---------------------------------------------------------------
+
+# Record evidence for `source`, one name or several with the same evidence.
+# `sink` is the source's layer_sink_new(). NULL-safe, like layer_sink_record().
+record_evidence <- function(sink, source, ...) {
+  if (is.null(sink) || length(source) == 0L) {
+    return(invisible(NULL))
+  }
+  evidence <- join_evidence(...)
+  if (length(evidence$stage) == 0L) {
+    return(invisible(NULL))
+  }
+  profile <- rlang::hash(evidence)
+  sink$profiles[[profile]] <- evidence
+  source <- as.character(source)
+  sink_add_record(
+    sink,
+    list(source = source, profile = rep(profile, length(source)))
+  )
+}
+
+sink_add_record <- function(sink, record) {
+  sink$count <- sink$count + 1L
+  assign(as.character(sink$count), record, envir = sink$evidence)
+  invisible(NULL)
+}
+
+sink_records <- function(sink) {
+  as.list(sink$evidence)
+}
+
+# A validator that knows what it had to look at notes it on `seen`, an
+# environment its caller made, and the caller records it for the source.
+note_evidence <- function(seen, ...) {
+  if (!is.null(seen)) {
+    seen$evidence <- join_evidence(seen$evidence, ...)
+  }
+  invisible(NULL)
+}
+
+# What a sink recorded, in an order that does not depend on when a source was
+# visited, and whether the strict-only checks applied.
+sink_evidence <- function(sink, mode) {
+  records <- unname(sink_records(sink))
+  if (length(records) == 0L) {
+    return(NULL)
+  }
+  sources <- unique(data.frame(
+    source = unlist(lapply(records, `[[`, "source")),
+    profile = unlist(lapply(records, `[[`, "profile"))
+  ))
+  at <- order(sources$source, sources$profile, method = "radix")
+  sources <- sources[at, ]
+  rownames(sources) <- NULL
+  list(
+    sources = sources,
+    profiles = sink$profiles[sort(names(sink$profiles), method = "radix")],
+    strict = !identical(mode, "non-strict")
+  )
+}
+
+# Evidence of the whole call, under no source.
+call_evidence <- function(...) {
+  sink <- layer_sink_new()
+  record_evidence(sink, NA_character_, ...)
+  sink_evidence(sink, "strict")
+}
+
+combine_evidence <- function(parts) {
+  parts <- Filter(Negate(is.null), parts)
+  if (length(parts) == 0L) {
+    return(NULL)
+  }
+  profiles <- unlist(unname(lapply(parts, `[[`, "profiles")), recursive = FALSE)
+  list(
+    sources = do.call(rbind, lapply(parts, `[[`, "sources")),
+    profiles = profiles[!duplicated(names(profiles))],
+    strict = all(vapply(parts, `[[`, logical(1L), "strict"))
+  )
+}
+
+# ---- reading -----------------------------------------------------------------
+
+# One set with every `stopped` written out as the stages it missed.
+expand_stopped <- function(set) {
+  at <- which(set$state == "stopped")
+  if (length(at) == 0L) {
+    return(set)
+  }
+  missed <- lapply(at, function(i) {
+    from <- match(set$stage[i], check_source_stages)
+    later <- check_source_stages[from:length(check_source_stages)]
+    stage_evidence(later, "missed", set$reason[i])
+  })
+  do.call(join_evidence, c(list(lapply(set, `[`, -at)), missed))
+}
+
+# In non-strict mode the strict-only checks do not apply, to a source that was
+# not read either. `rows` has a `stage`, a `state` and a `reason`.
+exclude_strict_stages <- function(rows, strict) {
+  if (strict) {
+    return(rows)
+  }
+  at <- rows$stage %in% check_strict_stages & rows$state != "not-requested"
+  rows$state[at] <- "excluded"
+  rows$reason[at] <- "Strict mode only"
+  rows
+}
+
+# Evidence as one row per piece: `source`, `stage`, `state` and `reason`.
+# `stages` picks some of the stages.
+evidence_rows <- function(evidence, stages = check_stage_names) {
+  sets <- lapply(evidence$profiles, function(set) {
+    set <- expand_stopped(set)
+    lapply(set, `[`, set$stage %in% stages)
+  })
+  sets <- sets[evidence$sources$profile]
+  n <- vapply(sets, function(set) length(set$stage), integer(1L))
+  pick <- function(name) {
+    as.character(unlist(lapply(sets, `[[`, name), use.names = FALSE))
+  }
+  data.frame(
+    source = rep(as.character(evidence$sources$source), n),
+    stage = pick("stage"),
+    state = pick("state"),
+    reason = pick("reason")
+  )
+}
+
+# The four page-scope and lastmod checks have their evidence in `source_checks`
+# (R/source-checks.R), whose documented rows stay as they are. The same rows as
+# evidence. A blocked one repeats a source that stopped early, which `rows`
+# has with the finding that stopped it.
+source_check_evidence <- function(checks, rows) {
+  if (is.null(checks)) {
+    return(NULL)
+  }
+  states <- c(
+    passed = "checked",
+    fired = "checked",
+    `not-applicable` = "excluded",
+    `missing-context` = "missed",
+    blocked = "missed"
+  )
+  out <- data.frame(
+    source = checks$source,
+    stage = check_stages$stage[match(checks$code, check_stages$code)],
+    state = unname(states[checks$state]),
+    reason = checks$reason
+  )
+  gaps <- rows[rows$state == "missed", ]
+  known <- paste(out$source, out$stage) %in% paste(gaps$source, gaps$stage)
+  # A child without a <loc> has no name here, and its index's name in `rows`. A
+  # cycle leads to a sitemap that is read elsewhere in the run.
+  known <- known |
+    is.na(checks$source) |
+    (!is.na(checks$reason) & checks$reason == "cycle")
+  out[!(known & checks$state == "blocked"), ]
+}
+
+# ---- what a kind of document has ---------------------------------------------
+
+evidence_local <- "Local file"
+evidence_index <- "Not a sitemap index"
+evidence_no_pages <- "No page URLs"
+evidence_no_entries <- "No entries"
+evidence_no_children <- "The index lists no sitemaps"
+evidence_nested <- "The entries of nested indexes are not checked"
+evidence_children <- "Not checked in index children"
+evidence_members <- "Not checked in archive members"
+evidence_unread_member <- "A sitemap in the archive was not read"
+
+# The file as a whole, up to knowing what kind of document it is. `end` is the
+# code of the finding that ended the source, NULL for one that was read.
+# `child` marks a sitemap an index lists.
+opening_evidence <- function(is_local, gzip, end = NULL, child = FALSE) {
+  # Only a local file is read as an archive, so a broken one may be one.
+  broken <- identical(end, "UNSUPPORTED_MALFORMED_GZIP")
+  join_evidence(
+    checked_or_excluded("fetch", !is_local, evidence_local),
+    checked_or_excluded("gzip", gzip, "Not compressed"),
+    if (!(broken && is_local)) {
+      stage_evidence("archive", "excluded", "Not an archive")
+    },
+    if (child) {
+      stage_evidence("robots-sitemap", "missed", evidence_children)
+    },
+    if (broken) {
+      stage_evidence(if (is_local) "archive" else "encoding", "stopped", end)
+    } else {
+      join_evidence(
+        if (child) {
+          stage_evidence("encoding", "missed", evidence_children)
+        } else {
+          stage_evidence("encoding", "checked")
+        },
+        kind_evidence(end, child)
+      )
+    }
+  )
+}
+
+# Telling a sitemap from another document. A source stops at the first question
+# its kind leaves open: an HTML page has no sitemap root to look at.
+kind_evidence <- function(end, child) {
+  format <- stage_evidence("format", "checked")
+  if (!is.null(end) && end %in% check_stage_codes("format")) {
+    return(join_evidence(format, stage_evidence("root", "stopped", end)))
+  }
+  join_evidence(
+    format,
+    stage_evidence("root", "checked"),
+    checked_or_excluded("feed-dialect", child, "Not listed by an index"),
+    stage_evidence(
+      "engine-format",
+      if (is.null(end)) "checked" else "stopped",
+      if (is.null(end)) NA_character_ else end
+    )
+  )
+}
+
+check_stage_codes <- function(stages) {
+  check_stages$code[check_stages$stage %in% stages]
+}
+
+# What the kind of a readable sitemap decides: "urlset", "feed" or "text".
+# `unread` is why the checks of a submitted file did not run on it, NULL for one
+# that was submitted, whose schema and text checks record themselves. `entries`
+# is whether it lists anything.
+document_evidence <- function(kind, unread = NULL, entries = TRUE) {
+  xml <- identical(kind, "urlset")
+  text <- identical(kind, "text")
+  label <- if (text) "Text sitemap" else "Feed"
+  schema <- c("namespace", "schema")
+  join_evidence(
+    if (!xml) {
+      stage_evidence(schema, "excluded", label)
+    } else if (!is.null(unread)) {
+      stage_evidence(schema, "missed", unread)
+    },
+    checked_or_excluded(
+      "missing-loc",
+      xml && entries,
+      if (xml) evidence_no_entries else label
+    ),
+    if (!text) {
+      stage_evidence(
+        check_stage_groups$text,
+        "excluded",
+        "Not a text sitemap"
+      )
+    } else if (!is.null(unread)) {
+      stage_evidence(check_stage_groups$text, "missed", unread)
+    },
+    stage_evidence(check_stage_groups$index, "excluded", evidence_index)
+  )
+}
+
+# A sitemap without entries.
+no_entries_evidence <- function() {
+  stages <- c(
+    check_stage_groups$url,
+    "url-count",
+    "priority",
+    "changefreq",
+    "tag-limits",
+    "images",
+    "video",
+    "news",
+    check_stage_groups$hreflang,
+    check_stage_groups$robots,
+    check_stage_groups$page
+  )
+  join_evidence(
+    stage_evidence(stages, "excluded", "No URL entries"),
+    stage_evidence("size", "missed", "Not checked without URL entries")
+  )
+}
+
+# The values and limits of a document's entries. The validators of URLs and
+# hreflang links note their own. `unproven` is why `byte_size` is not the size
+# the limit is about.
+entry_evidence <- function(
+  rows,
+  byte_size,
+  unproven = NULL,
+  limits = protocol_limits()
+) {
+  if (is.null(unproven) && is.na(byte_size)) {
+    unproven <- "Uncompressed size not known"
+  }
+  has <- function(stage, applies, what) {
+    checked_or_excluded(stage, applies, sprintf("No %s", what))
+  }
+  join_evidence(
+    stage_evidence("tag-limits", "checked"),
+    limit_evidence("url-count", limits$max_url_count),
+    if (is.null(unproven)) {
+      limit_evidence("size", limits$max_uncompressed_bytes)
+    } else {
+      stage_evidence("size", "missed", unproven)
+    },
+    has("priority", !all(is.na(rows$priority)), "<priority> values"),
+    has("changefreq", !all(is.na(rows$changefreq)), "<changefreq> values"),
+    has("images", any(lengths(rows$images) > 0L), "image entries"),
+    has("video", any(lengths(rows$video) > 0L), "video entries"),
+    has("news", any(lengths(rows$news) > 0L), "news entries")
+  )
+}
+
+# The URL rules, from how many of the locs each applies to.
+url_evidence <- function(present, absolute, hosted) {
+  join_evidence(
+    checked_or_excluded("url-absolute", present, "No URLs"),
+    checked_or_excluded("url-host", absolute, "No absolute URLs"),
+    checked_or_excluded(
+      c("url-length", "url-rules", "url-duplicate"),
+      hosted,
+      "No URLs with a host"
+    )
+  )
+}
+
+# The hreflang links of a document (hreflang_link_table()).
+hreflang_link_evidence <- function(links) {
+  if (length(links$entry) == 0L) {
+    stages <- setdiff(
+      check_stage_groups$hreflang,
+      c("hreflang-graph", "hreflang-return")
+    )
+    return(stage_evidence(stages, "excluded", "No hreflang links"))
+  }
+  join_evidence(
+    stage_evidence("hreflang-attributes", "checked"),
+    checked_or_excluded(
+      "hreflang-tokens",
+      !all(is.na(links$hreflang)),
+      "No hreflang values"
+    ),
+    checked_or_excluded(
+      "hreflang-href",
+      any(hreflang_has_href(links$href)),
+      "No hreflang addresses"
+    )
+  )
+}
+
+# The graph of those links. A page outside the sitemap may link back, but the
+# sitemap cannot say so.
+hreflang_graph_evidence <- function(graph) {
+  edges <- graph$edges
+  if (nrow(edges) == 0L) {
+    return(stage_evidence(
+      c("hreflang-graph", "hreflang-return"),
+      "excluded",
+      "No hreflang links"
+    ))
+  }
+  nodes <- graph$nodes
+  outside <- nodes$url_key[nodes$node_kind == "external"]
+  other <- edges$target_key[edges$source_key != edges$target_key]
+  join_evidence(
+    stage_evidence("hreflang-graph", "checked"),
+    if (length(other) == 0L) {
+      stage_evidence("hreflang-return", "excluded", "No links to other pages")
+    },
+    if (!all(other %in% outside)) {
+      stage_evidence("hreflang-return", "checked")
+    },
+    if (any(other %in% outside)) {
+      stage_evidence(
+        "hreflang-return",
+        "missed",
+        "Links to pages outside the sitemap"
+      )
+    }
+  )
+}
+
+# A submitted text sitemap. `urls`, `absolute` and `hosted` say whether any line
+# is a URL, an absolute one, and one with a host.
+text_evidence <- function(
+  lines,
+  urls,
+  absolute,
+  hosted,
+  limits = protocol_limits()
+) {
+  text <- "Text sitemap"
+  join_evidence(
+    document_evidence("text"),
+    checked_or_excluded("text-blank", lines, "No lines"),
+    checked_or_excluded("text-length", hosted, "No URLs with a host"),
+    checked_or_excluded("url-absolute", urls, "No URLs"),
+    checked_or_excluded("url-host", absolute, "No absolute URLs"),
+    checked_or_excluded("url-duplicate", hosted, "No URLs with a host"),
+    if (urls) {
+      limit_evidence("url-count", limits$max_url_count)
+    } else {
+      stage_evidence("url-count", "excluded", "No URLs")
+    },
+    stage_evidence(
+      "url-length",
+      "excluded",
+      "Text sitemap, see PROTOCOL_TEXT_URL_TOO_LONG"
+    ),
+    if (hosted) {
+      reason <- "Not checked in text sitemaps"
+      stage_evidence(c("url-rules", "url-scope"), "missed", reason)
+    } else {
+      stage_evidence("url-rules", "excluded", "No URLs with a host")
+    },
+    stage_evidence("size", "missed", "Not checked in text sitemaps"),
+    stage_evidence(
+      c(
+        "priority",
+        "changefreq",
+        "tag-limits",
+        "images",
+        "video",
+        "news",
+        check_stage_groups$hreflang
+      ),
+      "excluded",
+      text
+    )
+  )
+}
+
+# ---- sources that ended early ------------------------------------------------
+
+# Name the finding that ended the source in hand, for its opening evidence.
+record_end <- function(sink, code) {
+  if (!is.null(sink)) {
+    sink$end <- code
+  }
+  invisible(NULL)
+}
+
+# Record the opening evidence of a source once its branch is done. An archive
+# records its own (archive_evidence()).
+record_opening <- function(src, is_local) {
+  if (identical(src$kind, "archive")) {
+    return(invisible(NULL))
+  }
+  sink <- src$layer_sink
+  gzip <- isTRUE(src$gzip) || identical(src$kind, "malformed-gzip")
+  record_evidence(
+    sink,
+    src$base,
+    opening_evidence(is_local, gzip, sink$end),
+    if (isTRUE(src$cut)) cut_evidence(index = isTRUE(sink$index))
+  )
+}
+
+# A source that raised a condition. How far it got is not known in detail, so it
+# counts as stopped as early as the condition allows.
+failed_source_evidence <- function(code, is_local) {
+  if (is_local) {
+    return(join_evidence(
+      stage_evidence(c("fetch", "robots-sitemap"), "excluded", evidence_local),
+      stage_evidence("gzip", "stopped", code)
+    ))
+  }
+  if (code %in% check_stage_codes("fetch")) {
+    return(stage_evidence("fetch", "stopped", code))
+  }
+  join_evidence(
+    stage_evidence("fetch", "checked"),
+    stage_evidence("robots-sitemap", "stopped", code)
+  )
+}
+
+# ---- archives ----------------------------------------------------------------
+
+# An archive that was extracted. `res` is parse_sitemap_archive()'s result.
+# A member that ended early has a source of its own (record_member_ends()).
+archive_evidence <- function(res) {
+  read <- res$members_read
+  kinds <- names(read)[read > 0L]
+  none <- "No sitemap in the archive"
+  kind <- c("root", "engine-format")
+  join_evidence(
+    opening_evidence_archive(),
+    if (length(res$encodings) > 0L) {
+      stage_evidence(c("encoding", "format"), "checked")
+    } else if (!res$encoding_unread) {
+      stage_evidence(c("encoding", "format"), "excluded", none)
+    },
+    if (res$encoding_unread) {
+      stage_evidence("encoding", "missed", evidence_unread_member)
+    },
+    if (length(kinds) > 0L) stage_evidence(kind, "checked"),
+    # A member the extractor passed over is not shown to be anything.
+    if (res$members_skipped) {
+      reason <- "Archive members were skipped"
+      stage_evidence(c("format", kind), "missed", reason)
+    },
+    if (res$unread_feed) unread_feed_evidence(),
+    stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
+    if (length(kinds) > 0L) {
+      do.call(
+        join_evidence,
+        lapply(kinds, function(kind) {
+          entries <- res$entries_read[[kind]] > 0L
+          document_evidence(kind, evidence_members, entries)
+        })
+      )
+    } else {
+      stage_evidence(
+        c(
+          "namespace",
+          "schema",
+          "missing-loc",
+          check_stage_groups$text,
+          check_stage_groups$index
+        ),
+        "excluded",
+        none
+      )
+    },
+    if (nrow(res$rows) == 0L) no_entries_evidence(),
+    if (res$lines_lost) lost_lines_evidence()
+  )
+}
+
+opening_evidence_archive <- function() {
+  join_evidence(
+    stage_evidence(c("fetch", "robots-sitemap"), "excluded", evidence_local),
+    stage_evidence(c("gzip", "archive"), "checked")
+  )
+}
+
+# A feed is no sitemap the extractor reads, but it lists pages all the same.
+unread_feed_evidence <- function() {
+  has <- c(check_entry_address, check_stage_lastmod, "url-count", "tag-limits")
+  none <- c(
+    "namespace",
+    "schema",
+    "missing-loc",
+    check_stage_groups$text,
+    check_stage_groups$index,
+    "priority",
+    "changefreq",
+    "images",
+    "video",
+    "news",
+    check_stage_groups$hreflang
+  )
+  join_evidence(
+    stage_evidence(has, "missed", "A feed in the archive was not read"),
+    stage_evidence(none, "excluded", "Feed")
+  )
+}
+
+# The members that were not read, each under its own name.
+record_member_ends <- function(sink, res, base) {
+  stop_at <- function(names, stage, reason) {
+    source <- sprintf("%s#archive-member:%s", base, names)
+    record_evidence(
+      sink,
+      source,
+      opening_evidence_archive(),
+      # The bytes of a member that stopped at its root were looked at.
+      if (stage == "root") stage_evidence(c("encoding", "format"), "checked"),
+      stage_evidence(stage, "stopped", reason)
+    )
+  }
+  stop_at(res$unsafe_names, "encoding", "Unsafe archive member path")
+  stop_at(res$undecodable_names, "encoding", "UNSUPPORTED_MALFORMED_ARCHIVE")
+  stop_at(
+    ref_encode_payload(res$not_well_formed$member),
+    if (res$sparse) "encoding" else "root",
+    "UNSUPPORTED_FORMAT"
+  )
+  for (member in res$missing_locs) {
+    record_evidence(sink, base, lost_entry_evidence(member$entries))
+  }
+  if (res$unread_sitemap) {
+    missed <- stage_evidence("namespace", "stopped", evidence_unread_member)
+    record_evidence(sink, base, missed)
+  }
+  if (res$unread_index) {
+    # The sitemaps it lists may well be on a server.
+    reason <- "A sitemap index in the archive was not read"
+    record_evidence(sink, base, stage_evidence("fetch", "stopped", reason))
+  }
+}
+
+# ---- indexes -----------------------------------------------------------------
+
+# A sitemap index as a document of its own. Its `<loc>` rules note themselves.
+index_document_evidence <- function() {
+  join_evidence(
+    stage_evidence(
+      c(
+        "url-count",
+        "priority",
+        "changefreq",
+        "images",
+        "video",
+        "news",
+        check_stage_groups$hreflang,
+        check_stage_groups$robots,
+        check_stage_groups$page
+      ),
+      "excluded",
+      source_check_index_reason
+    ),
+    stage_evidence(check_stage_groups$text, "excluded", "Not a text sitemap"),
+    stage_evidence(
+      c("size", "tag-limits"),
+      "missed",
+      "Not checked on sitemap indexes"
+    )
+  )
+}
+
+# Record a submitted index: its own document, and the sitemaps it lists. `ex` is
+# expand_index()'s result, NULL for a local index, which is not expanded.
+record_index_evidence <- function(sink, base, children, ex = NULL) {
+  if (is.null(sink)) {
+    return(invisible(NULL))
+  }
+  stages <- check_stage_groups$index
+  sink$index <- TRUE
+  record_evidence(sink, base, index_document_evidence())
+  if (nrow(children) == 0L) {
+    none <- stage_evidence(stages, "excluded", evidence_no_children)
+    record_evidence(sink, base, none)
+    return(invisible(NULL))
+  }
+  if (is.null(ex)) {
+    reason <- "The sitemaps of a local index are not read"
+    record_evidence(sink, base, stage_evidence("fetch", "stopped", reason))
+    return(invisible(NULL))
+  }
+  record_evidence(sink, base, expansion_evidence(children, ex))
+  record_child_evidence(sink, ex, base)
+  if (!is.null(ex$children_left)) {
+    record_evidence(
+      sink,
+      index_budget_subject_ref(base),
+      stage_evidence("fetch", "stopped", ex$children_left)
+    )
+  }
+  for (document in ex$missing_locs) {
+    lost <- lost_entry_evidence(document$entries)
+    record_evidence(sink, document$url, lost)
+  }
+}
+
+# The outcomes that show that the sitemap behind a child was looked at.
+index_followed_kinds <- c("accepted", "nested", "cycle", "url-budget")
+
+expansion_evidence <- function(children, ex) {
+  kinds <- outcome_field(ex$outcomes, "kind")
+  absolute <- vapply(children$loc, index_child_absolute, logical(1L))
+  join_evidence(
+    index_children_evidence(any(kinds %in% index_followed_kinds)),
+    traversal_evidence(ex$limits),
+    checked_or_excluded("index-scope", any(absolute), "No absolute URLs")
+  )
+}
+
+index_children_evidence <- function(followed) {
+  if (followed) {
+    return(stage_evidence("index-children", "checked"))
+  }
+  reason <- "None of the sitemaps of an index was read"
+  stage_evidence("index-children", "missed", reason)
+}
+
+# The limits every index with children was held to.
+traversal_evidence <- function(limits) {
+  join_evidence(
+    stage_evidence("index-size", "checked"),
+    limit_evidence("index-sitemap-budget", limits$max_total_sitemaps),
+    limit_evidence("index-url-budget", limits$max_total_urls)
+  )
+}
+
+# Record every sitemap below the index, from what happened to it. Children that
+# fared alike share their evidence, so it is worked out once for each case.
+record_child_evidence <- function(sink, ex, base) {
+  kinds <- outcome_field(ex$outcomes, "kind")
+  # A cycle leads to a sitemap that is read elsewhere in the run.
+  outcomes <- ex$outcomes[kinds != "cycle"]
+  if (length(outcomes) == 0L) {
+    return(invisible(NULL))
+  }
+  parents <- outcome_field(ex$outcomes, "parent")
+  url <- outcome_url(outcomes)
+  # A detail the outcome does not have is NA.
+  is <- function(name, value) {
+    detail <- outcome_detail(outcomes, name)
+    !is.na(detail) & detail == value
+  }
+  cases <- data.frame(
+    kind = outcome_field(outcomes, "kind"),
+    gzip = is("gzip", TRUE) | is("compressed", TRUE),
+    cut = is("cut", TRUE),
+    document = as.character(outcome_detail(outcomes, "document")),
+    empty = is("page_count", 0L),
+    lost = is("lines_lost", TRUE),
+    absolute = unname(vapply(url, index_child_absolute, logical(1L))),
+    followed = url %in% parents[kinds %in% index_followed_kinds]
+  )
+  source <- vapply(outcomes, index_outcome_subject, character(1L))
+  limit <- cases$kind %in% c("child-cap", "sitemap-budget")
+  source[limit] <- index_budget_subject_ref(base)
+  no_loc <- cases$kind == "missing-loc"
+  source[no_loc] <- outcome_field(outcomes, "parent")[no_loc]
+  for (at in split(seq_along(source), do.call(paste, cases))) {
+    case <- as.list(cases[at[[1L]], ])
+    record_evidence(sink, source[at], child_evidence(case, ex$limits))
+  }
+}
+
+# One child, by the facts above.
+child_evidence <- function(case, limits) {
+  kind <- case$kind
+  code <- index_outcome_rules$code[match(kind, index_outcome_rules$kind)]
+  if (kind %in% c("accepted", "nested", "url-budget")) {
+    return(join_evidence(
+      opening_evidence(FALSE, case$gzip, child = TRUE),
+      if (case$cut) cut_evidence(index = kind == "nested"),
+      switch(
+        kind,
+        accepted = accepted_child_evidence(
+          case$document,
+          case$empty,
+          case$lost
+        ),
+        nested = nested_index_evidence(case$empty, case$followed, limits),
+        `url-budget` = stage_evidence("namespace", "stopped", code)
+      )
+    ))
+  }
+  if (identical(kind, "unparseable")) {
+    return(join_evidence(
+      stage_evidence("fetch", "checked"),
+      stage_evidence("robots-sitemap", "missed", evidence_children),
+      stage_evidence("gzip", "stopped", "The file could not be read")
+    ))
+  }
+  if (identical(kind, "missing-loc")) {
+    code <- "PROTOCOL_LOC_MISSING"
+  } else if (
+    startsWith(code, "FETCH_") && !case$absolute && kind != "refused"
+  ) {
+    code <- "The index does not list an absolute URL"
+  }
+  if (!startsWith(code, "UNSUPPORTED_")) {
+    return(stage_evidence("fetch", "stopped", code))
+  }
+  opening_evidence(FALSE, case$gzip, code, child = TRUE)
+}
+
+accepted_child_evidence <- function(document, empty, lost) {
+  join_evidence(
+    document_evidence(document, unread = evidence_children, entries = !empty),
+    if (empty) no_entries_evidence(),
+    if (lost) lost_lines_evidence()
+  )
+}
+
+# Entries whose address, or all of whose content, was not read
+# (R/missing-loc.R): a second <loc>, and an entry outside the sitemap namespace.
+# In an index that is a sitemap nobody fetched.
+lost_entry_evidence <- function(entries) {
+  codes <- c(
+    if (anyNA(entries$entry)) "PROTOCOL_LOC_MISSING",
+    if (!all(is.na(entries$lost))) "PROTOCOL_LOC_MULTIPLE"
+  )
+  if (length(codes) == 0L) {
+    return(NULL)
+  }
+  if ("sitemap" %in% entries$tag) {
+    parts <- lapply(codes, function(x) stage_evidence("fetch", "stopped", x))
+    return(do.call(join_evidence, parts))
+  }
+  address <- check_entry_address
+  fields <- c(
+    check_stage_lastmod,
+    "url-count",
+    "priority",
+    "changefreq",
+    "tag-limits",
+    "images",
+    "video",
+    "news",
+    check_stage_groups$hreflang
+  )
+  join_evidence(
+    stage_evidence(address, "missed", codes[[1L]]),
+    if (length(codes) > 1L) stage_evidence(address, "missed", codes[[2L]]),
+    if (codes[[1L]] == "PROTOCOL_LOC_MISSING") {
+      stage_evidence(fields, "missed", codes[[1L]])
+    }
+  )
+}
+
+# A response with only a range of the file (HTTP 206). What is not there may be
+# anything, in an index even sitemaps to fetch.
+cut_evidence <- function(index) {
+  reason <- "The server sent only part of the file"
+  stage_evidence(if (index) "fetch" else "encoding", "stopped", reason)
+}
+
+# Lines of a text sitemap that are not valid UTF-8 are never read as URLs.
+# A submitted text sitemap has no `url-length` of its own to miss.
+lost_lines_evidence <- function(submitted = FALSE) {
+  stage_evidence(
+    c(
+      setdiff(check_stage_groups$url, if (submitted) "url-length"),
+      "text-length",
+      "url-scope",
+      "url-count",
+      check_stage_groups$robots,
+      check_stage_groups$page
+    ),
+    "missed",
+    "Lines that are not valid UTF-8"
+  )
+}
+
+# An index listed by another one. Only its entries without a loc are looked at.
+# `followed` is whether any sitemap it lists was looked at.
+nested_index_evidence <- function(empty, followed, limits) {
+  index <- check_stage_groups$index
+  join_evidence(
+    if (empty) {
+      stage_evidence(index, "excluded", evidence_no_children)
+    } else {
+      join_evidence(
+        traversal_evidence(limits),
+        index_children_evidence(followed),
+        stage_evidence("index-scope", "missed", evidence_nested)
+      )
+    },
+    stage_evidence(c("namespace", "schema"), "missed", evidence_children),
+    checked_or_excluded("missing-loc", !empty, evidence_no_entries),
+    if (empty) {
+      stage_evidence(check_stage_groups$url, "excluded", evidence_no_entries)
+    } else {
+      stage_evidence(check_stage_groups$url, "missed", evidence_nested)
+    },
+    index_document_evidence()
+  )
+}
+
+# ---- robots and pages --------------------------------------------------------
+
+# The URLs one source lists, against robots.txt. `facts` is
+# robots_evaluate_facts()'s result.
+robots_evidence <- function(locs, facts) {
+  stages <- check_stage_groups$robots
+  if (length(robots_testable_locs(locs)) == 0L) {
+    return(stage_evidence(stages, "excluded", evidence_no_pages))
+  }
+  allowed <- facts$view$allowed
+  if (!robots_facts_consultable(facts) || length(allowed) == 0L) {
+    return(stage_evidence(stages, "missed", "robotstxtr gave no answer"))
+  }
+  join_evidence(
+    stage_evidence("robots-read", "checked"),
+    if (!all(is.na(allowed))) stage_evidence("robots-rules", "checked"),
+    if (anyNA(allowed)) {
+      stage_evidence("robots-rules", "missed", "ROBOTS_INDETERMINATE")
+    }
+  )
+}
+
+# The sitemap's own URL, against robots.txt.
+robots_sitemap_evidence <- function(url, facts) {
+  if (length(robots_testable_locs(url)) == 0L) {
+    return(stage_evidence("robots-sitemap", "excluded", evidence_local))
+  }
+  allowed <- facts$view$allowed
+  if (!robots_facts_consultable(facts) || length(allowed) == 0L) {
+    reason <- "robotstxtr gave no answer"
+    return(stage_evidence("robots-sitemap", "missed", reason))
+  }
+  if (all(is.na(allowed))) {
+    reason <- "robots.txt could not be read"
+    return(stage_evidence("robots-sitemap", "missed", reason))
+  }
+  stage_evidence("robots-sitemap", "checked")
+}
+
+# What page inspection learned from the pages of each sitemap. `run` is
+# page_inspection_run()'s, `subjects` the URLs with the sitemap that lists them.
+page_evidence <- function(run, subjects) {
+  sink <- layer_sink_new()
+  stages <- check_stage_groups$page
+  if (length(run$artifacts) == 0L && nrow(run$unread) == 0L) {
+    none <- stage_evidence(stages, "excluded", evidence_no_pages)
+    return(call_evidence(none))
+  }
+  declares <- lengths(subjects$alt) > 0L
+  declares[declares] <- lengths(Map(
+    page_hreflang_declared_set,
+    subjects$alt[declares],
+    subjects$loc[declares]
+  )) >
+    0L
+  for (reason in unique(run$unread$reason)) {
+    unread <- subjects$loc %in% run$unread$loc[run$unread$reason == reason]
+    for (declared in c(TRUE, FALSE)) {
+      record_evidence(
+        sink,
+        unique(subjects$base[unread & declares == declared]),
+        page_missed_evidence(stages, reason, declared)
+      )
+    }
+  }
+  advertised <- lapply(run$artifacts, `[[`, "advertised")
+  owner <- rep(seq_along(advertised), lengths(advertised))
+  page <- owner[match(subjects$loc, unlist(advertised))]
+  # One group per page and the sitemap that lists it.
+  known <- which(!is.na(page))
+  groups <- split(known, combination_id(page[known], subjects$base[known]))
+  for (at in unname(groups)) {
+    record_evidence(
+      sink,
+      subjects$base[[at[[1L]]]],
+      page_artifact_evidence(
+        run$artifacts[[page[[at[[1L]]]]]]$artifact,
+        any(declares[at])
+      )
+    )
+  }
+  # Neither inspected nor left out: no URL of these can be a page.
+  recorded <- unlist(lapply(sink_records(sink), `[[`, "source"))
+  record_evidence(
+    sink,
+    setdiff(subjects$base, recorded),
+    stage_evidence(stages, "excluded", evidence_no_pages)
+  )
+  sink_evidence(sink, "strict")
+}
+
+page_no_hreflang_evidence <- function() {
+  reason <- "No hreflang links in the sitemap"
+  stage_evidence("page-hreflang", "excluded", reason)
+}
+
+# A page that was not read. `stages` missed it, but without hreflang links in
+# the sitemap (`declared`) there was nothing to compare.
+page_missed_evidence <- function(stages, reason, declared) {
+  if (declared) {
+    return(stage_evidence(stages, "missed", reason))
+  }
+  join_evidence(
+    stage_evidence(setdiff(stages, "page-hreflang"), "missed", reason),
+    page_no_hreflang_evidence()
+  )
+}
+
+page_meta_evidence <- function(art, html, cut = NULL) {
+  stage <- "page-meta-robots"
+  meta <- length(page_meta_robots_facts(art$body)) > 0L
+  if (!meta && !html) {
+    return(stage_evidence(stage, "excluded", page_evidence_other))
+  }
+  join_evidence(
+    if (meta || is.null(cut)) stage_evidence(stage, "checked"),
+    # The rest of the page may have more of them.
+    if (!is.null(cut)) stage_evidence(stage, "missed", cut)
+  )
+}
+
+# One page. `declared` is whether the sitemap gives it hreflang links.
+page_artifact_evidence <- function(art, declared) {
+  stages <- check_stage_groups$page
+  if (!art$outcome %in% c("usable_body", "partial")) {
+    code <- page_outcome_code(art)
+    reason <- if (is.na(code)) "The page has no body" else code
+    if (!identical(art$outcome, "http_status")) {
+      return(page_missed_evidence(stages, reason, declared))
+    }
+    return(join_evidence(
+      stage_evidence("page-fetch", "checked"),
+      page_missed_evidence(setdiff(stages, "page-fetch"), reason, declared)
+    ))
+  }
+  html <- page_content_is_html(art)
+  cut <- page_cut_reason(art)
+  # What is absent from a part may be in the rest.
+  seen <- function(facts) {
+    absent <- !is.null(cut) && identical(facts$status, "absent")
+    if (absent) "unknown" else facts$status
+  }
+  join_evidence(
+    stage_evidence(c("page-fetch", "page-xrobots"), "checked"),
+    page_canonical_evidence(seen(page_canonical_extract(art)), cut),
+    page_meta_evidence(art, html, cut),
+    page_hreflang_evidence(seen(page_hreflang_extract(art)), declared, cut)
+  )
+}
+
+page_evidence_cut <- "The page was cut off at the size limit"
+page_evidence_other <- "Not an HTML page"
+
+# Why the end of a page was not read, NULL for a whole one.
+page_cut_reason <- function(art) {
+  if (identical(art$outcome, "partial")) {
+    return(page_evidence_cut)
+  }
+  if (isTRUE(page_terminal_status(art) == 206L)) {
+    return("The server sent only part of the page")
+  }
+  NULL
+}
+
+# `cut` is page_cut_reason()'s: one canonical link proves that the page has one,
+# but the rest of it may have others.
+page_canonical_evidence <- function(status, cut = NULL) {
+  target <- "page-canonical-target"
+  both <- c("page-canonical", target)
+  switch(
+    status,
+    observed = join_evidence(
+      stage_evidence(both, "checked"),
+      if (!is.null(cut)) stage_evidence(target, "missed", cut)
+    ),
+    absent = join_evidence(
+      stage_evidence("page-canonical", "checked"),
+      stage_evidence(target, "excluded", "No canonical link on the page")
+    ),
+    unknown = stage_evidence(both, "missed", cut),
+    stage_evidence(both, "excluded", page_evidence_other)
+  )
+}
+
+page_hreflang_evidence <- function(status, declared, cut = NULL) {
+  if (!declared) {
+    return(page_no_hreflang_evidence())
+  }
+  switch(
+    status,
+    observed = stage_evidence("page-hreflang", "checked"),
+    unknown = stage_evidence("page-hreflang", "missed", cut),
+    absent = stage_evidence(
+      "page-hreflang",
+      "excluded",
+      "No hreflang links on the page"
+    ),
+    stage_evidence("page-hreflang", "excluded", page_evidence_other)
+  )
+}
+
+# ---- the call ----------------------------------------------------------------
+
+# Add evidence to the manifest of a finished table, under every ruleset.
+add_call_evidence <- function(findings, evidence) {
+  manifest <- findings_manifest(findings)
+  if (is.null(manifest)) {
+    return(findings)
+  }
+  for (name in names(manifest$rulesets)) {
+    manifest$rulesets[[name]]$evidence <- combine_evidence(
+      list(manifest$rulesets[[name]]$evidence, evidence)
+    )
+  }
+  attr(findings, "run_manifest") <- manifest
+  findings
+}
+
+# The optional stages, in a call that left them out. `robots` and `pages` say
+# whether the call asked for them, `root` whether it started from a site root.
+# The reason is the call that adds the stage.
+option_evidence <- function(robots, pages, root) {
+  not_asked <- function(stages, how) {
+    stage_evidence(stages, "not-requested", how)
+  }
+  join_evidence(
+    if (!robots) {
+      not_asked(
+        c("robots-sitemap", check_stage_groups$robots),
+        "validate_sitemap(check_robots = TRUE)"
+      )
+    },
+    if (!pages) {
+      not_asked(
+        check_stage_groups$page,
+        "validate_sitemap(inspect_pages = TRUE)"
+      )
+    },
+    if (!root) {
+      not_asked("discovery", "audit_sitemap(from = \"root\")")
+    },
+    if (is.finite(findings_per_code_cap())) {
+      stage_evidence("report", "checked")
+    } else {
+      not_asked("report", "No limit is set")
+    }
+  )
+}
+
+# ---- discovery ---------------------------------------------------------------
+
+# What root discovery checked itself. `robots` is what became of robots.txt:
+# "read" for one that was read or supplied, "cut" for one the server sent only
+# part of, "absent", "failed", or "off" for a call that did not look at it, and
+# also "skipped" if it names a sitemap by an unusable URL. If it was not read in
+# full, it may name sitemaps the run knows nothing of. `declared` is whether it
+# names a usable one, and `rejected` the declared sitemaps that were not read,
+# with the `codes` of their findings. `unanswered` are the usual addresses that
+# gave no answer, so there may be a sitemap there.
+discovery_evidence <- function(
+  origin,
+  robots,
+  declared,
+  full,
+  empty,
+  rejected,
+  codes,
+  unanswered = character(0)
+) {
+  sink <- layer_sink_new()
+  record <- function(source, ...) record_evidence(sink, source, ...)
+  gaps <- c(
+    cut = "The server sent only part of robots.txt",
+    failed = "robots.txt could not be read",
+    skipped = "robots.txt names a sitemap by an unusable URL"
+  )
+  gaps <- c(
+    unname(gaps[names(gaps) %in% robots]),
+    if (full) "Discovery reached its limit of candidates"
+  )
+  none <- "robots.txt names no sitemap"
+  record(
+    NA_character_,
+    switch(
+      robots[[1L]],
+      off = stage_evidence(
+        "discovery",
+        "not-requested",
+        "audit_sitemap(use_robots = TRUE)"
+      ),
+      absent = stage_evidence("discovery", "excluded", "No robots.txt"),
+      failed = NULL,
+      if (declared || length(gaps) == 0L) {
+        checked_or_excluded("discovery", declared, none)
+      }
+    )
+  )
+  for (gap in gaps) {
+    record(NA_character_, stage_evidence("discovery", "missed", gap))
+    record(origin, stage_evidence("fetch", "stopped", gap))
+  }
+  if (empty) {
+    record(origin, stage_evidence("fetch", "stopped", "No sitemap was found"))
+  }
+  for (i in seq_along(rejected)) {
+    record(rejected[[i]], stage_evidence("fetch", "stopped", codes[[i]]))
+  }
+  reason <- "A usual sitemap address gave no answer"
+  record(unanswered, stage_evidence("fetch", "stopped", reason))
+  sink_evidence(sink, "strict")
+}

@@ -531,12 +531,8 @@ test_that("a refused index child is a FETCH_SSRF_BLOCKED finding", {
 
   # The report cannot call the check passed for that run.
   a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
-  states <- report_check_states(
-    audit_urls(a),
-    audit_sources(a),
-    audit_findings(a)
-  )
-  state <- states$state[states$code == "FETCH_SSRF_BLOCKED"]
+  states <- check_verdicts(audit_findings(a))
+  state <- states$verdict[states$code == "FETCH_SSRF_BLOCKED"]
   expect_identical(state, "fired")
 
   # Listing the range clears it.
@@ -587,12 +583,8 @@ test_that("an index child that fails to fetch is a FETCH_FAILED finding", {
 
   # The report cannot call the check passed for that run.
   a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
-  states <- report_check_states(
-    audit_urls(a),
-    audit_sources(a),
-    audit_findings(a)
-  )
-  expect_identical(states$state[states$code == "FETCH_FAILED"], "fired")
+  states <- check_verdicts(audit_findings(a))
+  expect_identical(states$verdict[states$code == "FETCH_FAILED"], "fired")
 })
 
 test_that("a child with no loc gets no FETCH_FAILED of its own", {
@@ -956,13 +948,9 @@ test_that("an index child that times out or is over the ceiling is reported", {
   }
   a <- abort_audit()
   expect_identical(nrow(audit_urls(a)), 12L)
-  states <- report_check_states(
-    audit_urls(a),
-    audit_sources(a),
-    audit_findings(a)
-  )
+  states <- check_verdicts(audit_findings(a))
   for (code in c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED")) {
-    expect_identical(states$state[states$code == code], "fired")
+    expect_identical(states$verdict[states$code == code], "fired")
   }
 })
 
@@ -1271,12 +1259,8 @@ test_that("an index child that does not parse is UNSUPPORTED_FORMAT", {
   }
 
   a <- suppressWarnings(audit_sitemap("https://ex.com/index.xml"))
-  states <- report_check_states(
-    audit_urls(a),
-    audit_sources(a),
-    audit_findings(a)
-  )
-  expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
+  states <- check_verdicts(audit_findings(a))
+  expect_identical(states$verdict[states$code == "UNSUPPORTED_FORMAT"], "fired")
 })
 
 # An index whose children fetch but fail to parse, one for each way a fetched
@@ -1555,13 +1539,9 @@ test_that("a redirected child over the ceiling is one row on its listed URL", {
 test_that("each parse failure code a child gets is fired, not passed", {
   local_parse_server()
   a <- parse_audit()
-  states <- report_check_states(
-    audit_urls(a),
-    audit_sources(a),
-    audit_findings(a)
-  )
+  states <- check_verdicts(audit_findings(a))
   for (code in unique(parse_code)) {
-    expect_identical(states$state[states$code == code], "fired", label = code)
+    expect_identical(states$verdict[states$code == code], "fired", label = code)
   }
 })
 

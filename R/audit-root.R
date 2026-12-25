@@ -229,6 +229,7 @@ audit_sitemap_root <- function(
   site_host <- audit_url_host(origin)
 
   discovery_bound <- discovery_limits()
+  noted <- if (is.null(evidence)) new.env(parent = emptyenv()) else evidence
   disc <- discover_candidates(
     x,
     limits = discovery_bound,
@@ -238,7 +239,7 @@ audit_sitemap_root <- function(
     use_known_paths = use_known_paths,
     use_robots = use_robots,
     robots_txt = robots_txt,
-    evidence = evidence
+    evidence = noted
   )
   if (!is.null(evidence) && !identical(evidence$discovery, "partial")) {
     # At the candidate ceiling we cannot rule out a dropped declaration
@@ -353,33 +354,61 @@ audit_sitemap_root <- function(
     )
   }
   combined <- audit_combine_outputs(outs)
-  robots_read <- !is.null(robots_txt) || any(disc$provenance == "robots")
   combined$findings <- combine_findings_contracts(list(
     combined$findings,
     run_manifest_stamp(
       assemble_findings(Filter(Negate(is.null), own), mode),
-      audit_discovery_manifest(disc, refs, isTRUE(use_robots) && robots_read)
+      audit_discovery_manifest(
+        disc,
+        refs,
+        origin,
+        robots = if (isTRUE(use_robots)) noted$robots else "off",
+        supplied = !is.null(robots_txt),
+        full = n >= discovery_bound$max_candidates,
+        read = length(outs)
+      )
     )
   ))
   combined$tree <- audit_combine_trees(list(base, combined$tree))
   combined
 }
 
-# What discovery itself checked. The discovery checks ran only if robots.txt was
-# read (`robots_read`): supplied, or fetched and declaring at least one sitemap.
-# A robots.txt that failed to fetch, or `use_robots = FALSE`, leaves them
-# unproven, so the report shows them as not exercised rather than passed
-# (understating, never overstating). A declared sitemap discovery rejected was
-# never read, so its page checks are blocked, and it may hold entries with no
-# loc.
-audit_discovery_manifest <- function(disc, refs, robots_read) {
+# What discovery itself checked. `robots` is what became of robots.txt
+# (discovery_evidence()). The `discovery` layer keeps its documented meaning
+# (ADR-012 §7): robots.txt was `supplied`, or fetched and declares a sitemap.
+# A declared sitemap discovery rejected was never read, so its page checks
+# are blocked.
+audit_discovery_manifest <- function(
+  disc,
+  refs,
+  origin,
+  robots,
+  supplied,
+  full,
+  read
+) {
+  declared <- any(disc$provenance == "robots")
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
+  # An answer such as 403 or 404 is one, and says that no sitemap is served.
+  unanswered <- disc$provenance != "robots" &
+    (disc$reason == "unreachable" |
+      disc$http_status %in% c(408L, 429L, 500:599))
+  conditions <- attr(disc, "conditions")
   checks <- lapply(rejected, function(i) {
     source_check_rows(refs[i], "blocked", disc$reason[i], FALSE)
   })
   run_manifest(
     checks = do.call(rbind, checks),
-    layers = if (robots_read) "discovery" else character(0),
-    loc_check = if (length(rejected) > 0L) FALSE
+    evidence = discovery_evidence(
+      origin,
+      robots = robots,
+      declared = declared,
+      full = full,
+      empty = read == 0L && !declared,
+      rejected = refs[rejected],
+      codes = vapply(conditions[rejected], fetch_failure_code, ""),
+      unanswered = refs[unanswered]
+    ),
+    layers = if (supplied || declared) "discovery" else character(0)
   )
 }

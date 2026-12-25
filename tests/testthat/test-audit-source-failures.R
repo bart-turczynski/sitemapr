@@ -59,15 +59,17 @@ test_that("text sitemaps with a non-UTF-8 BOM fail classification", {
     expect_identical(row$severity, "error")
     expect_identical(row$subject_type, "source")
     expect_identical(row$subject_ref, sitemap_subject_ref(path))
-    states <- report_check_states(
-      audit_urls(audit),
-      audit_sources(audit),
-      findings
+    states <- check_verdicts(findings)
+    expect_identical(
+      states$verdict[states$code == "UNSUPPORTED_FORMAT"],
+      "fired"
     )
-    expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
     encoding <- c("ENCODING_BOM_DETECTED", "ENCODING_NOT_UTF8")
     # UTF-32 reaches byte-level validation via the binary fallback.
     expected <- if (length(bom) == 2L) "not-run" else "fired"
-    expect_identical(states$state[states$code %in% encoding], rep(expected, 2L))
+    expect_identical(
+      states$verdict[states$code %in% encoding],
+      rep(expected, 2L)
+    )
   }
 })

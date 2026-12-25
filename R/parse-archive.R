@@ -532,8 +532,15 @@ archive_parse_member <- function(doc, source_ref, problem_ref = source_ref) {
 #'   (escaped names rejected for invalid UTF-8 or unsafe paths, respectively),
 #'   `missing_locs` (one `list(member, entries)` of entries with no usable
 #'   `<loc>` per XML member read), `unread_sitemap` (whether a member is, or
-#'   may be, an XML sitemap the extractor does not read) and `sparse` (whether a
-#'   sitemap candidate is a sparse file that could not be put back together).
+#'   may be, an XML sitemap the extractor does not read), `sparse` (whether a
+#'   sitemap candidate is a sparse file that could not be put back together),
+#'   `members_read` (how many `urlset` and `text` members were parsed),
+#'   `entries_read` (how many entries they have),
+#'   `members_skipped` (whether any member was not), `unread_feed` and
+#'   `unread_index` (whether a feed or a sitemap index is among those),
+#'   `encoding_unread` (whether the encoding of one of these sitemaps was not
+#'   looked at) and `lines_lost` (whether a text member has lines that
+#'   could not be decoded).
 #' @keywords internal
 #' @noRd
 # Read a local `.tar.gz` from disk and return the inflated tar bytes, enforcing
@@ -748,6 +755,8 @@ archive_member_result <- function(entry, source_ref, limits, budget) {
   }
   result$unread_sitemap <- is.null(result$rows) &&
     archive_member_is_xml_sitemap(doc)
+  result$unread_index <- identical(doc$format, "xml-sitemapindex")
+  result$unread_feed <- is.null(result$rows) && identical(doc$format, "feed")
   result
 }
 
@@ -820,6 +829,29 @@ archive_rows <- function(rows_parts) {
   }
 }
 
+# Add one member's result to the count of members parsed, skipped (a feed among
+# them), and read with lines that could not be decoded.
+archive_count_member <- function(seen, result) {
+  if (is.null(result$rows)) {
+    seen$skipped <- TRUE
+    seen$feed <- seen$feed || isTRUE(result$unread_feed)
+    seen$index <- seen$index || isTRUE(result$unread_index)
+    # The encoding is looked at only in members named .xml or .txt.
+    sitemap <- isTRUE(result$unread_sitemap) || isTRUE(result$unread_feed)
+    seen$encoding_unread <- seen$encoding_unread ||
+      (sitemap && is.null(result$encoding))
+    return(seen)
+  }
+  kind <- if (is.null(result$missing_locs)) "text" else "urlset"
+  seen$read[[kind]] <- seen$read[[kind]] + 1L
+  entries <- NROW(result$rows) + NROW(result$missing_locs$entries)
+  seen$entries[[kind]] <- seen$entries[[kind]] + entries
+  if (kind == "text" && NROW(result$problem) > 0L) {
+    seen$lines_lost <- TRUE
+  }
+  seen
+}
+
 parse_sitemap_archive <- function(
   path,
   source_ref = path,
@@ -837,6 +869,15 @@ parse_sitemap_archive <- function(
   no_loc <- list()
   unread <- FALSE
   sparse <- FALSE
+  seen <- list(
+    read = c(urlset = 0L, text = 0L),
+    entries = c(urlset = 0L, text = 0L),
+    skipped = FALSE,
+    feed = FALSE,
+    index = FALSE,
+    encoding_unread = FALSE,
+    lines_lost = FALSE
+  )
   file_count <- 0L
   budget <- archive_sparse_budget(tar_bytes, limits)
 
@@ -859,6 +900,7 @@ parse_sitemap_archive <- function(
     no_loc[[length(no_loc) + 1L]] <- result$missing_locs
     unread <- unread || isTRUE(result$unread_sitemap)
     sparse <- sparse || isTRUE(result$sparse)
+    seen <- archive_count_member(seen, result)
   }
 
   if (file_count == 0L) {
@@ -877,6 +919,13 @@ parse_sitemap_archive <- function(
     unsafe_names = unsafe,
     missing_locs = no_loc,
     unread_sitemap = unread,
-    sparse = sparse
+    sparse = sparse,
+    members_read = seen$read,
+    entries_read = seen$entries,
+    members_skipped = seen$skipped,
+    unread_feed = seen$feed,
+    unread_index = seen$index,
+    encoding_unread = seen$encoding_unread,
+    lines_lost = seen$lines_lost
   )
 }

@@ -775,15 +775,33 @@ report:
 | `ruleset_run` | The engine ruleset the call selected, only under an overlay |
 | `source_checks` | Page scope and lastmod checks per source, see below |
 
-The manifest also holds what only the report needs: whether every sitemap was
-read for entries without a `<loc>`, whether the encoding checks covered every
-archive member, and the real total of each code the report cap cut short. When a
-call has several sources, their manifests are joined, a clean source's included.
+The manifest also holds what only the report needs: the real total of each code
+the report cap cut short, and the evidence below. When a call has several
+sources, their manifests are joined, a clean source's included.
 Checks and totals are kept per ruleset, so one run can hold several, and totals
 also for the whole table, one per row.
 
+For each source and each check stage, the evidence says whether the stage checked
+the source, had nothing to check, missed it or was not requested, with a reason.
+`R/check-stages.R` maps every active code to its stage. From the evidence every
+active code gets one verdict per ruleset (`check_verdicts()`), which the report
+displays:
+
+| Verdict | Evidence |
+|---|---|
+| fired | The findings have the code. Any gap is named beside it |
+| passed | Checked on at least one source; every other source checked or proven to have nothing for the check |
+| partly checked | Checked on something, nothing found, and something missed; the gap is named |
+| not applicable | Every source is proven to have nothing for the check |
+| not run | Anything else: not requested, another ruleset, unread input or no evidence |
+
 A findings tibble without a manifest, built by hand or by an older version,
-proves nothing beyond its own rows.
+proves nothing beyond its own rows: every other check is "not run: no evidence".
+The same holds for a tibble whose rows changed after the run, such as by a
+filter: the manifest keeps the number of rows of each code to tell. The order of
+the rows does not matter. Do not bind the tibbles of several runs. A run with no
+findings adds no rows, so its gaps would be lost unnoticed. Pass all sources to
+`validate_sitemaps()` instead.
 
 #### The run stamp: `attr(x, "ruleset_run")`
 
@@ -820,14 +838,9 @@ when their findings tables have zero rows. The report uses these states.
 * `missing-context` means the check needed a sitemap origin.
 * `blocked` records a source failure or a gap in index traversal.
 
-The last two states are incomplete. A run-wide pass needs a checked pass
-and complete coverage across sources. A fired code takes precedence.
-Without these records in the run manifest, a recorded layer alone cannot
-establish these passes.
-Other checks retain their layer and ruleset gates. For an archive, the
-`ENCODING_*` checks also need every sitemap member to have been checked, which
-the run manifest records. A member or an archive that
-could not be read leaves them not run.
+The last two states are incomplete: for the verdict, both are something
+missed. The other checks have their evidence in the manifest alone. A
+recorded layer never establishes a pass.
 
 Rejected children and unread archive members retain their own references.
 Traversal caps use a separate budget reference. Nested indexes have no

@@ -86,7 +86,8 @@ validation_source_bytes <- function(
     bytes = attr(rec, "body"),
     final_url = rec$final_url,
     charset = rec$charset[[1L]],
-    content_type = rec$content_type[[1L]]
+    content_type = rec$content_type[[1L]],
+    cut = isTRUE(rec$status == 206L)
   )
 }
 
@@ -105,11 +106,13 @@ validation_document_source <- function(
   fmt,
   final_url,
   base,
-  charset = NA_character_
+  charset = NA_character_,
+  gzip = FALSE
 ) {
   list(
     kind = "document",
     bytes = bytes,
+    gzip = gzip,
     format = fmt,
     byte_size = as.numeric(length(bytes)),
     final_url = final_url,
@@ -160,13 +163,16 @@ resolve_validation_source <- function(x, user_agent, limits, policy) {
   # Decided here, where both the compression fact and the declared Content-Type
   # are in hand, so the downstream encoding producer sees one already-resolved
   # charset rather than re-deriving the rule.
-  validation_document_source(
+  src <- validation_document_source(
     bytes,
     fmt,
     final_url,
     base,
-    charset_for_document(source$charset, source$content_type, was_gzip)
+    charset_for_document(source$charset, source$content_type, was_gzip),
+    was_gzip
   )
+  src$cut <- source$cut
+  src
 }
 
 archive_gzip_error_part <- function(cnd, src) {
@@ -213,8 +219,6 @@ archive_limit_part <- function(cnd, src) {
 # in this mapping and re-propagate as the existing condition, preserving the
 # guard behavior.
 validate_archive_parts <- function(src, ruleset = NULL) {
-  # Holds for every early return below: no member was read.
-  record_archive_encoding(src$layer_sink, FALSE)
   result <- tryCatch(
     list(ok = parse_sitemap_archive(src$path, source_ref = src$base)),
     sitemapr_decompression_error = function(cnd) {
@@ -229,10 +233,18 @@ validate_archive_parts <- function(src, ruleset = NULL) {
   )
 
   if (!is.null(result$finding)) {
+    record_evidence(
+      src$layer_sink,
+      src$base,
+      opening_evidence_archive(),
+      stage_evidence("archive", "stopped", result$finding$code)
+    )
     return(list(result$finding))
   }
 
   res <- result$ok
+  record_evidence(src$layer_sink, src$base, archive_evidence(res))
+  record_member_ends(src$layer_sink, res, src$base)
   for (name in res$unsafe_names) {
     record_blocked_checks(
       src$layer_sink,
@@ -258,9 +270,7 @@ validate_archive_parts <- function(src, ruleset = NULL) {
     res$encodings,
     src$base
   )
-  record_archive_encoding(src$layer_sink, archive_encoding_covered(res))
   parts <- c(parts, archive_missing_loc_parts(res$missing_locs, src$base))
-  record_loc_check(src$layer_sink, archive_loc_covered(res))
   if (nrow(res$rows) > 0L) {
     parts[[length(parts) + 1L]] <- validate_protocol(
       res$rows,
@@ -269,7 +279,9 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       subject_ref = src$base,
       byte_size = src$byte_size,
       source_meta = NULL,
-      ruleset = ruleset
+      ruleset = ruleset,
+      # That is the size of the archive, not of a sitemap in it.
+      size_unproven = evidence_members
     )
     parts <- append_robots_part(
       parts,
@@ -277,7 +289,8 @@ validate_archive_parts <- function(src, ruleset = NULL) {
       src$robots_ctx,
       src$base,
       src$page_sink,
-      res$rows$alternates
+      res$rows$alternates,
+      src$layer_sink
     )
   }
   parts
@@ -372,7 +385,7 @@ validate_feed_parts <- function(
       ruleset
     ))
   }
-  record_loc_check(src$layer_sink, NA)
+  record_evidence(src$layer_sink, src$base, document_evidence("feed"))
   append_robots_part(
     list(
       validate_engine_format(parsed$variant, src$base, ruleset),
@@ -391,7 +404,8 @@ validate_feed_parts <- function(
     src$robots_ctx,
     src$base,
     src$page_sink,
-    parsed$rows$alternates
+    parsed$rows$alternates,
+    src$layer_sink
   )
 }
 
@@ -401,18 +415,38 @@ validate_feed_parts <- function(
 validate_xml_document <- function(xml, src, ruleset = NULL) {
   if (is.na(schema_root_kind(xml$kind))) {
     meta <- source_meta(unsupported_root = xml$kind)
+    record_end(src$layer_sink, "UNSUPPORTED_ROOT")
     return(list(validate_classification(meta, src$base)))
   }
 
   layer_sink_record(src$layer_sink, "schema")
   schema <- validate_schema(xml$doc, src$base)
-  record_loc_check(src$layer_sink, TRUE)
+  unknown <- "SCHEMA_UNKNOWN_NAMESPACE"
+  entries <- NROW(xml$rows) + NROW(xml$children) + NROW(xml$missing_locs)
+  record_evidence(
+    src$layer_sink,
+    src$base,
+    stage_evidence("namespace", "checked"),
+    checked_or_excluded("missing-loc", entries > 0L, evidence_no_entries),
+    if (unknown %in% schema$code) {
+      stage_evidence("schema", "missed", unknown)
+    } else {
+      stage_evidence("schema", "checked")
+    },
+    lost_entry_evidence(xml$missing_locs)
+  )
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
   if (identical(xml$kind, "sitemapindex")) {
     return(list(schema, no_loc))
   }
 
   replay_xml_warnings(xml)
+  record_evidence(
+    src$layer_sink,
+    src$base,
+    stage_evidence(check_stage_groups$text, "excluded", "Not a text sitemap"),
+    stage_evidence(check_stage_groups$index, "excluded", evidence_index)
+  )
   list(
     schema,
     no_loc,
@@ -446,7 +480,8 @@ validate_xml_parts <- function(
       src$robots_ctx,
       src$base,
       src$page_sink,
-      xml$rows$alternates
+      xml$rows$alternates,
+      src$layer_sink
     ))
   }
   if (!identical(xml$kind, "sitemapindex")) {
@@ -489,11 +524,11 @@ validate_index_parts <- function(
     parts,
     list(
       checked_index_lastmod(children, src),
-      validate_index_locs(children, src$base, ruleset)
+      validate_index_locs(children, src$base, ruleset, src$layer_sink)
     )
   )
   if (is.na(src$final_url)) {
-    record_local_index_loc_check(src$layer_sink, children)
+    record_index_evidence(src$layer_sink, src$base, children)
     return(parts)
   }
 
@@ -509,7 +544,7 @@ validate_index_parts <- function(
 
   parts[[length(parts) + 1L]] <- index_outcome_findings(ex$outcomes, src$base)
   parts[[length(parts) + 1L]] <- index_missing_loc_findings(ex$missing_locs)
-  record_index_loc_check(src$layer_sink, ex)
+  record_index_evidence(src$layer_sink, src$base, children, ex)
 
   parts[[length(parts) + 1L]] <- index_child_scope_findings(
     src$final_url,
@@ -605,7 +640,8 @@ index_protocol_parts <- function(
       robots_ctx,
       fallback_base,
       page_sink,
-      rows$alternates
+      rows$alternates,
+      layer_sink
     ))
   }
 
@@ -633,7 +669,8 @@ index_protocol_parts <- function(
       robots_ctx,
       child_base,
       page_sink,
-      child_rows$alternates
+      child_rows$alternates,
+      layer_sink
     )
   }
   parts
@@ -846,9 +883,15 @@ append_robots_part <- function(
   robots_ctx,
   base,
   sink = NULL,
-  alternates = NULL
+  alternates = NULL,
+  layer_sink = NULL
 ) {
   page_sink_add(sink, locs, base, alternates)
+  if (!is.null(sink) && length(robots_testable_locs(locs)) == 0L) {
+    pages <- check_stage_groups$page
+    none <- stage_evidence(pages, "excluded", evidence_no_pages)
+    record_evidence(layer_sink, base, none)
+  }
   if (is.null(robots_ctx)) {
     return(parts)
   }
@@ -857,6 +900,7 @@ append_robots_part <- function(
   # consults. The findings half is byte-identical to the former
   # `validate_robots()` call.
   part <- robots_part(locs, robots_ctx, base)
+  record_evidence(layer_sink, base, robots_evidence(locs, part$facts))
   page_sink_add_robots(sink, part$facts)
   parts[[length(parts) + 1L]] <- part$findings
   parts
@@ -908,7 +952,7 @@ validate_sitemap_source <- function(
   src$layer_sink <- layer_sink
 
   parts <- if (identical(src$kind, "malformed-gzip")) {
-    record_unread_archive(layer_sink, source, src$cnd)
+    record_end(layer_sink, "UNSUPPORTED_MALFORMED_GZIP")
     list(decompression_source_finding(
       "UNSUPPORTED_MALFORMED_GZIP",
       src$base,
@@ -917,15 +961,17 @@ validate_sitemap_source <- function(
   } else if (identical(src$kind, "archive")) {
     validate_archive_parts(src, ruleset)
   } else if (identical(src$format, "html")) {
+    record_end(layer_sink, "UNSUPPORTED_HTML_MASQUERADE")
     list(validate_classification(source_meta(html_masquerade = TRUE), src$base))
   } else if (identical(src$format, "text")) {
     lines <- text_sitemap_lines(src$bytes)
     append_robots_part(
-      list(validate_text_lines(lines, src$base)),
+      list(validate_text_lines(lines, src$base, layer_sink = layer_sink)),
       text_sitemap_locs(lines),
       src$robots_ctx,
       src$base,
-      src$page_sink
+      src$page_sink,
+      layer_sink = layer_sink
     )
   } else if (identical(src$format, "feed")) {
     xml_parts_or_format_finding(
@@ -937,7 +983,8 @@ validate_sitemap_source <- function(
         policy,
         ruleset
       ),
-      src$base
+      src$base,
+      layer_sink
     )
   } else if (src$format %in% xml_sitemap_formats) {
     xml_parts_or_format_finding(
@@ -949,11 +996,17 @@ validate_sitemap_source <- function(
         policy,
         ruleset
       ),
-      src$base
+      src$base,
+      layer_sink
     )
   } else {
-    xml_parts_or_format_finding(refuse_format(src$bytes, src$format), src$base)
+    xml_parts_or_format_finding(
+      refuse_format(src$bytes, src$format),
+      src$base,
+      layer_sink
+    )
   }
+  record_opening(src, validation_target(source)$is_local)
 
   # The encoding signals (§3) are read from the source BYTES and are likewise
   # independent of how the document parsed, so they are appended once here for
@@ -972,7 +1025,8 @@ validate_sitemap_source <- function(
     parts,
     as.character(source$normalized_url)[[1L]],
     robots_ctx,
-    src$base
+    src$base,
+    layer_sink
   )
   # That call is unconditional whenever `robots_ctx` is set, so a non-NULL
   # context is itself proof the robots layer ran — which is the only evidence a
@@ -1003,15 +1057,23 @@ append_encoding_part <- function(parts, src) {
 
 # Append the document-level robots part for the source's own url, or leave
 # `parts` untouched when the robots check is inactive (`robots_ctx` NULL).
-append_robots_sitemap_part <- function(parts, sitemap_url, robots_ctx, base) {
+append_robots_sitemap_part <- function(
+  parts,
+  sitemap_url,
+  robots_ctx,
+  base,
+  layer_sink = NULL
+) {
   if (is.null(robots_ctx)) {
     return(parts)
   }
-  parts[[length(parts) + 1L]] <- validate_robots_sitemap(
-    sitemap_url,
-    robots_ctx,
-    base
+  part <- robots_sitemap_part(sitemap_url, robots_ctx, base)
+  record_evidence(
+    layer_sink,
+    base,
+    robots_sitemap_evidence(sitemap_url, part$facts)
   )
+  parts[[length(parts) + 1L]] <- part$findings
   parts
 }
 
@@ -1155,6 +1217,20 @@ validate_sitemap_core <- function(
     index_limits <- index_limits()
   }
   robots_ctx <- resolve_robots_context(check_robots, robots)
+  optional <- join_evidence(
+    option_evidence(
+      robots = isTRUE(check_robots),
+      pages = isTRUE(inspect_pages),
+      root = FALSE
+    ),
+    if (isTRUE(check_robots) && is.null(robots_ctx)) {
+      stage_evidence(
+        c("robots-sitemap", check_stage_groups$robots),
+        "not-requested",
+        paste("Needs the robotstxtr package:", robotstxtr_install_hint())
+      )
+    }
+  )
   # The page-inspection sink is created ONLY when inspect_pages is on; it stays
   # NULL otherwise so the loc-gathering plumbing is a strict no-op and the
   # result is byte-identical to a call without page inspection.
@@ -1187,7 +1263,8 @@ validate_sitemap_core <- function(
   }
 
   if (!isTRUE(inspect_pages)) {
-    return(findings_cap_per_code(base, ruleset))
+    findings <- findings_cap_per_code(base, ruleset)
+    return(add_call_evidence(findings, call_evidence(optional)))
   }
   # The page-layer findings are assembled + combined under the SAME `ruleset` as
   # the base result, so an engine overlay's provenance / context columns
@@ -1205,7 +1282,8 @@ validate_sitemap_core <- function(
     limits = limits,
     policy = policy
   )
-  findings_cap_per_code(findings, ruleset)
+  findings <- findings_cap_per_code(findings, ruleset)
+  add_call_evidence(findings, call_evidence(optional))
 }
 
 #' Validate a sitemap source against the schema, protocol, and classification

@@ -1317,12 +1317,8 @@ test_that("audit_sitemap() reports UNSUPPORTED_FORMAT and the check fires", {
   a <- audit_sitemap(bad)
   expect_unsupported_format(audit_findings(a), bad)
 
-  states <- report_check_states(
-    audit_urls(a),
-    audit_sources(a),
-    audit_findings(a)
-  )
-  expect_identical(states$state[states$code == "UNSUPPORTED_FORMAT"], "fired")
+  states <- check_verdicts(audit_findings(a))
+  expect_identical(states$verdict[states$code == "UNSUPPORTED_FORMAT"], "fired")
 })
 
 test_that("a not-well-formed gzipped sitemap or feed is UNSUPPORTED_FORMAT", {

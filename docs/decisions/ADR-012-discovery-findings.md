@@ -70,10 +70,8 @@ discovery exports.
 7. **Run manifest.** A root audit that read a robots.txt (supplied, or fetched
    and declaring a sitemap) stamps `discovery` in `attr(findings,
    "layers_run")`, so the report's Checks section can show a clean discovery as
-   passed. Without one (`use_robots = FALSE`, or a robots.txt that failed to
-   fetch) the discovery checks stay not exercised: the report understates
-   rather than overstates. An ordinary `from = "sitemap"` report now lists
-   discovery as not exercised, because the layer has an active check.
+   passed. The report no longer reads `layers_run`: the run manifest gives the
+   discovery checks their verdict, with the reason (ADR-014 §8).
 
 ## Consequences
 

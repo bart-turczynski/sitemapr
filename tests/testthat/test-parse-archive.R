@@ -286,13 +286,9 @@ encoding_rows <- function(findings) {
 # libxml2 warns, alone and in an archive, when a BOM and a declaration disagree.
 encoding_states <- function(...) {
   audit <- suppressWarnings(audit_sitemap(c(...)))
-  states <- report_check_states(
-    audit_urls(audit),
-    audit_sources(audit),
-    audit_findings(audit)
-  )
+  states <- check_verdicts(audit_findings(audit))
   states <- states[startsWith(states$code, "ENCODING_"), ]
-  stats::setNames(states$state, states$code)
+  stats::setNames(states$verdict, states$code)
 }
 
 test_that("a member gets the encoding findings of the same file alone (#56)", {
@@ -368,7 +364,13 @@ test_that("a member gets the encoding findings of the same file alone (#56)", {
           )
         }
       }
-      expect_identical(encoding_states(tar), encoding_states(bare), info = info)
+      expected_states <- encoding_states(bare)
+      # Alone, this file is not known to be an index. The archive skips it as
+      # one, so the sitemaps it lists were not read.
+      if (info == "sitemapindex undecodable") {
+        expected_states[expected_states == "passed"] <- "partial"
+      }
+      expect_identical(encoding_states(tar), expected_states, info = info)
     }
   }
 })
@@ -465,11 +467,12 @@ test_that("encoding checks pass only when every member was checked (#56)", {
     pax_header(GNU.sparse.major = "1", GNU.sparse.name = "s.xml", path = "p"),
     list(name = "p", content = paste0("1\n0\n9\n", urlset_xml("https://b/")))
   )
-  for (path in c(unsafe, unnamed, no_sitemap, sparse)) {
-    expect_setequal(encoding_states(path), "not-run")
+  for (path in c(unsafe, unnamed, sparse)) {
+    expect_setequal(encoding_states(path), "partial")
   }
+  expect_setequal(encoding_states(no_sitemap), "not-applicable")
   # A covered source does not speak for an unread member elsewhere.
-  expect_setequal(encoding_states(covered, unsafe, bare), "not-run")
+  expect_setequal(encoding_states(covered, unsafe, bare), "partial")
 
   # A finding still counts beside an unread member; the other checks stay open.
   fired <- encoding_states(archive(
@@ -477,56 +480,29 @@ test_that("encoding checks pass only when every member was checked (#56)", {
     list(name = "../up.xml", content = "x")
   ))
   expect_identical(fired[["ENCODING_BOM_DETECTED"]], "fired")
-  expect_identical(fired[["ENCODING_NOT_UTF8"]], "not-run")
+  expect_identical(fired[["ENCODING_NOT_UTF8"]], "partial")
 
   # An archive that fails as a whole was not checked either.
   truncated <- withr::local_tempfile(fileext = ".tar.gz")
   con <- gzfile(truncated, "wb")
   writeBin(c(tar_header("a.xml", 5000L), raw(512L)), con)
   close(con)
-  expect_setequal(encoding_states(bare, truncated), "not-run")
+  expect_setequal(encoding_states(bare, truncated), "partial")
   cut_gzip <- withr::local_tempfile(fileext = ".tar.gz")
   bytes <- readBin(covered, "raw", file.size(covered))
   writeBin(utils::head(bytes, -30L), cut_gzip)
-  expect_setequal(encoding_states(bare, cut_gzip), "not-run")
-  oversize <- structure(
-    class = c("sitemapr_body_ceiling", "error", "condition"),
-    list(message = "too large", call = NULL)
-  )
-  expect_false(findings_archive_encoding(
-    failed_source_findings(create_source_records(covered), oversize, "strict")
-  ))
-  expect_null(findings_archive_encoding(
-    failed_source_findings(create_source_records(bare), oversize, "strict")
-  ))
+  expect_setequal(encoding_states(bare, cut_gzip), "partial")
   withr::with_options(
     list(sitemapr.archive.max_decompressed = 1024),
-    expect_setequal(encoding_states(bare, covered), "not-run")
+    expect_setequal(encoding_states(bare, covered), "partial")
   )
 
-  # Without the record an archive source proves nothing.
-  audit <- audit_sitemap(covered)
-  findings <- audit_findings(audit)
-  findings <- edit_manifest(findings, "archive_encoding", NULL)
-  states <- report_check_states(
-    audit_urls(audit),
-    audit_sources(audit),
-    findings
-  )
-  open <- states[startsWith(states$code, "ENCODING_"), ]
-  expect_setequal(open$state, "not-run")
-  expect_setequal(open$reason, "member")
-
+  # The report names what was missed.
   html <- as.character(report_checks_section(
-    audit_urls(audit),
-    audit_sources(audit),
-    findings
+    audit_findings(audit_sitemap(unsafe))
   ))
-  expect_match(
-    html,
-    "Not proven for every file in an archive (4)",
-    fixed = TRUE
-  )
+  expect_match(html, "20 checks partly checked, with nothing found")
+  expect_match(html, "ENCODING_CONFLICT.*>Unsafe archive member path</td>")
 })
 
 test_that("inner text gzip failures omit the raw decoder's input", {
@@ -1337,8 +1313,7 @@ test_that("a sparse map cannot get past the decompressed limit (#58)", {
         res$problems$message,
         sprintf("Skipped %s: non-sitemap .img file.", name)
       )
-      expect_false(archive_loc_covered(res))
-      expect_true(archive_encoding_covered(res)) # for .xml and .txt only
+      expect_true(res$unread_sitemap)
     }
   }
 
@@ -1513,7 +1488,7 @@ test_that("validation reports a sparse member it could not read (#58)", {
 
   bad <- pax_sparse("1.0", "s.xml", 0, 1, xml, length(xml))
   path <- sparse_archive(good, bad)
-  expect_setequal(encoding_states(path), "not-run")
+  expect_setequal(encoding_states(path), "partial")
   findings <- validate_sitemap(path)
   finding <- findings[findings$code == "UNSUPPORTED_FORMAT", ]
   expect_match(finding$subject_ref, "#archive-member:s.xml", fixed = TRUE)

@@ -78,6 +78,9 @@ protocol_limits <- function(
 #' @param feed The feed variant `rows` were parsed from (`parse_feed()`), which
 #'   decides the format of their dates; `NULL` for an XML sitemap.
 #' @param limits Layer D limit thresholds; see `protocol_limits()`.
+#' @param layer_sink Where to record what was checked (R/check-evidence.R).
+#' @param size_unproven Why `byte_size` cannot show that the document is within
+#'   the size limit, for the record; `NULL` when it can.
 #' @return A findings tibble (zero rows when the document conforms and no
 #'   diagnostics apply). Protocol rows carry `layer = "protocol"`; the D.6
 #'   source diagnostics carry `layer = "classification"`.
@@ -92,7 +95,8 @@ validate_protocol <- function(
   ruleset = NULL,
   feed = NULL,
   limits = protocol_limits(),
-  layer_sink = NULL
+  layer_sink = NULL,
+  size_unproven = NULL
 ) {
   scope <- new.env(parent = emptyenv())
   parts <- list(
@@ -114,14 +118,18 @@ validate_protocol <- function(
         validate_field_values(rows, subject_ref, feed),
         validate_tag_data_limits(rows, subject_ref, ruleset),
         validate_lastmod_corpus(rows, subject_ref, limits, feed),
-        validate_hreflang(rows, subject_ref),
-        validate_hreflang_graph(rows, subject_ref),
+        validate_hreflang(rows, subject_ref, scope),
+        validate_hreflang_graph(rows, subject_ref, scope),
         validate_extensions(rows, subject_ref, limits)
       )
     )
+    note_evidence(scope, entry_evidence(rows, byte_size, size_unproven, limits))
+  } else {
+    note_evidence(scope, no_entries_evidence())
   }
 
   out <- bind_findings(parts)
   record_source_checks(layer_sink, subject_ref, rows, out$code, scope)
+  record_evidence(layer_sink, subject_ref, scope$evidence)
   out
 }
