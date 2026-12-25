@@ -43,9 +43,9 @@ discovery exports.
    a tree row and is never a finding. This extends the spec rule "a guess that
    404s is never a finding" (`docs/sitemap-spec.md` §9) to soft 404s.
 4. **Codes.** A failing declared sitemap reuses the code a submitted sitemap
-   gets, at its registered severity **and layer**: `FETCH_TIMEOUT` and
-   `FETCH_BODY_CEILING_EXCEEDED` where the fetch ended that way, `FETCH_FAILED`
-   (fetch, fatal) for a non-2xx status, an unreachable host or a blocked
+   gets, at its registered severity **and layer**: `FETCH_TIMEOUT`,
+   `FETCH_REDIRECT_LIMIT` and `FETCH_BODY_CEILING_EXCEEDED` where the fetch
+   ended that way, `FETCH_FAILED` (fetch, fatal) for a non-2xx status, an unreachable host or a blocked
    address;
    `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
    `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. A code carries

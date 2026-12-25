@@ -189,10 +189,13 @@ source_checks_table <- function(findings, src, mode) {
       )
     } else {
       codes <- findings$code
-      # A member's encoding does not explain why an archive gave no rows.
+      # Neither a member's encoding nor the redirects to a document that was
+      # read explain why there are no rows.
+      aside <- codes == "FETCH_REDIRECT_LIMIT"
       if (!is.null(src$archive)) {
-        codes <- codes[order(startsWith(codes, "ENCODING_"))]
+        aside <- aside | startsWith(codes, "ENCODING_")
       }
+      codes <- codes[order(aside)]
       reason <- if (length(codes)) codes[1L] else "No document checks"
       checks <- source_check_rows(src$base, "blocked", reason, FALSE)
     }
@@ -226,8 +229,18 @@ stamp_source_manifest <- function(findings, src, mode, ruleset = NULL) {
   )
 }
 
-failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
-  part <- validate_failure_finding(source, cnd)
+# `meta` is the source's fetch record, NULL where the fetch failed.
+failed_source_findings <- function(
+  source,
+  cnd,
+  mode,
+  ruleset = NULL,
+  meta = NULL
+) {
+  parts <- list(
+    validate_failure_finding(source, cnd),
+    redirect_chain_findings(meta)
+  )
   sink <- layer_sink_new()
   record_evidence(
     sink,
@@ -238,7 +251,7 @@ failed_source_findings <- function(source, cnd, mode, ruleset = NULL) {
     )
   )
   stamp_source_manifest(
-    assemble_findings(list(part), mode, ruleset),
+    assemble_findings(parts, mode, ruleset),
     list(base = source$normalized_url[[1L]], layer_sink = sink),
     mode,
     ruleset

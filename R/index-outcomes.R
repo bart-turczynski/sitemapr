@@ -59,6 +59,7 @@ index_outcome_kinds <- rbind(
   # The fetch gave no document.
   outcome_kind("timeout", "fetch", "rejected", "unfetchable"),
   outcome_kind("too-large", "fetch", "rejected", "unfetchable"),
+  outcome_kind("redirect-limit", "fetch", "rejected", "unfetchable"),
   outcome_kind("fetch-failed", "fetch", "rejected", "unfetchable"),
   outcome_kind("http-error", "fetch", "rejected", "http-error"),
   # Fetched, but not readable as a sitemap.
@@ -264,6 +265,13 @@ index_outcome_messages <- list(
   },
   "timeout" = message_not_fetched,
   "too-large" = message_not_fetched,
+  "redirect-limit" = function(url, outcome, detail) {
+    sprintf(
+      "Child sitemap %s could not be fetched: %s; skipped.",
+      url,
+      redirect_limit_reason(detail$max_redirects, detail$chain)
+    )
+  },
   "fetch-failed" = message_not_fetched,
   "http-error" = function(url, outcome, detail) {
     sprintf(

@@ -118,15 +118,25 @@ abort_offline <- function(message) {
 # `rec`, a 2xx fetch record that root discovery already made, stands in for the
 # fetch.
 open_source <- function(source, run, rec = NULL) {
-  src <- catch_source_failure({
-    src <- obtain_source(source, run, rec)
+  src <- catch_source_failure(obtain_source(source, run, rec))
+  if (inherits(src, "condition")) {
+    return(failed_source(source, src))
+  }
+  meta <- src$meta
+  src <- catch_source_failure(
     with_phase("decode", src$base, decode_source(src, run))
-  })
-  if (inherits(src, "condition")) failed_source(source, src) else src
+  )
+  if (inherits(src, "condition")) failed_source(source, src, meta) else src
 }
 
-failed_source <- function(source, cnd) {
-  list(source = source, is_local = is_local_source(source), failure = cnd)
+# `meta` is the fetch record of a source that failed after its fetch.
+failed_source <- function(source, cnd, meta = NULL) {
+  list(
+    source = source,
+    is_local = is_local_source(source),
+    meta = meta,
+    failure = cnd
+  )
 }
 
 is_local_source <- function(source) {
@@ -283,4 +293,15 @@ page_origin <- function(src, index) {
 
 resolve_source <- function(source, run) {
   expand_source(open_source(source, run), run)
+}
+
+# As resolve_source(), but a source that fails in the expansion is a failed
+# source too, like one that fails before it. `src` is an open one, if there is
+# one already.
+resolve_or_fail <- function(source, run, src = open_source(source, run)) {
+  expanded <- catch_source_failure(expand_source(src, run))
+  if (inherits(expanded, "condition")) {
+    return(failed_source(source, expanded, src$meta))
+  }
+  expanded
 }

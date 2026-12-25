@@ -503,6 +503,8 @@ fetch_failure_kind <- function(cnd) {
     "timeout"
   } else if (inherits(cnd, "sitemapr_body_ceiling")) {
     "too-large"
+  } else if (inherits(cnd, "sitemapr_redirect_limit")) {
+    "redirect-limit"
   } else {
     "fetch-failed"
   }
@@ -531,7 +533,14 @@ fetch_index_child <- function(child, acc) {
     if (!is_source_failure(crec)) {
       stop(crec)
     }
-    record_outcome(acc, fetch_failure_kind(crec), child, reason = crec$reason)
+    record_outcome(
+      acc,
+      fetch_failure_kind(crec),
+      child,
+      reason = crec$reason,
+      max_redirects = crec$max_redirects,
+      chain = crec$redirect_chain
+    )
     return(NULL)
   }
   # Without its body: the records are kept until the whole index is read.

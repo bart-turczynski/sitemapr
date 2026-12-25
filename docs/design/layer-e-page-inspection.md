@@ -93,6 +93,10 @@ land in ADR-010 §1/§3.
 
 ### 0.5 Transport matrix conforms to the registry (supersedes §3.4)
 
+> **Update (#81, 2026-12-25):** `PAGE_REDIRECT_CHAIN` is an `error` and also
+> fires on a page that was reached after more than 10 redirects, where
+> `PAGE_STATUS_REDIRECT` then stays silent. The default limit is 20.
+
 `findings-registry.csv` is the source of truth. The §3.4 matrix is **wrong** and
 is overridden: `PAGE_STATUS_REDIRECT = warning`, `PAGE_REDIRECT_CHAIN = info`
 (registry rows 79–80). The matrix must also map `incomplete`,

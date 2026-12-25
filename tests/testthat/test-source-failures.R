@@ -95,7 +95,7 @@ fetch_cases <- c(
   "404 sitemapr_entrypoint_error FETCH_FAILED http-error",
   "timeout sitemapr_timeout FETCH_TIMEOUT unfetchable",
   "unreachable sitemapr_transport_error FETCH_FAILED unfetchable",
-  "loop sitemapr_redirect_limit FETCH_FAILED unfetchable",
+  "loop sitemapr_redirect_limit FETCH_REDIRECT_LIMIT unfetchable",
   "private sitemapr_scheme_downgrade FETCH_SSRF_BLOCKED blocked",
   "large sitemapr_body_ceiling FETCH_BODY_CEILING_EXCEEDED unfetchable"
 )

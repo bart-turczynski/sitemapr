@@ -127,6 +127,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * Robots findings are built in one vectorized pass, so a high-cardinality robots result is much faster.
 * The hreflang graph skips rows with no alternates, so a large sitemap without hreflang validates much faster.
 * A truncated, crafted, or size-mismatched `.gz` sitemap fails with the classed decompression error instead of exhausting memory or hanging R.
+* Fetches now follow 20 redirects by default, not 5; a robots.txt still gets 5 (RFC 9309 §2.3.1.2, #81).
+* A sitemap or page behind more than the 10 redirects Google follows is now an error, `FETCH_REDIRECT_LIMIT` or `PAGE_REDIRECT_CHAIN`, and is still checked when reached.
 * `fetch_limits(timeout =)` now bounds a whole redirect chain, its connections and first-hop retries, rounded up to whole seconds; see `fetch_limits()` (ADR-013).
 * A response whose header section exceeds 128 fields or 16 KiB is now refused as `sitemapr_header_ceiling`, reported as `FETCH_FAILED`.
 

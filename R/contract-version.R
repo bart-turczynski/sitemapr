@@ -60,7 +60,7 @@ findings_registry_revision <- function() {
 # md5 of the registry bytes the revision above describes. Paired with it, never
 # read on its own; see `findings_registry_revision()` for why it exists.
 findings_registry_digest <- function() {
-  "16381ebc9d18f1321298d966c912a449"
+  "78b885919b47f26c31402aa56c0fc786"
 }
 
 # TRUE where `revision` has the published form: a real ISO date, optionally

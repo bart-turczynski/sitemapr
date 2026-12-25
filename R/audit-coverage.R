@@ -47,6 +47,15 @@ audit_redirects_known <- function(s) {
   ))
 }
 
+# Whether a source could not be read. Each failure is `fatal` but one: too many
+# redirects. That code also tells of a sitemap that was reached, which then has
+# a fetch record.
+audit_source_failed <- function(findings, sources) {
+  unreached <- findings$code == "FETCH_REDIRECT_LIMIT" &
+    !findings$subject_ref %in% sources$requested_url
+  any(findings$severity == "fatal" | unreached, na.rm = TRUE)
+}
+
 # A rule outcome alone cannot prove a complete URL projection. Check both
 # captures as a whole, including visits that contributed no retained rows.
 audit_capture_coverage <- function(x) {
@@ -71,7 +80,7 @@ audit_capture_coverage <- function(x) {
   if (
     any(tree$status == "rejected", na.rm = TRUE) ||
       !all(is.na(s$error_class)) ||
-      any(x$findings$severity == "fatal", na.rm = TRUE) ||
+      audit_source_failed(x$findings, s) ||
       any(s$status < 200L | s$status >= 300L, na.rm = TRUE)
   ) {
     return("failed")

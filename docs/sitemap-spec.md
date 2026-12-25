@@ -161,7 +161,8 @@ hand when the budget ran out. That child travels as `evidence`.
 | Limit | Default | Source |
 |---|---|---|
 | Request timeout | 30 s | ADR-003 |
-| Max redirect hops | 5 | ADR-003 / SPEC §11.3 |
+| Max redirect hops | 20; an error above 10, where Google stops | ADR-003 §3 |
+| Max redirect hops, robots.txt | 5 | RFC 9309 §2.3.1.2 |
 
 SSRF guard runs on the initial URL **and every redirect hop** (ADR-003 §2). A
 `data:` or `file:` URI appearing as a `<loc>` is a **protocol-layer finding and

@@ -937,7 +937,7 @@ test_that("an index child that times out or is over the ceiling is reported", {
       child_fetch_codes(f, abort_big),
       "FETCH_BODY_CEILING_EXCEEDED"
     )
-    expect_identical(child_fetch_codes(f, abort_loop), "FETCH_FAILED")
+    expect_identical(child_fetch_codes(f, abort_loop), "FETCH_REDIRECT_LIMIT")
     expect_identical(child_fetch_codes(f, abort_ok), character(0))
     for (code in c("FETCH_TIMEOUT", "FETCH_BODY_CEILING_EXCEEDED")) {
       hit <- f[f$code == code, ]

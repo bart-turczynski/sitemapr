@@ -8,7 +8,7 @@ test_that("fetch_limits() returns the ADR-003 defaults with correct types", {
   lim <- fetch_limits()
 
   expect_identical(lim$timeout, 30)
-  expect_identical(lim$max_redirects, 5L)
+  expect_identical(lim$max_redirects, 20L)
   expect_identical(lim$max_bytes, 524288000)
 
   expect_type(lim$timeout, "double")

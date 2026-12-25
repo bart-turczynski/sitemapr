@@ -1118,9 +1118,9 @@ retry_time_left <- function(deadline, delay) {
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
   rlang::abort(
     sprintf(
-      "Exceeded the redirect limit of %d while fetching %s.",
-      limits$max_redirects,
-      url
+      "Exceeded the redirect limit while fetching %s: %s.",
+      url,
+      redirect_limit_reason(limits$max_redirects, redirect_chain)
     ),
     class = "sitemapr_redirect_limit",
     url = url,
@@ -1153,7 +1153,8 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     )
   }
   if (identical(code, "redirect-limit")) {
-    fetch_abort_redirect_limit(chain$url, limits, chain$chain)
+    urls <- c(chain$chain, chain$current)
+    fetch_abort_redirect_limit(chain$url, limits, urls)
   }
   url <- refusal$url
   if (!is.character(url) || length(url) != 1L || is.na(url)) {
@@ -1354,7 +1355,11 @@ fetch_chain_over_budget <- function(binding, next_url, ssrf, chain, limits) {
       fetch_chain_raise(refused, chain, limits)
     }
   }
-  fetch_abort_redirect_limit(chain$url, limits, c(chain$chain, next_url))
+  fetch_abort_redirect_limit(
+    chain$url,
+    limits,
+    c(chain$chain, chain$current, next_url)
+  )
 }
 
 # ---- one source --------------------------------------------------------------

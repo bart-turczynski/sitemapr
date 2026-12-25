@@ -54,6 +54,7 @@ index_outcome_rules <- rbind(
   outcome_rule("refused", "FETCH_SSRF_BLOCKED", "fatal", "source"),
   outcome_rule("timeout", "FETCH_TIMEOUT", "fatal", "source"),
   outcome_rule("too-large", "FETCH_BODY_CEILING_EXCEEDED", "fatal", "source"),
+  outcome_rule("redirect-limit", "FETCH_REDIRECT_LIMIT", "error", "source"),
   outcome_rule("fetch-failed", "FETCH_FAILED", "fatal", "source"),
   outcome_rule("http-error", "FETCH_FAILED", "fatal", "source"),
   outcome_rule("not-well-formed", "UNSUPPORTED_FORMAT", "error", "source"),

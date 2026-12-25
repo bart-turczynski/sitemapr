@@ -67,7 +67,7 @@ check_limits_arg <- function(value, arg, constructor) {
 #' non-overridable hard cap: a caller may raise any of them by passing an
 #' argument or setting the option.
 #'
-#' Defaults (ADR-003 §3): timeout 30 s, max redirects 5, per-resource safety
+#' Defaults (ADR-003 §3): timeout 30 s, max redirects 20, per-resource safety
 #' ceiling 500 MB. The 50 MB sitemap-protocol size limit is NOT enforced
 #' here — it is a non-fatal validation finding (`PROTOCOL_SIZE_EXCEEDED`); the
 #' fetch layer only records body size and guards memory with the ceiling.
@@ -79,7 +79,10 @@ check_limits_arg <- function(value, arg, constructor) {
 #'   least a second of it is left; a retried first hop gets only what is left,
 #'   but a retried redirect hop's attempt is bounded by ssrfr's clock for the
 #'   chain, which does not count the failed attempts or the waits.
-#' @param max_redirects Maximum number of redirects to follow (integer).
+#' @param max_redirects Maximum number of redirects to follow (integer). The
+#'   default of 20 is where browsers give up. Google follows 10, so a check
+#'   reports an error above that, also for a URL that was reached. A robots.txt
+#'   file gets 5 at most (RFC 9309).
 #' @param max_bytes Per-resource safety ceiling in bytes: the hard cap on the
 #'   body read into memory. Exceeding it discards the body and raises a
 #'   `sitemapr_body_ceiling` condition. Default 500 MB.
@@ -94,7 +97,7 @@ fetch_limits <- function(
   timeout = getOption("sitemapr.timeout", 30),
   max_redirects = getOption(
     "sitemapr.max_redirects",
-    5L
+    20L
   ),
   max_bytes = getOption(
     "sitemapr.max_bytes",
@@ -107,6 +110,45 @@ fetch_limits <- function(
     timeout = as.numeric(timeout),
     max_redirects = count_limit(max_redirects, "max_redirects"),
     max_bytes = floor(as.numeric(max_bytes))
+  )
+}
+
+# How many redirects Google's crawlers follow for a page or a sitemap ("up to 10
+# redirect hops"): more than that is an error, whether or not we got there
+# (#81).
+# See "How HTTP status codes, and network and DNS errors affect Google Search":
+# developers.google.com/search/docs/crawling-indexing/http-network-errors
+crawler_max_redirects <- 10L
+
+# How many a robots.txt gets at most, whatever the limit of the call: crawlers
+# "SHOULD follow at least five consecutive redirects" (RFC 9309 section
+# 2.3.1.2).
+robots_max_redirects <- 5L
+
+# Why a chain of redirects was not followed to its end: `limit` is the
+# `max_redirects` it exceeded, `urls` are the addresses it went through. Under a
+# limit below Google's, nobody knows whether Google would get there.
+redirect_limit_reason <- function(limit, urls = character()) {
+  sprintf(
+    "it redirects more than %d time%s%s (%s)",
+    limit,
+    if (limit == 1L) "" else "s",
+    if (anyDuplicated(urls) > 0L) ", in a loop" else "",
+    if (limit < crawler_max_redirects) {
+      "the `max_redirects` of this call"
+    } else {
+      sprintf("Google follows %d at most", crawler_max_redirects)
+    }
+  )
+}
+
+# What is wrong with a URL that was reached after more redirects than Google
+# follows.
+redirect_chain_reason <- function(n) {
+  sprintf(
+    "is reached after %d redirects; Google follows %d at most",
+    n,
+    crawler_max_redirects
   )
 }
 

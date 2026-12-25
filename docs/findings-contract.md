@@ -173,6 +173,9 @@ A level says what is lost, not how bad the mistake looks (#80):
 
 `findings-registry.csv` records the general level. The exceptions are:
 
+- **`FETCH_REDIRECT_LIMIT`** is an `error` even where the sitemap was not
+  reached, so a source we could not read is not always `fatal`. The address is
+  the same mistake either way: Google does not follow it to the end.
 - **Yandex and `priority`.** Google and Bing ignore the tag, so
   `PROTOCOL_PRIORITY_OUT_OF_RANGE` is `info`. Yandex orders its crawl by it, so
   there it is a `warning`, and so is a schema finding on that tag.
@@ -252,8 +255,15 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   lets other submitted sources continue. An index child with an absolute URL
   that fails to fetch (a non-2xx status, a transport failure, a URL `ssrfr`
   cannot parse) gets one too, on the child, and its siblings are still read;
-  a sitemap that failed as both is one finding. A child that times out or
-  exceeds the body ceiling gets the specific code below instead. `fatal`.
+  a sitemap that failed as both is one finding. A child that times out, exceeds
+  the body ceiling or has too many redirects gets the specific code below
+  instead. `fatal`.
+- `FETCH_REDIRECT_LIMIT` — a submitted sitemap or an index child is behind more
+  redirects than Google follows (10), or than `max_redirects` allows (default
+  20). Between the two limits the sitemap is read and checked, and this comes on
+  top. The message says which limit it was, and names a loop. `subject_ref` is
+  the address that was asked for, as two of them can lead to one sitemap.
+  `error`. (See ADR-003 §3.)
 - `FETCH_SSRF_BLOCKED` — the fetch policy refused the source: the `ssrfr`
   guard refused an address, a scheme or an embedded credential, or an
   `https` to `http` redirect under `safety_level = "strict"`. The sitemap
@@ -460,7 +470,8 @@ Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`
 
 A robots-declared sitemap that fails during root discovery reuses the codes a
 submitted sitemap would get, at their registered severity and layer:
-`FETCH_TIMEOUT` for a timeout, `FETCH_SSRF_BLOCKED` for a refused fetch,
+`FETCH_TIMEOUT` for a timeout, `FETCH_REDIRECT_LIMIT` for too many redirects,
+`FETCH_SSRF_BLOCKED` for a refused fetch,
 `FETCH_FAILED` for a non-2xx status or an unreachable host;
 `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT` and
 `UNSUPPORTED_MALFORMED_GZIP` for a body that is not a sitemap. `subject_ref`
@@ -591,10 +602,12 @@ Fetch outcome — one row per page at most, since these are terminal:
 - `PAGE_STATUS_ERROR` — the page terminates on a 4xx/5xx (`error`). A sitemap
   should advertise URLs that resolve.
 - `PAGE_STATUS_REDIRECT` — the page resolves (2xx) but at a *different* final
-  URL than the advertised `loc` (`warning`). Advertising the pre-redirect
-  address wastes crawl budget and splits signals.
-- `PAGE_REDIRECT_CHAIN` — the redirect budget was exhausted before a terminal
-  response (`info`)
+  URL than the advertised `loc`, after at most 10 redirects (`warning`; the
+  message has the number). Advertising the pre-redirect address wastes crawl
+  budget and splits signals.
+- `PAGE_REDIRECT_CHAIN` — the page is behind more than the 10 redirects Google
+  follows, or `max_redirects` (default 20) ran out before a terminal response
+  (`error`)
 
 Canonical (`rel=canonical`, read from both the HTML `<link>` element and the
 HTTP `Link` header):
@@ -1103,15 +1116,16 @@ status to sit in:
 
 Every registry row reconciles or is documented below, except these:
 
-- **Severity levels** (`reconcile = open` on 14 rows). sitemapr defined its
-  levels by what is lost and moved these codes (#80); the sibling validator still
-  has the old ones. sitemapr is the reference if that project is picked up again.
+- **Severity levels** (`reconcile = open` on 15 rows). sitemapr defined its
+  levels by what is lost and moved these codes (#80, #81); the sibling validator
+  still has the old ones. sitemapr is the reference if that project is picked up again.
   Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
   `PAGE_META_ROBOTS_NOINDEX`, `PAGE_XROBOTSTAG_NOINDEX`, `SITEMAP_INDEX_NESTED`.
   Now `warning`, there `error`: `PROTOCOL_LASTMOD_INVALID`, `SCHEMA_INVALID`,
   `INDEX_CYCLE_DETECTED`, `ENCODING_NOT_UTF8`. Now `info`, there `error`:
   `PROTOCOL_PRIORITY_OUT_OF_RANGE`, `PROTOCOL_CHANGEFREQ_INVALID`. Now `info`,
   there `warning`: `PROTOCOL_DUPLICATE_LOC`, `PROTOCOL_URL_EQUIVALENT`.
+  `PAGE_REDIRECT_CHAIN` is now an `error`, there `info`.
   `PROTOCOL_VIDEO_FIELD_INVALID` is now a `warning` for an optional field; there
   it is always an `error`.
 - **`PROTOCOL_IMAGE_FIELD_INVALID`, `PROTOCOL_LOC_MULTIPLE`**

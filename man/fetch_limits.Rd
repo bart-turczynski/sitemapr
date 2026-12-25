@@ -6,7 +6,7 @@
 \usage{
 fetch_limits(
   timeout = getOption("sitemapr.timeout", 30),
-  max_redirects = getOption("sitemapr.max_redirects", 5L),
+  max_redirects = getOption("sitemapr.max_redirects", 20L),
   max_bytes = getOption("sitemapr.max_bytes", 500L * 1024L^2)
 )
 }
@@ -19,7 +19,10 @@ least a second of it is left; a retried first hop gets only what is left,
 but a retried redirect hop's attempt is bounded by ssrfr's clock for the
 chain, which does not count the failed attempts or the waits.}
 
-\item{max_redirects}{Maximum number of redirects to follow (integer).}
+\item{max_redirects}{Maximum number of redirects to follow (integer). The
+default of 20 is where browsers give up. Google follows 10, so a check
+reports an error above that, also for a URL that was reached. A robots.txt
+file gets 5 at most (RFC 9309).}
 
 \item{max_bytes}{Per-resource safety ceiling in bytes: the hard cap on the
 body read into memory. Exceeding it discards the body and raises a
@@ -36,7 +39,7 @@ non-overridable hard cap: a caller may raise any of them by passing an
 argument or setting the option.
 }
 \details{
-Defaults (ADR-003 §3): timeout 30 s, max redirects 5, per-resource safety
+Defaults (ADR-003 §3): timeout 30 s, max redirects 20, per-resource safety
 ceiling 500 MB. The 50 MB sitemap-protocol size limit is NOT enforced
 here — it is a non-fatal validation finding (\code{PROTOCOL_SIZE_EXCEEDED}); the
 fetch layer only records body size and guards memory with the ceiling.

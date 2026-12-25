@@ -32,7 +32,7 @@ test_that("fetch_limits() preserves its list shape and coerced types", {
 
   expect_named(lim, c("timeout", "max_redirects", "max_bytes"))
   expect_identical(lim$timeout, 30)
-  expect_identical(lim$max_redirects, 5L)
+  expect_identical(lim$max_redirects, 20L)
   expect_identical(lim$max_bytes, 524288000)
 })
 

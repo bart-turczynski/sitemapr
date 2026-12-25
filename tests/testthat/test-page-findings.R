@@ -111,7 +111,7 @@ test_that("a same-canonical redirect is NOT a mismatch (no finding)", {
   expect_identical(nrow(pf_findings_for(art)), 0L)
 })
 
-test_that("redirect_over_budget maps to PAGE_REDIRECT_CHAIN at info", {
+test_that("redirect_over_budget maps to PAGE_REDIRECT_CHAIN, an error", {
   art <- pf_art(
     "redirect_over_budget",
     final = NA_character_,
@@ -122,7 +122,7 @@ test_that("redirect_over_budget maps to PAGE_REDIRECT_CHAIN at info", {
   )
   f <- pf_findings_for(art)
   expect_identical(f$code, "PAGE_REDIRECT_CHAIN")
-  expect_identical(f$severity, "info")
+  expect_identical(f$severity, "error")
 })
 
 test_that("transport_fail / incomplete / http_protocol_error -> FETCH_FAILED", {
@@ -213,7 +213,7 @@ test_that("every emitted transport severity conforms to the registry", {
     PAGE_SSRF_BLOCKED = "error",
     PAGE_STATUS_ERROR = "error",
     PAGE_STATUS_REDIRECT = "warning",
-    PAGE_REDIRECT_CHAIN = "info"
+    PAGE_REDIRECT_CHAIN = "error"
   )
   for (code in names(expected)) {
     expect_identical(page_code_severity(code), unname(expected[[code]]))

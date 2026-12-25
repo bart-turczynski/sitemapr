@@ -54,6 +54,7 @@ checked_findings <- function(src, run) {
   # reported by `archive_member_encoding_findings()`.
   encoding <- encoding_findings(src$decoded, src$meta, src$base)
   parts[[length(parts) + 1L]] <- encoding
+  parts[[length(parts) + 1L]] <- redirect_chain_findings(src$meta)
   parts <- append_robots_sitemap_part(
     parts,
     src$source$normalized_url[[1L]],
@@ -260,6 +261,7 @@ validate_index_parts <- function(src, run) {
       index_outcome_findings(ex$outcomes, src$base),
       index_missing_loc_findings(ex$missing_locs),
       bind_findings(ex$encoding),
+      redirect_chain_findings(ex$sources),
       index_child_size_findings(ex$outcomes)
     )
   )
@@ -381,7 +383,7 @@ validate_failure_finding <- function(source, cnd) {
   }
   build_findings(
     code = code,
-    severity = "fatal",
+    severity = fetch_failure_severity(code),
     layer = "fetch",
     subject_type = "source",
     subject_ref = ref,
@@ -399,8 +401,7 @@ validate_failure_finding <- function(source, cnd) {
 # a transport failure, a URL ssrfr could not parse). A fetch the policy
 # refused, a downgrade under "strict" included, is FETCH_SSRF_BLOCKED, never a
 # defect of the sitemap (ADR-013 §3; fetch_policy_refusal()). NULL, a fetch
-# that returned a non-2xx record without aborting, is FETCH_FAILED too. Every
-# one is `fatal`.
+# that returned a non-2xx record without aborting, is FETCH_FAILED too.
 fetch_failure_code <- function(cnd) {
   if (fetch_policy_refusal(cnd)) {
     "FETCH_SSRF_BLOCKED"
@@ -408,9 +409,37 @@ fetch_failure_code <- function(cnd) {
     "FETCH_TIMEOUT"
   } else if (inherits(cnd, "sitemapr_body_ceiling")) {
     "FETCH_BODY_CEILING_EXCEEDED"
+  } else if (inherits(cnd, "sitemapr_redirect_limit")) {
+    "FETCH_REDIRECT_LIMIT"
   } else {
     "FETCH_FAILED"
   }
+}
+
+# A chain of redirects that is too long is an `error`, reached or not
+# (redirect_chain_findings()). Every other one is `fatal`.
+fetch_failure_severity <- function(code) {
+  if (code == "FETCH_REDIRECT_LIMIT") "error" else "fatal"
+}
+
+# Each sitemap that was reached, but after more redirects than Google follows.
+# `records` are rows of the `sources` table, NULL for none. A file has no chain.
+# The address that was asked for is the one at fault: two of them can lead to
+# one sitemap. The message names the start of the chain, which differs from it
+# where an address without a scheme only worked with `http`.
+redirect_chain_findings <- function(records) {
+  n <- lengths(records$redirect_chain) - 1L
+  at <- which(n > crawler_max_redirects & is.na(records$error_class))
+  url <- vapply(records$redirect_chain[at], `[[`, "", 1L)
+  build_findings(
+    code = "FETCH_REDIRECT_LIMIT",
+    severity = "error",
+    layer = "fetch",
+    subject_type = "source",
+    subject_ref = records$requested_url[at],
+    message = sprintf("Sitemap %s %s.", url, redirect_chain_reason(n[at])),
+    excerpt = url
+  )
 }
 
 # Widen the public robots argument to a `robots_context()`. Two shapes reach
@@ -588,6 +617,22 @@ validate_one_source <- function(source, run) {
   source_findings(resolve_source(source, run), run)
 }
 
+# The findings of `src`, or of the failure that ended it. A source that was
+# fetched keeps the finding on its redirects when its content cannot be read.
+recorded_findings <- function(src, run) {
+  findings <- catch_source_failure(source_findings(src, run))
+  if (!inherits(findings, "condition")) {
+    return(findings)
+  }
+  failed_source_findings(
+    src$source,
+    findings,
+    run$checks$mode,
+    run$checks$ruleset,
+    src$meta
+  )
+}
+
 # Append the document-level robots part for the source's own url, or leave
 # `parts` untouched when the robots check is inactive (`robots_ctx` NULL).
 append_robots_sitemap_part <- function(
@@ -666,18 +711,11 @@ combine_findings_rows <- function(parts, ruleset) {
 # Validate several sources. One that fails becomes a finding, and the others
 # still give theirs.
 validate_sitemap_batch <- function(sources, run) {
-  checks <- run$checks
   parts <- lapply(seq_len(nrow(sources)), function(i) {
     source <- sources[i, , drop = FALSE]
-    out <- catch_source_failure(
-      among_several(validate_one_source(source, run))
-    )
-    if (inherits(out, "condition")) {
-      out <- failed_source_findings(source, out, checks$mode, checks$ruleset)
-    }
-    out
+    among_several(recorded_findings(resolve_or_fail(source, run), run))
   })
-  combine_findings_contracts(parts, checks$ruleset)
+  combine_findings_contracts(parts, run$checks$ruleset)
 }
 
 # Build the engine-aware ruleset spec threaded through the pipeline to the

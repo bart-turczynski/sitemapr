@@ -121,8 +121,9 @@ fetched, and the result also carries discovery's own findings (ADR-012):
 \itemize{
 \item a robots-declared sitemap is always audited. One that fails to fetch
 is the fetch finding a submitted sitemap would get (\code{FETCH_TIMEOUT},
-\code{FETCH_SSRF_BLOCKED} for a fetch the policy refused, or \code{FETCH_FAILED}
-for a non-2xx status or an unreachable host), and its source-level
+\code{FETCH_REDIRECT_LIMIT}, \code{FETCH_SSRF_BLOCKED} for a fetch the policy
+refused, or \code{FETCH_FAILED} for a non-2xx status or an unreachable host),
+and its source-level
 findings (those, and \code{UNSUPPORTED_HTML_MASQUERADE}, \code{UNSUPPORTED_ROOT},
 \code{UNSUPPORTED_FORMAT}, \code{UNSUPPORTED_MALFORMED_GZIP}) name the robots.txt
 that declared it;

@@ -22,6 +22,8 @@
 #                                     3xx with no resolvable Location)
 #   resolved redirect (2xx, final  -> PAGE_STATUS_REDIRECT (final_url differs
 #     != requested under §5.2)        from requested under the identity rule)
+#   2xx after more redirects than  -> PAGE_REDIRECT_CHAIN
+#     crawler_max_redirects           (Google would not get there, #81)
 #   redirect_over_budget           -> PAGE_REDIRECT_CHAIN
 #   transport_fail / incomplete /  -> PAGE_FETCH_FAILED  (incomplete carries
 #     http_protocol_error             the 500 MB ceiling discard, sec 0.5)
@@ -59,7 +61,7 @@ page_code_severity <- function(code) {
     PAGE_SSRF_BLOCKED = "error",
     PAGE_STATUS_ERROR = "error",
     PAGE_STATUS_REDIRECT = "warning",
-    PAGE_REDIRECT_CHAIN = "info"
+    PAGE_REDIRECT_CHAIN = "error"
   )
   unname(sev[[code]])
 }
@@ -88,10 +90,37 @@ page_outcome_code <- function(art) {
   if (outcome %in% names(map)) {
     return(unname(map[[outcome]]))
   }
-  if (outcome %in% c("usable_body", "partial") && page_is_redirect(art)) {
-    return("PAGE_STATUS_REDIRECT")
+  if (!outcome %in% c("usable_body", "partial")) {
+    return(NA_character_)
   }
-  NA_character_
+  if (page_redirects(art) > crawler_max_redirects) {
+    return("PAGE_REDIRECT_CHAIN")
+  }
+  if (page_is_redirect(art)) "PAGE_STATUS_REDIRECT" else NA_character_
+}
+
+# How many redirects were followed: every request but the last one.
+page_redirects <- function(art) {
+  max(length(art$hops) - 1L, 0L)
+}
+
+# The chain of a page that was reached, or that was given up on. The last hop of
+# the latter is the redirect past the limit.
+page_chain_message <- function(art, loc) {
+  n <- page_redirects(art)
+  if (!identical(art$outcome, "redirect_over_budget")) {
+    return(sprintf("Advertised page %s %s.", loc, redirect_chain_reason(n)))
+  }
+  hops <- art$hops
+  urls <- c(
+    vapply(hops, `[[`, "", "url"),
+    if (length(hops) > 0L) hops[[length(hops)]]$location
+  )
+  sprintf(
+    "Advertised page %s was not reached: %s.",
+    loc,
+    redirect_limit_reason(n, urls)
+  )
 }
 
 # The terminal HTTP status of a fetch: the status of the last hop, or NA when no
@@ -114,15 +143,13 @@ page_message <- function(code, art, loc) {
       page_terminal_status(art)
     ),
     PAGE_STATUS_REDIRECT = sprintf(
-      "Advertised page %s redirects to %s.",
+      "Advertised page %s redirects to %s (%d redirect%s).",
       loc,
-      art$final_url
+      art$final_url,
+      page_redirects(art),
+      if (page_redirects(art) == 1L) "" else "s"
     ),
-    PAGE_REDIRECT_CHAIN = sprintf(
-      "Advertised page %s exceeded the redirect budget (%d hops).",
-      loc,
-      length(art$hops)
-    ),
+    PAGE_REDIRECT_CHAIN = page_chain_message(art, loc),
     PAGE_FETCH_FAILED = sprintf(
       "Advertised page %s could not be fetched (%s).",
       loc,
@@ -139,11 +166,15 @@ page_message <- function(code, art, loc) {
 # engine `context` column) this is the ONLY place the status/target survives, so
 # a baseline user still reads e.g. "HTTP 404" (§0.7).
 page_excerpt <- function(code, art) {
+  chain <- "%d redirects"
+  if (identical(art$outcome, "redirect_over_budget")) {
+    chain <- "more than %d redirects"
+  }
   switch(
     code,
     PAGE_STATUS_ERROR = sprintf("HTTP %s", page_terminal_status(art)),
     PAGE_STATUS_REDIRECT = sprintf("redirect -> %s", art$final_url),
-    PAGE_REDIRECT_CHAIN = sprintf("redirect chain: %d hops", length(art$hops)),
+    PAGE_REDIRECT_CHAIN = sprintf(chain, page_redirects(art)),
     PAGE_FETCH_FAILED = art$outcome,
     PAGE_SSRF_BLOCKED = art$outcome
   )

@@ -60,27 +60,12 @@ leaf_consumer <- function(run) {
 # for the other. So each side fails for itself, and what fails is recorded, as a
 # problem or as a finding. `src` is given for a source that is open already.
 audit_one_source <- function(source, run, src = open_source(source, run)) {
-  checks <- run$checks
-  expanded <- catch_source_failure(expand_source(src, run))
-  src <- if (inherits(expanded, "condition")) {
-    failed_source(source, expanded)
-  } else {
-    expanded
-  }
+  src <- resolve_or_fail(source, run, src)
   out <- catch_source_failure(audit_rows(src, run))
   if (inherits(out, "condition")) {
     out <- failed_row_output(source, out)
   }
-  findings <- catch_source_failure(source_findings(src, run))
-  if (inherits(findings, "condition")) {
-    findings <- failed_source_findings(
-      source,
-      findings,
-      checks$mode,
-      checks$ruleset
-    )
-  }
-  c(out, list(findings = findings))
+  c(out, list(findings = recorded_findings(src, run)))
 }
 
 # The rows side of an audit. A streamed one keeps none: the leaves of an index
@@ -135,8 +120,9 @@ audit_combine_trees <- function(parts) {
 #' \itemize{
 #'   \item a robots-declared sitemap is always audited. One that fails to fetch
 #'     is the fetch finding a submitted sitemap would get (`FETCH_TIMEOUT`,
-#'     `FETCH_SSRF_BLOCKED` for a fetch the policy refused, or `FETCH_FAILED`
-#'     for a non-2xx status or an unreachable host), and its source-level
+#'     `FETCH_REDIRECT_LIMIT`, `FETCH_SSRF_BLOCKED` for a fetch the policy
+#'     refused, or `FETCH_FAILED` for a non-2xx status or an unreachable host),
+#'     and its source-level
 #'     findings (those, and `UNSUPPORTED_HTML_MASQUERADE`, `UNSUPPORTED_ROOT`,
 #'     `UNSUPPORTED_FORMAT`, `UNSUPPORTED_MALFORMED_GZIP`) name the robots.txt
 #'     that declared it;
