@@ -44,8 +44,10 @@ sniff_starts_with <- function(bytes, magic) {
 # Where the content starts: past a byte-order mark and any leading XML
 # whitespace, in UTF-8 or UTF-16. However long that whitespace is, it never
 # uses up the preview (#64). Returns `at`, the position of the first byte that
-# is neither (one past the end when there is none), and `markup`, whether the
-# character there is "<".
+# is neither (one past the end when there is none), `markup`, whether the
+# character there is "<", and `unit`, how the content encodes characters. That
+# is byte by byte for a UTF-16 mark on content that does not open with "<": the
+# mark may be wrong.
 sniff_content_start <- function(bytes) {
   unit <- sniff_code_unit(bytes)
   n <- length(bytes)
@@ -64,15 +66,17 @@ sniff_content_start <- function(bytes) {
     other <- which(wide | !blank)
     if (length(other) > 0L) {
       first <- other[[1L]]
+      markup <- low[[first]] == 0x3CL && !any(wide[first], na.rm = TRUE)
       return(list(
         at = at + (first - 1L) * unit$width,
-        markup = low[[first]] == 0x3CL && !any(wide[first], na.rm = TRUE)
+        markup = markup,
+        unit = if (markup) unit else sniff_single_byte
       ))
     }
     at <- at + length(block)
     size <- min(size * 16, 2^20)
   }
-  list(at = at, markup = FALSE)
+  list(at = at, markup = FALSE, unit = sniff_single_byte)
 }
 
 # The whitespace XML allows before markup: tab, line feed, return, space.
@@ -98,8 +102,10 @@ sniff_code_unit <- function(bytes) {
   if (length(first) == 2L && sum(opens) == 1L && any(first == 0L)) {
     return(list(from = 1L, width = 2L, low = which(opens) - 1L))
   }
-  list(from = 1L, width = 1L, low = 0L)
+  sniff_single_byte
 }
+
+sniff_single_byte <- list(from = 1L, width = 1L, low = 0L)
 
 # ---- helpers: tar ------------------------------------------------------------
 
@@ -148,23 +154,33 @@ sniff_is_text <- function(bytes) {
 
 # ---- helpers: XML / HTML markup ----------------------------------------------
 
-# From the leading bytes (BOM already stripped), produce a short lowercase ASCII
-# preview string suitable for markup probing. Non-ASCII bytes are dropped; this
-# is only used to look for "<", element names, and HTML keywords, all ASCII.
-# Dropping them also strips the interleaved NULs of UTF-16-encoded markup, so
-# its ASCII skeleton still previews. `lower = FALSE` keeps the source's own case
-# for callers that quote what they read (R/encoding-facts.R).
-sniff_markup_preview <- function(bytes, max_bytes = 4096L, lower = TRUE) {
-  take <- min(length(bytes), max_bytes)
-  if (take == 0L) {
-    return("")
+# The bytes (BOM already stripped) as ASCII, for looking for "<", element names
+# and HTML keywords. What is not ASCII becomes "_", which a name may hold and no
+# markup ends with: dropped, it would join its neighbors, and "-é->" would
+# end a comment (#90). Control characters are dropped. `unit` is how the bytes
+# encode characters (sniff_code_unit()).
+sniff_ascii <- function(bytes, unit = sniff_code_unit(bytes)) {
+  other <- FALSE
+  if (unit$width == 2L) {
+    n <- length(bytes) %/% 2L
+    low <- 2L * seq_len(n) - 1L + unit$low
+    other <- bytes[low + 1L - 2L * unit$low] != 0L
+    bytes <- bytes[low]
   }
-  ints <- as.integer(bytes[seq_len(take)])
-  ascii <- ints[ints >= 0x09L & ints <= 0x7EL]
-  if (length(ascii) == 0L) {
-    return("")
-  }
-  preview <- rawToChar(as.raw(ascii))
+  bytes[other | bytes > 0x7EL] <- charToRaw("_")
+  bytes[bytes >= 0x09L]
+}
+
+# A short preview of the leading bytes in ASCII, lowercase for markup probing.
+# `lower = FALSE` keeps the source's own case for callers that quote what they
+# read (R/encoding-facts.R).
+sniff_markup_preview <- function(
+  bytes,
+  max_bytes = 4096L,
+  lower = TRUE,
+  unit = sniff_code_unit(bytes)
+) {
+  preview <- rawToChar(sniff_ascii(utils::head(bytes, max_bytes), unit))
   if (lower) ascii_lower(preview) else preview
 }
 
@@ -249,7 +265,7 @@ sniff_strip_prologue <- function(s) {
 # or NA_character_ when nothing matches. Order matters: sitemap roots win over
 # feed roots, which win over the HTML / generic-XML catch-alls. An optional
 # namespace prefix like "ns:urlset" is allowed, plus attributes/namespaces after
-# the element name. The preview drops non-ASCII bytes, so a prefix may be empty.
+# the element name. A prefix outside ASCII previews as "_".
 sniff_classify_root <- function(root) {
   ns <- "([a-z0-9_.-]*:)?"
   tail <- "([[:space:]>/]|$)"
@@ -296,7 +312,10 @@ sniff_doctype_subset <- "<!doctype[^>\\[]*\\["
 # least (#64).
 sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   end <- min(length(bytes), start$at + 4095)
-  preview <- sniff_markup_preview(bytes[seq.int(start$at, end)])
+  preview <- sniff_markup_preview(
+    bytes[seq.int(start$at, end)],
+    unit = start$unit
+  )
   trimmed <- sub("^[[:space:]]+", "", preview)
   if (!startsWith(trimmed, "<")) {
     return(NA_character_)
@@ -314,16 +333,15 @@ sniff_classify_markup <- function(bytes, start = sniff_content_start(bytes)) {
   if (!is.na(fmt)) {
     return(fmt)
   }
-  if (start$markup) sniff_deep_root(bytes, start$at) else NA_character_
+  if (start$markup) sniff_deep_root(bytes, start) else NA_character_
 }
 
 # The format of markup whose root the preview does not show, "xml" when none is
 # found. Rare, so only here is the whole document read: scanned first, which
 # also names the root of a malformed document, and then parsed, which copes
 # with any DOCTYPE. The parse that follows elsewhere raises the warnings.
-sniff_deep_root <- function(bytes, at) {
-  rest <- bytes[seq.int(at, length(bytes))]
-  ascii <- rest[rest >= 0x09L & rest <= 0x7EL]
+sniff_deep_root <- function(bytes, start) {
+  ascii <- sniff_ascii(bytes[seq.int(start$at, length(bytes))], start$unit)
   scanned <- sniff_prologue_end(ascii)
   root <- if (is.na(scanned)) {
     tryCatch(

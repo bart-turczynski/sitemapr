@@ -34,8 +34,8 @@ bom_encoding_of <- function(bytes) {
 # declaration or the declaration omits the attribute.
 #
 # Read from an ASCII preview of the leading bytes rather than a decoded string:
-# the declaration is ASCII by definition, and the preview drops the interleaved
-# NULs of a UTF-16-encoded document, so its declaration is still recovered
+# the declaration is ASCII by definition, and the preview reads UTF-16 as well,
+# so the declaration of a UTF-16 document is still recovered
 # (`rawToChar()` would raise on those bytes). Case is preserved so the finding
 # message can quote the document's own spelling.
 declared_xml_encoding <- function(bytes) {
