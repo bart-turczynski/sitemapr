@@ -167,18 +167,9 @@ archive_member_encoding_findings <- function(members, base) {
   }))
 }
 
-# The members held to the size limit, each on its own: the sitemaps, by name or
-# by content, read or passed over. One that did not parse is not a sitemap.
+# The members held to the size limit, each on its own.
 archive_sized_members <- function(members) {
-  Filter(
-    function(m) {
-      by_content <- c("xml-urlset", "xml-sitemapindex", "feed")
-      m$outcome %in%
-        c("read", "skipped") &&
-        (!is.null(m$encoding) || m$format %in% by_content)
-    },
-    members
-  )
+  Filter(function(m) isTRUE(m$sized), members)
 }
 
 archive_member_size_findings <- function(members, base) {

@@ -29,6 +29,7 @@ test_that("each check of each source has a row, with its text escaped", {
   reason <- c("", "a < b", "", "", "50%")
   expected <- lapply(1:5, \(i) c(sources[i], "CODE", label[i], reason[i]))
   expect_identical(sc_cells(checks), expected)
+  expect_identical(sc_cells(sc_checks(NA_character_))[[1L]][[1L]], "NA")
   html <- as.character(report_source_check_rows(checks))
   expect_no_match(html, "<script>", fixed = TRUE)
   expect_length(sc_cells(checks[0L, ]), 0L)

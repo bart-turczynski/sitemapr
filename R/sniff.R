@@ -224,6 +224,7 @@ strip_declaration <- function(s) {
 #   $s     the remaining string.
 strip_one_prologue_token <- function(s) {
   if (startsWith(s, "<!--")) {
+    s <- substring(s, 5L) # the dashes that open it cannot also close it
     end <- regexpr("-->", s, fixed = TRUE)
     if (end < 0L) {
       return(list(done = TRUE, s = "")) # unterminated comment
@@ -401,7 +402,9 @@ sniff_token_length <- function(ascii, at, opening) {
     return(if (step$done) NA else nchar(window) - nchar(step$s))
   }
   close <- if (opening == "<!--") "-->" else "?>"
-  end <- grepRaw(close, ascii, offset = at, fixed = TRUE)
+  # The dashes that open a comment cannot also close it.
+  from <- if (opening == "<!--") at + 4L else at
+  end <- grepRaw(close, ascii, offset = from, fixed = TRUE)
   if (length(end) == 0L) NA else end - at + nchar(close)
 }
 

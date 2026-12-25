@@ -337,3 +337,16 @@ test_that("sniff_markup_preview() of empty bytes is the empty string", {
 test_that("sniff_strip_prologue() of whitespace-only input is empty", {
   expect_identical(sitemapr_test_ns$sniff_strip_prologue("   \n\t"), "")
 })
+
+test_that("the dashes that open a comment do not close it", {
+  # XML 1.0 §2.5: `<!-->` and `<!--->` are the start of a comment.
+  for (open in c("<!-->", "<!--->")) {
+    for (pad in c("", strrep(" ", 20000L))) {
+      doc <- paste0(open, " <feed> ", pad, "--><urlset/>")
+      expect_no_error(xml2::read_xml(doc))
+      expect_identical(sniff_format(charToRaw(doc)), "xml-urlset")
+    }
+  }
+  expect_no_error(sniff_format(charToRaw("<!--")))
+  expect_no_error(sniff_format(charToRaw(paste0(strrep(" ", 20000L), "<!--"))))
+})

@@ -20,9 +20,10 @@ extension_lists <- function(root, els) {
   lapply(els, expanded_list, entities = entities)
 }
 
-# The general entities a document declares, or NULL without any: `decls` and
-# their `names`, and in `pieces` those converted so far. The first declaration
-# of a name counts (XML 1.0 §4.2), and the parser keeps no other.
+# The general entities a document declares, or NULL without a DTD: `decls`, the
+# number of each by name in `at`, and in `pieces`, by that number, those
+# converted so far. The first declaration of a name counts (XML 1.0 §4.2), and
+# the parser keeps no other.
 document_entities <- function(root) {
   top <- xml2::xml_contents(xml2::xml_find_first(root, "/"))
   dtd <- top[xml2::xml_type(top) == "dtd"]
@@ -33,10 +34,27 @@ document_entities <- function(root) {
   decls <- decls[xml2::xml_type(decls) == "entity_decl"]
   # A parameter entity can share the name of a general one.
   decls <- decls[!grepl("^\\s*<!ENTITY\\s+%", as.character(decls))]
-  if (length(decls) == 0L) {
-    return(NULL)
+  list(
+    decls = decls,
+    at = entity_index(xml2::xml_name(decls)),
+    pieces = new.env(parent = emptyenv())
+  )
+}
+
+# A function that gives the numbers of entities by name, NA for one not
+# declared. R takes no variable name over 10,000 bytes, so long ones are
+# compared instead.
+entity_index <- function(declared) {
+  short <- nchar(declared, "bytes") <= 1000L
+  at <- as.list(which(short))
+  names(at) <- declared[short]
+  table <- list2env(at, parent = emptyenv(), size = max(29L, length(at)))
+  function(name) {
+    if (nchar(name, "bytes") > 1000L) {
+      return(match(name, declared))
+    }
+    get0(name, envir = table, inherits = FALSE, ifnotfound = NA_integer_)
   }
-  list(decls = decls, names = xml2::xml_name(decls), pieces = new.env())
 }
 
 # One element as xml2::as_list() gives it, its entities written out.
@@ -94,11 +112,16 @@ node_pieces <- function(nodes, entities) {
 
 # The pieces of one entity's value. An external or undeclared entity has none.
 entity_pieces <- function(name, entities) {
-  known <- entities$pieces[[name]]
+  at <- entities$at(name)
+  if (is.na(at)) {
+    return(list(value = list(), name = character(), text = logical()))
+  }
+  key <- as.character(at)
+  known <- entities$pieces[[key]]
   if (is.null(known)) {
-    decl <- entities$decls[which(entities$names == name)]
-    known <- node_pieces(xml2::xml_contents(decl), entities)
-    assign(name, known, envir = entities$pieces)
+    nodes <- xml2::xml_contents(entities$decls[[at]])
+    known <- node_pieces(nodes, entities)
+    assign(key, known, envir = entities$pieces)
   }
   known
 }

@@ -141,7 +141,12 @@ test_that("entities that multiply are refused, not expanded", {
   # 8 GB of text in under 1 kB.
   body <- "<image:image><image:loc>/&e9;</image:loc></image:image>"
   bomb <- en_file(en_laughs(9L), en_doc(body))
-  good <- en_file(en_doc(sub("/&e9;", "https://example.com/i", body)))
+  good <- en_file(en_doc(sub(
+    "/&e9;",
+    "https://example.com/i",
+    body,
+    fixed = TRUE
+  )))
   time <- system.time({
     expect_error(read_sitemap(bomb), class = "sitemapr_xml_parse_error")
     out <- validate_sitemap(c(bomb, good))
@@ -178,4 +183,40 @@ test_that("many declarations take time in proportion", {
   time <- system.time(rows <- en_rows(path))
   expect_lt(time[["elapsed"]], 20)
   expect_identical(unname(unlist(rows$images)), sprintf("/x%d", at))
+})
+
+test_that("one field can use every entity in linear time", {
+  at <- seq_len(40000L)
+  value <- stats::setNames(rep("x", length(at)), sprintf("a%d", at))
+  loc <- paste0("/", paste(sprintf("&a%d;", at), collapse = ""))
+  image <- sprintf("<image:image><image:loc>%s</image:loc></image:image>", loc)
+  path <- en_file(en_dtd(value), en_doc(image))
+  time <- system.time(rows <- en_rows(path))
+  expect_lt(time[["elapsed"]], 20)
+  text <- unlist(rows$images[[1L]])
+  expect_identical(unname(text), paste0("/", strrep("x", 40000L)))
+})
+
+test_that("an entity may have any name", {
+  image <- "<image:image><image:loc>/%s</image:loc></image:image>"
+  # R takes no variable name over 10,000 bytes.
+  for (name in c(strrep("n", 10001L), "names", "T", "parent.frame")) {
+    dtd <- en_dtd(stats::setNames("x", name))
+    used <- sprintf(image, sprintf("&%s;&%s;", name, name))
+    expect_written_out(dtd, used, sprintf(image, "xx"))
+  }
+})
+
+test_that("an entity that is not declared has no text", {
+  # Not an error, as the DTD that is not read could declare it.
+  image <- "<image:image><image:loc>/i%s</image:loc></image:image>"
+  dtds <- c(
+    "<!DOCTYPE urlset SYSTEM 'a.dtd'>",
+    "<!DOCTYPE urlset SYSTEM 'a.dtd' [<!ENTITY a 'x'>]>"
+  )
+  for (dtd in dtds) {
+    suppressWarnings(
+      expect_written_out(dtd, sprintf(image, "&zz;"), sprintf(image, ""))
+    )
+  }
 })

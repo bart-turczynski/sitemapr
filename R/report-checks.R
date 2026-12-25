@@ -163,15 +163,16 @@ report_source_check_states <- c(
 # four checks each, and a tag per cell took minutes to build and write.
 report_source_check_rows <- function(checks) {
   cell <- function(text) {
-    text[is.na(text)] <- ""
     sprintf("<td>%s</td>", htmltools::htmlEscape(enc2utf8(text)))
   }
+  reason <- checks$reason
+  reason[is.na(reason)] <- ""
   rows <- paste0(
     "<tr>",
     cell(checks$source),
     cell(checks$code),
     cell(unname(report_source_check_states[checks$state])),
-    cell(checks$reason),
+    cell(reason),
     "</tr>",
     recycle0 = TRUE
   )

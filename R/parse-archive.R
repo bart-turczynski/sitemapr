@@ -517,6 +517,7 @@ archive_outcomes <- c(
 #   format   what the document sniffs as
 #   encoding its encoding facts (archive_member_encoding())
 #   maybe_xml_sitemap  whether it is, or may be, an XML sitemap
+#   sized    whether the size limit holds for it (archive_member_is_sized())
 #   kind, has_entries, missing_locs, problems  of a member that was read:
 #            "urlset" or "text", whether it lists any entry, those without a
 #            usable <loc> (NULL for text), and its non-fatal problems
@@ -678,7 +679,23 @@ archive_read_entry <- function(entry, source_ref, limits, budget) {
   read$member$format <- doc$format
   read$member$encoding <- archive_member_encoding(doc)
   read$member$maybe_xml_sitemap <- archive_member_is_xml_sitemap(doc)
+  read$member$sized <- archive_member_is_sized(doc, read$member)
   read
+}
+
+# Whether the size limit holds for a member: for a sitemap, by name or content,
+# read or passed over. One passed over was not parsed, so one over the limit is
+# parsed here, as a file that does not parse is not a sitemap.
+archive_member_is_sized <- function(doc, member) {
+  if (member$outcome != "skipped") {
+    return(member$outcome == "read")
+  }
+  by_content <- c("xml-urlset", "xml-sitemapindex", "feed")
+  if (is.null(member$encoding) && !doc$format %in% by_content) {
+    return(FALSE)
+  }
+  doc$size <= protocol_limits()$max_uncompressed_bytes ||
+    is.null(suppressWarnings(decode_opened(doc, "", lines_only = TRUE))$failure)
 }
 
 # Parse one opened member. Its rows keep `name`, the path as written; refs and

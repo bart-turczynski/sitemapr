@@ -180,9 +180,12 @@ test_that("a sitemap an archive holds but does not read has a size too", {
     "a.xml" = size_urlset,
     "index.xml" = paste0(size_docs$index[[1L]], long),
     "feed.rss" = paste0(size_docs$rss[[1L]], long),
-    "cut.xml" = paste0("<urlset><url>", long)
+    "cut.xml" = paste0("<urlset><url>", long),
+    "cut-index.xml" = paste0("<sitemapindex><sitemap>", long),
+    "cut.txt" = paste0("<urlset><url>", long),
+    "other.xml" = paste0("<feed><a/></feed>", long)
   )
-  # A member that does not parse gets no size finding, as a file would not.
+  # One that does not parse, or is no sitemap, gets none, as a file would not.
   refs <- paste0(tar, "#archive-member:", c("feed.rss", "index.xml"))
   expect_setequal(size_refs(tar, 1000), refs)
 })
