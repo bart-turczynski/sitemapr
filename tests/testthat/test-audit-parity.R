@@ -1,0 +1,254 @@
+# One audit, however its rows are delivered (#68): collected, dropped, or handed
+# to a callback leaf by leaf, an audit finds the same, and proves the same about
+# every check. So does validate_sitemap() on the same source.
+
+skip_if_not_installed("httr2")
+
+# What an audit says, apart from its rows and the time each fetch took.
+audit_facts <- function(audit) {
+  sources <- audit_sources(audit)
+  sources$timing <- NULL
+  attr(sources, "body") <- NULL
+  findings <- audit_findings(audit)
+  c(
+    finding_facts(findings),
+    list(
+      problems = audit_problems(audit),
+      sources = sources,
+      tree = audit_tree(audit)
+    )
+  )
+}
+
+finding_facts <- function(findings) {
+  manifest <- findings_manifest(findings)
+  baseline <- manifest$rulesets[[run_manifest_baseline]]
+  list(
+    findings = as.data.frame(findings),
+    verdicts = check_verdicts(findings),
+    gaps = baseline$evidence,
+    checks = baseline$checks,
+    totals = manifest$totals,
+    levels = manifest$levels,
+    layers = manifest$layers
+  )
+}
+
+# Audit `url` in the three ways and compare them, and with the two single calls.
+# Returns the collected audit.
+expect_parity <- function(pages, leaves, url = op_url("index.xml"), ...) {
+  seen <- op_serve(pages)
+  collected <- op_quiet(audit_sitemap(url, ...))
+  requests <- seen$urls
+  expect_identical(anyDuplicated(requests), 0L)
+
+  seen <- op_serve(pages)
+  dropped <- op_quiet(audit_sitemap(url, ..., collect = FALSE))
+  expect_identical(seen$urls, requests)
+
+  seen <- op_serve(pages)
+  got <- new.env()
+  streamed <- op_quiet(audit_sitemap(
+    url,
+    ...,
+    on_urls = function(rows, source) {
+      got$urls <- c(got$urls, source$final_url)
+      got$rows <- c(got$rows, list(rows))
+    }
+  ))
+  expect_identical(seen$urls, requests)
+
+  facts <- audit_facts(collected)
+  for (audit in list(dropped, streamed)) {
+    other <- audit_facts(audit)
+    for (part in names(facts)) {
+      expect_identical(other[[part]], facts[[part]], label = part)
+    }
+    expect_identical(nrow(audit_urls(audit)), 0L)
+    expect_named(audit_urls(audit), names(audit_urls(collected)))
+  }
+  # One delivery per leaf that was read, in the order they were read.
+  expect_identical(as.character(got$urls), op_url(leaves))
+  rows <- do.call(rbind, c(list(empty_sitemap_rows()), got$rows))
+  expect_identical(
+    as.data.frame(project_typed_rows(rows)),
+    as.data.frame(audit_urls(collected))
+  )
+  for (audit in list(dropped, streamed)) {
+    count <- attr(audit_urls(audit), "streamed_row_count")
+    expect_identical(as.integer(count), nrow(audit_urls(collected)))
+  }
+
+  op_serve(pages)
+  valid <- finding_facts(op_quiet(validate_sitemap(url, ...)))
+  for (part in names(valid)) {
+    expect_identical(facts[[part]], valid[[part]], label = part)
+  }
+  read <- op_quiet(read_sitemap(url, ...))
+  expect_identical(
+    as.data.frame(audit_urls(collected)),
+    as.data.frame(read)[names(audit_urls(collected))]
+  )
+  expect_identical(facts$problems, problems(read))
+  collected
+}
+
+verdict_of <- function(audit, code) {
+  states <- check_verdicts(audit_findings(audit))
+  states$verdict[match(code, states$code)]
+}
+
+test_that("a clean index is the same collected, dropped and streamed", {
+  audit <- expect_parity(
+    list(
+      "index.xml" = op_index("a.xml", "b.txt", "c.xml"),
+      "a.xml" = op_urlset("a1", "a2", lastmod = "2024-01-02T10:00:00Z"),
+      "b.txt" = paste(op_url("b1"), op_url("b2"), sep = "\n"),
+      "c.xml" = op_gzip(op_urlset("c1", lastmod = "2024-01-02T10:00:00Z"))
+    ),
+    c("a.xml", "b.txt", "c.xml")
+  )
+  expect_identical(nrow(audit_urls(audit)), 5L)
+  expect_identical(verdict_of(audit, "PROTOCOL_LASTMOD_INVALID"), "passed")
+})
+
+test_that("a failed child changes nothing beside it", {
+  audit <- expect_parity(
+    list(
+      "index.xml" = op_index("a.xml", "gone.xml", "cut.xml", "slow", "b.xml"),
+      "a.xml" = op_urlset("a1", lastmod = "nope"),
+      "cut.xml" = "<urlset><url>",
+      "slow" = op_timeout,
+      "b.xml" = op_urlset("b1")
+    ),
+    c("a.xml", "b.xml")
+  )
+  codes <- c("FETCH_FAILED", "FETCH_TIMEOUT", "UNSUPPORTED_FORMAT")
+  expect_identical(verdict_of(audit, codes), rep("fired", 3L))
+})
+
+test_that("findings are capped over all leaves together", {
+  withr::local_options(sitemapr.max_findings_per_code = 2)
+  bad <- function(...) op_urlset(..., lastmod = "nope")
+  audit <- expect_parity(
+    list(
+      "index.xml" = op_index("a.xml", "b.xml", "c.xml"),
+      "a.xml" = bad("a1", "a2", "a3"),
+      "b.xml" = bad("b1"),
+      "c.xml" = bad("c1", "c2")
+    ),
+    c("a.xml", "b.xml", "c.xml")
+  )
+  found <- audit_findings(audit)
+  expect_identical(sum(found$code == "PROTOCOL_LASTMOD_INVALID"), 2L)
+  totals <- findings_manifest(found)$totals
+  expect_identical(totals[["PROTOCOL_LASTMOD_INVALID"]], 6L)
+})
+
+test_that("a part of an index proves no check about the rest", {
+  audit <- expect_parity(
+    list(
+      "index.xml" = list(status = 206L, body = op_index("a.xml")),
+      "a.xml" = op_urlset("a1", lastmod = "2024-01-02T10:00:00Z")
+    ),
+    "a.xml"
+  )
+  codes <- c(
+    "FETCH_TIMEOUT",
+    "PROTOCOL_LASTMOD_INVALID",
+    "PROTOCOL_URL_OUT_OF_SCOPE",
+    "INDEX_CYCLE_DETECTED"
+  )
+  expect_identical(verdict_of(audit, codes), rep("partial", 4L))
+})
+
+test_that("an empty leaf is delivered too", {
+  expect_parity(
+    list(
+      "index.xml" = op_index("none.xml", "a.xml"),
+      "none.xml" = op_urlset(),
+      "a.xml" = op_urlset("a1")
+    ),
+    c("none.xml", "a.xml")
+  )
+})
+
+test_that("a nested index, a feed and a repeated child agree", {
+  feed <- paste0(
+    '<rss version="2.0"><channel><item><link>',
+    op_url("f1"),
+    "</link></item><item/></channel></rss>"
+  )
+  expect_parity(
+    list(
+      "index.xml" = op_index("in.xml", "feed.xml", "a.xml", "in.xml"),
+      "in.xml" = op_index("a.xml", "b.xml", ""),
+      "a.xml" = op_urlset("a1"),
+      "b.xml" = op_urlset("b1"),
+      "feed.xml" = feed
+    ),
+    c("a.xml", "b.xml", "feed.xml")
+  )
+})
+
+test_that("a budget that stops the traversal leaves the same gaps", {
+  audit <- expect_parity(
+    list(
+      "index.xml" = op_index("a.xml", "b.xml", "c.xml"),
+      "a.xml" = op_urlset("a1", "a2"),
+      "b.xml" = op_urlset("b1", "b2"),
+      "c.xml" = op_urlset("c1")
+    ),
+    "a.xml",
+    index_limits = index_limits(max_total_urls = 3)
+  )
+  code <- "INDEX_TOTAL_URLS_EXCEEDED"
+  expect_identical(verdict_of(audit, code), "fired")
+})
+
+test_that("a single document is delivered once, and only with rows", {
+  expect_parity(list("a.xml" = op_urlset("a1")), "a.xml", op_url("a.xml"))
+  expect_parity(list("n.xml" = op_urlset()), character(0), op_url("n.xml"))
+})
+
+test_that("a cut gzip stream has one gap, and a cut document another", {
+  part <- function(body) list(status = 206L, body = body)
+  op_serve(list(
+    "cut.gz" = part(head(op_gzip(op_urlset("a1")), -12L)),
+    "a.xml" = part(op_urlset("a1"))
+  ))
+  reasons <- function(findings) {
+    unlist(lapply(finding_facts(findings)$gaps$profiles, `[[`, "reason"))
+  }
+  for (page in c("cut.gz", "a.xml")) {
+    valid <- reasons(validate_sitemap(op_url(page)))
+    audit <- reasons(audit_findings(audit_sitemap(op_url(page))))
+    expect_identical(audit, valid)
+    # What the server cut off a stream that is corrupt is not told apart.
+    expect_identical(
+      "The server sent only part of the file" %in% valid,
+      page == "a.xml"
+    )
+  }
+})
+
+test_that("callback failures end the audit, whatever class they have", {
+  op_serve(list(
+    "index.xml" = op_index("a.xml", "b.xml"),
+    "a.xml" = op_urlset("a1"),
+    "b.xml" = op_urlset("b1")
+  ))
+  seen <- new.env()
+  seen$calls <- 0L
+  boom <- rlang::catch_cnd(audit_sitemap(
+    op_url("index.xml"),
+    on_urls = function(rows, source) {
+      seen$calls <- seen$calls + 1L
+      if (seen$calls == 2L) rlang::abort("boom", class = "sitemapr_timeout")
+    }
+  ))
+  expect_s3_class(boom, "sitemapr_stream_callback_error")
+  expect_identical(boom$leaf, op_url("b.xml"))
+  expect_s3_class(boom$parent, "sitemapr_timeout")
+  expect_identical(seen$calls, 2L)
+})
