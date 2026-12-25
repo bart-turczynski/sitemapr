@@ -103,22 +103,12 @@ check_requests <- function(verdicts) {
   )
 }
 
-# The codes a run reported, under one ruleset where it had several. A baseline
-# run has no `ruleset` column, and a joined table names them in `rulesets`.
+# The codes a run reported, under one ruleset where it had several.
 check_fired_codes <- function(findings, ruleset) {
   if (is.null(ruleset)) {
     return(findings$code)
   }
-  marks <- findings[["rulesets"]]
-  if (!is.null(marks)) {
-    return(findings$code[marks_ruleset(marks, ruleset)])
-  }
-  of <- rep(run_manifest_baseline, nrow(findings))
-  if ("ruleset" %in% names(findings)) {
-    stamped <- !is.na(findings[["ruleset"]])
-    of[stamped] <- findings[["ruleset"]][stamped]
-  }
-  findings$code[of == ruleset]
+  findings$code[marks_ruleset(findings_row_rulesets(findings), ruleset)]
 }
 
 # Whether a run that selected the engine rulesets `selected` could reach checks

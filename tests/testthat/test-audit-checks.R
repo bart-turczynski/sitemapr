@@ -481,7 +481,7 @@ test_that("rules that did not run have no findings to give", {
   audit <- audit_sitemap(file, checks = "yandex")
   expect_error(
     audit_findings(audit, "google"),
-    "audit_sitemap(checks = \"google\")",
+    "audit_sitemap(checks = c(\"google\", \"yandex\"))",
     fixed = TRUE,
     class = "sitemapr_bad_input"
   )

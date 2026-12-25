@@ -23,16 +23,18 @@
 # present in one audit and not the other is added/removed.
 #
 # A finding is identified by what the problem is and where, and only another
-# severity changes it (#82). Its other columns depend on the settings of the
+# severity, or other `rulesets` that it falls under, change it (#82, #83). Its
+# other columns depend on the settings of the
 # run, the words of its message and its hint included, and `settings` in the
 # result tells those. `compare` names the only columns to compare, in place of
-# `ignore`. `repeats` says that equal rows are counted.
+# `ignore`. `repeats` says that equal rows are counted. Findings are compared
+# ruleset by ruleset (audit_diff_findings()).
 audit_diff_specs <- function() {
   list(
     urls = list(key = "loc", ignore = character(0)),
     findings = list(
       key = c("code", "subject_type", "subject_ref", "evidence"),
-      compare = "severity",
+      compare = c("severity", "rulesets"),
       repeats = TRUE
     ),
     sources = list(key = "requested_url", ignore = "timing"),
@@ -122,8 +124,11 @@ audit_diff_key_cols <- function(spec_key, old_df, new_df) {
 # in both whose content signature (all columns except key and ignored) differs.
 audit_diff_component <- function(old_df, new_df, spec) {
   key_cols <- audit_diff_key_cols(spec$key, old_df, new_df)
-  content_cols <- spec$compare
-  if (is.null(content_cols)) {
+  content_cols <- intersect(
+    spec$compare,
+    intersect(names(old_df), names(new_df))
+  )
+  if (is.null(spec$compare)) {
     content_cols <- setdiff(names(new_df), c(key_cols, spec$ignore))
   }
 
@@ -180,14 +185,93 @@ audit_diff_repeats <- function(old, new) {
 
 # Which of `x` are left when each of `y` takes away one equal to it.
 audit_diff_unpaired <- function(x, y) {
-  groups <- unique(c(x, y))
-  nth <- function(v) {
-    group <- match(v, groups)
-    out <- integer(length(v))
-    out[order(group)] <- sequence(tabulate(group, length(groups)))
-    paste(group, out)
+  each <- function(v) paste(nth_of_equal(v), v)
+  which(!each(x) %in% each(y))
+}
+
+# ---- rulesets ----------------------------------------------------------------
+
+# The rules that an audit checked, one row for each with whether the `old` and
+# the `new` audit did.
+audit_diff_rulesets <- function(old, new) {
+  old <- findings_rulesets(old$findings)
+  new <- findings_rulesets(new$findings)
+  names <- union(new, old)
+  names <- names[order(match(names, sitemap_rulesets()))]
+  tibble::tibble(ruleset = names, old = names %in% old, new = names %in% new)
+}
+
+# The diff of the findings of two audits with `rulesets`, from
+# audit_diff_rulesets(). Audits that checked the same rules are compared as they
+# are. So are findings that share none, such as those of validate_sitemap() and
+# of validate_sitemap_ruleset() put into two sitemap_audit() calls (#82).
+#
+# Otherwise only the rules that both checked count. Under any other, a finding
+# would be new or gone only because it was looked for in one of them. Each
+# ruleset is compared on its own full table, and the differences are joined: the
+# cap per code can leave a row out of the joined table of one audit for the sake
+# of an engine that the other one did not check.
+audit_diff_findings <- function(old, new, rulesets, spec) {
+  shared <- rulesets$ruleset[rulesets$old & rulesets$new]
+  if (length(shared) %in% c(0L, nrow(rulesets))) {
+    return(audit_diff_component(old$findings, new$findings, spec))
   }
-  which(!nth(x) %in% nth(y))
+  views <- audit_diff_views(old, new, shared)
+  # A row under one ruleset may still name the others of its audit.
+  spec$compare <- "severity"
+  diffs <- lapply(views, function(view) {
+    audit_diff_component(view$old, view$new, spec)
+  })
+  if (length(diffs) == 1L) {
+    return(diffs[[1L]])
+  }
+  key_of <- function(rows) {
+    audit_diff_row_keys(rows, c(spec$key, spec$compare))
+  }
+  lapply(stats::setNames(nm = names(diffs[[1L]])), function(change) {
+    rows <- join_rulesets(lapply(diffs, `[[`, change), key_of)
+    audit_diff_slice(rows, seq_len(nrow(rows)), key_of(rows))
+  })
+}
+
+# The findings of two audits under each of the rules `shared`. Where one of them
+# no longer has its full tables, the rows of both are used, so that like is
+# compared with like.
+audit_diff_views <- function(old, new, shared) {
+  full <- function(x) {
+    audit_has_views(x) || length(findings_rulesets(x$findings)) == 1L
+  }
+  kept <- full(old) && full(new)
+  view <- function(x, name) audit_view(x, name, kept && audit_has_views(x))
+  lapply(stats::setNames(nm = shared), function(name) {
+    list(old = view(old, name), new = view(new, name))
+  })
+}
+
+# Says which rules were compared, where only one of the audits checked others.
+audit_diff_print_rulesets <- function(x) {
+  rules <- x$rulesets
+  both <- rules$old & rules$new
+  if (all(both)) {
+    return(invisible())
+  }
+  if (!any(both)) {
+    cat("  rules: none in both audits, so all findings were compared\n")
+    return(invisible())
+  }
+  only <- c(
+    if (any(rules$old & !both)) {
+      paste("only old:", toString(rules$ruleset[rules$old & !both]))
+    },
+    if (any(rules$new & !both)) {
+      paste("only new:", toString(rules$ruleset[rules$new & !both]))
+    }
+  )
+  cat(sprintf(
+    "  rules compared: %s (%s)\n",
+    toString(rules$ruleset[both]),
+    paste(only, collapse = "; ")
+  ))
 }
 
 # ---- settings ----------------------------------------------------------------
@@ -261,9 +345,9 @@ audit_diff_print_settings <- function(x) {
 # ---- the diff object ---------------------------------------------------------
 
 # Bare constructor for the classed diff object.
-new_sitemap_audit_diff <- function(components, settings) {
+new_sitemap_audit_diff <- function(components, settings, rulesets) {
   structure(
-    list(components = components, settings = settings),
+    list(components = components, settings = settings, rulesets = rulesets),
     class = "sitemap_audit_diff"
   )
 }
@@ -323,6 +407,14 @@ audit_diff_counts <- function(x) {
 #' rules, a finding can be new or gone for that reason alone. The result
 #' therefore has the settings of both, and `print()` shows those that differ.
 #'
+#' Of two audits made with other `checks` in [audit_sitemap()], only the
+#' findings under the rules that both checked are compared, so that a new engine
+#' does not look like a change on the site. The column `rulesets` then names
+#' those a difference falls under. With the same engines in both audits, a
+#' finding that falls under other rules than before is changed too. Checks other
+#' than rules, such as `"robots"`, are a setting: their findings are new when
+#' the second audit adds them.
+#'
 #' Change detection ignores run-varying metadata so re-running the same audit
 #' does not show spurious diffs: the elapsed-fetch column `sources$timing` is
 #' excluded from the comparison. All other columns of `urls`, `sources`,
@@ -346,6 +438,11 @@ audit_diff_counts <- function(x) {
 #'   hand, is `"unknown"`, and `differs` is `NA`. The settings come from the run
 #'   that made the findings. The user agent and the request policy are not
 #'   recorded.
+#'
+#'   Its `rulesets` element is a tibble with a row per `ruleset` that an audit
+#'   checked, and whether the `old` and the `new` one did. The findings under
+#'   those that both checked were compared, or all of them where the audits have
+#'   no rules in common, as with findings joined by hand.
 #'
 #'   With `coverage = TRUE`, two extra tibbles accompany the components.
 #'   `coverage` has one row with the `old` and `new` capture states and their
@@ -402,11 +499,19 @@ compare_sitemap_audits <- function(old, new, coverage = FALSE) {
 
   specs <- audit_diff_specs()
   names_v <- audit_component_names()
+  rulesets <- audit_diff_rulesets(old, new)
   components <- lapply(names_v, function(nm) {
+    if (identical(nm, "findings")) {
+      return(audit_diff_findings(old, new, rulesets, specs[[nm]]))
+    }
     audit_diff_component(old[[nm]], new[[nm]], specs[[nm]])
   })
   names(components) <- names_v
-  out <- new_sitemap_audit_diff(components, audit_diff_settings(old, new))
+  out <- new_sitemap_audit_diff(
+    components,
+    audit_diff_settings(old, new),
+    rulesets
+  )
   if (coverage) {
     out$coverage <- audit_diff_coverage(old, new)
     out$missing_urls <- audit_missing_urls(old$urls, new$urls, out$coverage)
@@ -462,6 +567,7 @@ print.sitemap_audit_diff <- function(x, ...) {
   cat("<sitemap_audit_diff>\n")
   if (total == 0L) {
     cat("  no changes\n")
+    audit_diff_print_rulesets(x)
     audit_diff_print_settings(x)
     return(invisible(x))
   }
@@ -474,6 +580,7 @@ print.sitemap_audit_diff <- function(x, ...) {
       counts$changed[[i]]
     ))
   }
+  audit_diff_print_rulesets(x)
   audit_diff_print_settings(x)
   invisible(x)
 }

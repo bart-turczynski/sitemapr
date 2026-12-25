@@ -290,6 +290,14 @@ and counts equal ones. The columns that record settings never make a finding new
 or changed. `settings` in the result has the settings of both audits, read from
 the run manifest, and `print()` shows those that differ (ADR-014 §10).
 
+Audits made with the same engines are compared by the tables they show, where
+`rulesets` counts like the severity. Of audits made with different `checks`, only
+the findings under the rulesets both used are compared
+(`audit_diff_findings()`). Each of these is compared on its own view, and
+the differences are then joined into rows with `rulesets`. The joined tables
+themselves cannot be compared, since the cap per code may leave out a row in one
+of them because of an engine that the other did not use.
+
 ### Interpreting missing URLs in an audit comparison
 
 The default comparison reports differences in the five audit components.

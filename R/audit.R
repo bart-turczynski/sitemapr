@@ -295,7 +295,8 @@ audit_findings <- function(x, ruleset = NULL) {
   if (is.null(ruleset)) {
     return(x$findings)
   }
-  audit_view(x, audit_ruleset_input(x, ruleset))
+  audit_check_ruleset(x, ruleset)
+  audit_view(x, ruleset)
 }
 
 #' @rdname audit_accessors
