@@ -226,6 +226,15 @@ lists and that an address before it led to is not read again with your
 credentials.
 }
 
+\section{Printing a policy}{
+
+\code{print()}, \code{format()} and \code{as.character()}, and so \code{paste()} and \code{message()},
+show what is set, and \verb{<hidden>} for a user name, a password, a token and the
+value of each header. Everything else can show them, such as \code{str()},
+\code{dput()}, \code{$}, \code{[}, \code{unclass()}, a data frame with the policy in a cell, and
+a file that you save it to.
+}
+
 \examples{
 # (1) A custom header (e.g. to satisfy a staging gateway).
 request_policy(headers = list("X-Env" = "staging"))

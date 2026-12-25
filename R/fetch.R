@@ -337,10 +337,12 @@ fetch_redirect_target <- function(result, binding, base) {
 # An address that cannot be read, as a message can show it: a server could
 # otherwise write words of its own into it, control a terminal, or turn the
 # direction of the text. That takes spaces, the control characters (C0, DEL and
-# C1) and the marks of bidirectional text.
-escape_controls <- function(url) {
+# C1) and the marks of bidirectional text. `space = FALSE` leaves the space in
+# text that is no address.
+escape_controls <- function(url, space = TRUE) {
   marks <- "\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
-  pattern <- paste0("[\\x01-\\x20\\x7f", marks, "]")
+  last <- if (space) "\\x20" else "\\x1f"
+  pattern <- paste0("[\\x01-", last, "\\x7f", marks, "]")
   at <- gregexpr(pattern, url, perl = TRUE)
   regmatches(url, at) <- lapply(regmatches(url, at), function(found) {
     vapply(

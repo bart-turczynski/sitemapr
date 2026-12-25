@@ -122,6 +122,13 @@
 #' lists and that an address before it led to is not read again with your
 #' credentials.
 #'
+#' @section Printing a policy:
+#' `print()`, `format()` and `as.character()`, and so `paste()` and `message()`,
+#' show what is set, and `<hidden>` for a user name, a password, a token and the
+#' value of each header. Everything else can show them, such as `str()`,
+#' `dput()`, `$`, `[`, `unclass()`, a data frame with the policy in a cell, and
+#' a file that you save it to.
+#'
 #' @param headers Optional named list or named character vector of HTTP
 #'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
 #'   Names must be HTTP tokens, and values must not be `NA` or contain a CR or
@@ -536,17 +543,22 @@ check_policy_arg <- function(policy) {
 }
 
 # `x` built again from its fields by `constructor`, which checks them: a setting
-# can be edited after it was built.
+# can be edited after it was built. The call has the names of the fields and not
+# their values, which a traceback would print.
 rebuild_setting <- function(x, constructor) {
   fields <- intersect(names(formals(constructor)), names(x))
-  do.call(constructor, unclass(x)[fields])
+  values <- list2env(unclass(x)[fields], parent = emptyenv())
+  args <- lapply(stats::setNames(nm = fields), as.name)
+  do.call(constructor, args, envir = values)
 }
 
 #' Basic-authentication credentials for a request-policy
 #'
 #' @param username,password Credential strings, sent as an
 #'   `Authorization: Basic` header.
-#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`.
+#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`. It
+#'   prints without the user name and the password, but `str()` and `$` show
+#'   them.
 #' @family request-policy
 #' @export
 #' @examples
@@ -562,7 +574,8 @@ request_auth_basic <- function(username, password) {
 #'
 #' @param token Bearer token string, sent as an `Authorization: Bearer`
 #'   header.
-#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`.
+#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`. It
+#'   prints without the token, but `str()` and `$` show it.
 #' @family request-policy
 #' @export
 #' @examples

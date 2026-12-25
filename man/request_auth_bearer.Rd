@@ -11,7 +11,8 @@ request_auth_bearer(token)
 header.}
 }
 \value{
-A \code{sitemapr_request_auth} object for \code{request_policy(auth = )}.
+A \code{sitemapr_request_auth} object for \code{request_policy(auth = )}. It
+prints without the token, but \code{str()} and \code{$} show it.
 }
 \description{
 Bearer-token authentication for a request-policy
