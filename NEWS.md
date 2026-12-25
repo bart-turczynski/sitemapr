@@ -214,6 +214,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * With `inspect_pages = TRUE`, a page carries those credentials only when it shares an origin with the URL passed whose sitemap lists it; every page a local sitemap file lists keeps them.
 * `request_throttle()` now also spaces an index from its first child, and one source of a call from the next, and them from the pages it inspects (#122).
 * The note about held-back headers now also names a site that answered only before a retry or with too large a body, and the first site when a redirect returns to it (#123).
+* A time limit that you set and that runs out at a redirect now ends the call, and `request_retry(backoff_min = 0)` works past 1,024 tries (#124).
 
 ## Requirements
 

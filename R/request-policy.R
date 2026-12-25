@@ -629,6 +629,10 @@ request_throttle_positive <- function(value, name) {
 # [backoff_min, backoff_max] window so a runaway multiplier can never sleep past
 # the configured ceiling. Deterministic given `i`, so it is unit-testable.
 retry_backoff_seconds <- function(i, backoff_min, backoff_max) {
+  # The power is infinite from the 1,025th attempt on, and 0 times that is NaN.
+  if (backoff_min == 0) {
+    return(0)
+  }
   base <- backoff_min * 2^max(0L, as.integer(i) - 1L)
   min(backoff_max, max(backoff_min, base))
 }

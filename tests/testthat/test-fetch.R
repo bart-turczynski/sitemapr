@@ -903,6 +903,8 @@ test_that("exponential backoff grows then clamps to the max", {
   expect_identical(retry_backoff_seconds(3L, 1, 30), 4)
   # Runaway multiplier is clamped to backoff_max.
   expect_identical(retry_backoff_seconds(10L, 1, 30), 30)
+  expect_identical(retry_backoff_seconds(1025, 1, 30), 30)
+  expect_identical(retry_backoff_seconds(1025, 0, 60), 0)
 })
 
 test_that("retry_on_failure retries a connection failure, else it is final", {

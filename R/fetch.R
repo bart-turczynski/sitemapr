@@ -319,7 +319,7 @@ fetch_redirect_target <- function(result, binding, base) {
       url_standard = "whatwg",
       output = "serialized"
     ),
-    error = function(e) NA_character_
+    error = function(e) if (is_time_limit(e)) stop(e) else NA_character_
   )
   target <- resolved
   if (length(resolved) != 1L || is.na(resolved)) {

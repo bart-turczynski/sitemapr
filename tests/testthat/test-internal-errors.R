@@ -390,6 +390,21 @@ test_that("a time limit of the caller's keeps R's own error", {
   expect_false(op_url("b.xml") %in% seen$urls)
 })
 
+test_that("a time limit that runs out at a redirect ends the call", {
+  # Asked of the step itself: preparing the next hop, which resolves the address
+  # again, would meet the limit too.
+  text <- gettext("reached elapsed time limit", domain = "R")
+  local_mocked_bindings(
+    resolve_url = function(...) stop(text, call. = FALSE),
+    .package = "rurl"
+  )
+  moved <- structure(list(status = 301L), class = "ssrfr_response")
+  binding <- list(state = list(location = op_url("b.xml"), location_count = 1L))
+  cnd <- raised(fetch_redirect_target(moved, binding, op_url("a.xml")))
+  expect_s3_class(cnd, c("simpleError", "error", "condition"), exact = TRUE)
+  expect_identical(conditionMessage(cnd), text)
+})
+
 test_that("a fault while a page is inspected ends the call", {
   op_serve(list("a.xml" = op_urlset("a"), "a" = "<html></html>"))
   inspect <- list(pages = function(x) validate_sitemap(x, inspect_pages = TRUE))
