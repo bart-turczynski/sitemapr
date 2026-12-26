@@ -198,7 +198,14 @@ A level says what is lost, not how bad the mistake looks (#80):
   so a `warning`. It also stays a `warning` where a protocol finding on the same
   entry is an `error`, as for `<loc>abc</loc>`: that finding shows the loss.
 - **`PROTOCOL_VIDEO_FIELD_INVALID`** is an `error` for a required field and a
-  `warning` for an optional one, where only a hint is lost.
+  `warning` for an optional one, where only a hint is lost. Of `content_loc` and
+  `player_loc` one is required, so a bad address in one is a `warning` where the
+  other is usable. The page's own address in either is a `warning` too: Google
+  forbids it and doesn't say what follows.
+- **`HREFLANG_FORMAT_INVALID`** is a `warning` for the regions `UK`, `EU` and
+  `UN`: Google ["ignores that part of the
+  annotation"](https://developers.google.com/search/docs/specialty/international/localized-versions),
+  so the link still counts for its language.
 - **`PROTOCOL_URL_NOT_ESCAPED`** is `info` for a valid IRI (see below).
 
 Four levels rest on judgment rather than on a stated loss:
@@ -456,9 +463,15 @@ about that entry, in `audit_urls()` and in a tree.
   valid host and port. One finding per image (`#entry:<n>:image:<m>`)
 - `PROTOCOL_VIDEO_FIELD_INVALID` — video extension field fails protocol rules
   (e.g. `duration` outside 1–28 800 s, `rating` outside 0.0–5.0, more than 32
-  `<video:tag>`, missing required child)
+  `<video:tag>`, `uploader` over 255 characters, missing required child), or
+  `thumbnail_loc`, `content_loc` or `player_loc` is not an absolute `http`,
+  `https` or `ftp` URL with a valid host and port (Google takes a video's files
+  over ["HTTP and FTP"](https://developers.google.com/search/docs/crawling-indexing/sitemaps/video-sitemaps)),
+  or one of the last two is the `<loc>` of its page, compared as text. The flags
+  may be `yes`, `Yes` or `YES`, and the same for no, as in Google's schema
 - `PROTOCOL_NEWS_FIELD_INVALID` — news extension field fails protocol rules (a
-  bad language code or publication date), or a required one is missing or blank:
+  bad language code or publication date, or a date without a day, which a
+  `<lastmod>` may be), or a required one is missing or blank:
   publication name and language, publication date, title. For both codes a
   missing required field is one finding each, next to the `SCHEMA_INVALID` that
   names neither the entry nor the field
@@ -470,21 +483,30 @@ about that entry, in `audit_urls()` and in a tree.
 All `layer = "protocol"` (semantic). Schema-layer structural failures of an
 `xhtml:link` surface under the generic `SCHEMA_INVALID` code, never a
 hreflang-prefixed one (see `docs/sitemap-spec.md` §5.4).
+
+A `<xhtml:link>` with `media` and no `hreflang` names the page for small screens.
+It is no hreflang link: no code below looks at it, and it is no evidence that
+these checks had something to look at. The page check skips it as well.
 - `HREFLANG_FORMAT_INVALID` — token not in the accepted family (`lang`,
   `lang-REGION`, `lang-Script`, `lang-Script-REGION`, `x-default`); catches
-  empty, region-only (`US`), arbitrary tokens (`english`)
+  empty and arbitrary tokens (`english`). Codes are not looked up in a list, so
+  `jp` or `xx-YY` passes, except for the regions `UK`, `EU` and `UN`, which
+  Google ignores (`warning`); for `UK` the message names `GB`
 - `HREFLANG_SEPARATOR_INVALID` — wrong separator/structure (`en_US`, `en--US`)
 - `HREFLANG_NONSTANDARD_CASE` — casing deviates from convention (lang lowercase,
-  Script Title-case, REGION UPPERCASE); the original value is preserved in
-  evidence
+  Script Title-case, REGION UPPERCASE, `x-default` lowercase); the original value
+  is preserved in evidence. Case alone never gives another code, since "the
+  `hreflang` value is case-insensitive" (Google). So `US` alone gets this one: two
+  letters alone name a language, and the message says so
 - `HREFLANG_DUPLICATE` — two `xhtml:link` entries in one `<url>` share the
   same hreflang value
-- `HREFLANG_XDEFAULT_INVALID` — `x-default` present but malformed (`X-DEFAULT`,
-  `x_default`, whitespace-padded) or duplicated
+- `HREFLANG_XDEFAULT_INVALID` — `x-default` present but malformed (`x_default`,
+  whitespace-padded) or duplicated
 - `HREFLANG_XDEFAULT_MISSING` — `x-default` absent when other hreflang
   entries are present
 - `HREFLANG_LINK_ATTR_INVALID` — missing/invalid required attribute (`rel`
-  absent or ≠ `alternate`, `hreflang` or `href` absent)
+  absent or ≠ `alternate`, `hreflang` or `href` absent, or `href` with a scheme
+  other than `http`/`https` or without a valid host and port)
 - `HREFLANG_HREF_RELATIVE` — `href` is relative; strict-only `warning`
 
 The three codes below are **whole-sitemap / cross-URL** checks
@@ -512,10 +534,10 @@ still ignore an incomplete cluster.
   `HREFLANG_NONSTANDARD_CASE`, not treated as a language conflict. `x-default`
   is no language and never counts
   ([Google](https://developers.google.com/search/blog/2023/05/x-default)), and a
-  language with one region of it, `en` and `en-GB`, is no conflict: the page for
-  a whole language
+  language with one region or script of it, `en` and `en-GB` or `zh` and
+  `zh-Hans`, is no conflict: the page for a whole language
   ["can be one of the specific pages"](https://developers.google.com/search/docs/specialty/international/localized-versions).
-  Two regions, `en-GB` and `en-US`, are one.
+  Two regions, `en-GB` and `en-US`, are one, and so are two scripts.
 
 ### Discovery codes (`DISCOVERY_*`)
 Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`

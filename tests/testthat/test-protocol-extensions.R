@@ -187,9 +187,110 @@ test_that("a bad enum-like video value is flagged, a good one passes", {
     ext_codes("video", list(mk_video(family_friendly = leaf("maybe")))),
     "PROTOCOL_VIDEO_FIELD_INVALID"
   )
-  expect_length(
-    ext_codes("video", list(mk_video(live = leaf("yes")))),
-    0L
+  # Google's schema has these six, its page only the small ones (#153).
+  for (value in c("yes", "no", "Yes", "No", "YES", "NO")) {
+    expect_length(
+      ext_codes("video", list(mk_video(live = leaf(value)))),
+      0L
+    )
+  }
+})
+
+# The severity and message of each finding on `videos`, in one entry.
+video_found <- function(..., loc = "https://example.com/a") {
+  rows <- rows_with_ext("video", list(...), loc)
+  out <- validate_extensions(rows, base, protocol_limits())
+  expect_identical(out$code, rep("PROTOCOL_VIDEO_FIELD_INVALID", nrow(out)))
+  paste(sub("^.*#entry:1:", "", out$subject_ref), out$severity, out$message)
+}
+
+test_that("a video address must be usable (#153)", {
+  scheme <- "is not an absolute http/https/ftp URL."
+  bad <- c(
+    "/x.jpg" = scheme,
+    "none" = scheme,
+    "//e.com/x.jpg" = scheme,
+    "htps://e.com/x.jpg" = scheme,
+    "rtmp://e.com/x" = scheme,
+    "https://" = "has no valid host and port.",
+    "ftp://" = "has no valid host and port.",
+    "https://e.com:99999/x.jpg" = "has no valid host and port."
+  )
+  for (url in names(bad)) {
+    for (field in c("thumbnail_loc", "content_loc")) {
+      v <- do.call(mk_video, stats::setNames(list(leaf(url)), field))
+      expect_identical(
+        video_found(v),
+        sprintf("video:1 error <video:%s> '%s' %s", field, url, bad[[url]])
+      )
+    }
+  }
+  # "HTTP and FTP": Google's page on video sitemaps.
+  good <- c(
+    "ftp://e.com/x.mp4",
+    "FTP://192.0.2.1:2121/x.mp4",
+    "HTTPS://E.com/x.mp4",
+    "http://e.com:8080/x.mp4"
+  )
+  for (url in good) {
+    v <- mk_video(thumbnail_loc = leaf(url), content_loc = leaf(url))
+    expect_length(video_found(v), 0L)
+  }
+})
+
+test_that("a video with one good address left has a warning (#153)", {
+  bad <- "is not an absolute http/https/ftp URL."
+  one <- mk_video(content_loc = leaf("x"), player_loc = leaf("https://e.com/p"))
+  other <- mk_video(player_loc = leaf("y"))
+  none <- mk_video(content_loc = leaf("x"), player_loc = leaf("y"))
+  blank <- mk_video(content_loc = leaf(" "), player_loc = leaf("y"))
+  expect_setequal(
+    video_found(one, other, none, blank),
+    c(
+      paste("video:1 warning <video:content_loc> 'x'", bad),
+      paste("video:2 warning <video:player_loc> 'y'", bad),
+      paste("video:3 error <video:content_loc> 'x'", bad),
+      paste("video:3 error <video:player_loc> 'y'", bad),
+      paste("video:4 error <video:player_loc> 'y'", bad)
+    )
+  )
+})
+
+test_that("the page's own address is no video address (#153)", {
+  page <- "https://example.com/a"
+  own <- "is the <loc> of its page, which Google doesn't allow."
+  expect_identical(
+    video_found(mk_video(content_loc = leaf(" https://example.com/a "))),
+    paste("video:1 warning <video:content_loc>", own)
+  )
+  expect_identical(
+    video_found(mk_video(player_loc = leaf(page))),
+    paste("video:1 warning <video:player_loc>", own)
+  )
+  # An entry without an address has none to compare with, and a thumbnail has no
+  # such rule.
+  expect_length(video_found(mk_video(), loc = NA_character_), 0L)
+  expect_length(video_found(mk_video(thumbnail_loc = leaf(page))), 0L)
+})
+
+test_that("a video address is reported in its own entry", {
+  bad <- mk_video(thumbnail_loc = leaf("x"))
+  rows <- sitemap_rows(
+    loc = paste0("https://example.com/", 1:4),
+    video = list(NULL, list(mk_video(), bad), list(), list(bad))
+  )
+  out <- validate_extensions(rows, base, protocol_limits())
+  expect_identical(
+    out$subject_ref,
+    paste0(base, c("#entry:2:video:2", "#entry:4:video:1"))
+  )
+})
+
+test_that("a long uploader name is a warning (#153)", {
+  expect_length(video_found(mk_video(uploader = leaf(strrep("x", 255L)))), 0L)
+  expect_identical(
+    video_found(mk_video(uploader = leaf(strrep("x", 256L)))),
+    "video:1 warning <video:uploader> is 256 characters; the limit is 255."
   )
 })
 
@@ -262,6 +363,36 @@ test_that("an invalid news publication_date is flagged", {
     ),
     0L
   )
+})
+
+test_that("a news date needs a day (#153)", {
+  for (date in c("2026", "2026-12", " 2026-12 ")) {
+    out <- validate_extensions(
+      rows_with_ext("news", list(mk_news(publication_date = date))),
+      base,
+      protocol_limits()
+    )
+    expect_identical(out$code, "PROTOCOL_NEWS_FIELD_INVALID")
+    expect_identical(out$severity, "error")
+    expect_identical(
+      out$message,
+      sprintf(
+        "<news:publication_date> '%s' has no day; Google needs one (%s).",
+        trimws(date),
+        "YYYY-MM-DD"
+      )
+    )
+  }
+  # The four forms on Google's page.
+  good <- c(
+    "1997-07-16",
+    "1997-07-16T19:20+01:00",
+    "1997-07-16T19:20:30+01:00",
+    "1997-07-16T19:20:30.45+01:00"
+  )
+  for (date in good) {
+    expect_length(ext_codes("news", list(mk_news(publication_date = date))), 0L)
+  }
 })
 
 test_that("news field findings are scoped to the entry and member", {

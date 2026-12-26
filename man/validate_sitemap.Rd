@@ -159,6 +159,12 @@ classification, and archives with no regular files in decompression.
 Other sources still contribute their findings. For a single submitted
 source, these failures raise classed conditions.
 
+The language and country codes of hreflang links are checked by their shape
+only, such as \code{en}, \code{en-GB} or \code{zh-Hans}. They are not looked up in a list,
+so \code{jp} (Japanese is \code{ja}) or \code{xx-YY} passes. The regions \code{UK}, \code{EU} and \code{UN}
+are the exception: Google ignores them, and they get
+\code{HREFLANG_FORMAT_INVALID} as a warning.
+
 When \code{check_robots = TRUE}, each sitemap-advertised URL is additionally
 tested against its governing robots.txt (via the optional \code{robotstxtr}
 engine), emitting \code{robots}-layer findings for URLs that are disallowed

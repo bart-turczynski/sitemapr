@@ -24,7 +24,7 @@
 #   * HREFLANG_INCONSISTENT_LANGUAGE — the same target URL is annotated with two
 #     or more conflicting language tokens across the corpus (case-insensitively,
 #     so a pure casing difference is left to HREFLANG_NONSTANDARD_CASE). Beside
-#     a language, `x-default` and one region of it are no conflict.
+#     a language, `x-default` and one region or script of it are no conflict.
 #
 # CORPUS-BOUNDARY POLICY. Reciprocity can only be judged for a target the
 # sitemap also submits (an `internal` graph node). When the target lies OUTSIDE
@@ -128,7 +128,9 @@ hreflang_reciprocity_findings <- function(graph, base, open) {
 #   * a language and one region of it, `en` and `en-GB`. The page for all users
 #     of a language "can be one of the specific pages":
 #     https://developers.google.com/search/docs/specialty/international/localized-versions # nolint: line_length_linter.
-# Two regions, `en-GB` and `en-US`, are not covered there, and stay a conflict.
+#     One script of it, `zh` and `zh-Hans`, is the same case (#153).
+# Two regions or two scripts, `en-GB` and `en-US`, are not covered there, and
+# stay a conflict.
 hreflang_inconsistent_findings <- function(graph, base) {
   edges <- graph$edges
   have <- !is.na(edges$hreflang) &
@@ -168,14 +170,22 @@ hreflang_inconsistent_findings <- function(graph, base) {
   )
 }
 
-# `target` without those whose `token` is a language that the same target also
-# has with a region.
+# `target` without those whose `token` covers another one of the same target:
+# `zh` covers `zh-hant` and `zh-tw`, and all three cover `zh-hant-tw`.
 hreflang_without_catchall <- function(target, token) {
-  region <- grepl("^[a-z]{2,3}-[a-z]{2}$", token)
+  parts <- "^([a-z]{2,3})(-[a-z]{4})?(-[a-z]{2})?$"
+  long <- which(grepl(parts, token) & grepl("-", token, fixed = TRUE))
+  wider <- c(
+    sub(parts, "\\1", token[long]),
+    sub(parts, "\\1\\2", token[long]),
+    sub(parts, "\\1\\3", token[long])
+  )
+  of <- rep(long, 3L)
+  other <- wider != token[of]
   own <- seq_along(token)
   id <- combination_id(
-    c(target, target[region]),
-    c(token, sub("-.*", "", token[region]))
+    c(target, target[of[other]]),
+    c(token, wider[other])
   )
   target[!id[own] %in% id[-own]]
 }

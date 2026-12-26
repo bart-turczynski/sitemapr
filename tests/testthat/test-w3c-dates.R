@@ -98,9 +98,11 @@ test_that("every dated place accepts exactly the W3C forms", {
     out <- validate_sitemap(w3c_doc(kind, dates), offline = TRUE)
     out <- out[out$code == codes[[kind]], ]
     entry <- sub(".*#(entry|index-child):([0-9]+).*", "\\2", out$subject_ref)
+    # Google wants the day of a news date (#153).
+    short <- if (kind == "news") 1:2
     expect_setequal(
       as.integer(entry),
-      length(w3c_valid) + seq_along(w3c_invalid)
+      c(short, length(w3c_valid) + seq_along(w3c_invalid))
     )
   }
 })

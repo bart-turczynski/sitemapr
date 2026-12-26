@@ -302,7 +302,9 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 - `<url>` → `<news:news>` (≤ 1,000 per file) with required:
   - `<news:publication>` → `<news:name>` + `<news:language>` (ISO 639 2–3 letter;
     exceptions `zh-cn`, `zh-tw`).
-  - `<news:publication_date>` (W3C date, the same six forms as `<lastmod>`).
+  - `<news:publication_date>` (W3C date with at least a day: Google lists the
+    complete date and the three forms with a time, not a year or a month alone,
+    which `<lastmod>` may be).
   - `<news:title>` (headline only).
 - A missing or blank required child is `PROTOCOL_NEWS_FIELD_INVALID`.
 - **Recency window: articles from the last 2 days only** — older entries should
@@ -315,12 +317,17 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
   `<video:thumbnail_loc>`, `<video:title>`, `<video:description>` (≤ 2,048 chars),
   and **at least one of** `<video:content_loc>` / `<video:player_loc>`. A missing
   or blank one is `PROTOCOL_VIDEO_FIELD_INVALID`.
+- The three addresses must be absolute URLs with a host. All files "must be
+  accessible on a supported protocol: HTTP and FTP", so `ftp` is fine here and
+  not in `<image:loc>`. `content_loc` and `player_loc` "must not be the same as"
+  the page's `<loc>`.
 - Bounded optionals: `<video:duration>` integer **1–28800** s; `<video:rating>`
   float **0.0–5.0**; `<video:tag>` ≤ **32** per video; enum-like
-  `family_friendly`/`requires_subscription`/`live` ∈ {`yes`,`no`};
+  `family_friendly`/`requires_subscription`/`live` ∈ {`yes`,`no`}, where Google's
+  schema takes `Yes`/`YES` and `No`/`NO` too; `uploader` ≤ **255** chars;
   `restriction`/`platform` require a `relationship="allow|deny"` attribute.
 - The full video page defines more optional fields (`category`, `gallery_loc`,
-  `uploader`, structured `tvshow`/`id`); treat the set above as the common core
+  structured `tvshow`/`id`); treat the set above as the common core
   and accept-but-ignore the long tail.
 - Concrete violations are reported under `PROTOCOL_VIDEO_FIELD_INVALID`.
 
@@ -329,17 +336,23 @@ Schema layer allows the element + attribute presence + the token *family* via a
 custom pattern; the **semantic** layer enforces the rest (SPEC §17.5):
 
 - Element `xhtml:link`; `rel="alternate"`, `hreflang`, `href` all present;
-  `href` absolute in strict (relative → `warning`, continue, in non-strict).
+  `href` absolute in strict (relative → `warning`, continue, in non-strict), with
+  `http`/`https` and a host ("fully-qualified, including the transport method").
+  A link with `media` and no `hreflang` names the page for small screens and is
+  no hreflang link.
 - **Token format** (`HREFLANG_FORMAT_INVALID`): accept `lang`, `lang-REGION`,
   `lang-Script`, `lang-Script-REGION`, and `x-default`. Reject empty,
   whitespace-padded, underscore-separated (`en_US`), bad separators (`en--US`),
-  region-only (`US`), arbitrary tokens (`english`). Lang = ISO 639-1; region =
-  ISO 3166-1 alpha-2.
-- **Casing** is meaningful for reporting: lang lowercase, Script Title-case,
-  REGION UPPERCASE, `x-default` exactly lowercase. Normalize internally for
-  comparison but **preserve and report the original** value; flag deviations.
+  arbitrary tokens (`english`). Lang = ISO 639-1; region = ISO 3166-1 alpha-2,
+  both by shape only, as no code list is shipped. The regions `UK`, `EU` and `UN`
+  are a `warning`: Google "ignores that part of the annotation".
+- **Casing** is for reporting only: "the `hreflang` value is case-insensitive"
+  (Google). Convention: lang lowercase, Script Title-case, REGION UPPERCASE,
+  `x-default` lowercase. Normalize internally for comparison but **preserve and
+  report the original** value; note deviations. `US` alone is a language in
+  capitals, not a region.
 - **`x-default`** is first-class, recommended, subject to reciprocity; reject
-  `X-DEFAULT`/`x_default`/padded; flag duplicate `x-default` in one set.
+  `x_default`/padded; flag duplicate `x-default` in one set.
 - **Self-reference + reciprocity** (Google): each `<url>` should list every
   alternate including itself; non-reciprocal annotations are ignored by engines.
   Full cross-URL reciprocity clustering is **v2+**, but the v1 data model must be
@@ -355,13 +368,13 @@ attribute codes — are genuinely different checks:
 
 | Code | Catches |
 |---|---|
-| `HREFLANG_FORMAT_INVALID` | token not in the accepted family (empty, region-only `US`, arbitrary `english`) |
+| `HREFLANG_FORMAT_INVALID` | token not in the accepted family (empty, arbitrary `english`), or a region that is no country (`UK`, `EU`, `UN`; `warning`) |
 | `HREFLANG_SEPARATOR_INVALID` | wrong separator/structure (`en_US`, `en--US`) |
-| `HREFLANG_NONSTANDARD_CASE` | casing off (lang not lowercase / Script not Title / REGION not UPPER); value preserved |
+| `HREFLANG_NONSTANDARD_CASE` | casing off (lang or `x-default` not lowercase / Script not Title / REGION not UPPER); value preserved |
 | `HREFLANG_DUPLICATE` | same hreflang token repeated within one `<url>` |
-| `HREFLANG_XDEFAULT_INVALID` | `x-default` present but malformed (`X-DEFAULT`, `x_default`, padded) or duplicated |
+| `HREFLANG_XDEFAULT_INVALID` | `x-default` present but malformed (`x_default`, padded) or duplicated |
 | `HREFLANG_XDEFAULT_MISSING` | `x-default` absent when other alternates are present |
-| `HREFLANG_LINK_ATTR_INVALID` | missing/invalid required attribute (`rel` absent or ≠ `alternate`, `hreflang`/`href` absent) |
+| `HREFLANG_LINK_ATTR_INVALID` | missing/invalid required attribute (`rel` absent or ≠ `alternate`, `hreflang`/`href` absent, `href` without http(s) or a host) |
 | `HREFLANG_HREF_RELATIVE` | `href` is relative (strict-only `warning`; non-strict continues) |
 
 The SPEC's `HREFLANG_SCHEMA_INVALID` is **dropped**: schema-layer (XSD)

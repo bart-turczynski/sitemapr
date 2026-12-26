@@ -216,8 +216,22 @@ test_that("which tokens may share a URL (#97)", {
   expect_identical(named("en", "en-GB", "en-US"), "'en', 'en-GB', 'en-US'")
   expect_identical(named("en", "de-AT"), "'de-AT', 'en'")
   expect_identical(named("en", "en-GB", "de"), "'de', 'en', 'en-GB'")
-  # A script is no region.
-  expect_identical(named("zh", "zh-Hant"), "'zh', 'zh-Hant'")
+  # A script is like a region (#153).
+  expect_identical(named("zh", "zh-Hans"), character())
+  expect_identical(named("SR", "sr-latn", "x-default"), character())
+  expect_identical(named("zh", "zh-Hant", "zh-Hant-TW"), character())
+  expect_identical(named("zh-TW", "zh-Hant-TW"), character())
+  expect_identical(named("zh-Hans", "zh-Hant"), "'zh-Hans', 'zh-Hant'")
+  expect_identical(
+    named("zh", "zh-Hans", "zh-Hant"),
+    "'zh', 'zh-Hans', 'zh-Hant'"
+  )
+  expect_identical(
+    named("zh-Hant", "zh-Hant-TW", "de"),
+    "'de', 'zh-Hant', 'zh-Hant-TW'"
+  )
+  expect_identical(named("zh-HK", "zh-Hant-TW"), "'zh-HK', 'zh-Hant-TW'")
+  expect_identical(named("en", "zh-Hans"), "'en', 'zh-Hans'")
 })
 
 test_that("a language page that is also x-default is no conflict (#97)", {

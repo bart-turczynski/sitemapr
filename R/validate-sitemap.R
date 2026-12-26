@@ -956,6 +956,12 @@ validate_sitemap_core <- function(
 #' Other sources still contribute their findings. For a single submitted
 #' source, these failures raise classed conditions.
 #'
+#' The language and country codes of hreflang links are checked by their shape
+#' only, such as `en`, `en-GB` or `zh-Hans`. They are not looked up in a list,
+#' so `jp` (Japanese is `ja`) or `xx-YY` passes. The regions `UK`, `EU` and `UN`
+#' are the exception: Google ignores them, and they get
+#' `HREFLANG_FORMAT_INVALID` as a warning.
+#'
 #' When `check_robots = TRUE`, each sitemap-advertised URL is additionally
 #' tested against its governing robots.txt (via the optional `robotstxtr`
 #' engine), emitting `robots`-layer findings for URLs that are disallowed
