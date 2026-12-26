@@ -90,27 +90,23 @@ hreflang_graph_links <- function(rows) {
 }
 
 # Node frame: one row per canonical key that appears in an edge (as source or
-# target), sorted by key. `url_raw` is the lexicographically smallest raw string
-# seen for that key (a deterministic representative). `node_kind` is
-# `"internal"` when the key is a submitted `<loc>`, else `"external"`.
+# target), sorted by key. `url_raw` is the smallest raw string seen for that key
+# (a deterministic representative). Both go by bytes: sort() and min() follow
+# the session's locale, so an audit would "change" between machines (#155).
+# `node_kind` is `"internal"` when the key is a submitted `<loc>`, else
+# `"external"`.
 hreflang_graph_nodes <- function(links, corpus_keys) {
   key <- c(links$source_key, links$target_key)
   raw <- c(links$source_raw, links$target_raw)
   spelling <- !duplicated(combination_id(key, raw))
   key <- key[spelling]
   raw <- raw[spelling]
-  keys <- sort(unique(key))
-  url_raw <- raw[match(keys, key)]
-  # Only a key written in several ways has a smallest spelling to look for.
-  several <- key %in% key[duplicated(key)]
-  if (any(several)) {
-    smallest <- vapply(split(raw[several], key[several]), min, character(1L))
-    url_raw[match(names(smallest), keys)] <- smallest
-  }
+  at <- byte_order(key, raw)
+  at <- at[!duplicated(key[at])]
   tibble::tibble(
-    url_key = keys,
-    url_raw = url_raw,
-    node_kind = ifelse(keys %in% corpus_keys, "internal", "external")
+    url_key = key[at],
+    url_raw = raw[at],
+    node_kind = ifelse(key[at] %in% corpus_keys, "internal", "external")
   )
 }
 
@@ -120,7 +116,7 @@ hreflang_graph_edges <- function(links) {
   ends <- links[c("source_key", "target_key", "hreflang")]
   first <- which(!duplicated(do.call(combination_id, unname(ends))))
   edges <- tibble::as_tibble(lapply(ends, `[`, first))
-  ord <- order(
+  ord <- byte_order(
     edges$source_key,
     edges$target_key,
     is.na(edges$hreflang),
