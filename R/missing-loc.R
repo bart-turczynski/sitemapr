@@ -1,32 +1,38 @@
-# Sitemap entries with no usable `<loc>` (PROTOCOL_LOC_MISSING), or with a
-# second one (PROTOCOL_LOC_MULTIPLE).
+# Entries of a sitemap, an index or a feed with no usable address
+# (PROTOCOL_LOC_MISSING), or with a second one (PROTOCOL_LOC_MULTIPLE).
 #
 # Internal only. The parser lists them once per XML document, while it still
-# has the tree (`missing_locs()`), so read, validation, audit and probe all
-# report the same entries. Four kinds count:
-#   - a core entry (R/parse-xml.R) whose core `<loc>` is absent or blank. A
-#     `<url>` stays a row without a URL, a `<sitemap>` has no child to fetch;
-#   - a direct `<url>` or `<sitemap>` child outside the root's namespace and
-#     the 0.9 one. It is no core entry, so it gives no row at all;
-#   - a core entry with a second `<loc>` for another URL. Only the first is
-#     read, so the other address is lost (#78);
-#   - elements inside an XML entity, in an entry or directly under the root
-#     (`hidden_elements()`, R/parse-entities.R). They are not read (#103). That
-#     is a gap and no fault of the sitemap, so it gets a problem and evidence,
-#     but no finding. Whether an entry has a `<loc>` is not known then, unless
-#     its entity surely holds none. A feed has rows of this kind alone.
+# has the tree (`missing_locs()`, and `feed_missing_locs()` in R/parse-feed.R),
+# so read, validation, audit and probe all report the same entries. Four kinds
+# count:
+#   - an entry that is read, but whose `<loc>`, or `<link>` in a feed, is absent
+#     or blank. It stays a row without a URL; a `<sitemap>` has no child to
+#     fetch;
+#   - an element that looks like an entry and is none (`misplaced()`): outside
+#     the namespace, in capitals, or in the wrong place. It gives no row at all;
+#   - a core entry (R/parse-xml.R) with a second `<loc>` for another URL. Only
+#     the first is read, so the other address is lost (#78);
+#   - what is inside an XML entity: elements, in an entry or directly under the
+#     root (`hidden_elements()`, R/parse-entities.R), which are not read (#103),
+#     or part of an address (`cut_addresses()`), which is then not read either
+#     (#152). That is a gap and no fault of the sitemap, so it gets a problem
+#     and evidence, but no finding. Whether an entry has an address is not known
+#     then, unless its entity surely holds none.
 #
 # Columns, one row per such entry in document order, the last kind at the end:
-#   tag       "url" or "sitemap"
-#   entry     position among the core entries, as `#entry:<n>` and
-#             `#index-child:<n>` count them; NA for one outside the namespace
-#   position  position among all children of that name
-#   ns        the entry's own namespace URI, NA for a core entry
-#   loc       the core loc as parsed, NA outside the namespace
+#   tag       "url", "sitemap", or in a feed "item", "entry" or "channel"
+#   entry     position among the entries that are read, as `#entry:<n>` and
+#             `#index-child:<n>` count them; NA for an element that is none
+#   position  position among all elements of that name
+#   ns        the namespace URI of an element that is no entry, else NA
+#   loc       the address as parsed, NA for an element that is no entry
 #   lost      the address of a second `<loc>`, NA for the other kinds
 #   hidden    the name of the entity, NA for the other kinds. `entry` is NA for
 #             one directly under the root, which may hold whole entries
-#   hides_loc whether that entity may hold a `<loc>`, or a feed's `<link>`
+#   within    "loc" or "link" for an entity in an address, else NA
+#   name      the tag as the document writes it
+#   fault     why an element is no entry, else NA (see misplaced())
+#   hides_loc whether that entity may hold an address
 #   hides_links, hides_date
 #             the same for hreflang links and for the date (unread_parts())
 missing_loc_rows <- function(
@@ -37,6 +43,9 @@ missing_loc_rows <- function(
   loc = NA_character_,
   lost = NA_character_,
   hidden = NA_character_,
+  within = NA_character_,
+  name = tag,
+  fault = NA_character_,
   hides_loc = FALSE,
   hides_links = FALSE,
   hides_date = FALSE
@@ -50,6 +59,9 @@ missing_loc_rows <- function(
     loc = rep_len(loc, n),
     lost = rep_len(lost, n),
     hidden = rep_len(hidden, n),
+    within = rep_len(within, n),
+    name = rep_len(name, n),
+    fault = rep_len(fault, n),
     hides_loc = rep_len(hides_loc, n),
     hides_links = rep_len(hides_links, n),
     hides_date = rep_len(hides_date, n)
@@ -114,17 +126,41 @@ same_loc <- function(a, b) {
   same & !is.na(same)
 }
 
-# The rows for elements inside an entity: in the `holder`s of the entries, as
+# The address of each of `entries`, as trimmed text of the element at `path`; NA
+# where there is none, and where some of the text is not read (cut_addresses()).
+# `path` uses no prefix (core_child_text()).
+entry_addresses <- function(root, entries, path) {
+  elements <- xml2::xml_find_first(entries, path, ns = character())
+  loc <- trim_space(xml2::xml_text(elements))
+  loc[cut_addresses(root, elements)$owner] <- NA_character_
+  loc
+}
+
+# Which of `elements` refer to an entity whose text is not known, as it is
+# external or not declared: the `owner`, and the first such `entity`. The text
+# around it would make another address (#152).
+cut_addresses <- function(root, elements) {
+  entities <- document_entities(root)
+  if (is.null(entities)) {
+    return(data.frame(owner = integer(), entity = character()))
+  }
+  # No element has an empty name, so only an entity with unknown content counts.
+  hidden_elements(elements, entities, c(unknown = ""), only = TRUE)
+}
+
+# The rows for what is inside an entity: in the `holder`s of the entries, as
 # whole entries, and in each of the `entries` a query found there. NULL without
 # a DTD, as in nearly every sitemap. `address` and `date` are the elements that
-# have the two in an entry.
+# have the two in an entry, and `path` leads to the first. It is NULL for an
+# address in an attribute, where the parser takes no such entity.
 hidden_rows <- function(
   root,
   holder,
   entries,
   tag,
   address = "loc",
-  date = "lastmod"
+  date = "lastmod",
+  path = xpath_child_core("loc")
 ) {
   entities <- document_entities(root)
   if (is.null(entities)) {
@@ -133,6 +169,9 @@ hidden_rows <- function(
   whole <- hidden_elements(holder, entities, tag, only = TRUE)
   tags <- c(loc = address, date = date, links = "link")
   part <- hidden_elements(entries, entities, tags)
+  cut <- if (!is.null(path)) {
+    cut_addresses(root, xml2::xml_find_first(entries, path, ns = character()))
+  }
   rbind(
     missing_loc_rows(
       tag,
@@ -149,6 +188,14 @@ hidden_rows <- function(
       hides_loc = part$loc,
       hides_links = part$links,
       hides_date = part$date
+    ),
+    missing_loc_rows(
+      tag,
+      cut$owner,
+      cut$owner,
+      hidden = cut$entity,
+      within = address,
+      hides_loc = TRUE
     )
   )
 }
@@ -190,36 +237,99 @@ whole_alternates <- function(rows, unread) {
 missing_locs <- function(root, tag, loc) {
   entries <- xpath_child_core(tag)
   hidden <- hidden_rows(root, root, xml2::xml_find_all(root, entries), tag)
-  absent <- is.na(loc) | !nzchar(loc)
-  absent[hidden$entry[hidden$hides_loc]] <- FALSE
-  rbind(listed_missing_locs(root, tag, loc, absent), hidden)
+  listed_missing_locs(
+    tag,
+    loc,
+    lost_locs(root, tag, loc),
+    hidden,
+    misplaced_entries(root, tag, length(loc))
+  )
 }
 
-# The rows of every kind but the last.
-listed_missing_locs <- function(root, tag, loc, absent) {
-  lost <- lost_locs(root, tag, loc)
+# The rows of every kind. `off` has the elements that look like entries, by
+# misplaced(), or NULL where all of them are.
+listed_missing_locs <- function(tag, loc, lost, hidden, off = NULL) {
+  absent <- is.na(loc) | !nzchar(loc)
+  absent[hidden$entry[hidden$hides_loc]] <- FALSE
   bad <- which(absent | !is.na(lost))
-  total <- xml2::xml_find_num(
-    root,
-    sprintf("count(./*[local-name()='%s'])", tag)
-  )
-  if (total == length(loc)) {
-    return(missing_loc_rows(tag, bad, bad, loc = loc[bad], lost = lost[bad]))
+  listed <- function(position) {
+    missing_loc_rows(tag, bad, position, loc = loc[bad], lost = lost[bad])
   }
-  # Only now look at each entry: compare namespaces as xpath_child_core() does.
-  # The default `ns` would merge the namespaces of every node, which is
-  # quadratic when each entry declares its own (`<url xmlns="">`).
-  nodes <- xml2::xml_find_all(root, sprintf("./*[local-name()='%s']", tag))
-  ns <- xml2::xml_find_chr(nodes, "namespace-uri(.)", ns = character())
-  own <- xml2::xml_find_chr(root, "namespace-uri(.)")
-  is_core <- ns == own | ns == schema_core_namespace
-  core <- which(is_core)
-  outside <- which(!is_core)
+  if (is.null(off)) {
+    return(rbind(listed(bad), hidden))
+  }
+  core <- which(off$fault == "")
+  other <- which(!off$fault %in% c("", "foreign"))
   out <- rbind(
-    missing_loc_rows(tag, bad, core[bad], loc = loc[bad], lost = lost[bad]),
-    missing_loc_rows(tag, position = outside, ns = ns[outside])
+    listed(off$position[core[bad]]),
+    missing_loc_rows(
+      ascii_lower(off$name[other]),
+      position = off$position[other],
+      ns = off$ns[other],
+      name = off$name[other],
+      fault = off$fault[other]
+    )
   )
-  out[order(out$position), , drop = FALSE]
+  out <- out[order(c(core[bad], other)), , drop = FALSE]
+  rbind(out, hidden)
+}
+
+# An XPath test for a local name in any case. `name` is one of ours, in lower
+# case.
+xpath_any_case <- function(name) {
+  letters <- paste(letters, collapse = "")
+  sprintf(
+    "translate(local-name(), '%s', '%s') = '%s'",
+    ascii_upper(letters),
+    letters,
+    name
+  )
+}
+
+# The elements at `paths` that look like entries, in document order, or NULL
+# where they are `n`, all those that were read. Only then is each looked at: its
+# `name`, its namespace `ns`, its `position` among those of that name, and its
+# `fault`, by `judge(nodes, name, ns)`:
+#   ""           none, it is an entry that was read
+#   "namespace"  it is outside the namespace of the sitemap or feed
+#   "root"       a `<sitemap>` in a `<urlset>`, or a `<url>` in an index
+#   "case"       its name has a capital letter
+#   "channel"    an RSS `<item>` outside the `<channel>`
+#   "foreign"    it belongs to an extension, and is no fault
+misplaced <- function(root, paths, n, judge) {
+  counts <- xml2::xml_find_num(root, sprintf("count(%s)", paths))
+  if (counts == n) {
+    return(NULL)
+  }
+  nodes <- xml2::xml_find_all(root, paths)
+  name <- node_strings(nodes, "local-name(.)")
+  ns <- node_strings(nodes, "namespace-uri(.)")
+  data.frame(
+    name = name,
+    ns = ns,
+    position = stats::ave(seq_along(name), name, FUN = seq_along),
+    fault = judge(nodes, name, ns)
+  )
+}
+
+# The default `ns` would merge the namespaces of every node, which is quadratic
+# when each entry declares its own (`<url xmlns="">`).
+node_strings <- function(nodes, xpath) {
+  xml2::xml_find_chr(nodes, xpath, ns = character())
+}
+
+# The `<url>`s and `<sitemap>`s of a sitemap or an index, whose core entries are
+# `tag`s. Namespaces are compared as xpath_child_core() does.
+misplaced_entries <- function(root, tag, n) {
+  own <- xml2::xml_find_chr(root, "namespace-uri(.)")
+  either <- paste(xpath_any_case(c("url", "sitemap")), collapse = " or ")
+  misplaced(root, sprintf("./*[%s]", either), n, function(nodes, name, ns) {
+    core <- ns == own | ns == schema_core_namespace
+    fault <- ifelse(ascii_lower(name) == tag, "case", "root")
+    fault[!core] <- "foreign"
+    fault[name == tag] <- ifelse(core, "", "namespace")[name == tag]
+    fault
+  })
 }
 
 # The numbers of the core entries of a decoded index that have no usable loc.
@@ -247,43 +357,86 @@ hides_entries <- function(x) {
   any(!is.na(x$hidden) & is.na(x$entry))
 }
 
+# The element that has the address of an entry, and what becomes of an entry
+# without one.
+address_tag <- function(tag) {
+  ifelse(tag %in% c("url", "sitemap"), "loc", "link")
+}
+missing_loc_fate <- function(tag) {
+  ifelse(tag == "sitemap", "skipped", "kept without a URL")
+}
+
 hidden_message <- function(x, name) {
-  ifelse(
+  entity <- shown_value(x$hidden, 200L)
+  out <- ifelse(
     is.na(x$entry),
     sprintf(
       "<%s> elements inside the XML entity '%s' are not read.",
       x$tag,
-      shown_value(x$hidden, 200L)
+      entity
     ),
     sprintf(
       "%s %d has the XML entity '%s'; elements inside it are not read.",
       name,
       x$entry,
-      shown_value(x$hidden, 200L)
+      entity
+    )
+  )
+  ifelse(
+    is.na(x$within),
+    out,
+    sprintf(
+      "%s %d has the XML entity '%s' in its <%s>, which is not read; %s.",
+      name,
+      x$entry,
+      entity,
+      x$within,
+      missing_loc_fate(x$tag)
     )
   )
 }
 
-missing_loc_message <- function(x) {
-  index <- x$tag == "sitemap"
-  name <- ifelse(index, "Index entry", "Entry")
-  out <- ifelse(
-    is.na(x$entry),
-    sprintf(
-      paste0(
-        "The <%s> in position %d is outside the sitemap's namespace, so it ",
-        "has no usable <loc>; skipped."
-      ),
-      x$tag,
-      x$position
-    ),
-    sprintf(
-      "%s %d has an empty or missing <loc>; %s.",
-      name,
-      x$entry,
-      ifelse(index, "skipped", "kept without a URL")
-    )
+# What is said of an element that is no entry, by its `fault` (misplaced()).
+misplaced_message <- function(x) {
+  why <- c(
+    namespace = "is outside the sitemap's namespace, so it has no usable <loc>",
+    root = "does not belong in a <%s>",
+    case = "must be <%s>: XML names are case-sensitive",
+    channel = "is not in the <channel> of the feed"
+  )[x$fault]
+  root <- x$fault == "root"
+  why[root] <- sprintf(
+    why[root],
+    ifelse(x$tag[root] == "url", "sitemapindex", "urlset")
   )
+  case <- x$fault == "case"
+  why[case] <- sprintf(why[case], x$tag[case])
+  outside <- x$fault == "namespace"
+  why[outside & x$tag == "entry"] <- "is outside the feed's namespace"
+  item <- outside & x$tag == "item"
+  why[item] <- sprintf(
+    "is in the namespace '%s', and RSS elements have none",
+    shown_value(x$ns[item], 200L)
+  )
+  sprintf("The <%s> in position %d %s; skipped.", x$name, x$position, why)
+}
+
+missing_loc_message <- function(x) {
+  name <- ifelse(x$tag == "sitemap", "Index entry", "Entry")
+  address <- address_tag(x$tag)
+  out <- sprintf(
+    ifelse(
+      address == "loc",
+      "%s %d has an empty or missing <%s>; %s.",
+      "%s %d has no <%s> with an address; %s."
+    ),
+    name,
+    x$entry,
+    address,
+    missing_loc_fate(x$tag)
+  )
+  off <- !is.na(x$fault)
+  out[off] <- misplaced_message(x[off, , drop = FALSE])
   twice <- !is.na(x$lost)
   out[twice] <- sprintf(
     "%s %d has more than one <loc>; only the first is read, not '%s'.",
@@ -296,11 +449,11 @@ missing_loc_message <- function(x) {
   out
 }
 
-# A core entry takes the ref its other findings have. One outside the
-# namespace has no entry number, so it is named by its element; its position is
-# in the message. One inside an entity may not even be there.
+# An entry takes the ref its other findings have. An element that is none has no
+# entry number, so it is named by its element; its position is in the message.
+# One inside an entity may not even be there.
 missing_loc_refs <- function(x, base) {
-  refs <- protocol_ref_fragment(base, paste0("#field:", x$tag))
+  refs <- protocol_ref_fragment(base, paste0("#field:", x$name))
   refs[!is.na(x$hidden)] <- base
   core <- which(!is.na(x$entry))
   child <- core[x$tag[core] == "sitemap"]
@@ -320,7 +473,8 @@ missing_loc_findings <- function(x, base, member_ref = NULL) {
     return(empty_findings())
   }
   type <- ifelse(is.na(x$entry), "field", "entry")
-  element <- ifelse(is.na(x$entry), sprintf("{%s}%s", x$ns, x$tag), x$lost)
+  ns <- ifelse(nzchar(x$ns), sprintf("{%s}", x$ns), "")
+  element <- ifelse(is.na(x$entry), paste0(ns, x$name), x$lost)
   build_findings(
     layer = "protocol",
     code = ifelse(
@@ -357,14 +511,21 @@ archive_missing_loc_parts <- function(members, base) {
 
 # The same entries as parse problems, one row each. A document lists as many of
 # each kind as a report does rows of one code (`findings_per_code_cap()`), then
-# one row per kind counts the rest.
+# one row per kind counts the rest. Elements of two names are two kinds.
 missing_loc_problems <- function(x, base) {
   n <- NROW(x)
   if (n == 0L) {
     return(empty_problems())
   }
-  kind <- ifelse(is.na(x$lost), "no usable <loc>", "more than one <loc>")
+  address <- sprintf("<%s>", address_tag(x$tag))
+  kind <- paste(
+    ifelse(is.na(x$lost), "no usable", "more than one"),
+    address
+  )
   kind[!is.na(x$hidden)] <- "elements inside an XML entity"
+  cut <- !is.na(x$within)
+  kind[cut] <- paste("an XML entity in the", address[cut])
+  kind <- sprintf("<%s> entries have %s", x$tag, kind)
   keep <- findings_code_rank(kind) <= findings_per_code_cap()
   shown <- x[keep, , drop = FALSE]
   listed <- parse_problems(
@@ -381,12 +542,7 @@ missing_loc_problems <- function(x, base) {
     severity = rep("warning", length(more)),
     category = rep("protocol", length(more)),
     subject_ref = rep(base, length(more)),
-    message = sprintf(
-      "%d more <%s> entries have %s.",
-      as.integer(more),
-      x$tag[1L],
-      names(more)
-    )
+    message = sprintf("%d more %s.", as.integer(more), names(more))
   )
   rbind(listed, rest)
 }

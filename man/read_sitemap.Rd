@@ -74,7 +74,7 @@ row per item/entry.
 The result carries a \code{sources} attribute (the per-source fetch-metadata
 records) and a \code{problems} attribute (a tibble of non-fatal issues such as
 skipped archive members, unfetchable index children, entries with no usable
-\verb{<loc>} or with a second one that is not read, or failed members of a
+address or with a second one that is not read, or failed members of a
 submitted vector). A \verb{<lastmod>} that leaves out the month, day or time is
 read as the first one, so \code{2024} becomes 2024-01-01. In an RSS feed,
 \code{lastmod} is the \verb{<pubDate>}, read as an RFC 822 date only. \code{read_sitemap()}
@@ -92,10 +92,13 @@ of their own to read them instead.
 With \code{offline = TRUE} nothing is fetched. The children of an index are then
 not read, and \code{\link[=problems]{problems()}} has a warning that says so.
 
-A \verb{<url>} with an empty or missing \verb{<loc>} stays a row without a URL. A
-\verb{<url>} or \verb{<sitemap>} outside the sitemap's namespace, such as
-\verb{<url xmlns="">}, is skipped. \code{\link[=problems]{problems()}} records both, listing up to 100
-such entries per sitemap and then counting the rest.
+A \verb{<url>} with an empty or missing \verb{<loc>} stays a row without a URL, and so
+does a feed entry without a link. An element that looks like an entry and is
+none is skipped: one outside the sitemap's namespace, such as
+\verb{<url xmlns="">}, a \verb{<sitemap>} in a \verb{<urlset>}, a \verb{<URL>} in capitals, or an
+RSS \verb{<item>} outside the \verb{<channel>}. An address that uses an XML entity from
+another file is not read. \code{\link[=problems]{problems()}} records each of these, listing up to
+100 such entries of a kind per sitemap and then counting the rest.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
 and capped using the submitted-list source-record policy. Per-source failures

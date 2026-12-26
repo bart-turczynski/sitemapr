@@ -235,7 +235,7 @@ combine_row_outputs <- function(outs) {
 #' The result carries a `sources` attribute (the per-source fetch-metadata
 #' records) and a `problems` attribute (a tibble of non-fatal issues such as
 #' skipped archive members, unfetchable index children, entries with no usable
-#' `<loc>` or with a second one that is not read, or failed members of a
+#' address or with a second one that is not read, or failed members of a
 #' submitted vector). A `<lastmod>` that leaves out the month, day or time is
 #' read as the first one, so `2024` becomes 2024-01-01. In an RSS feed,
 #' `lastmod` is the `<pubDate>`, read as an RFC 822 date only. `read_sitemap()`
@@ -253,10 +253,13 @@ combine_row_outputs <- function(outs) {
 #' With `offline = TRUE` nothing is fetched. The children of an index are then
 #' not read, and [problems()] has a warning that says so.
 #'
-#' A `<url>` with an empty or missing `<loc>` stays a row without a URL. A
-#' `<url>` or `<sitemap>` outside the sitemap's namespace, such as
-#' `<url xmlns="">`, is skipped. [problems()] records both, listing up to 100
-#' such entries per sitemap and then counting the rest.
+#' A `<url>` with an empty or missing `<loc>` stays a row without a URL, and so
+#' does a feed entry without a link. An element that looks like an entry and is
+#' none is skipped: one outside the sitemap's namespace, such as
+#' `<url xmlns="">`, a `<sitemap>` in a `<urlset>`, a `<URL>` in capitals, or an
+#' RSS `<item>` outside the `<channel>`. An address that uses an XML entity from
+#' another file is not read. [problems()] records each of these, listing up to
+#' 100 such entries of a kind per sitemap and then counting the rest.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Per-source failures

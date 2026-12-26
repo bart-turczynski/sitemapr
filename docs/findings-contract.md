@@ -381,27 +381,40 @@ about that entry, in `audit_urls()` and in a tree.
   crawlers fetch; `warning` when it contains a character illegal in both a URI
   and an IRI (raw space, `<`, `>`, `{`, `}`, a control character, …). XML entity-escaping of
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
-- `PROTOCOL_LOC_MISSING` — a sitemap entry has no usable `<loc>`, so it gives
-  no URL (`error`). Two cases, told apart by the message:
+- `PROTOCOL_LOC_MISSING` — an entry has no usable address, so it gives no URL
+  (`error`). Three cases, told apart by the message:
   - a core `<url>` or `<sitemap>` whose `<loc>` is absent, empty, blank or in
     another namespace. A `<url>` stays a row without a URL, a `<sitemap>` is
     skipped. The ref is the entry's own (`#entry:<n>`, or `#index-child:<n>:…`,
     whose URL part is `NA` when the `<loc>` is absent and empty when it is
     blank);
-  - a direct `<url>` or `<sitemap>` child outside the root's namespace and the
-    sitemaps.org one (`<url xmlns="">`, `<x:url>`), which is skipped. It has no
-    entry number, so `subject_type` is `"field"`, the ref `#field:url` or
-    `#field:sitemap`, the message gives its position and the excerpt its
-    namespace.
+  - a feed's `<item>` or `<entry>` without a link that has an address. It stays
+    a row without a URL, with the ref `#entry:<n>`;
+  - an element that looks like an entry and is none, which is skipped. It has no
+    entry number, so `subject_type` is `"field"`, the ref `#field:<name>` with
+    the name as written, the message gives its position and the excerpt its
+    namespace. It is one of
+    - a direct `<url>` or `<sitemap>` child outside the root's namespace and the
+      sitemaps.org one (`<url xmlns="">`, `<x:url>`);
+    - a `<sitemap>` in a `<urlset>`, or a `<url>` in a `<sitemapindex>`;
+    - an entry whose name has a capital letter (`<URL>`), as XML names are
+      case-sensitive;
+    - an RSS `<item>` beside the `<channel>`, or in a namespace; an Atom
+      `<entry>` outside the feed's namespace. One with a prefix belongs to an
+      extension, which both formats allow, and is no finding.
 
-  Reported for a submitted sitemap and for every urlset or index read through
-  an index. In a `.tar.gz` the subject is the member (`"archive-member"`,
+  An entry whose address refers to an XML entity that is not read, as it is in
+  another file, has a problem and no finding: the address is not known to be
+  wrong. The same holds for elements inside an entity.
+
+  Reported for a submitted document and for every sitemap, index or feed read
+  through an index. In a `.tar.gz` the subject is the member (`"archive-member"`,
   `#archive-member:<path>`) and the message numbers the entry within it. It is
   reported next to `SCHEMA_INVALID` or `SCHEMA_UNKNOWN_NAMESPACE`, which name
-  neither the entry nor the reason. A feed or text sitemap has no `<loc>` and
-  never gets it. `read_sitemap()`, `audit_sitemap()` and `probe_url()` record
-  the same entries as problems, except that an expanded index has one problem
-  for all its entries with an empty or missing `<loc>`.
+  neither the entry nor the reason. A text sitemap has no entries that could
+  lack an address, and never gets it. `read_sitemap()`, `audit_sitemap()` and
+  `probe_url()` record the same entries as problems, except that an expanded
+  index has one problem for all its entries with an empty or missing `<loc>`.
 - `PROTOCOL_LOC_MULTIPLE` — a core `<url>` or `<sitemap>` has a second `<loc>`
   with another address (`error`). Only the first is read, so the other page or
   sitemap is lost. A second spelling of the first URL, by the key of

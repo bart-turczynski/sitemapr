@@ -329,8 +329,8 @@ document_evidence <- function(kind, unread = NULL, entries = TRUE) {
     },
     checked_or_excluded(
       "missing-loc",
-      xml && entries,
-      if (xml) evidence_no_entries else label
+      !text && entries,
+      if (text) label else evidence_no_entries
     ),
     if (!text) {
       stage_evidence(
@@ -646,11 +646,16 @@ opening_evidence_archive <- function() {
 
 # A feed is no sitemap the extractor reads, but it lists pages all the same.
 unread_feed_evidence <- function() {
-  has <- c(check_entry_address, check_stage_lastmod, "url-count", "tag-limits")
+  has <- c(
+    "missing-loc",
+    check_entry_address,
+    check_stage_lastmod,
+    "url-count",
+    "tag-limits"
+  )
   none <- c(
     "namespace",
     "schema",
-    "missing-loc",
     check_stage_groups$text,
     check_stage_groups$index,
     "priority",
@@ -908,7 +913,8 @@ accepted_child_evidence <- function(document, empty, lost) {
 }
 
 # Entries whose address, or all of whose content, was not read
-# (R/missing-loc.R): a second <loc>, and an entry outside the sitemap namespace.
+# (R/missing-loc.R): a second <loc>, and an element that looks like an entry and
+# is none, such as one outside the sitemap namespace.
 # In an index that is a sitemap nobody fetched.
 lost_entry_evidence <- function(entries) {
   hidden <- !is.na(entries$hidden)
@@ -951,8 +957,8 @@ entry_field_stages <- function(tag) {
   )
 }
 
-# Elements inside an XML entity. An entity can hold a whole entry, a `<loc>`, or
-# other fields alone.
+# What is inside an XML entity: a whole entry, a `<loc>`, other fields alone, or
+# a part of an address.
 hidden_evidence <- function(entries) {
   reason <- evidence_hidden
   tag <- entries$tag[[1L]]
@@ -960,29 +966,41 @@ hidden_evidence <- function(entries) {
     return(stage_evidence("fetch", "stopped", reason))
   }
   stages <- c(
-    entry_field_stages(tag),
+    if (anyNA(entries$within)) entry_field_stages(tag),
     if (anyNA(entries$entry)) "url-count",
-    if (any(entries$hides_loc)) {
-      c(check_entry_address, if (tag == "url") "missing-loc")
-    }
+    if (any(entries$hides_loc)) c(check_entry_address, "missing-loc")
   )
   stage_evidence(stages, "missed", reason)
 }
 
 lost_loc_evidence <- function(entries) {
-  codes <- c(
+  child <- entries$tag == "sitemap"
+  join_evidence(
+    lost_child_evidence(entries[child, , drop = FALSE]),
+    lost_page_evidence(entries[!child, , drop = FALSE])
+  )
+}
+
+lost_loc_codes <- function(entries) {
+  c(
     if (anyNA(entries$entry)) "PROTOCOL_LOC_MISSING",
     if (!all(is.na(entries$lost))) "PROTOCOL_LOC_MULTIPLE"
   )
+}
+
+lost_child_evidence <- function(entries) {
+  codes <- lost_loc_codes(entries)
+  parts <- lapply(codes, function(x) stage_evidence("fetch", "stopped", x))
+  if (length(parts) > 0L) do.call(join_evidence, parts)
+}
+
+lost_page_evidence <- function(entries) {
+  codes <- lost_loc_codes(entries)
   if (length(codes) == 0L) {
     return(NULL)
   }
-  if ("sitemap" %in% entries$tag) {
-    parts <- lapply(codes, function(x) stage_evidence("fetch", "stopped", x))
-    return(do.call(join_evidence, parts))
-  }
   address <- check_entry_address
-  fields <- c("url-count", entry_field_stages("url"))
+  fields <- c("url-count", entry_field_stages(entries$tag[[1L]]))
   join_evidence(
     stage_evidence(address, "missed", codes[[1L]]),
     if (length(codes) > 1L) stage_evidence(address, "missed", codes[[2L]]),

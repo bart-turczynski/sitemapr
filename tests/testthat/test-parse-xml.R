@@ -198,15 +198,16 @@ test_that("malformed XML raises a classed parse error", {
 })
 
 test_that("external entities are not resolved (XXE-safe)", {
-  # A SYSTEM entity must not load file contents; loc resolves to empty text.
+  # A SYSTEM entity must not load file contents. The address is not known then.
   xxe <- paste0(
     '<?xml version="1.0"?>',
     '<!DOCTYPE urlset [ <!ENTITY xxe SYSTEM "file:///etc/hostname"> ]>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     "<url><loc>&xxe;</loc></url></urlset>"
   )
-  rows <- parse_sitemap_xml(xxe)$rows
-  expect_identical(rows$loc, "")
+  parsed <- parse_sitemap_xml(xxe)
+  expect_identical(parsed$rows$loc, NA_character_)
+  expect_identical(parsed$missing_locs$hidden, "xxe")
 })
 
 test_that("extension list-columns align to owning url across gaps/repeats", {

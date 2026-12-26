@@ -212,5 +212,6 @@ test_that("external entities are not resolved in feeds (XXE-safe)", {
     "</channel></rss>"
   )
   res <- parse_feed(xxe)
-  expect_identical(res$rows$loc, "https://example.com/")
+  expect_identical(res$rows$loc, NA_character_)
+  expect_identical(res$missing_locs$hidden, "xxe")
 })

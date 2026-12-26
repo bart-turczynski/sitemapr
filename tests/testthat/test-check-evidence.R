@@ -229,6 +229,7 @@ test_that("a feed has entries, and no sitemap schema", {
     validate_sitemap(path),
     checked = c(
       opened,
+      "missing-loc",
       url_stages,
       "url-count",
       "size",

@@ -179,11 +179,12 @@ probe_xml_details <- function(bytes, fmt, charset = NA_character_) {
     NA_character_
   )
   count <- NA_integer_
-  no_loc <- if (fmt == "feed") probe_feed_gaps(root)
+  no_loc <- if (fmt == "feed") probe_feed_gaps(doc)
   if (!is.na(child)) {
     entries <- xml2::xml_find_all(root, xpath_child_core(child))
     count <- length(entries)
-    no_loc <- missing_locs(root, child, core_child_text(entries, "loc"))
+    loc <- entry_addresses(root, entries, xpath_child_core("loc"))
+    no_loc <- missing_locs(root, child, loc)
   }
   list(
     root = xml2::xml_name(root),
@@ -193,10 +194,11 @@ probe_xml_details <- function(bytes, fmt, charset = NA_character_) {
   )
 }
 
-# What an entity hides in a feed, NULL for a dialect that is not read.
-probe_feed_gaps <- function(root) {
+# The entries of a feed with no usable address, NULL for a dialect that is not
+# read.
+probe_feed_gaps <- function(doc) {
   tryCatch(
-    feed_hidden_rows(root, feed_variant(root)),
+    feed_content(doc, NA_character_)$missing_locs,
     sitemapr_unsupported_feed = function(cnd) NULL
   )
 }
@@ -446,12 +448,12 @@ probe_check_url <- function(url) {
 #' A fetch or parse failure is represented in the returned record
 #' (`detected_type` becomes `"fetch_error"`, `"not_found"`, or `"parse_error"`,
 #' with an explanatory `problems` row), not thrown — `probe_url()` is
-#' diagnostic. `problems` also lists sitemap entries with no usable `<loc>`, or
-#' with a second one that is not read, and headers of `policy` that a redirect
-#' held back.
-#' `child_count` counts one with an empty or missing `<loc>`, but not one
-#' outside the sitemap's namespace. Only invalid input (a non-string `url`)
-#' raises an error.
+#' diagnostic. `problems` also lists entries with no usable address, or with a
+#' second one that is not read, and headers of `policy` that a redirect held
+#' back.
+#' `child_count` counts one with an empty or missing `<loc>`, but not one that
+#' [read_sitemap()] skips, such as one outside the sitemap's namespace. Only
+#' invalid input (a non-string `url`) raises an error.
 #'
 #' @param url A single sitemap URL or local file path to inspect.
 #' @param limits Network limits for the fetch, as from [fetch_limits()].

@@ -137,11 +137,15 @@ validate_feed_parts <- function(src, run) {
   record_evidence(
     src$layer_sink,
     src$base,
-    document_evidence("feed")
+    document_evidence(
+      "feed",
+      entries = NROW(parsed$rows) + NROW(parsed$missing_locs) > 0L
+    )
   )
   record_lost_entries(src$layer_sink, src$base, parsed$missing_locs)
   append_robots_part(
     list(
+      missing_loc_findings(parsed$missing_locs, src$base),
       check_doc_size(src),
       under_each_ruleset(rulesets, function(ruleset) {
         validate_engine_format(parsed$variant, src$base, ruleset)

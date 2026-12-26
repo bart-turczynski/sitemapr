@@ -394,7 +394,7 @@ parse_urlset <- function(root, source_sitemap) {
     return(empty_sitemap_rows())
   }
 
-  loc <- core_child_text(url_nodes, "loc")
+  loc <- entry_addresses(root, url_nodes, xpath_child_core("loc"))
   lastmod <- core_child_text(url_nodes, "lastmod")
   lastmod[!nzchar(lastmod)] <- NA_character_
   changefreq <- core_child_text(url_nodes, "changefreq")
@@ -440,7 +440,7 @@ parse_urlset <- function(root, source_sitemap) {
 # way `project_typed_rows()` does for URL rows.
 parse_sitemapindex <- function(root) {
   sm_nodes <- xml2::xml_find_all(root, xpath_child_core("sitemap"))
-  loc <- core_child_text(sm_nodes, "loc")
+  loc <- entry_addresses(root, sm_nodes, xpath_child_core("loc"))
   lastmod <- core_child_text(sm_nodes, "lastmod")
   lastmod[!is.na(lastmod) & !nzchar(lastmod)] <- NA_character_
   tibble::tibble(loc = loc, lastmod = lastmod)
