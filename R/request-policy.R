@@ -845,7 +845,9 @@ clock_now <- function(clock) {
 clock_sleep <- function(clock, seconds) {
   due <- clock_now(clock) + seconds
   clock$sleep(seconds)
-  clock$behind <- clock$behind + max(0, due - clock_now(clock))
+  # Read it first: that changes `behind`.
+  now <- clock_now(clock)
+  clock$behind <- clock$behind + max(0, due - now)
   invisible()
 }
 

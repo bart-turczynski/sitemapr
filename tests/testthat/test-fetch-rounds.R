@@ -582,6 +582,28 @@ test_that("a clock set back in a wait or a lookup takes no gap away (#142)", {
   }
 })
 
+test_that("a sleep moves the clock on by its length, and no less (#142)", {
+  # The machine's clock is set back by `back` seconds during the sleep, and the
+  # sleep lasts `lasted` of the five seconds asked for.
+  after <- function(back, lasted = 5) {
+    at <- new.env(parent = emptyenv())
+    at$read <- 1000
+    clock <- clock_new(
+      now = function() at$read,
+      sleep = function(seconds) at$read <- at$read + lasted - back
+    )
+    clock_sleep(clock, 5)
+    first <- clock_now(clock)
+    at$read <- at$read + 1
+    c(first, clock_now(clock))
+  }
+  expect_identical(after(0), c(1005, 1006))
+  expect_identical(after(0, lasted = 4), c(1005, 1006))
+  expect_identical(after(0, lasted = 7), c(1007, 1008))
+  expect_identical(after(3), c(1005, 1006))
+  expect_identical(after(3600), c(1005, 1006))
+})
+
 test_that("a clock set back takes no retry's wait away (#142)", {
   url <- paste0(fr_a, "1.xml")
   real <- new.env(parent = emptyenv())
