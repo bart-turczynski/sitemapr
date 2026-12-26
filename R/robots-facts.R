@@ -64,7 +64,7 @@ robots_row_flags <- function(results, evidence) {
 }
 
 # The row view the ROBOTS_* finding producers read (R/robots-validate.R):
-# `allowed` plus the four columns the messages and evidence quote. Derived HERE
+# `allowed` plus the five columns the messages and evidence quote. Derived HERE
 # from the PUBLISHED v1 fields, so it exists for ANY robots context — that is
 # what lets a non-Google context produce findings at all (SITE-fsawklnl).
 #
@@ -76,8 +76,8 @@ robots_row_flags <- function(results, evidence) {
 # `results` column-for-column under a Google context, so E.5's output stays
 # byte-identical (ADR-009 §5) and the two cannot drift.
 #
-# Only the six columns with a reader are built. The rest of the legacy schema
-# (`input_id`, `decision_source`, `robots_url`, `http_status`, `error_*`) is
+# Only the seven columns with a reader are built. The rest of the legacy schema
+# (`input_id`, `decision_source`, `robots_url`, `error_*`) is
 # consumed nowhere in sitemapr, and deriving it would be an unread copy of the
 # sibling's shim rather than the minimum a finding needs. The shim has no reason
 # for a refusal and no group, so `reason_code`, `refused_host` and `group` are
@@ -112,6 +112,7 @@ robots_findings_view <- function(results, evidence) {
     url = results$url,
     allowed = allowed,
     fetch_outcome = fetch_outcome,
+    http_status = evidence$legacy_http_status[flags$idx],
     matched_line = matched_line,
     matched_rule_type = matched_rule_type,
     matched_rule_value = matched_rule_value,

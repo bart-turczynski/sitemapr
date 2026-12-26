@@ -89,11 +89,18 @@ robots_mock_fetch <- function(binding) {
   # The mock is called directly: httr2 reads a NULL answer as "not mocked" and
   # goes to the network, which these tests must never do.
   mock <- getOption("httr2_mock")
-  resp <- tryCatch(mock(robots_mock_request(binding)), error = function(cnd) {
-    NULL
-  })
+  resp <- tryCatch(
+    mock(robots_mock_request(binding)),
+    httr2_timeout = function(cnd) {
+      robots_ssrfr_failure("timeout", binding$hop)
+    },
+    error = function(cnd) NULL
+  )
   if (is.null(resp)) {
     return(robots_ssrfr_failure("connect-failed", binding$hop))
+  }
+  if (inherits(resp, "ssrfr_outcome")) {
+    return(resp)
   }
   status <- httr2::resp_status(resp)
   body <- if (httr2::resp_has_body(resp)) httr2::resp_body_raw(resp) else raw()

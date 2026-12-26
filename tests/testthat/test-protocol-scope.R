@@ -224,3 +224,136 @@ test_that("a verified property set with no scope covers nothing", {
     c(FALSE, FALSE)
   )
 })
+
+# --- What differs, and what helps (#154) -----------------------------------
+
+# The out-of-scope findings on `loc`, one for each, with the message from the
+# reason on.
+scope_said <- function(loc, sitemap_url, rulesets = ruleset_specs()) {
+  out <- validate_protocol(
+    rows_for(loc),
+    sitemap_url = sitemap_url,
+    rulesets = rulesets
+  )
+  out <- out[out$code == "PROTOCOL_URL_OUT_OF_SCOPE", ]
+  start <- sprintf(
+    "<loc> '%s' is outside the scope of the sitemap %s: ",
+    loc,
+    sitemap_url
+  )
+  expect_true(all(startsWith(out$message, start)))
+  list(
+    reason = substring(out$message, nchar(start) + 1L),
+    hint = out$remediation_hint
+  )
+}
+
+test_that("an out-of-scope loc is told which part of it differs", {
+  said <- scope_said(
+    c(
+      "http://ex.test/deep/x",
+      "https://www.ex.test/deep/x",
+      "https://ex.test:8443/deep/x",
+      "https://ex.test/x"
+    ),
+    "https://ex.test/deep/sitemap.xml"
+  )
+  expect_identical(
+    said$reason,
+    c(
+      "its scheme is http, not https.",
+      "its host is www.ex.test, not ex.test.",
+      "its port is 8443, not 443.",
+      "it is not in the sitemap's folder, /deep/, or below it."
+    )
+  )
+  expect_match(said$hint[[1L]], "^Use https for the sitemap and for its pages")
+  expect_match(said$hint[[2L]], "in a sitemap on its own host", fixed = TRUE)
+  expect_match(said$hint[[3L]], "^Use the same port for the sitemap")
+  expect_match(said$hint[[4L]], "^Move the sitemap to the page's folder")
+  # Only for a folder does it help to move the sitemap, and there no robots.txt
+  # does (#121).
+  expect_identical(
+    grepl("Move the sitemap", said$hint, fixed = TRUE),
+    c(FALSE, FALSE, FALSE, TRUE)
+  )
+  expect_identical(
+    grepl("robots.txt", said$hint, fixed = TRUE),
+    c(TRUE, TRUE, TRUE, FALSE)
+  )
+  expect_match(said$hint, "Search Console", fixed = TRUE, all = TRUE)
+})
+
+test_that("several differences are all named", {
+  said <- scope_said(
+    c(
+      "http://ex.test:8080/x",
+      "http://other.test/x",
+      "http://ex.test:443/deep/x"
+    ),
+    "https://ex.test/deep/sitemap.xml"
+  )
+  expect_identical(
+    said$reason,
+    c(
+      paste0(
+        "its scheme is http, not https; its port is 8080, not 443; it is ",
+        "not in the sitemap's folder, /deep/, or below it."
+      ),
+      paste0(
+        "its scheme is http, not https; its host is other.test, not ex.test; ",
+        "it is not in the sitemap's folder, /deep/, or below it."
+      ),
+      # Port 443 is what https has without one.
+      "its scheme is http, not https."
+    )
+  )
+  # Each part has its advice.
+  expect_match(said$hint[[1L]], "Use https", fixed = TRUE)
+  expect_match(said$hint[[1L]], "Use the same port", fixed = TRUE)
+  expect_match(said$hint[[1L]], "Move the sitemap", fixed = TRUE)
+  # For a page of another host, that depends on where it gets listed.
+  expect_no_match(said$hint[[2L]], "Use https|Move the sitemap")
+  expect_match(said$hint[[2L]], "in the page's folder", fixed = TRUE)
+})
+
+test_that("a ruleset checked alone has the text of a run of them all", {
+  # Google lifts the folder rule for a sitemap submitted in Search Console. The
+  # reason still states the fact, and the advice says what Google makes of it.
+  submitted <- ruleset_context(submission_channel = "search_console_api")
+  said <- lapply(
+    list("google", sitemap_rulesets()),
+    function(names) {
+      scope_said(
+        c("https://other.test/x", "http://ex.test/x"),
+        "https://ex.test/deep/sitemap.xml",
+        ruleset_specs(names, submitted)
+      )
+    }
+  )
+  expect_identical(said[[1L]], said[[2L]])
+  expect_match(said[[1L]]$reason, "not in the sitemap's folder", all = TRUE)
+  expect_match(
+    said[[1L]]$hint,
+    "The folder doesn't matter to Google for a sitemap submitted in Search",
+    fixed = TRUE,
+    all = TRUE
+  )
+})
+
+test_that("a line of a text sitemap has the same reason", {
+  out <- validate_loc_urls(
+    rows_for("http://ex.test/x"),
+    "https://ex.test/sitemap.txt",
+    base = "https://ex.test/sitemap.txt",
+    text = TRUE
+  )
+  expect_identical(
+    out$message,
+    paste(
+      "Line 1: 'http://ex.test/x' is outside the scope of the sitemap",
+      "https://ex.test/sitemap.txt: its scheme is http, not https."
+    )
+  )
+  expect_match(out$remediation_hint, "Use https", fixed = TRUE)
+})

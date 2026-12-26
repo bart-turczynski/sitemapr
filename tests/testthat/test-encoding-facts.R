@@ -453,3 +453,43 @@ test_that("audit and validate agree on a gzipped source's charset", {
   ))
   expect_identical(audited$code, validated$code)
 })
+
+test_that("a UTF-8 file behind a wrong header is not called anything else", {
+  # #154: only the HTTP header says ISO-8859-1.
+  for (declaration in c("", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")) {
+    out <- enc_validate_url(
+      enc_urlset(declaration),
+      "application/xml; charset=ISO-8859-1"
+    )
+    row <- out[out$code == "ENCODING_NOT_UTF8", ]
+    expect_identical(row$severity, "warning")
+    expect_identical(
+      row$message,
+      paste(
+        "The sitemap is not served as UTF-8: the HTTP Content-Type charset is",
+        "ISO-8859-1, but the file itself is valid UTF-8. The protocol requires",
+        "UTF-8."
+      )
+    )
+    expect_identical(row$evidence[[1L]]$excerpt, "ISO-8859-1")
+  }
+})
+
+test_that("the header is believed where the bytes do not deny it", {
+  said <- function(...) {
+    meta <- source_meta(http_charset = "ISO-8859-1", ...)
+    validate_encoding(meta, "https://s.xml")$message[[1L]]
+  }
+  expect_match(said(bytes_valid_utf8 = FALSE), "file is not UTF-8 encoded")
+  expect_no_match(said(), "valid UTF-8", fixed = TRUE)
+  # UTF-16 text in ASCII letters passes for UTF-8 but for its NULs, which the
+  # check of the bytes leaves out.
+  meta <- source_meta(http_charset = "UTF-16", bytes_valid_utf8 = TRUE)
+  expect_identical(
+    validate_encoding(meta, "https://s.xml")$message,
+    paste(
+      "The sitemap is not served as UTF-8: the HTTP Content-Type charset is",
+      "UTF-16. The protocol requires UTF-8."
+    )
+  )
+})

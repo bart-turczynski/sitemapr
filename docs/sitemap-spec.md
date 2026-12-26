@@ -199,7 +199,9 @@ without a declaration keeps its addresses.
 Conflict resolution is a separate question from CONFORMANCE. Whatever the
 signals resolve to, the protocol requires the file itself to be UTF-8 (§12.5
 baseline, from §2/§4/§7), so the first signal in that same priority order that
-names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`warning`) — and a leading
+names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`warning`; where that is
+only the HTTP header, the message says that the file is not served as UTF-8, not
+that it isn't UTF-8) — and a leading
 mark of any kind emits `ENCODING_BOM_DETECTED` (`info`), which is a fact rather
 than a fault: a UTF-8 BOM is tolerated (§12.5). A UTF-16 document declared as
 `encoding="UTF-16"` is thus fully self-consistent (no conflict) and still
@@ -1220,7 +1222,7 @@ reached into):
 **Use vs. steal, by layer.** The robots matcher is *literally used* for the
 **access** decision (E.5, E.1b, the §0.6 sitemap-blocked check). For page-directive
 **interpretation** only the vocabulary is reused: matching a crawler name in
-`<meta name="googlebot-news">` or a crawler-prefixed `X-Robots-Tag` is
+`<meta name="googlebot">` or a crawler-prefixed `X-Robots-Tag` is
 **prefix/string matching on a token**, not robots.txt group selection, and the
 matcher is never invoked for it.
 
@@ -1244,7 +1246,13 @@ is three stages:
 2. **Crawler-applicability filter:** keep only directives applying to the target
    crawler for the chosen engine. Unscoped directives always apply; scoped
    directives apply only to their named crawler; general and engine-specific
-   names combine.
+   names combine. The target is the engine's web search. For Google that is
+   `googlebot` ("for all text results"); `googlebot-news` is "for news results",
+   and other names in the tag "are ignored" (robots meta tag page, read
+   2026-12-26, #154). In an `X-Robots-Tag` a name holds for every rule after it,
+   up to the next name (`application_choice`), and the rules of an unknown crawler
+   count for no engine. `max-snippet`, `max-image-preview`, `max-video-preview`
+   and `unavailable_after` have a colon and are no names.
 3. **Engine fold:** resolve the surviving set to an effective directive.
 
 | Engine | meta ≡ header | fold rule | channel-only notes | provenance |

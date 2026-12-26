@@ -268,8 +268,8 @@ report_rec_index_children <- function(sources) {
       paste(
         "The run expanded %s child sitemaps \u2014 %.0f%% of the 50,000",
         "children a sitemap index may reference (sitemapr flags from 80%% of",
-        "the bound). Split the index into several, each referenced from a",
-        "parent index."
+        "the bound). Split the index into several and submit each of them: an",
+        "index may not list another index."
       ),
       format(n_children, big.mark = ","),
       100 * n_children / report_rec_index_child_limit
@@ -300,7 +300,7 @@ report_rec_index_files <- function(sources) {
         "This run covers %s sitemap-index files. Google Search Console",
         "accepts at most %s per property \u2014 an operational submission",
         "cap, not a format rule, so the documents stay valid; consolidate",
-        "them behind fewer indexes before submitting."
+        "them into fewer indexes before submitting."
       ),
       format(n_index, big.mark = ","),
       format(report_rec_index_files_limit, big.mark = ",")

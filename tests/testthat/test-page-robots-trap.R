@@ -137,12 +137,12 @@ test_that("the hint names the engine, its admin panel, and the group", {
   # The evaluated robots GROUP is named: a `*` decision is not a claim about a
   # crawler that may carry a group of its own.
   expect_match(msg, "the 'Googlebot' group", fixed = TRUE)
-  expect_match(msg, "<meta name=robots> noindex", fixed = TRUE)
+  expect_match(msg, "a noindex in a robots meta tag", fixed = TRUE)
 })
 
 test_that("the channel phrase follows the code", {
   bing <- page_trap_message("bing", "PAGE_XROBOTSTAG_NOINDEX", "*")
-  expect_match(bing, "an X-Robots-Tag noindex", fixed = TRUE)
+  expect_match(bing, "a noindex in an X-Robots-Tag header", fixed = TRUE)
   expect_match(bing, "Bing Webmaster Tools", fixed = TRUE)
 })
 

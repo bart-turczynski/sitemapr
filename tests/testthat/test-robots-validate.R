@@ -493,7 +493,7 @@ test_that("indeterminate-only results derive without matcher columns", {
   expect_identical(nrow(out), 1L)
   expect_identical(out$code, "ROBOTS_INDETERMINATE")
   expect_identical(out$severity, "info")
-  expect_match(out$message, "fetch outcome: timeout", fixed = TRUE)
+  expect_match(out$message, "(the request for it timed out)", fixed = TRUE)
 })
 
 # --- The engine-failure degrade (SITE-wgifofwc) ------------------------------
@@ -579,4 +579,63 @@ test_that("the engine-failure warning quotes the cause and the upgrade hint", {
   expect_s3_class(w, "sitemapr_robots_engine_failed")
   expect_match(conditionMessage(w), "embedded nul in string", fixed = TRUE)
   expect_match(conditionMessage(w), "pak::pak(", fixed = TRUE)
+})
+
+# --- Why robots.txt gave no answer, in words (#154) --------------------------
+
+test_that("ROBOTS_INDETERMINATE has the status or the time-out in words", {
+  skip_if_no_robots_check()
+  scripted_net(list(
+    "https://forbidden.test/robots.txt" = net_answer("", status = 403L),
+    "https://down.test/robots.txt" = net_answer("", status = 503L),
+    "https://slow.test/robots.txt" = net_timeout()
+  ))
+  urls <- c(
+    "https://forbidden.test/a",
+    "https://down.test/a",
+    "https://slow.test/a",
+    "https://dead.test/a"
+  )
+  out <- validate_robots(urls, robots_context(), base = "https://s.test/s.xml")
+  expect_identical(unique(out$code), "ROBOTS_INDETERMINATE")
+  said <- c(
+    "the server answered HTTP 403",
+    "the server answered HTTP 503",
+    "the request for it timed out",
+    "the request for it failed"
+  )
+  expect_identical(
+    out$message,
+    sprintf(
+      paste0(
+        "robots.txt for %s could not be evaluated (%s); ",
+        "allow/disallow is undetermined."
+      ),
+      urls,
+      said
+    )
+  )
+})
+
+test_that("each outcome of robotstxtr has its words", {
+  outcomes <- c(
+    "http_error",
+    "timeout",
+    "network_error",
+    "tls_error",
+    "redirect_error",
+    "body_too_large",
+    "partial_response",
+    "fetched",
+    "supplied",
+    "input_invalid"
+  )
+  said <- robots_undecided_because(data.frame(fetch_outcome = outcomes))
+  expect_false(anyNA(said))
+  expect_no_match(said, "_|fetch outcome|HTTP NA")
+  # One that is new to sitemapr is given as it is.
+  expect_identical(
+    robots_undecided_because(data.frame(fetch_outcome = "odd_one")),
+    "fetch outcome: odd_one"
+  )
 })

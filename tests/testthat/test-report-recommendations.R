@@ -167,6 +167,9 @@ test_that("child sitemaps are measured against 50,000, not 1,000", {
   rec <- sitemapr_test_call("report_rec_index_children", bigger)
   expect_equal(rec$provenance, "inherited_protocol")
   expect_match(rec$detail, "expanded 40,000 child sitemaps", fixed = TRUE)
+  # An index in an index is SITEMAP_INDEX_NESTED (#154).
+  expect_no_match(rec$detail, "parent index", fixed = TRUE)
+  expect_match(rec$detail, "submit each of them", fixed = TRUE)
 
   # No index in the run: the bound is not the one that applies.
   flat <- report_sources_fixture(children, children, "xml-urlset")
@@ -189,6 +192,7 @@ test_that("the 500-index cap is rendered as a submission cap, not a rule", {
   # Scope is the point: the documents stay valid.
   expect_match(rec$detail, "submission", fixed = TRUE)
   expect_match(rec$detail, "not a format rule", fixed = TRUE)
+  expect_match(rec$detail, "into fewer indexes", fixed = TRUE)
   expect_null(sitemapr_test_call("report_rec_index_files", NULL))
 })
 

@@ -44,14 +44,17 @@ page_index_tokens <- function() {
   c("index", "all")
 }
 
-# The crawler names each engine answers to in a page directive, lowercased.
+# The names that an engine's web search answers to in a page directive,
+# lowercased. A crawler for something else is not here: a page that shuts out
+# `googlebot-news` stays in Google Search (#154), and Google ignores any name in
+# a tag but that one and `googlebot`.
 # sitemapr-owned and documented in sitemap-spec §13.1 ON TOP OF robotstxtr's
 # product-token vocabulary — deliberately a local constant rather than a call
 # into the sibling, so interpretation stays dependency-free.
 page_engine_crawlers <- function(engine) {
   switch(
     engine,
-    google = c("googlebot", "googlebot-news", "googlebot-image", "google"),
+    google = "googlebot",
     bing = c("bingbot", "msnbot", "bing"),
     yandex = c("yandexbot", "yandex"),
     character(0)
@@ -113,41 +116,49 @@ page_meta_robots_facts <- function(body) {
   out
 }
 
-# X-Robots-Tag facts from the response headers. A value may be bare
-# ("noindex") or crawler-prefixed ("googlebot: noindex"); repeated headers and
-# comma-separated values both expand. The prefix is only treated as a crawler
-# scope when it names a crawler we know — otherwise the colon belongs to the
-# directive value and the whole string is unscoped.
+# The rules with a value behind a colon, which look like a crawler's name.
+page_valued_rules <- c(
+  "max-snippet",
+  "max-image-preview",
+  "max-video-preview",
+  "unavailable_after"
+)
+
+# A crawler's name in front of its rules: one word with a letter in it. The rest
+# of a date has a colon too: "25 Jun 2010 15:00:00 PST", "2010-06-25T15:00:00Z".
+page_crawler_prefix <- "^\\s*((?![0-9]+-)[^\\s:]*[a-z][^\\s:]*)\\s*:\\s*(.*)$"
+
+# X-Robots-Tag facts from the response headers, repeated ones included. A value
+# has rules for every crawler ("noindex") or, behind a name, for that one
+# ("googlebot: noindex"), whether we know it or not.
 page_xrobots_facts <- function(headers) {
   values <- page_header_values(headers, "X-Robots-Tag")
-  if (length(values) == 0L) {
-    return(list())
-  }
-  known <- unlist(lapply(
-    c("google", "bing", "yandex"),
-    page_engine_crawlers
-  ))
-  out <- list()
-  for (value in values) {
-    scope <- "*"
-    rest <- value
-    m <- regmatches(value, regexec("^\\s*([^:,]+)\\s*:\\s*(.*)$", value))[[1L]]
-    if (length(m) == 3L && ascii_lower(trim_space(m[[2L]])) %in% known) {
-      scope <- ascii_lower(trim_space(m[[2L]]))
-      rest <- m[[3L]]
-    }
-    tokens <- page_directive_tokens(rest)
-    if (length(tokens) == 0L) {
-      next
-    }
-    out[[length(out) + 1L]] <- list(
+  facts <- lapply(values, page_xrobots_value_facts)
+  unlist(c(list(list()), facts), recursive = FALSE)
+}
+
+# One fact for each run of rules in one header that are for the same crawler: a
+# name holds for the rules after it, up to the next name.
+page_xrobots_value_facts <- function(value) {
+  parts <- strsplit(value, ",", fixed = TRUE)[[1L]]
+  named <- regmatches(
+    parts,
+    regexec(page_crawler_prefix, parts, ignore.case = TRUE, perl = TRUE)
+  )
+  name <- vapply(named, function(m) ascii_lower(m[2L]), "")
+  name[name %in% page_valued_rules] <- NA
+  starts <- !is.na(name)
+  rules <- parts
+  rules[starts] <- vapply(named[starts], `[[`, "", 3L)
+  facts <- lapply(split(seq_along(parts), cumsum(starts)), function(at) {
+    list(
       channel = "header",
-      scope = scope,
-      raw = as.character(value),
-      tokens = tokens
+      scope = if (starts[at[[1L]]]) name[at[[1L]]] else "*",
+      raw = trim_space(paste(parts[at], collapse = ",")),
+      tokens = page_directive_tokens(rules[at])
     )
-  }
-  out
+  })
+  unname(Filter(function(fact) length(fact$tokens) > 0L, facts))
 }
 
 # Extract every robots-directive fact for one artifact (§4). Returns `status`
@@ -167,7 +178,9 @@ page_noindex_extract <- function(art) {
 }
 
 # Stage 2 — the crawler-applicability filter. An unscoped directive ("*")
-# always applies; a scoped one applies only when it names a crawler the target
+# always applies, together with the scoped ones ("the search engine will use the
+# sum of the negative rules", Google; "will take into account all of them",
+# Yandex). A scoped one applies only when it names a crawler the target
 # engine answers to. With no engine selected (the baseline), only unscoped
 # directives apply: a `googlebot`-scoped directive is not a fact about "the
 # generic crawler".
@@ -286,15 +299,30 @@ page_noindex_context <- function(loc, fold, extract, engine) {
   )
 }
 
+# The tags or headers of one channel that have a noindex, by the crawler that
+# each is for. `facts` are those that count for the engine.
+page_noindex_where <- function(facts, channel) {
+  has <- vapply(
+    facts,
+    function(f) page_channel_has(list(f), channel, page_noindex_tokens()),
+    NA
+  )
+  scope <- unique(vapply(facts[has], `[[`, "", "scope"))
+  everyone <- scope == "*"
+  where <- if (identical(channel, "meta")) {
+    sprintf("<meta name=\"%s\">", ifelse(everyone, "robots", scope))
+  } else {
+    named <- ifelse(everyone, "", paste(" for", scope))
+    paste0("the X-Robots-Tag header", named)
+  }
+  paste(where, collapse = " and ")
+}
+
 # The human-facing message. It reports the channel (what the code says) and,
 # where an engine fold applies, the effective verdict — including the case
 # where an explicit index overrides the noindex under Yandex's allow-wins fold.
-page_noindex_message <- function(channel, loc, fold, engine) {
-  where <- if (identical(channel, "meta")) {
-    "a <meta name=robots> noindex"
-  } else {
-    "an X-Robots-Tag noindex"
-  }
+page_noindex_message <- function(channel, loc, fold, facts, engine) {
+  where <- paste("a noindex in", page_noindex_where(facts, channel))
   if (is.null(engine)) {
     return(sprintf("Advertised page %s carries %s.", loc, where))
   }
@@ -327,11 +355,11 @@ page_noindex_message <- function(channel, loc, fold, engine) {
 page_noindex_channel_finding <- function(
   channel,
   code,
-  art,
   loc,
   base,
   fold,
   extract,
+  applicable,
   engine
 ) {
   present <- if (identical(channel, "meta")) {
@@ -347,14 +375,16 @@ page_noindex_channel_finding <- function(
     page_noindex_severity(fold),
     base,
     loc,
-    page_noindex_message(channel, loc, fold, engine),
-    excerpt = page_noindex_excerpt(extract$facts, channel),
+    page_noindex_message(channel, loc, fold, applicable, engine),
+    excerpt = page_noindex_excerpt(applicable, channel),
     context = page_noindex_context(loc, fold, extract, engine),
     provenance = page_noindex_provenance(fold, engine)
   )
 }
 
 # The raw directive text for the channel, for `evidence$excerpt` (free-form).
+# `facts` are those that count for the engine. A comma would join the rules of
+# one header with those for another crawler.
 page_noindex_excerpt <- function(facts, channel) {
   raw <- character(0)
   for (f in facts) {
@@ -365,7 +395,7 @@ page_noindex_excerpt <- function(facts, channel) {
   if (length(raw) == 0L) {
     return(channel)
   }
-  toString(unique(raw))
+  paste(unique(raw), collapse = "; ")
 }
 
 # Produce the page-layer noindex findings for a page_inspection_run. Mirrors
@@ -405,11 +435,11 @@ page_noindex_one_page <- function(art, loc, base, engine) {
     page_noindex_channel_finding(
       channel,
       code,
-      art,
       loc,
       base,
       fold,
       extract,
+      applicable,
       engine
     )
   }

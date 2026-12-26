@@ -6,10 +6,10 @@
 # from the parsed rows: a document whose root is neither <urlset> nor
 # <sitemapindex> (`UNSUPPORTED_ROOT`), an XML document that is not well-formed
 # (`UNSUPPORTED_FORMAT`), HTML served where a sitemap was expected
-# (`UNSUPPORTED_HTML_MASQUERADE`), a sitemap-index child that points at an
-# RSS/Atom feed (`UNSUPPORTED_FEED`, out of scope for v1), and the
-# encoding-signal conflicts between the BOM, the XML declaration, and the HTTP
-# charset (`ENCODING_CONFLICT`, `ENCODING_BOM_DECLARATION_CONFLICT`).
+# (`UNSUPPORTED_HTML_MASQUERADE`), a sitemap-index child that points at a feed
+# in a format we don't read (`UNSUPPORTED_FEED`; RSS 2.0 and Atom are read), and
+# the encoding-signal conflicts between the BOM, the XML declaration, and the
+# HTTP charset (`ENCODING_CONFLICT`, `ENCODING_BOM_DECLARATION_CONFLICT`).
 #
 # They are grouped under the classification code-family and so carry
 # `layer = "classification"` (findings-contract.md layer vocabulary: byte-level
@@ -46,8 +46,8 @@
 #' @param html_masquerade `TRUE` when the source is HTML served at a URL
 #'   expected to serve a sitemap. Drives `UNSUPPORTED_HTML_MASQUERADE`.
 #' @param feed_children Character vector of sitemap-index child `<loc>` URLs
-#'   that point at an RSS/Atom feed (out of scope for v1). One
-#'   `UNSUPPORTED_FEED` is emitted per element, in order.
+#'   that point at a feed in a format that is not read (not RSS 2.0, Atom 1.0 or
+#'   Atom 0.3). One `UNSUPPORTED_FEED` is emitted per element, in order.
 #' @param bom_encoding,declared_encoding,http_charset The encoding names implied
 #'   by the byte-order mark, the XML declaration's `encoding=`, and the HTTP
 #'   `Content-Type` charset respectively; `NA` when that signal is absent. Drive
@@ -243,8 +243,8 @@ classification_feed_findings <- function(meta, base) {
     children,
     sprintf(
       paste0(
-        "Sitemap-index child '%s' is an RSS/Atom feed; feeds are out of ",
-        "scope for v1 and are not parsed."
+        "Sitemap-index child '%s' is a feed in a format that is not read; ",
+        "RSS 2.0, Atom 1.0 and Atom 0.3 are."
       ),
       children
     )
@@ -313,8 +313,8 @@ validate_engine_format <- function(variant, base, ruleset) {
 }
 
 # Unsupported-input diagnostics from `source_meta`: HTML masquerade, an
-# unsupported root element, a not-well-formed XML document, and RSS/Atom feed
-# children of a sitemap index.
+# unsupported root element, a not-well-formed XML document, and children of a
+# sitemap index that are feeds in a format we don't read.
 # `NULL` meta (or all-default fields) yields no findings. Returns a (possibly
 # empty) classification-findings tibble.
 validate_classification <- function(meta, base) {
@@ -427,6 +427,39 @@ encoding_not_utf8_reason <- function(bom, decl, http, meta) {
   NA_character_
 }
 
+# Whether nothing but the HTTP header speaks against UTF-8. The file itself is
+# then not at fault: the server gives it a wrong label (#154).
+encoding_header_alone <- function(bom, decl, meta) {
+  own <- c(bom, decl)
+  !any(own != "utf8", na.rm = TRUE) && !identical(meta$bytes_valid_utf8, FALSE)
+}
+
+# The ENCODING_NOT_UTF8 finding, `reason` being encoding_not_utf8_reason()'s.
+encoding_not_utf8_finding <- function(reason, bom, decl, meta, base) {
+  said <- "Sitemap file is not UTF-8 encoded: %s. The protocol requires UTF-8."
+  excerpt <- resolve_encoding(bom, decl, norm_encoding(meta$http_charset), meta)
+  if (encoding_header_alone(bom, decl, meta)) {
+    said <- paste(
+      "The sitemap is not served as UTF-8: %s.",
+      "The protocol requires UTF-8."
+    )
+    excerpt <- meta$http_charset
+    # The check of the bytes leaves out NULs, so it takes UTF-16 for UTF-8.
+    wide <- c("utf16", "utf32")
+    family <- encoding_family(norm_encoding(meta$http_charset))$family
+    if (isTRUE(meta$bytes_valid_utf8) && !family %in% wide) {
+      reason <- paste0(reason, ", but the file itself is valid UTF-8")
+    }
+  }
+  classification_source_finding(
+    "ENCODING_NOT_UTF8",
+    base,
+    sprintf(said, reason),
+    excerpt = excerpt,
+    severity = "warning"
+  )
+}
+
 encoding_bom_decl_message <- function(meta, resolution) {
   sprintf(
     paste0(
@@ -475,15 +508,12 @@ validate_encoding <- function(meta, base) {
 
   not_utf8 <- encoding_not_utf8_reason(bom, decl, http, meta)
   if (!is.na(not_utf8)) {
-    out[[length(out) + 1L]] <- classification_source_finding(
-      "ENCODING_NOT_UTF8",
-      base,
-      sprintf(
-        "Sitemap file is not UTF-8 encoded: %s. The protocol requires UTF-8.",
-        not_utf8
-      ),
-      excerpt = resolution,
-      severity = "warning"
+    out[[length(out) + 1L]] <- encoding_not_utf8_finding(
+      not_utf8,
+      bom,
+      decl,
+      meta,
+      base
     )
   }
 

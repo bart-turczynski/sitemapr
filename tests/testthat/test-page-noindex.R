@@ -106,9 +106,8 @@ test_that("repeated X-Robots-Tag headers each yield a fact", {
   )
 })
 
-test_that("an unknown colon prefix is NOT read as a crawler scope", {
-  # "unavailable_after: ..." must not be mistaken for a crawler-scoped
-  # directive; the prefix only scopes when it names a crawler we know.
+test_that("a rule with a value is not read as a crawler scope", {
+  # "unavailable_after: ..." has a colon and names no crawler.
   ex <- page_noindex_extract(pn_art(
     headers = pn_headers("X-Robots-Tag" = "unavailable_after: 2030-01-01")
   ))
@@ -458,4 +457,175 @@ test_that("a subject with no fetched artifact is skipped, not fatal", {
   # The unfetched loc drops out; the fetched one still reports.
   expect_identical(nrow(f), 1L)
   expect_identical(f$code, "PAGE_META_ROBOTS_NOINDEX")
+})
+
+# ---- rules for other crawlers (#154) -----------------------------------------
+
+# What one X-Robots-Tag value says, as "scope: rule | rule" for each crawler.
+pn_header_rules <- function(value) {
+  vapply(
+    page_xrobots_facts(list("X-Robots-Tag" = value)),
+    function(f) paste0(f$scope, ": ", paste(f$tokens, collapse = " | ")),
+    ""
+  )
+}
+
+pn_engine_findings <- function(art, engine) {
+  page_noindex_findings(pn_run(art), ruleset = list(ruleset = engine))
+}
+
+test_that("a rule for Google News or Images is none for Google Search", {
+  # "`googlebot`: for all text results. `googlebot-news`: for news results",
+  # and other names "are ignored" (Google, robots meta tag).
+  for (name in c("googlebot-news", "googlebot-image", "google")) {
+    tag <- pn_art(pn_meta("noindex", name = name))
+    expect_identical(nrow(pn_engine_findings(tag, "google")), 0L, info = name)
+    header <- pn_art(
+      headers = pn_headers("X-Robots-Tag" = paste0(name, ": noindex"))
+    )
+    expect_identical(
+      nrow(pn_engine_findings(header, "google")),
+      0L,
+      info = name
+    )
+  }
+  for (name in c("robots", "googlebot", "Googlebot")) {
+    found <- pn_engine_findings(pn_art(pn_meta("noindex", name)), "google")
+    expect_identical(found$code, "PAGE_META_ROBOTS_NOINDEX", info = name)
+    expect_identical(found$severity, "error", info = name)
+  }
+})
+
+test_that("rules for an unknown crawler count for nobody", {
+  for (value in c("otherbot: nofollow, noindex", "otherbot: noindex, all")) {
+    art <- pn_art(headers = pn_headers("X-Robots-Tag" = value))
+    for (engine in c("google", "bing", "yandex", "sitemaps.org")) {
+      expect_identical(
+        nrow(pn_engine_findings(art, engine)),
+        0L,
+        info = paste(engine, value)
+      )
+    }
+  }
+  # Each header starts anew.
+  art <- pn_art(headers = pn_repeated_xrobots("otherbot: nofollow", "noindex"))
+  expect_identical(
+    pn_engine_findings(art, "google")$code,
+    "PAGE_XROBOTSTAG_NOINDEX"
+  )
+})
+
+test_that("a crawler's name holds for the rules up to the next name", {
+  expect_identical(
+    pn_header_rules(
+      "nofollow, googlebot: noarchive, NoIndex, OtherBot/2.0: none, 360bot:all"
+    ),
+    c(
+      "*: nofollow",
+      "googlebot: noarchive | noindex",
+      "otherbot/2.0: none",
+      "360bot: all"
+    )
+  )
+  raw <- vapply(
+    page_xrobots_facts(list("X-Robots-Tag" = "all, googlebot: none, nofollow")),
+    `[[`,
+    "",
+    "raw"
+  )
+  expect_identical(raw, c("all", "googlebot: none, nofollow"))
+  expect_identical(pn_header_rules("googlebot:, noindex"), "googlebot: noindex")
+  expect_identical(pn_header_rules("otherbot:"), character(0))
+})
+
+test_that("a value or a date with a colon is no crawler's name", {
+  dates <- c(
+    "25 Jun 2010 15:00:00 PST",
+    "Fri, 25 Jun 2010 15:00:00 GMT",
+    "Friday, 25-Jun-10 15:00:00 UTC",
+    "2010-06-25T15:00:00Z",
+    "Fri, 2010-06-25T15:00:00Z"
+  )
+  rules <- c(
+    paste("unavailable_after:", dates),
+    "max-snippet: 50",
+    "Max-Image-Preview:large",
+    "max-video-preview : -1"
+  )
+  for (rule in rules) {
+    said <- pn_header_rules(paste0(rule, ", noindex"))
+    expect_length(said, 1L)
+    expect_match(said, "^[*]: .*[|] noindex$", info = rule)
+    # Behind a name they are rules of that crawler.
+    said <- pn_header_rules(paste0("otherbot: ", rule, ", noindex"))
+    expect_length(said, 1L)
+    expect_match(said, "^otherbot: .*[|] noindex$", info = rule)
+  }
+})
+
+test_that("a header with text outside ASCII has its rules read all the same", {
+  value <- "otherbot: \u00e9, googlebot: noindex"
+  facts <- page_xrobots_facts(list("X-Robots-Tag" = value))
+  expect_identical(vapply(facts, `[[`, "", "scope"), c("otherbot", "googlebot"))
+})
+
+test_that("the message names the noindex, the evidence what counts", {
+  art <- pn_art(
+    paste0(
+      "<html><head>",
+      "<meta name=\"robots\" content=\"nofollow\">",
+      "<meta name=\"Googlebot\" content=\"noindex\">",
+      "<meta name=\"bingbot\" content=\"noarchive\">",
+      "</head></html>"
+    ),
+    headers = pn_repeated_xrobots(
+      "googlebot: none, bingbot: nosnippet",
+      "noindex"
+    )
+  )
+  found <- pn_engine_findings(art, "google")
+  excerpt <- vapply(found$evidence, `[[`, "", "excerpt")
+
+  expect_match(
+    found$message[[1L]],
+    "carries a noindex in <meta name=\"googlebot\">;",
+    fixed = TRUE
+  )
+  expect_identical(excerpt[[1L]], "nofollow; noindex")
+  expect_match(
+    found$message[[2L]],
+    paste(
+      "carries a noindex in the X-Robots-Tag header for googlebot and",
+      "the X-Robots-Tag header;"
+    ),
+    fixed = TRUE
+  )
+  expect_identical(excerpt[[2L]], "googlebot: none; noindex")
+
+  plain <- page_noindex_findings(pn_run(pn_art(pn_meta("noindex"))))
+  expect_identical(
+    plain$message,
+    paste(
+      "Advertised page https://example.com/a carries a noindex in",
+      "<meta name=\"robots\">."
+    )
+  )
+})
+
+test_that("a News rule leaves a page of a validation without a finding", {
+  path <- pn_local_sitemap("https://example.com/a")
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(
+        "Content-Type" = "text/html",
+        "X-Robots-Tag" = "googlebot-image: noindex"
+      ),
+      body = charToRaw(pn_meta("noindex", name = "googlebot-news"))
+    )
+  })
+  out <- validate_sitemap_ruleset(path, "google", inspect_pages = TRUE)
+  noindex <- c("PAGE_META_ROBOTS_NOINDEX", "PAGE_XROBOTSTAG_NOINDEX")
+  expect_identical(nrow(found(out, noindex)), 0L)
 })

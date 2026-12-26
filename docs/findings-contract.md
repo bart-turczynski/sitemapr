@@ -428,7 +428,8 @@ about that entry, in `audit_urls()` and in a tree.
   `PROTOCOL_LOC_MISSING` is, with the same refs, and as a problem by the same
   calls. An entry whose first `<loc>` is blank gets `PROTOCOL_LOC_MISSING`
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
-- `PROTOCOL_URL_NO_HOST` — `loc` has no host component
+- `PROTOCOL_URL_NO_HOST` — `loc` has no host, or one that is not valid
+  (`https://exa mple.test/`); the message says which
 - `PROTOCOL_URL_BAD_PORT` — `loc` has a host but an invalid port: above
   65535 (`:99999`) or not a number (`:80x`). Terminal like
   `PROTOCOL_URL_NO_HOST`, in XML and text sitemaps alike; `https://:80/`
@@ -453,7 +454,10 @@ about that entry, in `audit_urls()` and in a tree.
   advisory`, so it never drives a hard failure: Yandex documents the 100-byte
   limit, but the `<loc>` limit is tool-observed. See §12.5/§12.7.
 - `PROTOCOL_URL_OUT_OF_SCOPE` — `loc` does not share scheme+host+port+path
-  prefix with its parent sitemap file
+  prefix with its parent sitemap file. The message names each part that differs
+  (scheme, host, port, folder), and the `remediation_hint` has the advice for
+  those parts. Both are the same for each ruleset; where Google makes an
+  exception, the hint says so
 - `PROTOCOL_URL_FRAGMENT` — `loc` contains a fragment (`info`)
 - `PROTOCOL_URL_USERINFO` — `loc` contains userinfo: a user name, a password or
   both (`info`)
@@ -698,7 +702,8 @@ was actually inspected.
 
 Fetch outcome — one row per page at most, since these are terminal:
 - `PAGE_FETCH_FAILED` — the page could not be retrieved: transport failure,
-  truncated response, or an HTTP protocol error (`error`)
+  truncated response, or an HTTP protocol error (`error`). The message says what
+  happened in words, such as "the request timed out after 30 s"
 - `PAGE_SSRF_BLOCKED` — the fetch was refused by the SSRF guard (`error`)
 - `PAGE_STATUS_ERROR` — the page terminates on a 4xx/5xx (`error`). A sitemap
   should advertise URLs that resolve.
@@ -726,14 +731,18 @@ HTTP `Link` header):
 
 Indexability directives — the two channels are reported separately, because the
 remediation differs (edit the page vs. edit the server config):
-- `PAGE_META_ROBOTS_NOINDEX` — the effective directive is `noindex` and the
-  `<meta name=robots>` channel carries it (`error`)
+- `PAGE_META_ROBOTS_NOINDEX` — the effective directive is `noindex` and a
+  robots meta tag carries it: `<meta name="robots">`, or the tag of the engine's
+  own crawler (`error`)
 - `PAGE_XROBOTSTAG_NOINDEX` — the effective directive is `noindex` and the
   `X-Robots-Tag` header channel carries it (`error`)
 
 Both are decided by the three-stage fold of spec §13.2 (extract per channel,
 filter to the directives applying to the selected crawler, then apply the
-engine's fold rule), not by a naive "`noindex` anywhere wins". The engines
+engine's fold rule), not by a naive "`noindex` anywhere wins". A rule for another
+crawler, such as `googlebot-news` or one we don't know, counts for no engine. The
+message names the tag or header that has the `noindex`, and `evidence.excerpt`
+holds only the rules that counted. The engines
 diverge on an explicit conflict: Google and Bing fold toward the restrictive
 reading, Yandex toward the permissive one. Where Yandex's reading keeps the page
 indexable, the finding is a `warning`.
@@ -768,7 +777,8 @@ row.
   robots.txt blocks is a well-known SEO defect.
 - `ROBOTS_INDETERMINATE` — robots.txt could not be fetched or evaluated (a
   5xx/timeout/network/TLS failure or a refused request), so the decision is
-  undetermined (`info`). For a refused request `evidence` has the `reason_code`,
+  undetermined (`info`). The message says why in words, with the status of an
+  HTTP error. For a refused request `evidence` has the `reason_code`,
   the excerpt is `refused (<code>)` and the message names the host. A 404/410
   robots.txt is allow-all and produces no row.
 - `ROBOTS_HEADER_HELD_BACK` — sitemapr's own requests to a site carried a header
@@ -1203,8 +1213,9 @@ Two asymmetries are known and deliberate:
 - **HTTP charset tier (sitemapr only).** sitemapr also consults the response
   `Content-Type` charset, below the declaration, following its own documented
   resolution priority (§3 / §11.6). The sibling's cascade stops at the
-  declaration. This is unobservable in the shared fixture corpus, whose cases
-  are local files with no response at all.
+  declaration. Where only the header speaks against UTF-8, the message blames the
+  header and not the file (#154). This is unobservable in the shared fixture
+  corpus, whose cases are local files with no response at all.
 - **`ENCODING_BOM_DETECTED` on text sitemaps (sitemapr only).** The sibling
   emits this code from `validateXmlProtocol()` and so reports a BOM only on the
   XML path; its text path calls `getNonUtf8TextReason()`, which yields
