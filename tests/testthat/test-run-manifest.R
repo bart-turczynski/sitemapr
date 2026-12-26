@@ -224,7 +224,7 @@ lr_allow_all <- function(req) {
 }
 
 test_that("a clean check_robots run records the robots layer", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- lr_urlset("https://allow.example/ok")
   f <- httr2::with_mocked_responses(
     lr_allow_all,
@@ -272,7 +272,7 @@ test_that("an unsupported root records no schema layer", {
 test_that("a clean batch run keeps its stamp through the zero-row combine", {
   # combine_findings_contracts() drops zero-row parts, but joins the manifests
   # of all of them, or a clean run would lose exactly the evidence it produced.
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   paths <- c(
     lr_urlset("https://allow.example/a"),
     lr_urlset("https://allow.example/b")

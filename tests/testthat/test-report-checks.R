@@ -34,7 +34,7 @@ test_that("a clean local run shows what passed and what did not run", {
   )
   expect_match(
     html,
-    "page (11): validate_sitemap(inspect_pages = TRUE); robots (3): ",
+    "page (11): validate_sitemap(inspect_pages = TRUE); robots (4): ",
     fixed = TRUE
   )
   # What the file has nothing for.

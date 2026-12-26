@@ -110,7 +110,7 @@ test_that("reading and validation both report a code point above U+10FFFF", {
 })
 
 test_that("optional checks see the trimmed URL beside a rejected line", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   url <- "https://disallow.example/private/x"
   path <- write_tempfile(
     c(charToRaw(paste0(" ", url, " \nhttps://a/")), as.raw(0xff)),

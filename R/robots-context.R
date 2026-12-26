@@ -106,9 +106,10 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
       sprintf(
         paste0(
           "the installed 'robotstxtr' does not expose ",
-          "robots_resolve_matcher_profile_v1(); sitemapr requires robotstxtr ",
-          "(>= 0.3.0). Update it with %s."
+          "robots_resolve_matcher_profile_v1(); sitemapr requires %s. ",
+          "Update it with %s."
         ),
+        robotstxtr_needed,
         robotstxtr_install_hint()
       ),
       class = "sitemapr_robotstxtr_contract"
@@ -150,12 +151,9 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' refuses is an error (class `robotstxtr_unresolvable_matcher_profile`).
 #' Without that check every URL would come back undecided and surface as
 #' `ROBOTS_INDETERMINATE`. What a backend refuses depends on its published
-#' `token_policy` and so on the installed `robotstxtr` release. Under
-#' `bounded_profiles` (Bing and Yandex in 0.3.x) only the vendor's own group
-#' labels are accepted and the error names them: Yandex accepts `"Yandex"` but
-#' not `"YandexBot"`. Later releases accept any well-formed token on those
-#' backends, `"YandexBot"` included. [robots_context_preset()] carries tokens
-#' known to be accepted.
+#' `token_policy` and so on the installed `robotstxtr` release: 0.4.0 accepts
+#' any well-formed token. [robots_context_preset()] carries tokens known to be
+#' accepted.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.

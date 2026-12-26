@@ -149,9 +149,10 @@ try_discovery_fetch <- function(url, ...) {
 
 # Fetch one candidate, and turn a transport/SSRF/timeout ABORT into a rejected
 # outcome instead of letting it fail the whole discovery.
-# Returns list(rec, status, reason, http_status, final_url, cnd); `rec` is the
-# fetch record (carrying the body attribute) for an evaluated response, else
-# NULL, and `cnd` the aborting condition (a timeout, an SSRF block) or NULL.
+# Returns list(rec, status, reason, reason_code, http_status, final_url, cnd);
+# `rec` is the fetch record (carrying the body attribute) for an evaluated
+# response, else NULL, and `cnd` the aborting condition (a timeout, a refusal)
+# or NULL.
 fetch_candidate <- function(
   candidate_url,
   kind,
@@ -171,11 +172,11 @@ fetch_candidate <- function(
   )
 
   if (inherits(rec, "condition")) {
-    blocked <- inherits(rec, "sitemapr_ssrf_blocked")
     return(list(
       rec = NULL,
       status = "rejected",
-      reason = if (blocked) "blocked" else "unreachable",
+      reason = if (fetch_policy_refusal(rec)) "blocked" else "unreachable",
+      reason_code = fetch_reason_code(rec),
       http_status = NA_integer_,
       final_url = NA_character_,
       cnd = rec
@@ -187,6 +188,7 @@ fetch_candidate <- function(
     rec = rec,
     status = cls$status,
     reason = cls$reason,
+    reason_code = NA_character_,
     http_status = cls$http_status,
     final_url = as.character(rec$final_url),
     cnd = NULL
@@ -328,8 +330,9 @@ assemble_candidates <- function(
 #' Assembles the candidate set for `root` from the enabled discovery sources
 #' (`assemble_candidates()`) and fetches each one, classifying it as `accepted`
 #' (a 2xx response) or `rejected` (a 404 becomes reason `not-found`; other
-#' non-2xx become `http-<status>`; an SSRF block becomes `blocked`; a timeout or
-#' transport failure becomes `unreachable`). A missing guess is a rejected
+#' non-2xx become `http-<status>`; a refused request becomes `blocked`; a
+#' timeout, a transport failure or an address that cannot be read becomes
+#' `unreachable`). A missing guess is a rejected
 #' candidate, never a finding, and one unreachable guess never fails discovery.
 #'
 #' Two sources feed the candidate set: robots.txt `Sitemap:` directives
@@ -351,8 +354,9 @@ assemble_candidates <- function(
 #' @param evidence Optional environment for audit coverage evidence.
 #' @return A tibble with one row per evaluated candidate and columns
 #'   `candidate_url`, `catalog_path`, `kind`, `source`, `provenance`, `status`,
-#'   `reason`, `http_status`, `final_url` and `robots_url` (the robots.txt a
-#'   `robots` candidate was read from, after redirects; NA otherwise). The
+#'   `reason`, `reason_code`, `http_status`, `final_url` and `robots_url` (the
+#'   robots.txt a `robots` candidate was read from, after redirects; NA
+#'   otherwise). The
 #'   `records` attribute holds the parallel list of fetch records and the
 #'   `conditions` attribute the aborting condition of each, or NULL.
 #' @keywords internal
@@ -413,6 +417,7 @@ discover_candidates <- function(
     provenance = cand$provenance,
     status = vapply(outcomes, `[[`, character(1L), "status"),
     reason = vapply(outcomes, `[[`, character(1L), "reason"),
+    reason_code = vapply(outcomes, `[[`, character(1L), "reason_code"),
     http_status = vapply(outcomes, `[[`, integer(1L), "http_status"),
     final_url = vapply(outcomes, `[[`, character(1L), "final_url"),
     robots_url = as.character(cand$robots_url)

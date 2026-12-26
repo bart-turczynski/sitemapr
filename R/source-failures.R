@@ -149,20 +149,18 @@ hide_login <- function(url) {
   paste0(scheme, sub(paste0("^[^/?#]*", colon, "@"), "", rest))
 }
 
-# Does another address with a login follow in `url`, as in
+# Does another address with a password follow in `url`, as in
 # "https://a.test/, https://user:pw@b.test/"? It reads as one address of the
-# first site, which would get the login in the path. After a space, the second
-# one needs no scheme. A colon before a port is no login.
+# first site, which would get the password in the path. A colon before a port is
+# no login.
 two_addresses <- function(url) {
   login <- regmatches(url, regexpr(paste0("^.*", at_sign), url))
-  space <- "\\s\u00a0\u3000"
+  separator <- ",;|\\s\u00a0\u3000\u3001\uff0c"
   second <- paste0(
-    "(?i)([,;|\u3001\uff0c",
-    space,
-    "][\"'<(]*[a-z][a-z0-9+.-]*(:[/\\\\]+|[/\\\\]{2,})|[",
-    space,
-    "][\"'<(]*)(?!\\[)[^]/?#@\\\\:,;|",
-    space,
+    "(?i)[",
+    separator,
+    "][\"'<(]*[a-z][a-z0-9+.-]*(:[/\\\\]+|[/\\\\]{2,})(?!\\[)[^]/?#:",
+    separator,
     "]*",
     login_colon,
     "(?![/\\\\]|[0-9]{1,5}[/?#\\\\])"

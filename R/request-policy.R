@@ -15,21 +15,59 @@
 #'
 #' Every request goes through the `ssrfr` guard (ADR-013): the URL of each hop
 #' is checked, resolved once and pinned before sitemapr connects, so a policy
-#' cannot reach a private or cloud-metadata address unless `fetch_allow_ranges`
-#' lists its range. There is no proxy, no TLS option and no request hook.
+#' cannot reach a private address unless `fetch_allow_ranges` lists its range,
+#' and never reaches a cloud provider's metadata address. There is no proxy, no
+#' TLS option and no request hook.
 #'
-#' **Refused is not invalid.** A fetch the guard refuses (a private address, a
-#' downgrade under `"strict"`, an embedded credential) is reported as refused:
-#' the `FETCH_SSRF_BLOCKED` finding for a sitemap you passed or one a
-#' robots.txt declares, a rejected tree row with reason `"blocked"` for an
-#' index child or a discovery candidate, and `safety_refused` for an inspected
-#' page. A sitemap that was fetched and is invalid gets the findings of its
-#' content instead.
+#' **The robots check follows the policy too.** `check_robots`, and `"robots"`
+#' in the `checks` of [audit_sitemap()], ask for robots.txt through the
+#' `robotstxtr` package. These requests use the `safety_level`, the
+#' `fetch_allow_ranges` and the User-Agent of the call. They do not use `auth`,
+#' `headers`, `carry`, `retry`, `throttle` or the limits in [fetch_limits()].
+#' The check asks every site that a sitemap lists, however many there are.
 #'
-#' The safety settings cover sitemapr's own fetches only. The robots facts
-#' (`check_robots`) are read through `robotstxtr` at its `"strict"` level, and
-#' without `fetch_allow_ranges`, whatever the policy says (ADR-013 §7).
+#' @section Requests that are refused:
+#' A refused request says nothing about the sitemap. It is reported as refused,
+#' and not as a sitemap that is missing or invalid:
 #'
+#' * a sitemap: the finding `FETCH_SSRF_BLOCKED`, and in a tree the reason
+#'   `"blocked"`. Where a call reads or validates a single URL, it stops with an
+#'   error of class `sitemapr_ssrf_blocked` instead;
+#' * a robots.txt that is read to find sitemaps: a row of [problems()], as the
+#'   sitemaps it names stay unknown;
+#' * an inspected page: the finding `PAGE_SSRF_BLOCKED`;
+#' * a robots.txt that the robots check asks for: the finding
+#'   `ROBOTS_INDETERMINATE`, which says "refused".
+#'
+#' A code says why, such as `"private"` or `"loopback"` for an internal address,
+#' `"cloud-metadata"`, `"downgrade"` for a redirect from `https` to `http`, or
+#' `"userinfo"` for a login in the URL.
+#' `ssrfr::ssrf_vocabulary("reason_codes")` lists them all. A finding has the
+#' code as `reason_code` in its `evidence`, and its `remediation_hint` says what
+#' you can do. [sitemap_tree()], [audit_tree()] and [problems()] have a column
+#' `reason_code`, [probe_url()] a field of that name, and the error a field
+#' `reason`.
+#'
+#' The message also names the host that was refused, which after a redirect is
+#' not the one you typed, and its address, so you can see what to list in
+#' `fetch_allow_ranges`. A finding of the robots check names the host only: call
+#' [probe_url()] on that robots.txt with the same policy to see the address.
+#'
+#' `"parse"` and `"malformed-address"` are for an address that cannot be read.
+#' That is reported as a failed request, with the code.
+#'
+#' If you run sitemapr as a service that checks URLs for other people:
+#'
+#' * Accept only input that starts with `http://` or `https://`. Anything else
+#'   is read as a file on your server.
+#' * Do not let them set `fetch_allow_ranges`, `auth`, `headers` or `carry`.
+#' * Leave the robots check out, or limit the number of sites first.
+#' * Do not show them why a request was refused. A code such as `"private"`, the
+#'   host or its address tells a stranger what is on your network. Answer with
+#'   one fixed sentence, the same for a refused request as for one that failed,
+#'   and do not pass on the tables or the report.
+#'
+#' @section Where headers and credentials go:
 #' **What you add goes to the site you named.** `auth` and `headers` are sent to
 #' the origin (scheme, host and port) of the URL you passed. Any other origin
 #' gets only the headers you name in `carry`, and never your credentials:
@@ -54,6 +92,24 @@
 #' finding. The `sitemapr_http_error` warning of a request that went without one
 #' names it too. Credentials are held back without being listed, as `carry`
 #' cannot send them.
+#'
+#' **The robots check asks as a crawler does**, without any of your headers and
+#' credentials, since a crawler has none. Its answer is the result, with one
+#' exception: when the site answers `401` or `403`, and an audit with
+#' `from = "root"` has read that robots.txt with what you added, the check uses
+#' that text. Where sitemapr's own requests to a site carry something of yours,
+#' the finding `ROBOTS_HEADER_HELD_BACK` names it, and says when the two got a
+#' different answer. For a site behind a login, use
+#' [audit_sitemap()] with the site, `from = "root"` and `checks = "robots"`: it
+#' reads robots.txt both ways. This takes care of a `401` or `403` only. If
+#' strangers get a login page instead, also after a redirect, the check finds no
+#' rules in it and reports no URL as disallowed. Then download robots.txt while
+#' you are logged in and pass its text as `robots_txt`. A redirect that ends at
+#' another robots.txt counts: the check applies the rules there.
+#'
+#' A crawler follows a redirect from `https` to `http`. Under
+#' `safety_level = "strict"` such a robots.txt is refused, so the check cannot
+#' tell what is allowed there.
 #'
 #' **A file names no site**, so what you add can only be meant for what the file
 #' lists: every site listed in a file receives all of it, credentials included.
@@ -116,16 +172,31 @@
 #'   it follows an `https` to `http` redirect as an ordinary hop within the
 #'   redirect budget, and still refuses every address the guard refuses. The
 #'   `http` hop is another origin, so it carries no credentials. Any other
-#'   value is an error when the policy is built.
+#'   value is an error when the policy is built. This has nothing to do with
+#'   `mode = "strict"` of [validate_sitemap()], which is about how a sitemap is
+#'   judged.
 #' @param fetch_allow_ranges A character vector of CIDR ranges, such as
 #'   `"10.0.0.0/8"` or `"fd00::/8"`, whose addresses are fetched although the
 #'   guard would refuse them, at either safety level: for example to read the
 #'   sitemaps of a staging host on a private network. Defaults to
-#'   `character()`, which reopens nothing. Each entry is an address and a
-#'   prefix length with no host bits set. The metadata host names are never
-#'   reopened, and an entry naming exactly one cloud-metadata endpoint (such
-#'   as `"169.254.169.254/32"`) is an error, as is `NA`, an empty string or
-#'   any other entry the guard cannot read.
+#'   `character()`, which reopens nothing.
+#'
+#'   A listed range is open to every request the call leads to, not only to
+#'   yours. Any site that a sitemap lists or redirects to can send sitemapr to
+#'   any path and port on an address in the range, and so can the robots.txt of
+#'   each listed site with the robots check. Such a request is a `GET` and
+#'   carries nothing you added, except the headers in `carry`. Parts of the
+#'   answer can get into the result, such as the rule of a robots.txt that
+#'   disallows a URL. So list the
+#'   smallest range that works, such as `"10.20.0.7/32"` for one host. For a
+#'   server on your own machine, list `c("127.0.0.0/8", "::1/128")`, as
+#'   `localhost` usually has both addresses.
+#'
+#'   Each entry is an address and a prefix length with no host bits set. The
+#'   metadata addresses and host names of cloud providers are never reopened,
+#'   and an entry naming exactly one of them (such as `"169.254.169.254/32"`) is
+#'   an error, as is `NA`, an empty string or any other entry the guard cannot
+#'   read.
 #' @return An object of class `sitemapr_request_policy`.
 #' @examples
 #' # (1) A custom header (e.g. to satisfy a staging gateway).
@@ -149,6 +220,9 @@
 #' # internal range.
 #' request_policy(safety_level = "crawler")
 #' request_policy(fetch_allow_ranges = "10.20.0.0/16")
+#'
+#' # (6) Reach a server on this machine.
+#' request_policy(fetch_allow_ranges = c("127.0.0.0/8", "::1/128"))
 #' @family request-policy
 #' @export
 request_policy <- function(

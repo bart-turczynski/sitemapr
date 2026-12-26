@@ -249,28 +249,6 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
     testthat::expect_true(all(context$tree$provenance == provenance))
   })
 
-  then(
-    paste(
-      "each result row has columns depth, parent_sitemap, sitemap_url,",
-      "page_count, gzip, status, reason, provenance"
-    ),
-    function(context) {
-      testthat::expect_named(
-        context$tree,
-        c(
-          "depth",
-          "parent_sitemap",
-          "sitemap_url",
-          "page_count",
-          "gzip",
-          "status",
-          "reason",
-          "provenance"
-        )
-      )
-    }
-  )
-
   then("no request is made to {string}", function(path, context) {
     testthat::expect_false(any(endsWith(context$requested, path)))
   })

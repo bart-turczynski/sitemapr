@@ -1,7 +1,8 @@
 # ADR-011: The robots safety level, and an engine's documented meaning for a ceiling-cut robots.txt
 
 - Status: Accepted (2026-11-09); first revisit condition answered by ADR-013
-  §7 (2026-11-19): the robots layer stays strict; §1 and the Context and
+  §7 (2026-11-19): the robots layer stays strict, which seor ADR 0016 §1
+  reversed on 2026-12-25; §1 and the Context and
   Consequences statements about sitemapr's own fetches amended by ADR-013 §3
 - Date: 2026-11-08
 - Deciders: Bart Turczyński
@@ -289,7 +290,10 @@ Applied on acceptance, 2026-11-09:
   only (SITE-oxymkxdw). The robots layer keeps calling
   `robots_evaluate_url_v1()` without it, so its rows stay `"strict"` and the
   excerpt needs no change. This applies again if
-  sitemapr ever passes `safety_level` to robotstxtr.
+  sitemapr ever passes `safety_level` to robotstxtr. **It does since 2026-12-25**
+  (seor ADR 0016 §1, #125): the robots check runs under the caller's level. The
+  finding still does not say which one, as both refuse the same addresses, with
+  the same code. It gives that code in place of the legacy `fetch_outcome`.
 - An engine documents a different size rule, or a reading for an unreachable
   robots.txt that resolves to an allow or a deny.
 - robotstxtr adds a safety level beyond `"strict"` and `"crawler"`; ADR 0001 §6

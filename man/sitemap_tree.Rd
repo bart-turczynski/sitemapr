@@ -51,8 +51,9 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 
 \item{policy}{A \code{\link[=request_policy]{request_policy()}} applied to every HTTP hop (root,
 robots.txt, discovery, redirects, and index children) — configure custom
-headers, authentication, retry/backoff, and per-host throttling there.
-Defaults to the no-op policy.}
+headers, authentication, retry/backoff, and per-host throttling there. The
+requests of the robots check follow only its \code{safety_level},
+\code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
 \item{max_active}{How many of the sitemaps that an index lists may be fetched
 at once. \code{NULL}, the default, leaves it to \code{policy}, where the default is
@@ -68,9 +69,11 @@ Combine with \code{use_known_paths = FALSE} for one row per declared sitemap
 \value{
 A tibble with one row per evaluated sitemap (and per expanded index
 child) and columns \code{depth}, \code{parent_sitemap}, \code{sitemap_url}, \code{page_count},
-\code{gzip}, \code{status}, \code{reason}, and \code{provenance}. Accepted rows carry a
-\code{page_count}/\code{gzip}; rejected rows carry their rejection \code{reason} and \code{NA}
-page count. \code{\link[=problems]{problems()}} of it lists the headers of \code{policy} that were held
+\code{gzip}, \code{status}, \code{reason}, \code{reason_code}, and \code{provenance}. Accepted rows
+carry a \code{page_count}/\code{gzip}; rejected rows carry their rejection \code{reason}
+and \code{NA} page count. \code{reason_code} says why a request was refused, or that
+an address cannot be read, and is \code{NA} otherwise (see \code{\link[=request_policy]{request_policy()}}).
+\code{\link[=problems]{problems()}} of it lists the headers of \code{policy} that were held
 back from a site, if any (see \code{\link[=request_policy]{request_policy()}}).
 }
 \description{

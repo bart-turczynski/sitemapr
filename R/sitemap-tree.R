@@ -25,12 +25,15 @@ sitemap_tree_cols <- function() {
     "gzip",
     "status",
     "reason",
+    "reason_code",
     "provenance"
   )
 }
 
-# Construct the tree tibble with the stable 8-column contract and coerced types.
+# Construct the tree tibble with the stable 9-column contract and coerced types.
 # Vectorized; scalar arguments recycle to the `sitemap_url` row count.
+# `reason_code` is ssrfr's code for a row whose request was refused
+# (R/refusal.R).
 sitemap_tree_rows <- function(
   depth,
   parent_sitemap,
@@ -39,7 +42,8 @@ sitemap_tree_rows <- function(
   gzip,
   status,
   reason,
-  provenance
+  provenance,
+  reason_code = NA_character_
 ) {
   rows <- tibble::tibble(
     depth = as.integer(depth),
@@ -49,6 +53,7 @@ sitemap_tree_rows <- function(
     gzip = as.logical(gzip),
     status = as.character(status),
     reason = as.character(reason),
+    reason_code = rep_len(as.character(reason_code), length(sitemap_url)),
     provenance = as.character(provenance)
   )
   rows[sitemap_tree_cols()]
@@ -215,6 +220,7 @@ sitemap_tree_from_root <- function(
     gzip = expanded$gzip,
     status = disc$status,
     reason = disc$reason,
+    reason_code = disc$reason_code,
     provenance = disc$provenance
   )
 
@@ -288,9 +294,11 @@ sitemap_tree_from_root <- function(
 #' returned.
 #' @return A tibble with one row per evaluated sitemap (and per expanded index
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
-#'   `gzip`, `status`, `reason`, and `provenance`. Accepted rows carry a
-#'   `page_count`/`gzip`; rejected rows carry their rejection `reason` and `NA`
-#'   page count. [problems()] of it lists the headers of `policy` that were held
+#'   `gzip`, `status`, `reason`, `reason_code`, and `provenance`. Accepted rows
+#'   carry a `page_count`/`gzip`; rejected rows carry their rejection `reason`
+#'   and `NA` page count. `reason_code` says why a request was refused, or that
+#'   an address cannot be read, and is `NA` otherwise (see [request_policy()]).
+#'   [problems()] of it lists the headers of `policy` that were held
 #'   back from a site, if any (see [request_policy()]).
 #' @seealso [sitemap_tree_from_bytes()] to discover from already-fetched bytes.
 #' @export

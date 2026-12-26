@@ -7,7 +7,8 @@
   rounding, which come from the spec and the fit study. On 2026-11-19 the owner
   accepted §6 and §1's one-merge rule, walked through with Claude, with Codex
   consulted independently and agreeing. The owner decided §7 on 2026-12-02,
-  confirming the 2026-11-17 scout recommendation.
+  confirming the 2026-11-17 scout recommendation, and reversed its answer on
+  2026-12-25 (seor ADR 0016; the dated note in §7).
 - Supersedes (in part): ADR-003 §1-4 (see "What ADR-003 keeps")
 - Amends: ADR-009 §3, ADR-010 §3, and ADR-011 §1, Context and Consequences
   (once SITE-oxymkxdw lands, the downgrade refusal holds under sitemapr
@@ -181,7 +182,7 @@ SHA pin (4398c5c or later, which contains 13008a4), and later on ssrfr 1.1.0.
 The floor is `ssrfr (>= 1.1.0)` since 2026-12-25 (#73), for
 `ssrf_fetch_batch()`. The floor does not guarantee it: ssrfr's development
 version was 1.1.0 from 2026-12-05, 19 days before that function, and with such a
-version `max_active` above 1 fails. The guarantee is again the pin, 96958d6,
+version `max_active` above 1 fails. The guarantee is again the pin, 4120398,
 until 1.1.0 is on CRAN. It also has the bounded gzip decoding of ssrfr#36.
 
 Open, for SITE-oxymkxdw:
@@ -217,6 +218,11 @@ item; the other two stay open:
   discovery's word, rather than `unfetchable`.
 - The robots facts still get neither setting (§7), so the third item is
   unchanged: a listed range reopens sitemapr's own fetches only.
+
+Closed on 2026-12-25 by seor ADR 0016 (#125). The settings stay on
+`request_policy()` (§5 there). `"crawler"` reports an internal address as
+refused, as `"strict"` does, with ssrfr's reason code (§4). A listed range and
+the level reach robotstxtr (§1).
 
 ### 4. `fetch_limits(timeout)` is a whole-chain limit
 
@@ -373,6 +379,12 @@ The owner decided this on 2026-12-02 ("always strict"), confirming the
 2026-11-17 scout recommendation on SITE-nqjznbyx (item (a): "answers ADR-011's
 revisit condition: robots layer stays strict"). Aligning these safety settings
 across sitemapr, robotstxtr and ssrfr is seor's SEOR-rqwlrldt.
+
+**Reversed on 2026-12-25** (the maintainer, in seor ADR 0016 §1; #125). The
+robots check runs under the caller's `safety_level`, `fetch_allow_ranges` and
+User-Agent. With a robotstxtr that cannot take them, sitemapr makes no
+robots.txt request through it (§2 there). It gets no login and no other header
+(§3 there; `R/robots-login.R`).
 
 ADR-011 §1, its Context and its Consequences said sitemapr's own fetches have
 no safety level. That changes under §3, and each statement carries a dated

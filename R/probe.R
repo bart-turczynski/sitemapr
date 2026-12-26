@@ -29,12 +29,18 @@
 
 # One-row `problems` finding for a diagnostic probe. Severity is always
 # "warning" (the parse convention never downgrades an error to a problem).
-probe_problem <- function(subject_ref, message, category = "classification") {
+probe_problem <- function(
+  subject_ref,
+  message,
+  category = "classification",
+  reason_code = NA_character_
+) {
   parse_problems(
     severity = "warning",
     category = category,
     subject_ref = subject_ref,
-    message = message
+    message = message,
+    reason_code = reason_code
   )
 }
 
@@ -54,8 +60,13 @@ probe_type_from_format <- function(fmt) {
 }
 
 # Suggested next call for a detected_type, mirroring the guidance ADR-007 §4
-# describes: readers for sitemap/index, root discovery for robots/html.
-probe_suggested_next <- function(detected_type) {
+# describes: readers for sitemap/index, root discovery for robots/html. For a
+# refused address it depends on ssrfr's code: that the address is up is not
+# what is missing.
+probe_suggested_next <- function(detected_type, reason_code = NA_character_) {
+  if (!is.na(reason_code)) {
+    return(refusal_advice(reason_code))
+  }
   switch(
     detected_type,
     "sitemap" = "read_sitemap() to extract the URL rows",
@@ -268,7 +279,14 @@ probe_classify_body <- function(body, url) {
 
 # Assemble the classed `sitemapr_probe` record from its parts. `suggested_next`
 # is derived from the resolved detected_type so it always matches the record.
-new_sitemapr_probe <- function(url, final_url, status_code, content_type, cls) {
+new_sitemapr_probe <- function(
+  url,
+  final_url,
+  status_code,
+  content_type,
+  cls,
+  reason_code = NA_character_
+) {
   structure(
     list(
       url = url,
@@ -276,12 +294,13 @@ new_sitemapr_probe <- function(url, final_url, status_code, content_type, cls) {
       status_code = status_code,
       content_type = content_type,
       detected_type = cls$detected_type,
+      reason_code = reason_code,
       xml_root = cls$xml_root,
       is_compressed = cls$is_compressed,
       child_count = cls$child_count,
       sample = cls$sample,
       problems = cls$problems,
-      suggested_next = probe_suggested_next(cls$detected_type)
+      suggested_next = probe_suggested_next(cls$detected_type, reason_code)
     ),
     class = "sitemapr_probe"
   )
@@ -295,12 +314,20 @@ probe_error_record <- function(
   status_code,
   content_type,
   detected_type,
-  message
+  message,
+  reason_code = NA_character_
 ) {
   cls <- probe_empty_classification(FALSE, NA_character_)
   cls$detected_type <- detected_type
-  cls$problems <- probe_problem(final_url, message, category = "fetch")
-  new_sitemapr_probe(url, final_url, status_code, content_type, cls)
+  cls$problems <- probe_problem(final_url, message, "fetch", reason_code)
+  new_sitemapr_probe(
+    url,
+    final_url,
+    status_code,
+    content_type,
+    cls,
+    reason_code
+  )
 }
 
 # Turn a caught fetch abort (SSRF / timeout / redirect / ceiling) into a
@@ -313,7 +340,8 @@ probe_fetch_error <- function(url, cnd) {
     NA_integer_,
     NA_character_,
     "fetch_error",
-    sprintf("fetch failed: %s", conditionMessage(cnd))
+    sprintf("fetch failed: %s", conditionMessage(cnd)),
+    fetch_reason_code(cnd)
   )
 }
 
@@ -419,11 +447,14 @@ probe_check_url <- function(url) {
 #' @param policy A request policy applied to the fetch, as from
 #'   `request_policy()`. Defaults to the no-op policy.
 #' @return A `sitemapr_probe` object: a classed list with the fields `url`,
-#'   `final_url`, `status_code`, `content_type`, `detected_type`, `xml_root`,
-#'   `is_compressed`, `child_count`, `sample`, `problems`, and `suggested_next`.
+#'   `final_url`, `status_code`, `content_type`, `detected_type`,
+#'   `reason_code`, `xml_root`, `is_compressed`, `child_count`, `sample`,
+#'   `problems`, and `suggested_next`.
 #'   `detected_type` is one of `"sitemap"`, `"sitemap_index"`, `"feed"`,
 #'   `"robots_txt"`, `"html"`, `"xml_other"`, `"not_found"`, `"fetch_error"`,
-#'   or `"parse_error"`.
+#'   or `"parse_error"`. `reason_code` says why the request was refused, or
+#'   that the address cannot be read, and is `NA` otherwise (see
+#'   [request_policy()]).
 #' @seealso [read_sitemap()] to resolve a sitemap to its URL rows, and
 #'   [sitemap_tree()] to discover a site's sitemaps from its root.
 #' @export
@@ -470,7 +501,7 @@ probe_url <- function(
   }
   policy <- held_back_log(policy)
   probe <- probe_remote(hide_login(url), source, limits, user_agent, policy)
-  probe$problems <- rbind(probe$problems, held_back_problems(policy))
+  probe$problems <- rbind(probe$problems, call_problems(policy))
   probe
 }
 
@@ -493,6 +524,7 @@ print.sitemapr_probe <- function(x, ...) {
     probe_print_line("final_url", x$final_url)
   }
   probe_print_line("detected_type", x$detected_type)
+  probe_print_line("reason_code", x$reason_code)
   probe_print_line("status_code", x$status_code)
   probe_print_line("content_type", x$content_type)
   probe_print_line("xml_root", x$xml_root)

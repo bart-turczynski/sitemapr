@@ -40,8 +40,9 @@ per-index child-count cap), as from \code{index_limits()}. Defaults to
 
 \item{policy}{A \code{\link[=request_policy]{request_policy()}} applied to every HTTP hop (root,
 robots.txt, discovery, redirects, and index children) — configure custom
-headers, authentication, retry/backoff, and per-host throttling there.
-Defaults to the no-op policy.}
+headers, authentication, retry/backoff, and per-host throttling there. The
+requests of the robots check follow only its \code{safety_level},
+\code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
 \item{max_active}{How many of the sitemaps that an index lists may be fetched
 at once. \code{NULL}, the default, leaves it to \code{policy}, where the default is

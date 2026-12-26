@@ -35,31 +35,30 @@ variables:
 # - Third-party packages come from one dated Posit Package Manager snapshot,
 #   FLOOR_SNAPSHOT, installed with base install.packages() (source builds; the
 #   runner is arm64 and that URL serves source). 2025-07-15, as in robotstxtr:
-#   the first snapshot carrying httr2 1.2.0, which robotstxtr (a Suggests the
-#   robots tests need) requires, while its curl is still 6.4.0, which builds
-#   against libcurl 7.68 (every curl since 7.0.0 wants libcurl >= 7.73), and
-#   its bit64 predates 4.8.0, which gcc 9 rejects.
+#   the first snapshot carrying httr2 1.2.0, while its curl is still 6.4.0,
+#   which builds against libcurl 7.68 (every curl since 7.0.0 wants libcurl >=
+#   7.73), and its bit64 predates 4.8.0, which gcc 9 rejects.
 # - The fleet packages postdate that snapshot, so they come after it from
 #   current CRAN: punycoder, pslr, raddr and rurl (DESCRIPTION wants >=
 #   3.0.1, ssrfr >= 3.1.0). raddr needs rlang >= 1.1.7 and vctrs >= 0.7.0,
 #   newer than the snapshot's, so those two come from CRAN in the same call,
-#   as in robotstxtr's x-floor. robotstxtr 0.3.1 comes from
-#   ROBOTSTXTR_SNAPSHOT, dated, so its next release cannot turn this blocking
-#   leg red; x-robotstxtr-head covers main. All declare R >= 4.1 or lower.
+#   as in robotstxtr's x-floor. All declare R >= 4.1 or lower.
 # - curl and webfakes come from CRAN without dependencies, as in robotstxtr's
 #   and ssrfr's x-floor: ssrfr needs curl >= 7.0.0 (the snapshot has 6.4.0),
 #   and every R curl since 7.0.0 wants libcurl >= 7.73 while focal has
 #   7.68.0, so the curl binary is in the apt line: curl's configure then
 #   fetches a static libcurl with it. webfakes serves the loopback fetch tests
 #   (test-ssrfr-loopback.R).
-# - TEMPORARY ssrfr pin. ssrfr is not on CRAN yet, so it comes from GitLab at
-#   the commit DESCRIPTION's Remotes names, read from DESCRIPTION at run time
-#   so the two cannot drift, without dependencies (they are installed above).
-#   Only the `gitlab::bart-turczynski/ssrfr@<sha>` form is accepted. The
-#   installed version must meet the `ssrfr (>= x)` floor in DESCRIPTION's
-#   Imports, so a pin below it stops here with that message instead of in
-#   R CMD check. Once CRAN serves ssrfr, move it into the CRAN list and drop
-#   this step and item (SITE-xxfycdgc).
+# - TEMPORARY ssrfr and robotstxtr pins. ssrfr is not on CRAN yet, and the
+#   robotstxtr on CRAN does not take the robots check's settings (0.4.0 does),
+#   so both come from GitLab at the commits DESCRIPTION's Remotes names, read
+#   from DESCRIPTION at run time so the two cannot drift, without dependencies
+#   (they are installed above). Only the `gitlab::bart-turczynski/<name>@<sha>`
+#   form is accepted. The installed version must meet the `<name> (>= x)` floor
+#   in DESCRIPTION, so a pin below it stops here with that message instead of
+#   in R CMD check. Once CRAN serves the versions the floors ask for, move them
+#   into the CRAN list and drop this step and item (SITE-xxfycdgc).
+#   x-robotstxtr-head covers robotstxtr's main.
 # - Only what the check needs is installed: the Imports, the test and vignette
 #   Suggests, and rcmdcheck. rosv serves only the OSV audit, whose test
 #   skips without it, so _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran report
@@ -81,7 +80,6 @@ x-floor:
   image: rocker/r-ver:4.1.3
   variables:
     FLOOR_SNAPSHOT: "https://packagemanager.posit.co/cran/2025-07-15"
-    ROBOTSTXTR_SNAPSHOT: "https://packagemanager.posit.co/cran/2026-11-02"
     R_CRAN_SRC: "https://cloud.r-project.org"
     R_CRAN_WEB: "https://cloud.r-project.org"
     _R_CHECK_FORCE_SUGGESTS_: "false"
@@ -101,21 +99,22 @@ x-floor:
       repos = "https://cloud.r-project.org", Ncpus = 4L);
       install.packages(c("curl", "webfakes"), repos = "https://cloud.r-project.org",
       dependencies = FALSE, Ncpus = 4L);
-      install.packages("robotstxtr", repos = Sys.getenv("ROBOTSTXTR_SNAPSHOT"),
-      dependencies = FALSE);
-      rem <- trimws(strsplit(read.dcf("DESCRIPTION", "Remotes")[1, 1], ",")[[1]]);
-      rem <- rem[grepl("^gitlab::bart-turczynski/ssrfr@", rem)];
-      if (length(rem) != 1L) stop("DESCRIPTION Remotes must pin ssrfr once", call. = FALSE);
-      sha <- sub("^.*@", "", rem); tgz <- file.path(tempdir(), "ssrfr.tar.gz");
-      imp <- trimws(strsplit(read.dcf("DESCRIPTION", "Imports")[1, 1], ",")[[1]]);
-      imp <- imp[grepl("^ssrfr[[:space:](]", imp)];
-      flo <- gsub("^ssrfr[[:space:]]*[(]>=[[:space:]]*|[[:space:]]*[)]$", "", imp);
-      if (length(flo) != 1L || !grepl("^[0-9.-]+$", flo)) stop("DESCRIPTION Imports must give ssrfr one (>= x) floor", call. = FALSE);
-      download.file(paste0("https://gitlab.com/bart-turczynski/ssrfr/-/archive/", sha, "/ssrfr-", sha, ".tar.gz"), tgz, mode = "wb");
+      field <- function(x) { out <- read.dcf("DESCRIPTION", x)[1, 1]; trimws(strsplit(out, ",")[[1]]) };
+      pinned <- function(pkg, where) {
+      pin <- paste0("^gitlab::bart-turczynski/", pkg, "@([0-9a-f]{40})$");
+      sha <- sub(pin, "\\1", grep(pin, field("Remotes"), value = TRUE));
+      if (length(sha) != 1L) stop("DESCRIPTION Remotes must pin ", pkg, " once, by commit", call. = FALSE);
+      flo <- paste0("^", pkg, "[[:space:]]*[(]>=[[:space:]]*([0-9.-]+)[)]$");
+      flo <- sub(flo, "\\1", grep(flo, field(where), value = TRUE));
+      if (length(flo) != 1L) stop("DESCRIPTION ", where, " must give ", pkg, " one (>= x) floor", call. = FALSE);
+      tgz <- file.path(tempdir(), paste0(pkg, ".tar.gz"));
+      download.file(paste0("https://gitlab.com/bart-turczynski/", pkg, "/-/archive/", sha, "/", pkg, "-", sha, ".tar.gz"), tgz, mode = "wb");
       install.packages(tgz, repos = NULL, type = "source");
+      if (packageVersion(pkg) < flo) stop(pkg, " ", packageVersion(pkg), " at Remotes ", sha, " is below the DESCRIPTION floor ", flo, call. = FALSE)
+      };
+      pinned("ssrfr", "Imports"); pinned("robotstxtr", "Suggests");
       stopifnot(all(vapply(c("httr2", "xml2", "rurl", "ssrfr", "robotstxtr", "webfakes", "cucumber", "testthat", "rcmdcheck"),
       requireNamespace, NA, quietly = TRUE)));
-      if (packageVersion("ssrfr") < flo) stop("ssrfr ", packageVersion("ssrfr"), " at Remotes ", sha, " is below the DESCRIPTION Imports floor ", flo, call. = FALSE);
       stopifnot(packageVersion("curl") >= "7.0.0");
       print(R.version.string); print(curl::curl_version()$version)'
     - >

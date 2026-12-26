@@ -65,7 +65,11 @@ seed_accepted_tree <- function(
 # A single rejected depth-0 seed row: the seed could not be fetched or parsed.
 # Keeps the tree contract (a tibble is always returned) rather than erroring on
 # a content/transport failure, mirroring `sitemap_tree()`'s candidate handling.
-seed_rejected_tree <- function(root_url, reason) {
+seed_rejected_tree <- function(
+  root_url,
+  reason,
+  reason_code = NA_character_
+) {
   sitemap_tree_rows(
     depth = 0L,
     parent_sitemap = NA_character_,
@@ -74,6 +78,7 @@ seed_rejected_tree <- function(root_url, reason) {
     gzip = NA,
     status = "rejected",
     reason = reason,
+    reason_code = reason_code,
     provenance = "seed"
   )
 }
@@ -111,7 +116,7 @@ seed_tree_from_url <- function(
     throttle_state = throttle_state
   )
   if (identical(fetched$status, "rejected")) {
-    return(seed_rejected_tree(url, fetched$reason))
+    return(seed_rejected_tree(url, fetched$reason, fetched$reason_code))
   }
 
   rec <- fetched$rec
@@ -212,9 +217,9 @@ seed_site_url <- function(source_url) {
 #' @param policy A request policy applied to every index-child HTTP hop.
 #'   Defaults to the no-op policy.
 #' @inheritSection sitemap_tree Internal errors
-#' @return A tibble with the same 8-column contract as [sitemap_tree()]:
+#' @return A tibble with the same 9-column contract as [sitemap_tree()]:
 #'   `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`, `status`,
-#'   `reason`, and `provenance`, and the same [problems()].
+#'   `reason`, `reason_code` and `provenance`, and the same [problems()].
 #' @seealso [sitemap_tree()] for discovery from a site root or an exact URL.
 #' @export
 #' @examples

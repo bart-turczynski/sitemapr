@@ -769,7 +769,7 @@ test_that("a missing robotstxtr is named, not taken for a check left out", {
   row <- verdicts[verdicts$code == "ROBOTS_DISALLOWED", ]
   expect_identical(
     report_check_reasons(row),
-    paste("Needs the robotstxtr package:", robotstxtr_install_hint())
+    evidence_no_robotstxtr()
   )
   expect_false("robots" %in% check_requests(verdicts)$layer)
 })

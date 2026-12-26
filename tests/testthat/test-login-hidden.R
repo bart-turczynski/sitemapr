@@ -51,9 +51,13 @@ lh_forms <- c(
     "https://site.test/a.xml,https://user:hunter2/hunter2@site.test/s.xml"
   ),
   "two addresses, quotes" = paste0("https://site.test/a.xml, \"", lh_url, "\""),
-  "two addresses, one scheme" = paste0(
-    "https://site.test/a.xml, user:hunter2@site.test/s.xml"
+  "two addresses, a mail address in it" = paste0(
+    "https://site.test/a.xml, https://me@b.test:hunter2@site.test/s.xml"
   ),
+  "two addresses, a domain in it" = paste0(
+    "https://site.test/a.xml, https://IT\\user:hunter2@site.test/s.xml"
+  ),
+  "a file address, a domain in it" = "file://IT\\user:hunter2@site.test/s.xml",
   "another scheme" = "ftp://user:hunter2@site.test/s.xml",
   "an internal host" = "https://user:hunter2@10.0.0.7/s.xml"
 )
@@ -133,7 +137,8 @@ test_that("no function shows the login of the address it was given", {
   expect_no_match(as.character(net$log()$url), "hunter2")
 })
 
-# As a redirect, each of these is a path on the same site, and requested as one.
+# As a redirect, each of these is an address with the login in its path: on the
+# same site, and requested there, or a file.
 lh_paths <- c(
   "angle brackets",
   "quotes",
@@ -146,7 +151,9 @@ lh_paths <- c(
   "an address before",
   "two addresses, a slash in it",
   "two addresses, quotes",
-  "two addresses, one scheme"
+  "two addresses, a mail address in it",
+  "two addresses, a domain in it",
+  "a file address, a domain in it"
 )
 
 test_that("no function shows a login that a server puts into an address", {
@@ -203,6 +210,9 @@ test_that("text without a login stays as it is", {
     "https://[2001:db8::1]:8443/@name",
     "https://site.test/?to=https://b.test/@name",
     "https://site.test/a,https://me@b.test/",
+    "https://site.test/a,https://me@b.test:8443/@name",
+    "https://site.test/?from=2026-01-01 00:00:00&by=me@b.test",
+    "https://site.test/my file:v2@x.xml",
     "https://site.test/a.xml, https://b.test/@name",
     "https://site.test/a.xml, https://b.test:8443/@name",
     "https://site.test/a.xml, https://[2001:db8::1]:8443/@name"

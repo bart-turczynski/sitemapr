@@ -133,6 +133,11 @@ page_terminal_status <- function(art) {
   as.integer(art$hops[[n]]$status)
 }
 
+# Why a page gave nothing: ssrfr's reason with the host, or else the outcome.
+page_failure_text <- function(art) {
+  if (is.null(art$refusal)) art$outcome else art$refusal$text
+}
+
 # Human-readable finding message (may change across patch releases).
 page_message <- function(code, art, loc) {
   switch(
@@ -151,13 +156,21 @@ page_message <- function(code, art, loc) {
     ),
     PAGE_REDIRECT_CHAIN = page_chain_message(art, loc),
     PAGE_FETCH_FAILED = sprintf(
-      "Advertised page %s could not be fetched (%s).",
+      if (is.null(art$refusal)) {
+        "Advertised page %s could not be fetched (%s)."
+      } else {
+        paste(
+          "Advertised page %s could not be fetched:",
+          "its address is unreadable (%s)."
+        )
+      },
       loc,
-      art$outcome
+      page_failure_text(art)
     ),
     PAGE_SSRF_BLOCKED = sprintf(
-      "Advertised page %s was refused by the SSRF / safety guard.",
-      art$requested_url
+      "Advertised page %s was refused by the fetch policy (%s).",
+      art$requested_url,
+      page_failure_text(art)
     )
   )
 }
@@ -205,7 +218,8 @@ page_finding <- function(
   message,
   excerpt,
   context,
-  provenance = NA_character_
+  provenance = NA_character_,
+  reason_code = NA_character_
 ) {
   build_findings(
     layer = "page",
@@ -216,7 +230,8 @@ page_finding <- function(
     message = message,
     excerpt = excerpt,
     context = list(context),
-    provenance = provenance
+    provenance = provenance,
+    reason_code = reason_code
   )
 }
 
@@ -229,7 +244,8 @@ page_one_finding <- function(code, art, loc, base) {
     loc,
     page_message(code, art, loc),
     excerpt = page_excerpt(code, art),
-    context = page_context(art)
+    context = page_context(art),
+    reason_code = if (is.null(art$refusal)) NA_character_ else art$refusal$code
   )
 }
 

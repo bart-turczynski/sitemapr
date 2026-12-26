@@ -470,7 +470,7 @@ test_that("callback failures end the audit, whatever class they have", {
 })
 
 test_that("robots.txt files are fetched in the order of the children's URLs", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   on_host <- function(host, x) sub("example.com", host, x, fixed = TRUE)
   seen <- op_serve(list(
     "index.xml" = op_index("b.xml", "a.xml"),

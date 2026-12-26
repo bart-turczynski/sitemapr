@@ -20,7 +20,7 @@
 # validation finding, and the record only carries the body size (`bytes`).
 #
 # Classed conditions raised (all carry structured data fields):
-#   sitemapr_ssrf_blocked     abort  reason, url, hop
+#   sitemapr_ssrf_blocked     abort  reason, host, address, url, hop
 #   sitemapr_scheme_downgrade abort  url, from_url, to_url (also
 #                                    sitemapr_ssrf_blocked, reason "downgrade")
 #   sitemapr_redirect_limit   abort  url, max_redirects, redirect_chain
@@ -384,9 +384,11 @@ fetch_is_downgrade <- function(from_url, to_url) {
 #   url, current  the first URL, and the one whose turn it is
 #   chain, hops   the URLs before `current`, and one page_hop_record() for each
 #                 hop that was answered
+#   home          an address of the site the caller named, which gets the login
 #   login         whether the last hop that was answered carried the login
 #   withheld      the names of the caller's headers that a hop went without,
 #   sites         and the sites that did not get them (R/held-back.R)
+#   sent          the names of those that each site did get, by site
 #   used          the seconds the chain has taken itself: its lookups, fetches
 #                 and the waits before its retries, and not the time it waited
 #                 for the throttle or for another chain
@@ -410,9 +412,11 @@ fetch_chain_start <- function(
     current = url,
     chain = character(),
     hops = list(),
+    home = if (is.null(policy$origin_url)) origin_url else policy$origin_url,
     login = FALSE,
     withheld = character(),
     sites = character(),
+    sent = list(),
     used = 0,
     attempt = 1L,
     wait = 0,
@@ -541,13 +545,14 @@ fetch_chain_end <- function(chain, done) {
   chain
 }
 
-# Note the headers that the hop just answered went without, by the request that
-# ssrfr prepared for it.
+# Note the headers that the hop just answered went without, and those it had,
+# by the request that ssrfr prepared for it.
 fetch_chain_withhold <- function(chain) {
   carried <- names(chain$prepared$request$headers)
   held <- held_back_at(chain$policy, chain$current, carried)
   chain$withheld <- union(chain$withheld, held$headers)
   chain$sites <- union(chain$sites, held$site)
+  chain$sent <- add_sent_headers(chain$sent, chain$current, carried)
   chain$login <- any(ascii_lower(carried) %in% credential_headers)
   chain
 }
@@ -589,6 +594,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
       ),
       class = c("sitemapr_scheme_downgrade", "sitemapr_ssrf_blocked"),
       reason = code,
+      host = refused_host(chain$current),
       url = chain$url,
       from_url = from_url,
       to_url = to_url,
@@ -600,15 +606,24 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     fetch_abort_redirect_limit(chain$url, limits, urls)
   }
   url <- refusal$url
-  # It is the Location as it came where that is not valid UTF-8 (#126).
-  if (!rlang::is_string(url) || is.na(url) || !validUTF8(url)) {
+  # ssrfr withholds an address that it cannot read.
+  if (!rlang::is_string(url) || is.na(url) || !grepl("^[a-z]+://", url)) {
     url <- chain$current
   }
+  host <- if (is.na(refusal$host)) refused_host(url) else refusal$host
   url <- refused_source_ref(url)
+  shown <- if (code %in% fetch_unreadable_reasons) {
+    "The address %s cannot be read (%s)."
+  } else {
+    "The request for %s was refused (%s)."
+  }
+  why <- refusal_text(code, host, refusal$address)
   rlang::abort(
-    sprintf("SSRF guard blocked %s (%s).", url, code),
+    sprintf(shown, url, why),
     class = "sitemapr_ssrf_blocked",
     reason = code,
+    host = host,
+    address = refusal$address,
     url = url,
     hop = refusal$hop
   )
@@ -717,7 +732,7 @@ fetch_chain <- function(
 # `hops` that were answered before it. Either way the call's log gets the sites
 # whose headers were held back.
 fetch_chain_outcome <- function(chain) {
-  add_held_back_sites(chain$policy, chain$sites)
+  log_chain_headers(chain$policy, chain$home, chain$sites, chain$sent)
   if (inherits(chain$done, "condition")) {
     chain$done$hops <- chain$hops
     stop(chain$done)

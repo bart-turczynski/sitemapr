@@ -549,12 +549,12 @@ test_that("a robots check that could not run is not a pass", {
   expect_identical(stage_states(f)[["robots-rules"]], "not-requested")
   expect_identical(
     stage_reason(f, "robots-rules", "not-requested"),
-    paste("Needs the robotstxtr package:", robotstxtr_install_hint())
+    evidence_no_robotstxtr()
   )
 })
 
 test_that("robots.txt is evidence for the URLs it was read for", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   states <- function(locs) {
     path <- withr::local_tempfile(fileext = ".xml")
     writeLines(urlset_xml(locs), path)

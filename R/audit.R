@@ -436,6 +436,10 @@ audit_print_checks <- function(findings) {
       sep = ""
     )
   }
+  skipped <- evidence_no_robotstxtr()
+  if (skipped %in% unlist(verdicts$request)) {
+    cat(sprintf("  robots check not run. %s\n", skipped))
+  }
   if (is.null(findings_manifest(findings))) {
     return(invisible())
   }

@@ -69,7 +69,7 @@ test_that("a default audit's report has nothing about several rulesets", {
 })
 
 test_that("a report shows where the engines disagree", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   for (checks in list("yandex", "all")) {
     audit <- rr_audit(checks)
     page <- rr_page(audit)
@@ -334,7 +334,7 @@ test_that("the call that adds the robots.txt check keeps the engines", {
     text[startsWith(text, "Not requested")]
   }
   clean <- op_url("deep/clean.xml")
-  call <- 'robots (3): audit_sitemap(checks = c("google", "robots"))'
+  call <- 'robots (4): audit_sitemap(checks = c("google", "robots"))'
   audit <- rr_audit("google", clean)
   expect_match(notes(rr_page(audit)), call, fixed = TRUE)
   printed <- paste(utils::capture.output(print(audit)), collapse = "\n")
@@ -351,7 +351,7 @@ test_that("the call that adds the robots.txt check keeps the engines", {
   )
   expect_match(
     notes(rr_page(rr_audit(c("google", "bing", "yandex"), clean))),
-    'robots (3): audit_sitemap(checks = "all")',
+    'robots (4): audit_sitemap(checks = "all")',
     fixed = TRUE
   )
 })

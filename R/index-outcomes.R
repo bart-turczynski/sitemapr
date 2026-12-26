@@ -170,6 +170,7 @@ index_outcome_tree <- function(outcomes) {
     gzip = outcome_detail(outcomes, "gzip"),
     status = rows$status,
     reason = rows$reason,
+    reason_code = outcome_detail(outcomes, "reason_code"),
     provenance = "child-of-index"
   )
 }
@@ -189,7 +190,8 @@ index_outcome_problems <- function(outcomes) {
     severity = "warning",
     category = category[shown],
     subject_ref = vapply(outcomes, index_outcome_subject, character(1L)),
-    message = vapply(outcomes, index_outcome_message, character(1L))
+    message = vapply(outcomes, index_outcome_message, character(1L)),
+    reason_code = outcome_detail(outcomes, "reason_code")
   )
 }
 
@@ -214,6 +216,14 @@ index_outcome_message <- function(outcome) {
 }
 
 message_not_fetched <- function(url, outcome, detail) {
+  if (rlang::is_string(detail$reason_code)) {
+    return(sprintf(
+      "Child sitemap %s could not be fetched, as %s (%s); skipped.",
+      url,
+      "its address cannot be read",
+      detail$refusal
+    ))
+  }
   sprintf("Child sitemap %s could not be fetched; skipped.", url)
 }
 
@@ -282,7 +292,7 @@ index_outcome_messages <- list(
     sprintf(
       "Child sitemap %s was refused by the fetch policy (%s); skipped.",
       url,
-      detail$reason
+      detail$refusal
     )
   },
   "timeout" = message_not_fetched,

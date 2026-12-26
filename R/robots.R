@@ -128,11 +128,16 @@ robots_declared <- function(text, evidence) {
   )
 }
 
-# The fetch record of a robots.txt, NULL when nothing answered.
+# The fetch record of a robots.txt, or the condition that ended its fetch.
 robots_record <- function(url, limits, ...) {
   limits$max_redirects <- min(limits$max_redirects, robots_max_redirects)
-  rec <- try_discovery_fetch(url, limits = limits, ...)
-  if (inherits(rec, "condition")) NULL else rec
+  try_discovery_fetch(url, limits = limits, ...)
+}
+
+# The word for a robots.txt that gave no text (discovery_evidence()).
+robots_no_text <- function(rec) {
+  gone <- !inherits(rec, "condition") && rec$status %in% c(404L, 410L)
+  if (gone) "absent" else "failed"
 }
 
 # Fetch and harvest `Sitemap:` URLs from an origin's robots.txt. Fetch failures
@@ -142,8 +147,8 @@ robots_record <- function(url, limits, ...) {
 # ordered, deduplicated character vector of sitemap URLs (possibly empty).
 # `robots_txt`, already checked by check_robots_txt(), replaces the fetch. A
 # fetched file's URLs carry the file's final URL as `attr(, "robots_url")`. What
-# became of the file goes on the environment `evidence`, as `robots`
-# (discovery_evidence()).
+# became of the file goes on the environment `evidence`: `robots`, a word
+# (discovery_evidence()), and `robots_read`, the answer (R/robots-login.R).
 discover_robots_sitemaps <- function(
   origin,
   user_agent = default_user_agent(),
@@ -171,8 +176,19 @@ discover_robots_sitemaps <- function(
     policy = policy,
     throttle_state = throttle_state
   )
-  if (is.null(rec) || !is.na(rec$error_class)) {
-    note(if (isTRUE(rec$status %in% c(404L, 410L))) "absent" else "failed")
+  answered <- function(text = NULL) {
+    evidence$robots_read <- discovery_robots_read(
+      rec,
+      url,
+      origin,
+      policy,
+      text
+    )
+  }
+  if (inherits(rec, "condition") || !is.na(rec$error_class)) {
+    answered()
+    note(robots_no_text(rec))
+    log_refused_robots(policy, url, rec)
     return(character(0))
   }
   robots_url <- as.character(rec$final_url)
@@ -186,6 +202,7 @@ discover_robots_sitemaps <- function(
   # recoverable directive, so it degrades to "none found" like every other
   # failure in this function rather than aborting the caller's tree walk.
   text <- if (length(body) == 0L) "" else decode_text_or_null(body)
+  answered(text)
   if (is.null(text)) {
     note("failed")
     return(character(0))

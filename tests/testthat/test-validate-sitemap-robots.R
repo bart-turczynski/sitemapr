@@ -32,7 +32,7 @@ vsr_locs <- function() {
 }
 
 test_that("the default context reproduces validate_sitemap(check_robots)", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The back-compat claim: `robots_context()` IS the Google-default widening
   # validate_sitemap() has always applied, so the two results differ only by
   # the added column.
@@ -48,7 +48,7 @@ test_that("the default context reproduces validate_sitemap(check_robots)", {
 })
 
 test_that("the result carries the EXPANDED axes on every row", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- vsr_urlset(vsr_locs())
   f <- with_robots(validate_sitemap_robots(
     path,
@@ -74,7 +74,7 @@ test_that("the result carries the EXPANDED axes on every row", {
 })
 
 test_that("an engine preset decides the findings under its own semantics", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   skip_if(
     robotstxtr_engine_contract()$matcher_availability[["yandex"]] != "available"
   )
@@ -96,11 +96,8 @@ test_that("an engine preset decides the findings under its own semantics", {
 })
 
 test_that("a backend with no matcher capability decides nothing", {
-  skip_if_not_installed("robotstxtr")
-  skip_if(
-    robotstxtr_engine_contract()$matcher_availability[["rfc9309"]] ==
-      "available"
-  )
+  skip_if_no_robots_check()
+  local_no_matcher()
   # `capability_unavailable` must surface as the honest "cannot decide", never
   # as a silent allow or an empty robots layer.
   path <- vsr_urlset(vsr_locs())
@@ -115,7 +112,7 @@ test_that("a backend with no matcher capability decides nothing", {
 })
 
 test_that("the robots layer is on by construction", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # There is deliberately no `check_robots` argument to contradict the context:
   # supplying one IS the request to run the layer.
   expect_false("check_robots" %in% names(formals(validate_sitemap_robots)))
@@ -158,7 +155,7 @@ test_that("an absent robotstxtr warns and skips, as everywhere else", {
 })
 
 test_that("the result stays the baseline schema-v1 ten columns plus one", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   # The robots axes are independent of `sitemap_ruleset` (ADR-009 §1): this
   # entry point selects a robots engine and does NOT turn on the additive
   # per-engine ruleset columns.
@@ -170,7 +167,7 @@ test_that("the result stays the baseline schema-v1 ten columns plus one", {
 })
 
 test_that("a zero-finding run still carries the column", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   path <- vsr_urlset("https://allow.example/ok")
   f <- with_robots(validate_sitemap_robots(path))
 
@@ -180,7 +177,7 @@ test_that("a zero-finding run still carries the column", {
 })
 
 test_that("validate_sitemaps_robots batches under one context", {
-  skip_if_not_installed("robotstxtr")
+  skip_if_no_robots_check()
   a <- vsr_urlset("https://disallow.example/private/x")
   b <- vsr_urlset("https://allow.example/ok")
 
