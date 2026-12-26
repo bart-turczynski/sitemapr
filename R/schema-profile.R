@@ -7,119 +7,85 @@
 # wildcard, which libxml2 can resolve only if the extension schemas are loaded
 # alongside it.
 #
-# This module generates a small wrapper XSD that `xsd:import`s the core schema
-# and each required extension schema, so one schema document makes every needed
-# declaration available to `xml2::xml_validate()`. The wrapper is written to
-# `tempdir()` (never into the read-only installed tree) and references the
-# bundled schemas by ABSOLUTE path via `system.file()` — never a relative path
-# into the installed tree (architecture.md §6).
-#
-# Generated wrappers are cached per session keyed by the S6.2 profile cache key
-# (catalog_version, root_kind, sorted_namespace_set), so a repeated namespace
-# combination reuses one wrapper file rather than regenerating it.
+# So a small wrapper XSD `xsd:import`s the core schema and each required
+# extension schema. It names them by their FILE NAMES alone, and libxml2 loads
+# them with the schema folder as the working directory. A location with the
+# path of the library in it would have to be a URI, and which form of one opens
+# a folder with a space, an accent or a "%" differs from one libxml2 to the
+# next (#157).
 
-# Session cache: profile cache_key -> generated wrapper path. Reset per session;
-# wrappers live in tempdir() and do not persist across R sessions.
-schema_profile_cache <- new.env(parent = emptyenv())
-
-# Minimal XML attribute-value escaping for the import lines. Bundled paths and
-# namespace URIs rarely contain these, but escaping keeps the wrapper
-# well-formed regardless of where the package is installed.
-schema_xml_escape <- function(x) {
-  x <- gsub("&", "&amp;", x, fixed = TRUE)
-  x <- gsub("<", "&lt;", x, fixed = TRUE)
-  x <- gsub(">", "&gt;", x, fixed = TRUE)
-  gsub("\"", "&quot;", x, fixed = TRUE)
-}
-
-# Build the wrapper XSD text: a no-target-namespace driver schema that imports
-# each (namespace -> absolute schema path) pair in `imports`.
+# The wrapper: a schema without a target namespace that imports each
+# (namespace -> file name) pair in `imports`. Both come from the catalog, so
+# there is nothing to escape.
 schema_wrapper_xsd <- function(imports) {
-  lines <- vapply(
-    seq_along(imports),
-    function(i) {
+  paste(
+    c(
+      "<xsd:schema xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">",
       sprintf(
         "  <xsd:import namespace=\"%s\" schemaLocation=\"%s\"/>",
-        schema_xml_escape(names(imports)[[i]]),
-        schema_xml_escape(imports[[i]])
-      )
-    },
-    character(1L)
-  )
-  paste0(
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
-    "<xsd:schema xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n",
-    paste(lines, collapse = "\n"),
-    "\n</xsd:schema>\n"
+        names(imports),
+        imports
+      ),
+      "</xsd:schema>"
+    ),
+    collapse = "\n"
   )
 }
 
-# Return a generated wrapper path for `imports`, reusing a cached one when this
-# cache_key was already generated this session. The wrapper is written to `dir`
-# (tempdir() by default) with a unique name.
-schema_cached_wrapper <- function(
-  cache_key,
-  imports,
-  cache = schema_profile_cache,
-  dir = tempdir()
-) {
-  cached <- cache[[cache_key]]
-  if (!is.null(cached) && file.exists(cached)) {
-    return(cached)
+# The errors of `doc` against `profile` (schema_resolve_profile()), or NULL for
+# a valid document.
+schema_errors <- function(doc, profile, schemas_dir) {
+  if (identical(profile$kind, "bundled")) {
+    schema <- xml2::read_xml(profile$schema_path)
+    result <- xml2::xml_validate(doc, schema)
+  } else {
+    schema <- xml2::read_xml(schema_wrapper_xsd(profile$imports))
+    result <- validate_with_imports(doc, schema, schemas_dir)
   }
-  path <- tempfile("sitemapr-profile-", tmpdir = dir, fileext = ".xsd")
-  writeLines(schema_wrapper_xsd(imports), path)
-  cache[[cache_key]] <- path
-  path
+  if (isTRUE(as.logical(result))) {
+    return(NULL)
+  }
+  errors <- as.character(attr(result, "errors"))
+  check_schemas_loaded(errors, schemas_dir)
+  errors
 }
 
-#' Resolve a document to a concrete, ready-to-validate schema profile
-#'
-#' Wraps the pure resolver (`schema_resolve_profile()`) with the side effect of
-#' generating (and caching) a runtime wrapper XSD when the namespace combination
-#' is not pre-composed. The returned `schema_path` is always a file ready to be
-#' read by `xml2::xml_validate()` — except for `"unknown-namespace"`, where no
-#' profile exists and Layer C must emit `SCHEMA_UNKNOWN_NAMESPACE` instead.
-#'
-#' @param root_kind `"urlset"` or `"sitemapindex"`.
-#' @param namespaces Character vector of namespace URIs the document uses.
-#' @param schemas_dir Directory of bundled schemas (default: installed
-#'   `inst/schemas`).
-#' @param cache Environment used to memoise generated wrappers by cache key.
-#' @param dir Directory for generated wrappers (default: `tempdir()`).
-#' @return A list with `kind` (`"bundled"` / `"runtime"` /
-#'   `"unknown-namespace"`), `schema_path` (absolute path, or `NA` when
-#'   unknown), `cache_key`, and `unknown_namespaces`.
-#' @keywords internal
-#' @noRd
-schema_profile <- function(
-  root_kind,
-  namespaces,
-  schemas_dir = schema_dir(),
-  cache = schema_profile_cache,
-  dir = tempdir()
-) {
-  res <- schema_resolve_profile(
-    root_kind,
-    namespaces,
-    schemas_dir = schemas_dir
+# libxml2 reads the files that a wrapper imports when it validates. For one that
+# is missing or damaged, its versions differ: they warn, stop, or put an error
+# into the result, which check_schemas_loaded() finds. A fault of the document
+# is in the result alone.
+validate_with_imports <- function(doc, schema, schemas_dir) {
+  catch_error(
+    suppressWarnings(in_folder(schemas_dir, xml2::xml_validate(doc, schema))),
+    function(cnd) abort_unloaded_schemas(schemas_dir, cnd)
   )
+}
 
-  out <- list(
-    kind = res$kind,
-    schema_path = res$schema_path,
-    cache_key = res$cache_key,
-    unknown_namespaces = res$unknown_namespaces
-  )
+# The value of `expr`, worked out with `dir` as the working directory. A session
+# whose own folder was deleted has none to go back to.
+in_folder <- function(dir, expr) {
+  old <- setwd(dir) # nolint: setwd_linter.
+  on.exit(setwd(if (is.null(old)) tempdir() else old)) # nolint: setwd_linter.
+  expr
+}
 
-  if (identical(res$kind, "runtime")) {
-    out$schema_path <- schema_cached_wrapper(
-      res$cache_key,
-      res$imports,
-      cache = cache,
-      dir = dir
-    )
+# An error about an element of the schema language is about our files, never
+# about the sitemap: a sitemap with such an element has a namespace that the
+# catalog doesn't know, and isn't validated. The imports are skipped then, and
+# each error about the sitemap that follows would be false.
+check_schemas_loaded <- function(errors, schemas_dir) {
+  ours <- startsWith(errors, "Element '{http://www.w3.org/2001/XMLSchema}")
+  if (any(ours)) {
+    abort_unloaded_schemas(schemas_dir)
   }
+}
 
-  out
+abort_unloaded_schemas <- function(schemas_dir, cnd = NULL) {
+  abort(
+    c(
+      sprintf("The schema files in '%s' could not be loaded.", schemas_dir),
+      i = "Installing sitemapr again may help."
+    ),
+    parent = cnd
+  )
 }

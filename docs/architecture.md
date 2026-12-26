@@ -204,15 +204,14 @@ Suffix List or Punycode/IDNA operations outside a full URL parse.
 ## 6. Schema design (Layer C)
 
 Bundled schemas live in `inst/schemas/` (read-only after install — never written
-at runtime). Runtime-generated mixed-namespace wrapper XSDs are written to
-`tempdir()` and reference the bundled schemas by **absolute path**
-(`system.file("schemas", …, package = "sitemapr")`), never by a relative path
-into the installed tree.
-
-Profile cache key: `(catalog_version, root_kind, sorted_namespace_set)`.
-Common combinations (core+image, core+news, core+video, core+hreflang,
-core+all-four, sitemapindex) may be pre-generated into `inst/schemas/generated/`
-at build time.
+at runtime). A document with extensions is validated against a small wrapper XSD
+made for its namespaces. The wrapper is never written to a file. It names the
+bundled schemas by their **file names**, and libxml2 loads them with
+`inst/schemas/` as the working directory, which the session gets back at once
+(`in_folder()` in `R/schema-profile.R`). A path in the wrapper would be read as
+a URI, and libxml2 versions differ in which form of one opens a folder with a
+space, an accent or a `%` (#157). Schema files that cannot be loaded are an
+internal error, never a finding about the sitemap.
 
 All schema parsing uses **XSD 1.0** via `xml2::xml_validate()` / libxml2.
 XSD 1.1 is explicitly out of scope (ADR-001). Rules that exceed XSD 1.0's

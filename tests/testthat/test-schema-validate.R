@@ -42,12 +42,7 @@ for (fx in valid_fixtures) {
 test_that("the all-four mixed doc validates via a runtime-generated profile", {
   skip_if(identical(schema_dir(), ""), "package not installed")
   doc <- read_fixture_doc("ns-all-four.xml")
-  prof <- schema_profile(
-    "urlset",
-    schema_document_namespaces(doc),
-    cache = new.env(parent = emptyenv()),
-    dir = withr::local_tempdir()
-  )
+  prof <- schema_resolve_profile("urlset", schema_document_namespaces(doc))
   expect_identical(prof$kind, "runtime")
   expect_identical(nrow(validate_fixture("ns-all-four.xml")), 0L)
 })
