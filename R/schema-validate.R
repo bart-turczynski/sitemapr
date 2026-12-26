@@ -50,6 +50,8 @@ schema_max_ns_searches <- 20L
 schema_document_namespaces <- function(doc) {
   declared <- unique(unname(xml2::xml_ns(doc)))
   declared <- declared[nzchar(declared)]
+  # xml2 leaves out the mark, and unmarked text equals no other in a C session.
+  Encoding(declared) <- "UTF-8"
   if (length(declared) == 0L) {
     return(character())
   }
