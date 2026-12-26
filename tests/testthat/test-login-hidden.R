@@ -145,7 +145,13 @@ test_that("no function shows the login of the address it was given", {
     sitemap_tree = function(url) sitemap_tree(url),
     from_bytes = function(url) sitemap_tree_from_bytes(page, source_url = url),
     report_title = function(url) report_title_input(NULL, url),
-    property = function(url) ruleset_context(property_scope = url)
+    property = function(url) ruleset_context(property_scope = url),
+    undecoded = function(url) {
+      fetch_abort_content_coding(
+        list(current = url),
+        fake_failure("protocol-error", check = "content-coding", status = 200L)
+      )
+    }
   )
   for (place in names(each)) {
     for (form in names(lh_forms)) {
