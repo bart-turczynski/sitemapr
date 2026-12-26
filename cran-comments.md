@@ -72,7 +72,7 @@ accepted and `Remotes:` is removed, both items leave the note.
 
 ## Dependencies
 
-`sitemapr` imports `rurl (>= 3.0.1)`, which is on CRAN, and suggests
+`sitemapr` imports `rurl (>= 3.1.0)`, which is on CRAN, and suggests
 `robotstxtr (>= 0.3.1.9000)`, which is not yet. `robotstxtr` is by the same author
 and hosted on GitLab alongside `sitemapr` itself:
 

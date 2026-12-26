@@ -89,7 +89,7 @@ would inherit it.
 - **The floor leg is `x-floor`, not the template's `t2-floor`
   (`FLEET_FLOOR: "false"`).** `t2-floor` installs every dependency from one
   dated snapshot, and sitemapr's floor closure cannot come from one: rurl
-  (>= 3.0.1) and the other fleet packages postdate the last snapshot whose
+  (>= 3.1.0) and the other fleet packages postdate the last snapshot whose
   curl builds against R 4.1.3's libcurl. `x-floor` (on `.t2-job`) keeps the
   former `floor-check`, with ssrfr and robotstxtr at the commits `Remotes`
   names; `.gitlab-ci.yml` has the detail.

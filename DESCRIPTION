@@ -20,7 +20,7 @@ X-schema.org-keywords: sitemap, xml-sitemap, sitemap-index, text-sitemap,
 Imports:
     htmltools,
     rlang,
-    rurl (>= 3.0.1),
+    rurl (>= 3.1.0),
     ssrfr (>= 1.1.0),
     tibble,
     utils,

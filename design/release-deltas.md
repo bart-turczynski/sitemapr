@@ -8,7 +8,9 @@ sitemapr's deltas:
   (seor ADR 0016). `DESCRIPTION` pins a commit of each under `Remotes:`, and
   both must lead to one ssrfr commit, or pak stops. Once both are on CRAN, drop
   the pins and the `Remotes:` field with them (SEOR-jkmrvikj), and set
-  `robotstxtr (>= 0.4.0)` in `Suggests`.
+  `robotstxtr (>= 0.4.0)` in `Suggests`. Then `robotstxtr_install_hint()`
+  (`R/robots-validate.R`) gives `install.packages("robotstxtr")`: until 0.4.0
+  is on CRAN, that command installs 0.3.1, which is too old.
 - **Step 4: `cran-comments.md` describes the state before Step 1.** Its
   `Remotes` and `Suggests` note items and its Dependencies section are
   written for the time before robotstxtr 0.4.0 is on CRAN. Once Step 1 is done,
