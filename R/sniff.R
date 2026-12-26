@@ -28,7 +28,9 @@
 #                the generic HTML markers because both start with "<". Content
 #                that starts with "<" and shows no root is "xml", never text or
 #                binary.
-#   5. text vs binary — printable-ratio heuristic (see sniff_is_text()).
+#   5. text vs binary — printable-ratio heuristic (see sniff_is_text()). Markup
+#                behind text that lists no address has the format of the markup
+#                (see sniff_behind_text()).
 
 # ---- helpers: low-level byte access ------------------------------------------
 
@@ -438,6 +440,41 @@ sniff_token_length <- function(ascii, at, opening) {
   if (length(end) == 0L) NA else end - at + nchar(close)
 }
 
+# ---- helpers: markup behind text ---------------------------------------------
+
+# An XML declaration, or the root element of a sitemap, an index or a feed, at
+# the start of a line or after white space. The byte in front of it is anything
+# but visible ASCII, as a no-break space and a second byte-order mark end in a
+# byte above that.
+sniff_markup_start <- paste0(
+  "[^!-~]<(\\?xml[ \t\r\n]|",
+  "([a-z0-9_.-]*:)?(urlset|sitemapindex|rss|feed)[ \t\r\n>/])"
+)
+
+# The format of markup with text in front of it, such as the notice of a PHP
+# page (#152), or NA. No parser takes such a document, so it is refused like one
+# with a blank line in front of its declaration. `at` is where the content
+# starts. A text sitemap lists addresses, so a line with one before the markup
+# says that this is text, whatever the later lines hold.
+sniff_behind_text <- function(bytes, at) {
+  address <- "[^!-~]*https?://"
+  first <- bytes[seq.int(at, min(length(bytes), at + 63))]
+  if (length(grepRaw(paste0("^", address), first, ignore.case = TRUE)) > 0L) {
+    return(NA_character_)
+  }
+  found <- grepRaw(sniff_markup_start, bytes, offset = at, ignore.case = TRUE)
+  if (length(found) == 0L) {
+    return(NA_character_)
+  }
+  text <- bytes[seq.int(at, found)]
+  if (
+    length(grepRaw(paste0("[\r\n]", address), text, ignore.case = TRUE)) > 0L
+  ) {
+    return(NA_character_)
+  }
+  sniff_classify_markup(bytes[seq.int(found + 1L, length(bytes))])
+}
+
 # ---- main entry point --------------------------------------------------------
 
 # Classify raw bytes into exactly one format string from the closed set above.
@@ -470,8 +507,9 @@ sniff_format <- function(bytes) {
   }
 
   # 5. text vs binary.
-  if (sniff_is_text(bytes)) {
-    return("text")
+  if (!sniff_is_text(bytes)) {
+    return("binary")
   }
-  "binary"
+  behind <- sniff_behind_text(bytes, start$at)
+  if (is.na(behind)) "text" else behind
 }
