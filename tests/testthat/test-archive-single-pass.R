@@ -105,30 +105,33 @@ test_that("each entry point reads an archive in one pass", {
 })
 
 test_that("a damaged archive is not read again to find that out", {
-  tar <- op_tar(list(
+  members <- list(
     "a.xml" = op_urlset("a"),
     "b.xml.gz" = head(op_gzip(op_urlset("b")), -12L),
     "c.xml" = op_urlset("c")
-  ))
-  cases <- list(
-    # The stream around the tar, and one inside it.
-    outer = list(head(op_gzip(tar), -12L), character(0)),
-    inner = list(op_gzip(tar), c("a.xml", "b.xml.gz"))
   )
-  for (name in names(cases)) {
-    path <- op_file(cases[[name]][[1L]], ".tar.gz")
-    entries <- cases[[name]][[2L]]
-    read <- archive_work(path, read_sitemap(path))
-    expect_one_pass(read, entries, name)
-    expect_s3_class(read$value, "sitemapr_decompression_error")
-    valid <- archive_work(path, validate_sitemap(path))
-    expect_one_pass(valid, entries, name)
-    audit <- archive_work(path, audit_sitemap(path))
-    expect_one_pass(audit, entries, name)
-    # The rows are lost, and what the checks made of it is not.
-    expect_identical(audit_findings(audit$value), valid$value)
-    expect_identical(valid$value$code, "UNSUPPORTED_MALFORMED_GZIP")
-    problem <- audit_problems(audit$value)$message
-    expect_match(problem, conditionMessage(read$value), fixed = TRUE)
+  tar <- op_tar(members)
+  gzip <- "UNSUPPORTED_MALFORMED_GZIP"
+  # The stream around the tar.
+  path <- op_file(head(op_gzip(tar), -12L), ".tar.gz")
+  read <- archive_work(path, read_sitemap(path))
+  expect_one_pass(read, character(0), "outer")
+  expect_s3_class(read$value, "sitemapr_decompression_error")
+  valid <- archive_work(path, validate_sitemap(path))
+  expect_one_pass(valid, character(0), "outer")
+  audit <- archive_work(path, audit_sitemap(path))
+  expect_one_pass(audit, character(0), "outer")
+  # The rows are lost, and what the checks made of it is not.
+  expect_identical(audit_findings(audit$value), valid$value)
+  expect_identical(valid$value$code, gzip)
+  problem <- audit_problems(audit$value)$message
+  expect_match(problem, conditionMessage(read$value), fixed = TRUE)
+
+  # One inside it.
+  path <- op_file(op_gzip(tar), ".tar.gz")
+  for (run in list(read_sitemap, validate_sitemap, audit_sitemap)) {
+    work <- archive_work(path, run(path))
+    expect_one_pass(work, names(members), "inner")
   }
+  expect_true(gzip %in% audit_findings(work$value)$code)
 })

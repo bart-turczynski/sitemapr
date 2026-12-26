@@ -12,7 +12,8 @@
 #
 # The four decompression finding codes (docs/findings-registry.csv):
 #   - UNSUPPORTED_MALFORMED_GZIP   (error, subject_type source)          — a
-#     corrupt/truncated gzip stream (`sitemapr_decompression_error`).
+#     corrupt/truncated gzip stream (`sitemapr_decompression_error`), the source
+#     itself or an archive member.
 #   - UNSUPPORTED_MALFORMED_ARCHIVE(error, subject_type archive-member)  — a
 #     truncated/garbage tar (`sitemapr_malformed_archive`).
 #   - DECOMPRESS_TOO_MANY_FILES    (error, subject_type source)          — the
@@ -103,6 +104,14 @@ archive_outcome_rules <- rbind(
     "archive-member",
     "path"
   ),
+  archive_rule(
+    "malformed-gzip",
+    "UNSUPPORTED_MALFORMED_GZIP",
+    "decompression",
+    "error",
+    "source",
+    "detail"
+  ),
   archive_format_rule("not-well-formed"),
   archive_format_rule("undecodable-text"),
   archive_format_rule("sparse-unreadable"),
@@ -121,6 +130,7 @@ archive_outcome_rules <- rbind(
 # block the member's checks.
 archive_failure_codes <- c(
   "UNSUPPORTED_FORMAT",
+  "UNSUPPORTED_MALFORMED_GZIP",
   "UNSUPPORTED_MALFORMED_ARCHIVE"
 )
 
@@ -192,17 +202,14 @@ archive_failure_finding <- function(cnd, base) {
   if (inherits(cnd, "sitemapr_malformed_archive")) {
     return(decompression_archive_finding(base, conditionMessage(cnd)))
   }
-  code <- if (inherits(cnd, "sitemapr_decompression_error")) {
-    "UNSUPPORTED_MALFORMED_GZIP"
-  } else if (
-    inherits(cnd, "sitemapr_archive_limit") &&
-      identical(cnd$limit, "file_count")
-  ) {
-    "DECOMPRESS_TOO_MANY_FILES"
-  } else {
+  if (!identical(cnd$limit, "file_count")) {
     rlang::cnd_signal(cnd)
   }
-  decompression_source_finding(code, base, conditionMessage(cnd))
+  decompression_source_finding(
+    "DECOMPRESS_TOO_MANY_FILES",
+    base,
+    conditionMessage(cnd)
+  )
 }
 
 # The findings on a local `.tar.gz` (extract_archive()): on the archive, when it

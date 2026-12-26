@@ -693,6 +693,12 @@ record_member_ends <- function(sink, members, base) {
       stage_evidence(stage, "stopped", reason)
     )
   }
+  damaged <- archive_members_with(members, "malformed-gzip")
+  record_evidence(
+    sink,
+    archive_member_ref(base, vapply(damaged, `[[`, "", "ref")),
+    failed_source_evidence("UNSUPPORTED_MALFORMED_GZIP", is_local = TRUE)
+  )
   stop_at("unsafe-name", "encoding", "Unsafe archive member path")
   stop_at("undecodable-name", "encoding", "UNSUPPORTED_MALFORMED_ARCHIVE")
   sparse <- length(archive_members_with(members, "sparse-unreadable")) > 0L

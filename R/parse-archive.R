@@ -21,6 +21,9 @@
 #   - a regular file is sniffed and parsed: an inner `.gz` member is
 #     decompressed first; a urlset (XML) or text sitemap contributes rows;
 #     anything else is SKIPPED with an info problem;
+#   - a sitemap that cannot be read, such as one in a corrupt inner `.gz` or one
+#     that does not parse, is recorded as a warning problem, and the others are
+#     still read;
 #   - rows carry a stable `<archive>#archive-member:<path>` provenance ref, so
 #     the contributing member is identifiable.
 #
@@ -28,8 +31,9 @@
 # count, and total decompressed bytes. Exceeding any raises
 # `sitemapr_archive_limit`. An archive with no regular-file members raises
 # `sitemapr_empty_archive`; a truncated/garbage tar raises
-# `sitemapr_malformed_archive`; a corrupt inner gzip raises
-# `sitemapr_decompression_error` (from `gzip_decompress()`).
+# `sitemapr_malformed_archive`. An inner gzip stream that inflates past the
+# ceiling raises `sitemapr_body_ceiling` (from `gzip_decompress()`): it may be a
+# bomb, so it ends the read of the whole archive, corrupt or not.
 
 #' Default bounds for local `.tar.gz` extraction
 #'
@@ -441,20 +445,18 @@ archive_name_ext <- function(name) {
 }
 
 # Open one regular-file member with the shared decoder: what open_document()
-# returns, and `ext`, its extension, peeled of `.gz` if its content is gzip. An
+# returns, and `ext`, its extension. That is peeled of `.gz` if its content is
+# gzip, and also if a sitemap's extension is left: a file that is named so and
+# is not compressed is read all the same, as it is outside an archive. An
 # archive in the archive is a skipped member, never extracted.
 archive_open_member <- function(content, name, limits = archive_limits()) {
   # A member may itself be a bomb, so it carries the same inflated-size
   # ceiling as the outer archive stream.
   doc <- open_document(content, limits$max_decompressed_bytes)
-  if (!is.null(doc$failure)) {
-    # A corrupt inner stream fails the whole archive.
-    rlang::cnd_signal(doc$cause)
+  doc$ext <- archive_name_ext(name)
+  if (!doc$gzip && !doc$ext %in% archive_candidate_exts) {
+    doc$ext <- ascii_lower(tools::file_ext(name))
   }
-  if (doc$gzip) {
-    name <- sub("\\.gz$", "", name, ignore.case = TRUE)
-  }
-  doc$ext <- ascii_lower(tools::file_ext(name))
   doc
 }
 
@@ -499,6 +501,7 @@ archive_doc_skip_reason <- function(doc) {
 archive_outcomes <- c(
   "read",
   "skipped", # not a sitemap this reader takes, by its name or content
+  "malformed-gzip", # a gzip stream that is corrupt or cut
   "not-well-formed", # XML that does not parse
   "undecodable-text", # text that does not decode
   "sparse-unreadable", # a sparse file that cannot be put back together
@@ -583,43 +586,70 @@ archive_escape_name <- function(name) {
   paste(chars, collapse = "")
 }
 
+# The record of a member that is passed over for its name, before its content is
+# looked at, or NULL for the name of a sitemap. It may be an XML sitemap all the
+# same.
+archive_skipped_name <- function(path) {
+  ext <- archive_name_ext(path)
+  if (ext %in% archive_candidate_exts) {
+    return(NULL)
+  }
+  archive_member(
+    "skipped",
+    path,
+    ref_encode_payload(path),
+    message = archive_skip_message(path, member_skip_reason(ext, NA)),
+    maybe_xml_sitemap = TRUE
+  )
+}
+
+# The record of a member that could not be read. `template` takes its name and
+# the `detail`, what the reader of it said.
+archive_unread_member <- function(outcome, path, template, detail) {
+  archive_member(
+    outcome,
+    path,
+    ref_encode_payload(path),
+    message = sprintf(template, archive_display_name(path), detail),
+    detail = detail
+  )
+}
+
 # A sparse member as list(content), or as list(member = <its record>) when it is
 # not put back together. One skipped for its name, as a plain one of that name
-# would be, is not looked at, so it may be an XML sitemap all the same.
+# would be, is not looked at.
 archive_sparse_content <- function(entry, path, budget) {
-  ref <- ref_encode_payload(path)
-  ext <- archive_name_ext(path)
-  if (!ext %in% archive_candidate_exts) {
-    reason <- member_skip_reason(ext, NA)
-    return(list(
-      member = archive_member(
-        "skipped",
-        path,
-        ref,
-        message = archive_skip_message(path, reason),
-        maybe_xml_sitemap = TRUE
-      )
-    ))
+  skipped <- archive_skipped_name(path)
+  if (!is.null(skipped)) {
+    return(list(member = skipped))
   }
   tryCatch(
     list(content = tar_sparse_expand(entry$sparse, entry$content, budget)),
     sitemapr_sparse_error = function(cnd) {
-      detail <- rlang::cnd_message(cnd)
-      message <- sprintf(
-        "Sparse member %s could not be read: %s; skipped.",
-        archive_display_name(path),
-        detail
-      )
       list(
-        member = archive_member(
+        member = archive_unread_member(
           "sparse-unreadable",
           path,
-          ref,
-          message = message,
-          detail = detail
+          "Sparse member %s could not be read: %s; skipped.",
+          rlang::cnd_message(cnd)
         )
       )
     }
+  )
+}
+
+# The record of a member whose gzip stream is corrupt or cut. What it is can
+# only be told by its name.
+archive_damaged_member <- function(doc, path) {
+  skipped <- archive_skipped_name(path)
+  if (!is.null(skipped)) {
+    return(skipped)
+  }
+  archive_unread_member(
+    "malformed-gzip",
+    path,
+    "Member %s could not be decompressed: %s; skipped.",
+    sub("[.]$", "", rlang::cnd_message(doc$cause, inherit = FALSE))
   )
 }
 
@@ -674,6 +704,9 @@ archive_read_entry <- function(entry, source_ref, limits, budget) {
     entry$content <- whole$content
   }
   doc <- archive_open_member(entry$content, entry$name, limits)
+  if (!is.null(doc$failure)) {
+    return(list(member = archive_damaged_member(doc, path)))
+  }
   read <- archive_read_document(doc, entry$name, path, source_ref)
   # Read off the bytes, so it holds whether or not the member parsed.
   read$member$size <- doc$size
@@ -716,7 +749,7 @@ archive_read_document <- function(doc, name, path, source_ref) {
     archive_member_ref(source_ref, name),
     problem_ref
   )
-  failed <- archive_failed_member(decoded, path, ref)
+  failed <- archive_failed_member(decoded, path)
   if (!is.null(failed)) {
     return(list(member = failed))
   }
@@ -737,7 +770,7 @@ archive_read_document <- function(doc, name, path, source_ref) {
 }
 
 # The record of a member that did not parse, or NULL.
-archive_failed_member <- function(decoded, path, ref) {
+archive_failed_member <- function(decoded, path) {
   if (identical(decoded$failure, "not-well-formed")) {
     detail <- xml_parse_detail(decoded$cause)
     template <- "Member %s could not be parsed as XML: %s; skipped."
@@ -748,13 +781,7 @@ archive_failed_member <- function(decoded, path, ref) {
   } else {
     return(NULL)
   }
-  archive_member(
-    decoded$failure,
-    path,
-    ref,
-    message = sprintf(template, archive_display_name(path), detail),
-    detail = detail
-  )
+  archive_unread_member(decoded$failure, path, template, detail)
 }
 
 # The problems of one member. One skipped is no fault of the archive, so it is
