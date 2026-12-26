@@ -37,7 +37,7 @@ property_check <- function(properties, wrong, why) {
     return(invisible(NULL))
   }
   first <- properties[wrong][[1L]]
-  shown <- hide_login(first)
+  shown <- hide_login(first, address = TRUE)
   # A slash in a user name ends the host, so what follows is no login by the
   # standard, but it is one to the person who wrote it.
   shown <- sub("^([^:]*://)?.*:.*@", "\\1redacted:@", shown)

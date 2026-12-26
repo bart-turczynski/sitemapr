@@ -54,10 +54,10 @@ test_that("depth rejection keeps advertised URLs only on the raw tree", {
   expect_false(any(grepl("sample", f$message, fixed = TRUE)))
 })
 
-test_that("distinct refused declarations keep separate reporting keys", {
+test_that("refused declarations that differ in their login look the same", {
   urls <- c(
     "https://:sample@example.com/map.xml",
-    "https://redacted:@example.com/map.xml"
+    "https://reader@example.com/map.xml"
   )
   server <- local_index_server(list())
   a <- audit_sitemap(
@@ -68,10 +68,10 @@ test_that("distinct refused declarations keep separate reporting keys", {
   )
   expect_length(server$urls, 0L)
   f <- audit_findings(a)
-  keys <- create_source_records(urls)$loc_key
-  expect_length(keys, 2L)
-  expect_setequal(f$subject_ref[f$code == "FETCH_SSRF_BLOCKED"], keys)
-  expect_setequal(attr(f, "source_checks")$source, keys)
+  expect_identical(audit_tree(a)$sitemap_url, urls)
+  shown <- "https://redacted:@example.com/map.xml"
+  expect_setequal(f$subject_ref[f$code == "FETCH_SSRF_BLOCKED"], shown)
+  expect_setequal(attr(f, "source_checks")$source, shown)
 })
 
 test_that("a partial robots response cannot prove URL loss", {

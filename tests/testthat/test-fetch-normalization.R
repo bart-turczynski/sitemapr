@@ -28,7 +28,7 @@ test_that("submitted URLs retain the guard's userinfo refusal", {
     ":sample@example.com/map.txt",
     "https://%00:sample@example.com/map.txt",
     "https://reader:sample@example.com/map.txt",
-    "https://reader@example.com/map.txt"
+    "https://sample@example.com/map.txt"
   )) {
     cnd <- rlang::catch_cnd(read_sitemap(url))
     expect_s3_class(cnd, "sitemapr_ssrf_blocked")

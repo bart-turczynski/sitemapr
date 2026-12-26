@@ -169,7 +169,8 @@ URL): it is a display helper that drops port, query, fragment, and userinfo,
 several of which are meaningful for sitemap duplicate detection and fetch URL
 assembly. `sitemapr` builds its own canonical form from the `rurl` component
 set, and the same string serves as both the fetch target and the identity key
-(SITE-vrgszbnu): userinfo, host, path, and **query** are kept (a dynamic
+(SITE-vrgszbnu), except that results never show the login of an address, which
+is refused (#145): user name, host, path, and **query** are kept (a dynamic
 endpoint or a paginated `sitemapindex` child such as `?page=2` is a distinct
 resource); the scheme's **default port** (`:80`/`:443`) is collapsed so it is
 identity-equivalent to no port; and the **fragment** is dropped, since it is

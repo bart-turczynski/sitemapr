@@ -500,7 +500,8 @@ probe_url <- function(
     return(probe_local(source$normalized_url[[1L]]))
   }
   policy <- held_back_log(policy)
-  probe <- probe_remote(hide_login(url), source, limits, user_agent, policy)
+  shown <- hide_login(url, address = TRUE)
+  probe <- probe_remote(shown, source, limits, user_agent, policy)
   probe$problems <- rbind(probe$problems, call_problems(policy))
   probe
 }

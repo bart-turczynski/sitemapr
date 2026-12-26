@@ -39,7 +39,7 @@ has_explicit_scheme <- function(x) {
 #' exist (the acceptance spec submits a non-existent one); existence is checked
 #' later by the read layer, never here.
 #'
-#' With a login, `file://user:pw@host/` is an address, and so are
+#' With a login, `file://user@host/` is an address, and so are
 #' `//user:pw@host/` and `\\\\user:pw@host\\` unless there is such a file. So no
 #' message quotes them as a path.
 #'
@@ -54,7 +54,7 @@ is_local_file_input <- function(x, names = system_names(x)) {
     pattern <- paste0("(?s)^", root, "(?!", login, at_sign, ")")
     grepl(pattern, x, perl = TRUE, useBytes = TRUE)
   }
-  file_url <- begins("(?i)file://", "[^/:]*:[^/\\\\].*")
+  file_url <- begins("(?i)file://", "([^/:]*:[^/\\\\].*|[^/\\\\:]*)")
   absolute <- begins("/", "/([^/:]*:.*|[^/]*)") |
     begins("\\\\\\\\", "[^\\\\:]*:.*") |
     grepl("^[A-Za-z]:[/\\\\]", x)
@@ -281,7 +281,7 @@ parsed_url_source_record <- function(
 
   source_record_row(
     original_input = raw,
-    normalized_url = loc_key,
+    normalized_url = hide_key_login(loc_key),
     scheme = scheme,
     host = host,
     port = port,
@@ -316,7 +316,7 @@ parse_input_url <- function(raw) {
     return(parsed)
   }
   # Without a login or a query, which may hold a key (#126).
-  shown <- hide_unreadable_login(trim_space(raw))
+  shown <- hide_unreadable_login(trim_space(raw), address = TRUE)
   hidden <- if (!identical(shown, trim_space(raw))) {
     " (all before the last \"@\" is hidden, as it may hold a login)"
   }

@@ -317,6 +317,12 @@ caller gave, and for sitemapr's own requests its address. `parse` and
 `reason` `unreachable` in a tree. robotstxtr's `https_downgrade` is shown as
 `downgrade`.
 
+An address with a login is refused, and neither its password nor its user name,
+which can be a token, is shown: results have `https://redacted:@site.test/`. So
+two refused addresses that differ only in their user name look the same. An
+address that a sitemap or a robots.txt lists stays as it is there in a finding
+about that entry, in `audit_urls()` and in a tree.
+
 ### Schema codes (`SCHEMA_*`)
 - `SCHEMA_INVALID` — document fails XSD validation (Layer C). The XSD check
   runs on the submitted document only, never on a nested index reached through
