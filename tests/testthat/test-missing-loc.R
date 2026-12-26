@@ -181,8 +181,7 @@ test_that("a url entry with no usable loc is reported on its archive member", {
       paste0(member, ml_case_ref(case))
     )
     expect_identical(got$findings$message, case$message)
-    expect_identical(got$findings$subject_ref, member)
-    expect_identical(got$findings$subject_type, "archive-member")
+    expect_identical(got$findings$subject_ref, got$problems$subject_ref)
   }
 })
 

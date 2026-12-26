@@ -106,7 +106,9 @@ case by case:
 Rule 2 is what makes a ref *parseable*. A `<loc>` may itself contain `#`, `:`, or
 `/`, so an unencoded child URL inside a fragment left `(base, kind, payload)`
 ambiguous. After encoding, no payload contains a delimiter the grammar uses, so
-splitting on the first `#` and then the first `:` is exact.
+splitting on the first `#` and then the first `:` is exact. A ref to something
+inside an archive member has two fragments. Everything before the last one is
+the member's own ref, which is the base of what is in the member.
 
 Fragments (present when the finding is scoped below document level):
 
@@ -115,7 +117,7 @@ Fragments (present when the finding is scoped below document level):
 | `#entry:<n>` | The nth URL entry within the document |
 | `#field:<name>` | A specific element or attribute name within an entry |
 | `#index-child:<n>:<url>` | The nth child `<loc>` in a `sitemapindex`, and which child it is |
-| `#archive-member:<path>` | A file path within a `.tar.gz` archive |
+| `#archive-member:<path>` | A file path within a `.tar.gz` archive. It names a document, so one more fragment can follow it: `x.tar.gz#archive-member:a.xml#entry:5` is the fifth entry of that member |
 | `#line:<n>` | A specific line in a text sitemap |
 | `#page-url:<url>` | An advertised page URL being tested (the `page-url` subject) |
 | `#report:<scope>` | A run-level event scoped to the whole call, not to anything inside the document (the `report` subject) |
@@ -238,10 +240,8 @@ The evidence for the engine rules is in `sitemap-spec.md` §12.9.
 failure and `"document"` for a document-generic failure; the CSV records
 `"field"` as its base. A nested index entry with a blank or missing `<loc>`
 takes the subject type its own XSD check gives (see Schema codes).
-`PROTOCOL_LOC_MISSING` has the base `"entry"`, and `"field"` or
-`"archive-member"` in the cases described under Protocol codes.
-`PROTOCOL_LOC_MULTIPLE` has the base `"entry"`, and `"archive-member"` in an
-archive.
+`PROTOCOL_LOC_MISSING` has the base `"entry"`, and `"field"` in the cases
+described under Protocol codes.
 
 ---
 
@@ -408,9 +408,7 @@ about that entry, in `audit_urls()` and in a tree.
   wrong. The same holds for elements inside an entity.
 
   Reported for a submitted document and for every sitemap, index or feed read
-  through an index. In a `.tar.gz` the subject is the member (`"archive-member"`,
-  `#archive-member:<path>`) and the message numbers the entry within it. It is
-  reported next to `SCHEMA_INVALID` or `SCHEMA_UNKNOWN_NAMESPACE`, which name
+  through an index or in an archive. It is reported next to `SCHEMA_INVALID` or `SCHEMA_UNKNOWN_NAMESPACE`, which name
   neither the entry nor the reason. A text sitemap has no entries that could
   lack an address, and never gets it. `read_sitemap()`, `audit_sitemap()` and
   `probe_url()` record the same entries as problems, except that an expanded
@@ -597,7 +595,10 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
 (`read_sitemap()`) surfaces the same events as classed conditions instead
 (architecture.md §3); Layer F promotes them to findings.
 - `UNSUPPORTED_MALFORMED_GZIP` — gzip stream is corrupt or truncated (`error`,
-  `subject_type = source`)
+  `subject_type = source`). A `.gz` member of an archive gets one on that member
+  alone (`subject_ref` `<base>#archive-member:<path>`), and the archive's other
+  members are still read and validated. A member that inflates past the ceiling
+  is no such member: it may be a bomb, so it ends the read of the archive
 - `UNSUPPORTED_MALFORMED_ARCHIVE` — tar.gz extraction failed on a truncated /
   garbage tar (`error`, `subject_type = archive-member`). Audits and batched
   validation also report this code on the archive base when it contains no
@@ -609,6 +610,13 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
   `error`, `subject_type = source`)
 - `DECOMPRESS_NOT_SITEMAP` — an archive member is not a parseable sitemap and was
   skipped, one per member (`info`, `subject_type = archive-member`)
+
+Each sitemap in an archive is checked on its own, as the children of an index
+are (#67). Its findings have the member's ref as their base, an entry number
+counts within the member, and so do the limits on URLs and news entries, the
+search for duplicates and the check for identical dates. An hreflang link to a
+page of another member leads out of the sitemap, so whether that page links back
+is not known.
 
 ### Encoding codes (`ENCODING_*`)
 Emitted under `layer = "classification"`.
@@ -988,7 +996,8 @@ The last two states are incomplete: for the verdict, both are something
 missed. The other checks have their evidence in the manifest alone. A
 recorded layer never establishes a pass.
 
-Rejected children and unread archive members retain their own references.
+Rejected children retain their own references. So does each archive member, read
+or not; an archive with a member that was read has no row of its own.
 Traversal caps use a separate budget reference. Nested indexes have no
 page checks and their own dates are unobserved. When several children
 redirect to one final URL, each visit is checked as its own document, and

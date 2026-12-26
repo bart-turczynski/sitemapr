@@ -623,9 +623,11 @@ test_that("a feed in an archive lists pages that nobody checked", {
     expect_identical(row$verdict, "partial")
     expect_true(gap %in% row$missed[[1L]])
   }
-  # It has no <loc> to lack, and no schema to break.
+  # Its entries may lack an address, and it has no schema to break.
   row <- got[got$code == "PROTOCOL_LOC_MISSING", ]
-  expect_identical(row$verdict, "passed")
+  expect_identical(row$verdict, "partial")
+  row <- got[got$code == "SCHEMA_UNKNOWN_NAMESPACE", ]
+  expect_false(gap %in% row$missed[[1L]])
 
   # A member of no known kind may be a page posing as a sitemap.
   got <- verdicts(list("a.xml" = body, "note.md" = "x"))

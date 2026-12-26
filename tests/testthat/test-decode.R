@@ -343,8 +343,10 @@ test_that("an archive member that cannot be read is never shown as checked", {
       charToRaw(strrep("https://ex.com/a\n", 300)),
       raw(1),
       as.raw(1)
-    )
+    ),
+    "cut.xml.gz" = head(dc_gz(dc_urlset), -9L)
   )
+  codes <- c("UNSUPPORTED_FORMAT", "UNSUPPORTED_MALFORMED_GZIP")
   for (name in names(bad)) {
     path <- withr::local_tempfile(fileext = ".tar.gz")
     withr::with_tempdir({
@@ -354,18 +356,11 @@ test_that("an archive member that cannot be read is never shown as checked", {
     })
     for (run in list(validate_sitemap, function(x) audit_sitemap(x)$findings)) {
       f <- run(path)
-      expect_true("UNSUPPORTED_FORMAT" %in% f$code, label = name)
+      code <- codes[[if (endsWith(name, ".gz")) 2L else 1L]]
+      expect_true(code %in% f$code, label = name)
       expect_stopped(f, paste0(path, "#archive-member:", name), name)
     }
   }
-  # A corrupt gzip member fails the whole archive.
-  path <- withr::local_tempfile(fileext = ".tar.gz")
-  withr::with_tempdir({
-    writeBin(dc_urlset, "ok.xml")
-    writeBin(head(dc_gz(dc_urlset), -9L), "cut.xml.gz")
-    utils::tar(path, c("ok.xml", "cut.xml.gz"), "gzip", tar = "internal")
-  })
-  expect_stopped(validate_sitemap(path), path, "inner gzip")
 })
 
 # libxml2 2.12 says nothing of what follows the root either, once it warned

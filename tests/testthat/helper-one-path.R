@@ -44,8 +44,9 @@ op_tar <- function(members) {
     block[at + seq_along(text)] <- text
     block
   }
-  blocks <- lapply(names(members), function(name) {
-    body <- members[[name]]
+  blocks <- lapply(seq_along(members), function(i) {
+    name <- names(members)[[i]]
+    body <- members[[i]]
     body <- if (is.character(body)) charToRaw(body) else body
     head <- put(raw(512L), 0L, name)
     head <- put(head, 124L, sprintf("%011o", length(body)))

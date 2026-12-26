@@ -254,6 +254,7 @@ evidence_no_children <- "The index lists no sitemaps"
 evidence_nested <- "The entries of nested indexes are not checked"
 evidence_children <- "Not checked in index children"
 evidence_members <- "Not checked in archive members"
+evidence_in_members <- "Checked in each archive member"
 evidence_hidden <- "Elements inside an XML entity are not read"
 evidence_unread_member <- "A sitemap in the archive was not read"
 
@@ -345,8 +346,8 @@ document_evidence <- function(kind, unread = NULL, entries = TRUE) {
   )
 }
 
-# A sitemap without entries.
-no_entries_evidence <- function() {
+# A sitemap without entries, or a file that is none.
+no_entries_evidence <- function(reason = "No URL entries") {
   stages <- c(
     check_stage_groups$url,
     "url-count",
@@ -360,7 +361,7 @@ no_entries_evidence <- function() {
     check_stage_groups$robots,
     check_stage_groups$page
   )
-  stage_evidence(stages, "excluded", "No URL entries")
+  stage_evidence(stages, "excluded", reason)
 }
 
 # The uncompressed size of a document that was read, of any kind.
@@ -548,21 +549,13 @@ archive_member_facts <- function(members) {
     vapply(members, function(m) identical(m[[name]], value), logical(1L))
   }
   read <- has("outcome", "read")
-  text <- has("kind", "text")
-  entries <- has("has_entries", TRUE)
   feed <- !read & has("format", "feed")
   sitemap <- !read & has("maybe_xml_sitemap", TRUE)
   unlooked <- has("encoding", NULL)
   # Text under a sitemap's name. Text under another, a README, is no sitemap.
   list_unread <- has("outcome", "skipped") & has("format", "text") & !unlooked
-  lossy <- vapply(members, function(m) NROW(m$problems), integer(1L)) > 0L
   list(
-    # Whether the members of each kind that was read have entries.
-    entries = tapply(
-      entries[read],
-      factor(ifelse(text, "text", "urlset")[read], c("urlset", "text")),
-      any
-    ),
+    read = any(read),
     skipped = !all(read),
     looked = !all(unlooked),
     feed = any(feed),
@@ -571,19 +564,19 @@ archive_member_facts <- function(members) {
     # A sitemap the reader did not read.
     sitemap = any(sitemap),
     # The encoding is looked at only in members named .xml or .txt.
-    encoding_unread = any((sitemap | feed) & unlooked),
-    # A text member with lines that could not be decoded.
-    lines_lost = any(text & lossy)
+    encoding_unread = any((sitemap | feed) & unlooked)
   )
 }
 
-# An archive that was extracted. `res` is parse_sitemap_archive()'s result.
-# A member that ended early has a source of its own (record_member_ends()).
-archive_evidence <- function(res) {
-  seen <- archive_member_facts(res$members)
-  kinds <- names(seen$entries)[!is.na(seen$entries)]
+# An archive that was extracted, as the file it is: it has no entries, and its
+# members speak for theirs. One that was read has evidence of its own
+# (record_read_members()), and so has one that ended early
+# (record_member_ends()).
+archive_evidence <- function(members) {
+  seen <- archive_member_facts(members)
   none <- "No sitemap in the archive"
   kind <- c("root", "engine-format")
+  inside <- if (seen$read) evidence_in_members else none
   join_evidence(
     opening_evidence_archive(),
     if (seen$looked) {
@@ -594,12 +587,15 @@ archive_evidence <- function(res) {
     if (seen$encoding_unread) {
       stage_evidence("encoding", "missed", evidence_unread_member)
     },
-    if (length(archive_sized_members(res$members)) > 0L) {
+    if (length(archive_sized_members(members)) > 0L) {
       size_evidence()
     } else {
       stage_evidence("size", "excluded", none)
     },
-    if (length(kinds) > 0L) stage_evidence(kind, "checked"),
+    if (seen$read) {
+      own <- c(kind, "url-scope", check_stage_lastmod)
+      stage_evidence(own, "excluded", inside)
+    },
     # A member the extractor passed over is not shown to be anything.
     if (seen$skipped) {
       reason <- "Archive members were skipped"
@@ -607,34 +603,49 @@ archive_evidence <- function(res) {
     },
     if (seen$feed) unread_feed_evidence(),
     if (seen$text) unread_text_evidence(),
-    stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
-    archive_kinds_evidence(seen$entries[kinds], none),
-    if (nrow(res$rows) == 0L) no_entries_evidence(),
-    if (seen$lines_lost) lost_lines_evidence()
+    stage_evidence(
+      c(
+        "feed-dialect",
+        "namespace",
+        "schema",
+        "missing-loc",
+        check_stage_groups$text,
+        check_stage_groups$index
+      ),
+      "excluded",
+      inside
+    ),
+    no_entries_evidence(inside)
   )
 }
 
-# `entries` says whether the members read have entries, named by kind.
-archive_kinds_evidence <- function(entries, none) {
-  if (length(entries) > 0L) {
-    return(do.call(
-      join_evidence,
-      lapply(names(entries), function(kind) {
-        document_evidence(kind, evidence_members, entries[[kind]])
-      })
-    ))
-  }
-  stage_evidence(
-    c(
-      "namespace",
-      "schema",
-      "missing-loc",
-      check_stage_groups$text,
-      check_stage_groups$index
+# A member that was read, as the file it is. Its rows note the rest
+# (validate_protocol()).
+read_member_evidence <- function(member) {
+  join_evidence(
+    opening_evidence_archive(),
+    stage_evidence(
+      c("encoding", "format", "root", "engine-format"),
+      "checked"
     ),
-    "excluded",
-    none
+    stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
+    size_evidence(),
+    document_evidence(member$kind, evidence_members, member$has_entries),
+    # A text member with lines that could not be decoded.
+    if (member$kind == "text" && NROW(member$problems) > 0L) {
+      lost_lines_evidence()
+    }
   )
+}
+
+record_read_members <- function(sink, members, base) {
+  for (member in archive_members_with(members, "read")) {
+    ref <- archive_member_ref(base, member$ref)
+    record_evidence(sink, ref, read_member_evidence(member))
+    if (!is.null(member$missing_locs)) {
+      record_lost_entries(sink, ref, member$missing_locs)
+    }
+  }
 }
 
 opening_evidence_archive <- function() {
@@ -707,11 +718,6 @@ record_member_ends <- function(sink, members, base) {
     if (sparse) "encoding" else "root",
     "UNSUPPORTED_FORMAT"
   )
-  for (member in members) {
-    if (!is.null(member$missing_locs)) {
-      record_lost_entries(sink, base, member$missing_locs)
-    }
-  }
   seen <- archive_member_facts(members)
   if (seen$sitemap) {
     missed <- stage_evidence("namespace", "stopped", evidence_unread_member)

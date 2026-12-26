@@ -215,17 +215,6 @@ unread_parts <- function(x) {
   )
 }
 
-# The same for several documents whose rows were joined. `sizes` has the number
-# of rows of each.
-join_unread_parts <- function(documents, sizes) {
-  before <- cumsum(c(0, sizes))[seq_along(sizes)]
-  parts <- lapply(documents, unread_parts)
-  list(
-    links = unlist(Map(function(x, by) x$links + by, parts, before)),
-    date = any(vapply(parts, `[[`, NA, "date"))
-  )
-}
-
 # The `alternates` of the rows without those of an entry that may have more, as
 # half a set of links says nothing about the page.
 whole_alternates <- function(rows, unread) {
@@ -463,16 +452,14 @@ missing_loc_refs <- function(x, base) {
   refs
 }
 
-# One row per entry. The call caps the codes.
-# An archive passes the member's own ref as `member_ref`: a ref takes one
-# fragment, and an entry number means nothing without its member.
-missing_loc_findings <- function(x, base, member_ref = NULL) {
+# One row per entry. The call caps the codes. `x` is NULL for a format without
+# such entries.
+missing_loc_findings <- function(x, base) {
   x <- x[is.na(x$hidden), , drop = FALSE]
   n <- NROW(x)
   if (n == 0L) {
     return(empty_findings())
   }
-  type <- ifelse(is.na(x$entry), "field", "entry")
   ns <- ifelse(nzchar(x$ns), sprintf("{%s}", x$ns), "")
   element <- ifelse(is.na(x$entry), paste0(ns, x$name), x$lost)
   build_findings(
@@ -483,12 +470,8 @@ missing_loc_findings <- function(x, base, member_ref = NULL) {
       "PROTOCOL_LOC_MULTIPLE"
     ),
     severity = "error",
-    subject_type = if (is.null(member_ref)) type else "archive-member",
-    subject_ref = if (is.null(member_ref)) {
-      missing_loc_refs(x, base)
-    } else {
-      member_ref
-    },
+    subject_type = ifelse(is.na(x$entry), "field", "entry"),
+    subject_ref = missing_loc_refs(x, base),
     message = missing_loc_message(x),
     excerpt = element
   )
@@ -499,14 +482,6 @@ index_missing_loc_findings <- function(documents) {
   bind_findings(lapply(documents, function(d) {
     missing_loc_findings(d$entries, sitemap_subject_ref(d$url))
   }))
-}
-
-# One part per XML archive member that was read.
-archive_missing_loc_parts <- function(members, base) {
-  read <- members[!vapply(members, function(m) is.null(m$missing_locs), NA)]
-  lapply(read, function(m) {
-    missing_loc_findings(m$missing_locs, base, archive_member_ref(base, m$ref))
-  })
 }
 
 # The same entries as parse problems, one row each. A document lists as many of

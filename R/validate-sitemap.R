@@ -963,14 +963,15 @@ validate_sitemap_core <- function(
 #' would not fetch (`ROBOTS_INDETERMINATE`, `info`). Each distinct origin's
 #' robots.txt is fetched once under the safety settings and the User-Agent of
 #' the call, and without your headers and credentials (see [request_policy()]);
-#' once for each source and index child if there is a zero byte in it. Matching
-#' is offline, so every advertised URL is checked with no sampling. The sitemap
-#' document's own URL is tested too, but not those of the sitemaps an index
-#' lists: a sitemap published at a path its own robots.txt disallows yields
-#' `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to the source). When
-#' `robotstxtr` is not installed, or is older than 0.4.0 and so cannot apply
-#' the safety settings, a classed warning naming the install command is
-#' signaled and the check is skipped; every other layer is unaffected.
+#' once for each source, index child and archive member if there is a zero byte
+#' in it. Matching is offline, so every advertised URL is checked with no
+#' sampling. The sitemap document's own URL is tested too, but not those of the
+#' sitemaps an index lists: a sitemap published at a path its own robots.txt
+#' disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to the
+#' source). When `robotstxtr` is not installed, or is older than 0.4.0 and so
+#' cannot apply the safety settings, a classed warning naming the install
+#' command is signaled and the check is skipped; every other layer is
+#' unaffected.
 #'
 #' @param mode `"strict"` (the default) or `"non-strict"`. In `non-strict`,
 #'   strict-only findings are dropped; in `strict`, the documented

@@ -385,7 +385,13 @@ Additional rules:
   unsupported map, is reported and skipped. Other sparse members are skipped for their name.
 - Reject path-traversal components (e.g., `../`).
 - Skip non-sitemap files with an `info`-severity finding.
-- Support inner `.gz` within the archive.
+- Support inner `.gz` within the archive, and read a `.xml.gz` or `.txt.gz`
+  member that is not compressed as what it is. A corrupt inner stream is
+  reported and skipped, and the other members are read. One that inflates past
+  the decompressed size limit ends the read of the archive, corrupt or not: it
+  may be a bomb.
+- Check each sitemap on its own: limits, duplicates and dates never look across
+  members.
 - Handle empty or malformed tars with a typed error finding.
 
 ---
