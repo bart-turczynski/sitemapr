@@ -545,7 +545,8 @@ audit_discovery_manifest <- function(
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
   # An answer such as 403 or 404 is one, and says that no sitemap is served.
   unanswered <- disc$provenance != "robots" &
-    (disc$reason %in% c("unreachable", "undecodable") |
+    (disc$reason %in%
+      c("unreachable", "undecodable") |
       disc$http_status %in% c(408L, 429L, 500:599))
   conditions <- attr(disc, "conditions")
   checks <- lapply(rejected, function(i) {
