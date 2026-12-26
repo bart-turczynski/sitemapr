@@ -329,7 +329,7 @@ test_that("the search for a second address takes a long text", {
   slashes <- strrep("\\", 20000L)
   url <- paste0("https://a.test/, https:", slashes, "me@b.test")
   expect_silent(expect_false(two_addresses(url)))
-  expect_true(two_addresses(sub("me@", "me:pw@", url)))
+  expect_true(two_addresses(sub("me@", "me:pw@", url, fixed = TRUE)))
   # Each of these beginnings could have a user name up to the end (#145).
   for (part in c(" a\\\\", ",a//x:y", " a//b:c", ",a//b.c d")) {
     url <- paste0("https://a.test/", strrep(part, 5000L), "me@b.test/x")
