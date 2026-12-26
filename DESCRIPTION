@@ -46,7 +46,7 @@ Suggests:
     withr
 Remotes:
     gitlab::bart-turczynski/robotstxtr@6d174537fafbcb5eb008dd7515ebd6c2466d1460,
-    gitlab::bart-turczynski/ssrfr@412039853413c5ab8fa451046ae3508dc5e3389a
+    gitlab::bart-turczynski/ssrfr@ab0df582d44d485ee90942dd1fb01ddec7771d74
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Config/roxygen2/version: 8.1.1
