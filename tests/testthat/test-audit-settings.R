@@ -109,7 +109,7 @@ test_that("an engine's rules are a setting, not a change", {
   expect_true(audit_unchanged(diff))
   expect_identical(
     as_settings(as_audit(baseline), as_audit(google)),
-    c("sitemap_ruleset", "context")
+    c("sitemap_ruleset", "ruleset_revision", "context")
   )
 
   # A new revision of the rules, as an update of the package brings it.

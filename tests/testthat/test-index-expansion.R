@@ -539,6 +539,53 @@ test_that("index_child_out_of_scope flags a cross-site child (google)", {
   expect_identical(oos, c(FALSE, TRUE))
 })
 
+test_that("google waives the same site for a cross-site submission only", {
+  # "The referenced sitemaps must be hosted on the same site as your sitemap
+  # index file. This requirement is waived if you set up cross-site submission."
+  children <- c(
+    "https://other.com/deep/child.xml",
+    "https://other.com/child.xml",
+    "https://third.com/deep/child.xml",
+    "https://example.com/child.xml"
+  )
+  oos <- function(engine, context) {
+    spec <- findings_ruleset_spec(engine, context)
+    index_child_out_of_scope(idx_deep, children, spec)
+  }
+  covers <- gsc_submission("https://other.com/")
+  # The waiver holds for the property's site, and not for the directory.
+  expect_identical(oos("google", covers), c(FALSE, TRUE, TRUE, TRUE))
+  # A property that covers the index alone waives nothing.
+  own <- gsc_submission("https://example.com/")
+  expect_identical(oos("google", own), rep(TRUE, 4L))
+  # Being in the property set is no submission.
+  unsent <- ruleset_context(
+    property_scope = "https://other.com/",
+    authority_evidence = "verified_property_set"
+  )
+  expect_identical(oos("google", unsent), rep(TRUE, 4L))
+  # A robots.txt is the other route that Google documents.
+  expect_identical(
+    oos("google", robots_cross_submission()),
+    c(FALSE, TRUE, FALSE, TRUE)
+  )
+  for (engine in c("bing", "yandex")) {
+    expect_identical(oos(engine, covers), c(TRUE, TRUE, TRUE, FALSE))
+  }
+
+  out <- index_child_scope_findings(
+    idx_deep,
+    children,
+    idx_base,
+    findings_ruleset_spec("google", covers)
+  )
+  # The message names only what the child fails.
+  expect_identical(
+    grepl("(same-or-lower directory;", out$message, fixed = TRUE),
+    c(TRUE, FALSE, FALSE)
+  )
+})
+
 test_that("only google adds the same-or-lower-directory dimension", {
   google_spec <- findings_ruleset_spec("google", ruleset_context())
   yandex_spec <- findings_ruleset_spec("yandex", ruleset_context())

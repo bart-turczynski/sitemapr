@@ -22,7 +22,12 @@
 
 conf_fixture <- function(name) test_path("fixtures", name)
 
-conf_revision <- "2026-12-24"
+conf_revision <- c(
+  "sitemaps.org" = "2026-12-24",
+  google = "2026-12-25",
+  bing = "2026-12-24",
+  yandex = "2026-12-24"
+)
 
 # Evidence: docs/references.md rows. URLs split to keep 80 columns.
 ev_protocol <- "https://www.sitemaps.org/protocol.html"
@@ -251,7 +256,7 @@ test_that("yandex extracts feed rows yet rejects the feed format", {
     expect_identical(nrow(fmt), 1L)
     expect_identical(fmt$provenance, "documented")
     expect_identical(fmt$ruleset, "yandex")
-    expect_identical(fmt$ruleset_revision, conf_revision)
+    expect_identical(fmt$ruleset_revision, conf_revision[["yandex"]])
   }
   # The extracted RSS rows still reach the protocol layer under yandex: a bad
   # pubDate surfaces as a lastmod finding next to the rejection.
@@ -397,6 +402,8 @@ scope_evidence <- by_ruleset(
   ev_protocol,
   ev_yandex_errors
 )
+# Every evidence URL. tools/check-doc-bindings.R checks these against docs/.
+conf_evidence <- c(format_evidence, scope_evidence)
 
 # Keep the provenance from 12.2b for comparison with the emitted finding.
 # Yandex's error dictionary documents same-site children (a warning, read
@@ -714,14 +721,14 @@ test_that("every row binds to a live spec section, evidence and revision", {
   )
   # The revision each row was checked against is the one the package
   # publishes today; a silent ruleset change turns this red.
-  expect_identical(
-    ruleset_revisions(),
-    by_ruleset(conf_revision, conf_revision, conf_revision, conf_revision)
-  )
-  expect_identical(unname(m$revision), rep(conf_revision, nrow(m)))
+  expect_identical(ruleset_revisions(), conf_revision)
+  expect_identical(unname(m$revision), unname(conf_revision[m$ruleset]))
+
+  expect_setequal(m$evidence[!is.na(m$evidence)], conf_evidence)
 
   # The cited sections and URLs must still exist in the source tree's docs/.
-  # Under R CMD check docs/ is absent and this emits conf_bindings_absent.
+  # Under R CMD check docs/ is absent and this emits conf_bindings_absent. The
+  # gate checks them in the source tree with tools/check-doc-bindings.R.
   expect_doc_bindings(m)
 })
 

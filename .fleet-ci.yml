@@ -8,18 +8,22 @@ version: 1
 # FLEET_RELEASE_VARIANT (default fleet-r).
 variant: fleet-r
 
-# No docs_exclude: no full-tier gate reads a docs-allowlisted path's
-# content. tools/check-findings-registry.R reads docs/findings-registry.csv,
-# which is not on the allowlist (only docs/**/*.md is), so a change to it is
-# full anyway. tools/check-incoming.R only asks whether a linked file exists,
-# which an added or modified file (the only docs-tier changes) never alters.
+# No docs_exclude: no gate that only the full tier runs reads a
+# docs-allowlisted path's content. tools/check-findings-registry.R reads
+# docs/findings-registry.csv, which is not on the allowlist (only
+# docs/**/*.md is), so a change to it is full anyway.
+# tools/check-incoming.R only asks whether a linked file exists, which an
+# added or modified file (the only docs-tier changes) never alters.
 # The pre-push hooks that read _pkgdown.yml or docs/**/*.md
 # (scripts/check-bugreports.py, codespell) run on every push whatever the
 # tier, and the docs tier runs check_pkgdown() itself.
 
 # T0, and the start of T1. Genuine terms go in inst/WORDLIST (SEOR-mtbzfroz).
+# check-doc-bindings.R is here and not in cheap_gates: a change to docs/ alone
+# skips those, and it is the change that breaks a binding (#44).
 docs_gates:
   - Rscript -e 'bad <- spelling::spell_check_package(); if (nrow(bad)) { print(bad); quit(status = 1) }'
+  - Rscript tools/check-doc-bindings.R
 
 # T1, in the container after the dependency install, each run whatever the
 # others report. The default stages of the former tools/verify.R, bar
@@ -58,10 +62,14 @@ host_gates:
 # and skips when the locale is missing. The gate runs as the invoking user
 # and reads compiled locales from its own LOCPATH only (fleet-ci README, "A
 # known local/CI difference: locales"), so it is built here; t2-locale
-# builds the same list. No locale_legs: t2-locale runs its default C leg,
-# and the gate none (design/ci.md, "Gaps accepted").
+# builds the same list. test-unreadable-text.R reads text in the encodings of
+# the others. No locale_legs: t2-locale runs its default C leg, and the gate
+# none (design/ci.md, "Gaps accepted").
 locales:
   - tr_TR.UTF-8
+  - ru_RU.CP1251
+  - ja_JP.SHIFT_JIS
+  - en_US.ISO8859-1
 
 # The gate runs R CMD check with NOT_CRAN=true, so skip_on_cran() no longer
 # keeps these out of it. T2 runs both, as osv-audit and security-audit.

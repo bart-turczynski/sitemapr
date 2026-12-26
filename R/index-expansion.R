@@ -111,9 +111,10 @@ root_index_keys <- function(urls) {
 # advertised child sitemaps fall outside the index's child scope? baseline /
 # bing / yandex require the child on the SAME SITE (same authority) as the
 # index, no directory restriction; google additionally requires the child in
-# the same-or-lower directory as the index. Non-absolute / host-less child locs
-# are not evaluable and are treated as in-scope here. Returns a per-child
-# logical vector aligned with `child_locs`.
+# the same-or-lower directory as the index, and takes a child on another site
+# that a cross-site submission covers (index_child_cross_submitted()).
+# Non-absolute / host-less child locs are not evaluable and are treated as
+# in-scope here. Returns a per-child logical vector aligned with `child_locs`.
 index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   self <- parse_url_adapter(index_url)
   self_auth <- url_origin(self)
@@ -126,19 +127,33 @@ index_child_out_of_scope <- function(index_url, child_locs, ruleset) {
   applies <- absolute & !is.na(host) & nzchar(host)
   same_site <- url_origin(parsed) == self_auth
   in_scope <- if (identical(ruleset$ruleset, "google")) {
-    same_site & startsWith(path, self_dir)
+    crossed <- index_child_cross_submitted(index_url, child_locs, ruleset)
+    (same_site | crossed) & startsWith(path, self_dir)
   } else {
     same_site
   }
   applies & !(!is.na(in_scope) & in_scope)
 }
 
+# Which children are on another site than the index, one that the call's
+# context covers? For those Google waives the same-site part, "if you set up
+# cross-site submission" (§12.9). It states no waiver of the directory part.
+index_child_cross_submitted <- function(index_url, child_locs, ruleset) {
+  if (!identical(ruleset$ruleset, "google")) {
+    return(rep(FALSE, length(child_locs)))
+  }
+  site <- url_origin(parse_url_adapter(child_locs))
+  own <- url_origin(parse_url_adapter(index_url))
+  site != own & loc_authority_covers(ruleset, site, own)
+}
+
 # (b) index-child scope finding producer (sitemap-spec §12.2b), the SEPARATE
 # index-child scope axis - never collapsed with the (a) page-scope axis (§12.2).
-# There is NO (c) authority suppression, although Google waives the same-site
-# part for a cross-site submission (#120). Emitted ONLY under an engine overlay:
-# with `ruleset = NULL` (baseline) it returns empty, keeping the baseline path
-# byte-identical. One INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
+# Emitted ONLY under an engine overlay: with `ruleset = NULL` (baseline) it
+# returns empty, keeping the baseline path byte-identical. One
+# INDEX_CHILD_OUT_OF_SCOPE per out-of-scope child.
+index_scope_folder <- "same-or-lower directory"
+
 index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
   if (is.null(ruleset) || length(child_locs) == 0L) {
     return(empty_findings())
@@ -153,7 +168,10 @@ index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
   }
   urls <- child_locs[hits]
   same_dir <- identical(ruleset$ruleset, "google")
-  scope <- if (same_dir) "same site + same-or-lower directory" else "same site"
+  scope <- c("same site", if (same_dir) index_scope_folder)
+  scope <- rep(paste(scope, collapse = " + "), length(hits))
+  crossed <- index_child_cross_submitted(index_url, urls, ruleset)
+  scope[crossed] <- index_scope_folder
   build_findings(
     layer = "index-expansion",
     code = "INDEX_CHILD_OUT_OF_SCOPE",
@@ -565,7 +583,7 @@ fetch_index_child <- function(child, acc) {
     return(NULL)
   }
   # Without its body: the records are kept until the whole index is read.
-  acc$sources[[length(acc$sources) + 1L]] <- drop_body(crec)
+  add_entry(acc$sources, drop_body(crec))
   acc$total_sitemaps <- acc$total_sitemaps + 1L
   final_key <- index_loc_key(crec$final_url, hostless = character(0))
   visit(final_key, acc)
@@ -677,9 +695,8 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
 # value is ignored.
 default_row_sink <- function(acc) {
   function(rows, source, leaf) {
-    at <- length(acc$rows) + 1L
-    acc$rows[[at]] <- rows
-    acc$leaves[[at]] <- leaf
+    add_entry(acc$rows, rows)
+    add_entry(acc$leaves, leaf)
   }
 }
 
@@ -928,10 +945,10 @@ expand_index <- function(
   acc$evidence <- evidence
   acc$wants_encoding <- encoding
   acc$encoding <- list()
-  acc$rows <- list()
-  acc$leaves <- list()
-  acc$sources <- list()
-  acc$outcomes <- list()
+  acc$rows <- new_entries()
+  acc$leaves <- new_entries()
+  acc$sources <- new_entries()
+  acc$outcomes <- new_entries()
   acc$feeds <- list()
   acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
@@ -969,31 +986,32 @@ expand_index <- function(
 
 # What expand_index() returns, from the finished traversal.
 index_expansion_result <- function(acc) {
+  outcomes <- entry_list(acc$outcomes)
   no_loc_indexes <- outcome_field(
-    outcomes_of_kind(acc$outcomes, "missing-loc"),
+    outcomes_of_kind(outcomes, "missing-loc"),
     "parent"
   )
   # Last, whatever document they are in.
   no_loc <- lapply(acc$missing_locs, function(d) {
     expanded_missing_loc_problems(d$entries, d$url, no_loc_indexes)
   })
-  rows <- if (length(acc$rows) > 0L) {
-    do.call(rbind, acc$rows)
+  rows <- if (acc$rows$n > 0L) {
+    do.call(rbind, entry_list(acc$rows))
   } else {
     empty_sitemap_rows()
   }
   list(
     rows = rows,
-    sources = do.call(rbind, acc$sources),
+    sources = do.call(rbind, entry_list(acc$sources)),
     problems = combine_problems(
-      c(list(index_outcome_problems(acc$outcomes)), no_loc)
+      c(list(index_outcome_problems(outcomes)), no_loc)
     ),
-    tree = index_outcome_tree(acc$outcomes),
-    outcomes = acc$outcomes,
+    tree = index_outcome_tree(outcomes),
+    outcomes = outcomes,
     limits = acc$limits,
     children_left = acc$children_left,
     feeds = acc$feeds,
-    leaves = acc$leaves,
+    leaves = entry_list(acc$leaves),
     missing_locs = acc$missing_locs,
     encoding = acc$encoding,
     no_loc_indexes = no_loc_indexes

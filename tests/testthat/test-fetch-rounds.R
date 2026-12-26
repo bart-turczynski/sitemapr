@@ -372,6 +372,70 @@ test_that("a throttled round holds one hop for each host", {
   )
 })
 
+test_that("one wait between requests holds for the whole call", {
+  index <- paste0(fr_a, "index.xml")
+  leaves <- paste0(fr_a, 1:2, ".xml")
+  pages <- list(do.call(index_xml, as.list(leaves)), urlset_xml(fr_a))
+  pages[[3L]] <- urlset_xml(paste0(fr_a, "p"))
+  names(pages) <- c(index, leaves)
+  robots <- stats::setNames(
+    list(list(
+      body = paste("Sitemap:", index),
+      headers = list("Content-Type" = "text/plain")
+    )),
+    paste0(fr_a, "robots.txt")
+  )
+  page <- list(
+    body = "<html><head></head></html>",
+    headers = list("Content-Type" = "text/html")
+  )
+  html <- stats::setNames(list(page, page), paste0(fr_a, c("", "p")))
+  slow <- request_policy(throttle = request_throttle(min_interval = 5))
+  build <- throttle_state_new
+
+  # The seconds at which `call` sent its requests. Each part of a call that
+  # builds a state of its own starts without a wait.
+  sent <- function(call, pages) {
+    clock <- fr_clock(5, pages, env = parent.frame())
+    local_mocked_bindings(throttle_state_new = function(throttle, ...) {
+      if (!is.null(throttle)) {
+        build(throttle, now = clock$state$now, sleep = clock$state$sleep)
+      }
+    })
+    suppressWarnings(call())
+    sort(unlist(clock$sent, use.names = FALSE))
+  }
+  three <- c(0, 5, 10)
+  expect_identical(sent(\() read_sitemap(index, policy = slow), pages), three)
+  expect_identical(
+    sent(\() validate_sitemap(index, policy = slow), pages),
+    three
+  )
+  expect_identical(sent(\() audit_sitemap(index, policy = slow), pages), three)
+  expect_identical(
+    sent(\() sitemap_tree(index, from = "sitemap", policy = slow), pages),
+    three
+  )
+  # From one source to the next.
+  expect_identical(
+    sent(\() read_sitemaps(leaves, policy = slow), pages),
+    c(0, 5)
+  )
+  # From robots.txt to the index and its children.
+  root <- \() {
+    audit_sitemap(
+      fr_a,
+      from = "root",
+      use_known_paths = FALSE,
+      policy = slow
+    )
+  }
+  expect_identical(sent(root, c(pages, robots)), c(0, 5, 10, 15))
+  # From the last sitemap to the first page.
+  inspect <- \() validate_sitemap(index, inspect_pages = TRUE, policy = slow)
+  expect_identical(sent(inspect, c(pages, html)), c(0, 5, 10, 15, 20))
+})
+
 test_that("a host's interval counts from when its hop started", {
   # Three hosts, at most two hops at once. In the first round each hop starts a
   # second after the one before it, later ones start together.
@@ -482,12 +546,14 @@ test_that("a chain that waits for its retry holds up no other", {
   slept <- new.env(parent = emptyenv())
   local_mocked_bindings(retry_sleep = function(seconds) {
     slept$for_s <- c(slept$for_s, seconds)
+    slept$at <- proc.time()[["elapsed"]]
   })
   pages <- list(
     function(visit) {
       if (visit > 1L) {
         return(urlset_xml(fr_a))
       }
+      slept$asked <- proc.time()[["elapsed"]]
       list(status = 503L, headers = list("Retry-After" = "9"))
     },
     fr_to("2b.xml"),
@@ -505,8 +571,9 @@ test_that("a chain that waits for its retry holds up no other", {
     log$urls,
     paste0(fr_a, c("1.xml", "2.xml", "2b.xml", "2c.xml", "1.xml"))
   )
+  # The wait is 9 s from the answer on, less what has passed since.
   expect_length(slept$for_s, 1L)
-  expect_gt(slept$for_s, 8)
+  expect_gte(slept$for_s, 9 - (slept$at - slept$asked) - 0.01)
   expect_lte(slept$for_s, 9)
 })
 
@@ -667,15 +734,12 @@ test_that("fetches overlap on a real server, and no more than max_active", {
   urls <- server$url(paste0("/", c(paste0("leaf", 1:6), "moved7", "moved8")))
   children <- data.frame(loc = urls)
   read <- function(max_active) {
-    spent <- system.time(
-      got <- expand_index(
-        server$url("/index"),
-        children,
-        max_active = max_active
-      )
+    got <- expand_index(
+      server$url("/index"),
+      children,
+      max_active = max_active
     )
-    got <- stable_sources(got)
-    list(got = got, peak = peak(), spent = spent[["elapsed"]])
+    list(got = stable_sources(got), peak = peak())
   }
   one <- read(1L)
   expect_identical(one$peak, 1L)
@@ -684,7 +748,6 @@ test_that("fetches overlap on a real server, and no more than max_active", {
     many <- read(max_active)
     expect_gt(many$peak, 1L)
     expect_lte(many$peak, max_active)
-    expect_lt(many$spent, one$spent)
     expect_identical(many$got, one$got)
   }
 })

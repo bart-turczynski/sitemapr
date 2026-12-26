@@ -14,11 +14,27 @@ An object of class \code{sitemapr_ruleset_context}, the same shape
 A construction-time preset for a sitemap found via, and trusted via, a target
 host's \code{robots.txt}. It bundles both senses into one coherent context: the
 trust (authority) sense on \code{authority_evidence = "target_host_robots_reference"} and the discovery sense on
-\code{discovery_provenance = "robots_txt_reference"}, keeping the two distinct. No
-\code{property_scope} is set: robots.txt reference authority is blanket, not
-property-bound. It is a thin wrapper over \code{\link[=ruleset_context]{ruleset_context()}}; every axis
-stays independently overridable by calling \code{\link[=ruleset_context]{ruleset_context()}} directly.
+\code{discovery_provenance = "robots_txt_reference"}, keeping the two distinct. It
+is a thin wrapper over \code{\link[=ruleset_context]{ruleset_context()}}; every axis stays independently
+overridable by calling \code{\link[=ruleset_context]{ruleset_context()}} directly.
 }
+\section{What it covers}{
+
+Under \code{google} the pages of the sitemap may then be on another site than the
+sitemap itself. On the sitemap's own site they must still be in its folder or
+below it: Google waives that only for a sitemap submitted through Search
+Console (\code{\link[=gsc_submission]{gsc_submission()}}). The sitemaps that an index lists may be on
+another site too, by a path in the folder of the index or below it.
+
+\strong{You answer for which site that is.} A \code{robots.txt} speaks for its own site
+alone, and this context doesn't say whose \code{robots.txt} it is, so pages on
+every other site are accepted. Use it only when the \code{robots.txt} of each site
+whose pages are listed names this sitemap, or the index that lists it. For
+example, a line in \verb{https://example.com/robots.txt} covers no page of
+\verb{https://www.example.com}. Google asks for a sitemap of its own for each
+site.
+}
+
 \examples{
 robots_cross_submission()
 }

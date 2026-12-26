@@ -35,7 +35,7 @@ the `inst/` one** or the check fails.
 | `layer` | `character` | Which processing layer produced this finding (see layer vocabulary). |
 | `subject_type` | `character` | What the finding refers to (`"document"`, `"entry"`, `"field"`, `"index-child"`, `"archive-member"`, `"page-url"`, `"source"`, `"report"`). |
 | `subject_ref` | `character` | Stable reference within the subject (e.g. `"https://example.com/sitemap.xml"`, `"https://…#entry:42"`, `"https://…#field:loc"`). Never a raw integer offset; always anchored to a stable identifier. |
-| `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. |
+| `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. An address that a sitemap, a robots.txt or a page gives can be quoted as it stands there, a login in it included. |
 | `evidence` | `list` | Named list: `excerpt` (character ≤ 500 chars; ≤ 200 chars for text-sitemap lines), `line` (integer or `NA`), `column` (integer or `NA`). Always a normalized snippet, never raw parser output. |
 | `mode` | `character` | The mode under which the finding was produced: `"strict"` or `"non-strict"`. |
 | `is_strict_only` | `logical` | `TRUE` if the rule only fires in `strict` mode and is suppressed in `non-strict`. |
@@ -281,7 +281,8 @@ prose below documents the semantics of the codes sitemapr emits. Codes carried
   no usable body. An index child that times out gets it on the child, as
   `FETCH_FAILED` above. `fatal`.
 - `FETCH_HEADER_HELD_BACK` — a header the caller set in `request_policy()` was
-  not sent to a site it is not for, because `carry` does not name it. One
+  not sent to a site it is not for, or to its own site after a redirect from
+  another one, because `carry` does not name it. One
   finding for each header and site, however many requests went there, and only
   for a site that answered. `evidence.excerpt` is the header's name; its value
   is in no result. Credentials are not mentioned, as `carry` cannot send them.
@@ -588,8 +589,10 @@ Emitted under `layer = "classification"`.
   (sitemap-spec §12.2b): every engine requires the child on the same authority
   as the index, and google additionally requires it in the same-or-lower
   directory. The index-child scope axis is separate from the (a) page-scope
-  axis, and no context suppresses it, although Google waives the same-site part
-  for a cross-site submission (§12.9, #120). One row per out-of-scope child.
+  axis. Under google the same-site part is waived for a child on another site
+  that the context's authority evidence covers, as Google does for a cross-site
+  submission (§12.9, #120). The directory part is not: Google states no waiver
+  of it. One row per out-of-scope child.
 
 ### Page codes (`PAGE_*`)
 Emitted under `layer = "page"` by the opt-in per-URL live page inspection
@@ -743,7 +746,10 @@ table then has the ten columns and one more:
   differently, it has a row of its own. An engine that accepts what the others
   report is missing from the text.
 - `INDEX_CHILD_OUT_OF_SCOPE` names what an engine allows. A row for several
-  engines says "same site", which such a child breaks under each of them.
+  engines says "same site", which such a child breaks under each of them. A
+  child on another site that a cross-site submission covers for Google, but
+  outside the index's folder, has two rows: Google's names the folder, that of
+  the others the site.
 - The cap per code counts these rows, and keeps at least one for each severity
   and set of rulesets. `REPORT_TRUNCATED` names the rulesets of the rows it
   stands for.
@@ -966,7 +972,7 @@ against. sitemapr publishes both through one exported accessor,
 | `contract_version` | `2` | The ten pinned columns plus the ADR-009 additive ruleset fields |
 | `legacy_contract_version` | `1` | The ten pinned columns alone |
 | `registry_revision` | `2026-12-25.2` | Revision of `findings-registry.csv` |
-| `ruleset_revisions` | all four at `2026-12-24` | Same values `ruleset_revision()` returns singly |
+| `ruleset_revisions` | `google` at `2026-12-25`, the others at `2026-12-24` | Same values `ruleset_revision()` returns singly |
 | `sibling_versions` | `sitemap-validator >= 1.0.0, < 2.0.0`; `robotstxtr >= 0.3.0, < 0.4.0` | Ranges this build is known to work against |
 
 Three decisions are embedded in that table and are the contract, not incidental:

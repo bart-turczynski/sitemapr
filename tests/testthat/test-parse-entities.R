@@ -147,11 +147,12 @@ test_that("entities that multiply are refused, not expanded", {
     body,
     fixed = TRUE
   )))
-  time <- system.time({
+  # Only a stop: to expand it all takes far longer, and all the memory.
+  spent <- cpu_time({
     expect_error(read_sitemap(bomb), class = "sitemapr_xml_parse_error")
     out <- validate_sitemap(c(bomb, good))
   })
-  expect_lt(time[["elapsed"]], 20)
+  expect_lt(spent, 20)
   expect_true("UNSUPPORTED_FORMAT" %in% out$code[out$subject_ref == bomb])
   evidence <- findings_evidence(out)
   image <- evidence[evidence$stage == "images", ]
@@ -165,36 +166,46 @@ test_that("entities that multiply are refused, not expanded", {
 })
 
 test_that("entities within the parser's limit are read whole", {
-  body <- "<image:image><image:loc>/&e4;</image:loc></image:image>"
-  rows <- en_rows(en_file(en_laughs(4L), en_doc(body)))
+  # The limit differs between versions of libxml2; each reads this much.
+  dtd <- en_dtd(e0 = "lolololo", e1 = strrep("&e0;", 100L))
+  body <- "<image:image><image:loc>/&e1;</image:loc></image:image>"
+  rows <- en_rows(en_file(dtd, en_doc(body)))
   text <- unlist(rows$images[[1L]])
-  expect_identical(unname(text), paste0("/", strrep("lolololo", 1e4)))
+  expect_identical(unname(text), paste0("/", strrep("lolololo", 100L)))
 })
 
 test_that("many declarations take time in proportion", {
   # Each reference once led through all the declarations after it: minutes.
-  at <- seq_len(4000L)
-  value <- stats::setNames(sprintf("x%d", at), sprintf("a%d", at))
-  image <- "<image:image><image:loc>/&a%d;</image:loc></image:image>"
-  path <- en_file(
-    en_dtd(value),
-    en_doc(sprintf(image, at) |> paste(collapse = ""))
-  )
-  time <- system.time(rows <- en_rows(path))
-  expect_lt(time[["elapsed"]], 20)
-  expect_identical(unname(unlist(rows$images)), sprintf("/x%d", at))
+  make <- function(n, env = parent.frame()) {
+    at <- seq_len(n)
+    value <- stats::setNames(sprintf("x%d", at), sprintf("a%d", at))
+    image <- "<image:image><image:loc>/&a%d;</image:loc></image:image>"
+    body <- paste(sprintf(image, at), collapse = "")
+    en_file(en_dtd(value), en_doc(body), env = env)
+  }
+  rows <- expect_linear_time(en_rows, make, 4000L)
+  expect_identical(unname(unlist(rows$images)), sprintf("/x%d", 1:4000))
 })
 
 test_that("one field can use every entity in linear time", {
-  at <- seq_len(40000L)
-  value <- stats::setNames(rep("x", length(at)), sprintf("a%d", at))
-  loc <- paste0("/", paste(sprintf("&a%d;", at), collapse = ""))
-  image <- sprintf("<image:image><image:loc>%s</image:loc></image:image>", loc)
-  path <- en_file(en_dtd(value), en_doc(image))
-  time <- system.time(rows <- en_rows(path))
-  expect_lt(time[["elapsed"]], 20)
+  make <- function(n, env = parent.frame()) {
+    name <- sprintf("a%d", seq_len(n))
+    loc <- paste0("/", paste0("&", name, ";", collapse = ""))
+    image <- "<image:image><image:loc>%s</image:loc></image:image>"
+    value <- stats::setNames(rep("x", n), name)
+    en_file(en_dtd(value), en_doc(sprintf(image, loc)), env = env)
+  }
+  rows <- expect_linear_time(en_rows, make, 40000L)
   text <- unlist(rows$images[[1L]])
   expect_identical(unname(text), paste0("/", strrep("x", 40000L)))
+})
+
+test_that("finding an entity takes the same time however many there are", {
+  name <- function(n) sprintf("a%d", seq_len(n))
+  find <- function(declared) {
+    vapply(declared, entity_index(declared), 0L, USE.NAMES = FALSE)
+  }
+  expect_identical(expect_linear_time(find, name, 40000L), 1:40000)
 })
 
 test_that("an entity may have any name", {

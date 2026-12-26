@@ -30,15 +30,24 @@ hb_list <- function(kind, locs) {
   sprintf("<%s %s>%s</%s>", root, op_ns, paste(items, collapse = ""), root)
 }
 
-# Serve `pages` (URL -> a body, a URL to redirect to, or "down"), run `call`,
-# and give its result, what it signaled, and the caller's headers that each URL
+# Serve `pages` (URL -> a body, a URL to redirect to, a status, "down", or a
+# function of the visit's number that gives one of these), run `call`, and give
+# its result, what it signaled, and the caller's headers that each URL
 # got.
 hb_run <- function(pages, call) {
   sent <- new.env(parent = emptyenv())
+  visits <- new.env(parent = emptyenv())
   httr2::local_mocked_responses(function(req) {
     got <- sort(intersect(ascii_lower(names(req$headers)), hb_all))
     assign(req$url, got, envir = sent)
     page <- pages[[req$url]]
+    if (is.function(page)) {
+      visits[[req$url]] <- c(visits[[req$url]], TRUE)
+      page <- page(length(visits[[req$url]]))
+    }
+    if (is.numeric(page)) {
+      return(httr2::response(page, url = req$url))
+    }
     if (is.null(page)) {
       return(httr2::response(404L, url = req$url))
     }
@@ -68,7 +77,8 @@ hb_problems <- function(x) {
   rows <- if (inherits(x, "sitemapr_probe")) x$problems else problems(x)
   rows <- rows[grepl("was held back where", rows$message, fixed = TRUE), ]
   expect_true(all(rows$severity == "info" & rows$category == "fetch"))
-  expect_true(all(grepl("name it in `carry`", rows$message, fixed = TRUE)))
+  advice <- "If it is no secret, you can name it in `carry`"
+  expect_true(all(grepl(advice, rows$message, fixed = TRUE)))
   header <- sub("^The header '([^']+)'.*", "\\1", rows$message)
   paste(header, rows$subject_ref)
 }
@@ -275,6 +285,70 @@ test_that("a site that answered is named when the request failed after it", {
     # The other child's site gave no answer.
     expect_identical(hb_problems(got$result), hb_both(hb_site(hb_away)))
   }
+})
+
+test_that("a site that answered only before a retry is named", {
+  local_mocked_bindings(retry_sleep = function(seconds) NULL)
+  index <- paste0(hb_home, "i.xml")
+  busy <- paste0(hb_away, "a.xml")
+  for (max_active in 1:2) {
+    policy <- hb_policy(max_active = max_active, retry = request_retry())
+    pages <- list(
+      hb_list("sitemap", busy),
+      function(visit) if (visit == 1L) 503L else "down"
+    )
+    names(pages) <- c(index, busy)
+    got <- hb_run(pages, function() audit_sitemap(index, policy = policy))
+    expect_true("FETCH_FAILED" %in% audit_findings(got$result)$code)
+    expect_identical(hb_problems(got$result), hb_both(hb_site(hb_away)))
+  }
+})
+
+test_that("the first site is named when a redirect leads back to it", {
+  from <- paste0(hb_home, "s.xml")
+  over <- paste0(hb_away, "s.xml")
+  back <- paste0(hb_home, "back.xml")
+  pages <- list(over, back, hb_list("url", paste0(hb_home, "p")))
+  names(pages) <- c(from, over, back)
+  got <- hb_run(pages, function() read_sitemap(from, policy = hb_policy()))
+  # Nothing of the caller's comes with the second request to it.
+  expect_identical(got$sent[[from]], hb_all)
+  expect_identical(got$sent[[back]], character())
+  want <- hb_both(rep(hb_site(c(hb_away, hb_home)), each = 2L))
+  expect_identical(hb_problems(got$result), want)
+  # A redirect inside the site keeps them.
+  pages[[from]] <- back
+  got <- hb_run(pages, function() read_sitemap(from, policy = hb_policy()))
+  expect_identical(got$sent[[back]], hb_all)
+  expect_identical(hb_problems(got$result), character())
+})
+
+test_that("a site that got the headers is not named, however it is written", {
+  from <- paste0(hb_home, "s.xml")
+  dot <- sub("(//[^/]+)", "\\1.", paste0(hb_home, "b.xml"))
+  back <- paste0(hb_home, "c.xml")
+  pages <- list(dot, back, hb_list("url", paste0(hb_home, "p")))
+  names(pages) <- c(from, dot, back)
+  got <- hb_run(pages, function() read_sitemap(from, policy = hb_policy()))
+  for (url in names(pages)) {
+    expect_identical(got$sent[[url]], hb_all, info = url)
+  }
+  expect_identical(hb_problems(got$result), character())
+})
+
+test_that("a site whose answer was too large is named", {
+  index <- paste0(hb_home, "i.xml")
+  child <- paste0(hb_away, "a.xml")
+  pages <- list(hb_list("sitemap", child), strrep("x", 5000L))
+  names(pages) <- c(index, child)
+  got <- hb_run(pages, function() {
+    limits <- fetch_limits(max_bytes = 2000)
+    audit_sitemap(index, policy = hb_policy(), limits = limits)
+  })
+  expect_true(
+    "FETCH_BODY_CEILING_EXCEEDED" %in% audit_findings(got$result)$code
+  )
+  expect_identical(hb_problems(got$result), hb_both(hb_site(hb_away)))
 })
 
 test_that("the bytes of a sitemap are from the site of an address", {

@@ -54,11 +54,12 @@ check_sitemap_ruleset <- function(ruleset) {
 # One documented constant map is the single source of truth. All four rulesets
 # last changed together, when the severity levels were defined by what is lost
 # (2026-12-24, #80); they share that date-stamped revision until an overlay's
-# own rules change.
+# own rules change, as google's did for cross-site submissions (2026-12-25,
+# #120, #121).
 ruleset_revisions <- function() {
   c(
     "sitemaps.org" = "2026-12-24",
-    "google" = "2026-12-24",
+    "google" = "2026-12-25",
     "bing" = "2026-12-24",
     "yandex" = "2026-12-24"
   )
@@ -129,6 +130,10 @@ check_property_scope <- function(property_scope) {
     ruleset_context_reject(
       "`property_scope` must be a non-empty property/site string or NA."
     )
+  }
+  property_scope <- readable_text(property_scope)
+  if (is.na(property_scope)) {
+    ruleset_context_reject("`property_scope` must be valid UTF-8 text.")
   }
   property_scope
 }
@@ -263,7 +268,9 @@ ruleset_context_for_child <- function(
 #' wrapper over [ruleset_context()]; every axis stays independently overridable
 #' by calling [ruleset_context()] directly.
 #'
-#' @param property The verified property/site URL the submission is bound to.
+#' @param property The verified property/site URL the submission is bound to:
+#'   the site whose pages, or whose listed sitemaps, are on another site than
+#'   the file you submit. It covers one site, by scheme, host and port.
 #'   Required: it is the irreducible input and cannot be inferred. Its shape is
 #'   validated by [ruleset_context()].
 #' @return An object of class `sitemapr_ruleset_context`, the same shape
@@ -286,10 +293,24 @@ gsc_submission <- function(property) {
 #' host's `robots.txt`. It bundles both senses into one coherent context: the
 #' trust (authority) sense on `authority_evidence =
 #' "target_host_robots_reference"` and the discovery sense on
-#' `discovery_provenance = "robots_txt_reference"`, keeping the two distinct. No
-#' `property_scope` is set: robots.txt reference authority is blanket, not
-#' property-bound. It is a thin wrapper over [ruleset_context()]; every axis
-#' stays independently overridable by calling [ruleset_context()] directly.
+#' `discovery_provenance = "robots_txt_reference"`, keeping the two distinct. It
+#' is a thin wrapper over [ruleset_context()]; every axis stays independently
+#' overridable by calling [ruleset_context()] directly.
+#'
+#' @section What it covers:
+#' Under `google` the pages of the sitemap may then be on another site than the
+#' sitemap itself. On the sitemap's own site they must still be in its folder or
+#' below it: Google waives that only for a sitemap submitted through Search
+#' Console ([gsc_submission()]). The sitemaps that an index lists may be on
+#' another site too, by a path in the folder of the index or below it.
+#'
+#' **You answer for which site that is.** A `robots.txt` speaks for its own site
+#' alone, and this context doesn't say whose `robots.txt` it is, so pages on
+#' every other site are accepted. Use it only when the `robots.txt` of each site
+#' whose pages are listed names this sitemap, or the index that lists it. For
+#' example, a line in `https://example.com/robots.txt` covers no page of
+#' `https://www.example.com`. Google asks for a sitemap of its own for each
+#' site.
 #'
 #' @return An object of class `sitemapr_ruleset_context`, the same shape
 #'   [ruleset_context()] returns.

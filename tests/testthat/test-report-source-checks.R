@@ -36,8 +36,10 @@ test_that("each check of each source has a row, with its text escaped", {
 })
 
 test_that("an index with 50,000 children is listed in seconds (#100)", {
-  checks <- sc_checks(sprintf("https://example.com/%d.xml", seq_len(2e5)))
-  time <- system.time(html <- as.character(report_source_check_rows(checks)))
-  expect_lt(time[["elapsed"]], 20)
+  make <- function(n) {
+    sc_checks(sprintf("https://example.com/%d.xml", seq_len(n)))
+  }
+  write <- function(checks) as.character(report_source_check_rows(checks))
+  html <- expect_linear_time(write, make, 2e5)
   expect_match(html, "https://example.com/200000.xml</td>", fixed = TRUE)
 })

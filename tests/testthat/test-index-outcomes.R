@@ -10,7 +10,7 @@ outcome_condition <- function(class, message = "why") {
 # A valid outcome of every kind, with the detail its message and finding need.
 sample_outcomes <- function() {
   acc <- new.env()
-  acc$outcomes <- list()
+  acc$outcomes <- new_entries()
   child <- index_child(outcome_child, outcome_root, 1L)
   index <- index_child(NA_character_, outcome_root, 1L)
   final <- "https://ex.com/final.xml"
@@ -59,7 +59,7 @@ sample_outcomes <- function() {
   add("inflated-too-big", child, final, cause = ceiling)
   add("unsupported-feed", child, final, cause = NULL)
   add("unparseable", child, final, cause = NULL)
-  acc$outcomes
+  entry_list(acc$outcomes)
 }
 
 test_that("every kind of outcome has one row in each table", {
@@ -148,4 +148,22 @@ test_that("an unknown kind is refused when it is recorded", {
   acc <- new.env()
   child <- index_child(outcome_child, outcome_root, 1L)
   expect_error(record_outcome(acc, "vanished", child))
+})
+
+test_that("entries come back in the order they were added", {
+  entries <- new_entries()
+  expect_identical(entry_list(entries), list())
+  # Past 9, where a sort by name would differ, and past 1e5, which
+  # as.character() writes as "1e+05" for a double.
+  entries$n <- 99998L
+  for (i in 99999:100001) {
+    add_entry(entries, list(i))
+  }
+  expect_identical(entries$n, 100001L)
+  expect_identical(entries[["100000"]], list(100000L))
+  entries <- new_entries()
+  for (i in 1:12) {
+    add_entry(entries, i)
+  }
+  expect_identical(entry_list(entries), as.list(1:12))
 })

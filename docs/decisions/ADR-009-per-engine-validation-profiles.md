@@ -7,7 +7,8 @@
   meaning; amended 2026-11-19 by ADR-013 — once SITE-oxymkxdw lands, §3's downgrade refusal
   holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only;
   amended 2026-12-25 by #83 — §5: an audit takes engine rules as an argument;
-  amended 2026-12-25 by #118 — §1: an index submitted to Google submits what it lists)
+  amended 2026-12-25 by #118 — §1: an index submitted to Google submits what it lists;
+  amended 2026-12-25 by #120 and #121 — what a cross-site submission covers)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
@@ -111,15 +112,21 @@ calls an index "a way to submit many sitemaps at once", and has sites cross-subm
 listing them in an index and submitting that (quotes in `docs/sitemap-spec.md` §12.9). So under
 `google` the `context` that a call gives for an index holds for the sitemaps it lists: after a Search
 Console submission their pages may be outside their folder, and on another site as far as
-`property_scope` covers it. With a robots.txt reference every page is accepted, which is more than
-Google documents (#121). A listed sitemap that is checked alone takes the context of its own call:
-that of the index, if the index was submitted.
+`property_scope` covers it. A robots.txt reference covers pages on another site than the sitemap's
+and nothing on the sitemap's own (amended 2026-12-25, #121). A listed sitemap that is checked alone
+takes the context of its own call: that of the index, if the index was submitted.
 
 - This is an explicit rule for one engine. Bing and Yandex document no such rule, and none of their
   rules depends on the context. The one finding whose rule is about a listed feed itself
   (`ENGINE_UNSUPPORTED_SITEMAP_FORMAT`, Yandex) still has the context of a child.
 - Where a listed file may be (spec §12.2b) is a rule of its own. Google waives its same-site part for
-  a cross-site submission, which sitemapr does not apply yet (#120).
+  a cross-site submission, so a child on another site that the authority evidence covers needs only
+  to be in the index's directory or below it (amended 2026-12-25, #120).
+- The context says that a robots.txt names the sitemap, not whose robots.txt it is. An index can list
+  the sitemaps of several sites, each named by its own robots.txt, so one name would not do, and
+  `property_scope` is already the Search Console property. So every other site is covered, and the
+  help of `robots_cross_submission()` says that the caller answers for it (#121). An optional
+  argument that names the sites can be added later without breaking a call.
 
 ### 2. Outcome fields (five independent namespaces; nullability defined)
 

@@ -67,7 +67,7 @@ record_source_checks <- function(sink, base, rows, found, scope) {
     )
   }
   checks$state[checks$code %in% codes] <- "fired"
-  sink$checks[[length(sink$checks) + 1L]] <- checks
+  add_entry(sink$checks, checks)
   invisible(NULL)
 }
 
@@ -85,11 +85,9 @@ checked_index_lastmod <- function(children, src) {
 
 record_blocked_checks <- function(sink, source, reason) {
   if (!is.null(sink)) {
-    sink$checks[[length(sink$checks) + 1L]] <- source_check_rows(
-      source,
-      "blocked",
-      reason,
-      FALSE
+    add_entry(
+      sink$checks,
+      source_check_rows(source, "blocked", reason, FALSE)
     )
   }
 }
@@ -98,22 +96,26 @@ record_blocked_checks <- function(sink, source, reason) {
 # set of outcomes at that URL: a check that fired for a visit fired, and one
 # that applied to a visit applied.
 combine_redirect_checks <- function(sink, observed, leaves) {
+  recorded <- entry_list(sink$checks)
   repeated <- unique(leaves[duplicated(leaves)])
   for (url in repeated) {
     i <- which(observed == url)
     if (!length(i)) {
       next
     }
-    visits <- sink$checks[i]
+    visits <- recorded[i]
     checks <- visits[[1L]]
     for (visit in visits[-1L]) {
       take <- visit$state == "fired" | checks$state == "not-applicable"
       checks[take, ] <- visit[take, ]
     }
-    sink$checks[[i[1L]]] <- checks
-    sink$checks[i[-1L]] <- list(NULL)
+    recorded[[i[1L]]] <- checks
+    recorded[i[-1L]] <- list(NULL)
   }
-  sink$checks <- Filter(Negate(is.null), sink$checks)
+  sink$checks <- new_entries()
+  for (checks in Filter(Negate(is.null), recorded)) {
+    add_entry(sink$checks, checks)
+  }
 }
 
 # The tree also names children that never supplied protocol rows, including
@@ -121,7 +123,8 @@ combine_redirect_checks <- function(sink, observed, leaves) {
 # another visit to the same URL succeeded.
 record_index_checks <- function(sink, ex, base) {
   tree <- ex$tree
-  observed <- vapply(sink$checks, function(x) x$source[1L], character(1))
+  recorded <- entry_list(sink$checks)
+  observed <- vapply(recorded, function(x) x$source[1L], character(1))
   # By visit, for a child and a nested index can have one final URL.
   kinds <- outcome_field(index_tree_outcomes(ex$outcomes), "kind")
   nested <- kinds == "nested"
@@ -134,10 +137,8 @@ record_index_checks <- function(sink, ex, base) {
   for (i in which(missing)) {
     url <- tree$sitemap_url[i]
     if (!accepted[i]) {
-      if (tree$reason[i] %in% c("blocked", "cycle", "depth-exceeded")) {
-        url <- refused_source_ref(url)
-      }
-      record_blocked_checks(sink, url, tree$reason[i])
+      # As the finding about it has it (index_outcome_subject()).
+      record_blocked_checks(sink, refused_source_ref(url), tree$reason[i])
       next
     }
     checks <- source_check_rows(url, "not-applicable", "No page rows")
@@ -149,7 +150,7 @@ record_index_checks <- function(sink, ex, base) {
         FALSE
       )
     }
-    sink$checks[[length(sink$checks) + 1L]] <- checks
+    add_entry(sink$checks, checks)
   }
   limits <- index_truncation_codes(ex$outcomes)
   if (length(limits) > 0L) {
@@ -188,11 +189,11 @@ block_hidden_checks <- function(checks, hidden) {
 # What a sink recorded of the four checks, as one table, NULL for nothing.
 # Streaming visits leaves in traversal order, retained rows in URL order.
 recorded_checks <- function(sink) {
-  if (length(sink$checks) == 0L) {
+  if (sink$checks$n == 0L) {
     return(NULL)
   }
-  checks <- do.call(rbind, sink$checks)
-  checks <- checks[order(checks$source, method = "radix"), ]
+  checks <- do.call(rbind, entry_list(sink$checks))
+  checks <- checks[byte_order(checks$source), ]
   rownames(checks) <- NULL
   checks
 }

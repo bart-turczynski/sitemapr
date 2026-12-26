@@ -459,16 +459,17 @@ probe_url <- function(
   policy = request_policy()
 ) {
   findings_per_code_cap()
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   limits <- check_limits_arg(limits, "limits", fetch_limits)
   policy <- check_policy_arg(policy)
   probe_check_url(url)
+  url <- check_readable(url, "url", class = "sitemapr_input_parse_error")
   source <- create_source_records(url, as = "sitemap")[1L, , drop = FALSE]
   if (isTRUE(source$is_local_file[[1L]])) {
     return(probe_local(source$normalized_url[[1L]]))
   }
   policy <- held_back_log(policy)
-  probe <- probe_remote(url, source, limits, user_agent, policy)
+  probe <- probe_remote(hide_login(url), source, limits, user_agent, policy)
   probe$problems <- rbind(probe$problems, held_back_problems(policy))
   probe
 }

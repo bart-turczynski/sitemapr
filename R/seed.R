@@ -28,7 +28,8 @@ seed_accepted_tree <- function(
   index_limits,
   net_limits,
   policy,
-  redirects = NULL
+  redirects = NULL,
+  throttle_state = NULL
 ) {
   root_row <- sitemap_tree_rows(
     depth = 0L,
@@ -54,6 +55,7 @@ seed_accepted_tree <- function(
       limits = index_limits,
       net_limits = net_limits,
       policy = policy,
+      throttle_state = throttle_state,
       redirects = redirects
     )
   )
@@ -96,6 +98,8 @@ seed_tree_from_url <- function(
   rec_row <- create_source_records(x, as = "sitemap")
   url <- rec_row$normalized_url[[1L]]
   policy <- request_policy_pin(policy, rec_row)
+  # The seed and what it lists share the wait between requests (ADR-008 §6).
+  throttle_state <- throttle_state_new(policy$throttle)
 
   fetched <- fetch_candidate(
     rec_row,
@@ -103,7 +107,8 @@ seed_tree_from_url <- function(
     NA_character_,
     user_agent,
     net_limits,
-    policy
+    policy,
+    throttle_state = throttle_state
   )
   if (identical(fetched$status, "rejected")) {
     return(seed_rejected_tree(url, fetched$reason))
@@ -124,7 +129,8 @@ seed_tree_from_url <- function(
     index_limits,
     net_limits,
     policy,
-    redirects = unlist(rec$redirect_chain)
+    redirects = unlist(rec$redirect_chain),
+    throttle_state = throttle_state
   )
 }
 
@@ -148,7 +154,17 @@ seed_source_url_input <- function(source_url) {
       !is.na(source_url) &&
       nzchar(source_url)
   ) {
-    return(source_url)
+    class <- "sitemapr_input_parse_error"
+    source_url <- check_readable(source_url, "source_url", class = class)
+    if (is_local_file_input(source_url)) {
+      return(source_url)
+    }
+    # A slip in the scheme names another site, whose children would get the
+    # headers of `policy`. Any other text serves as a name.
+    if (scheme_mistyped(source_url)) {
+      parse_input_url(source_url)
+    }
+    return(hide_login(source_url))
   }
   rlang::abort(
     "`source_url` must be a single non-empty URL.",
@@ -219,7 +235,7 @@ sitemap_tree_from_bytes <- function(
   policy = request_policy()
 ) {
   findings_per_code_cap()
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   bytes <- seed_bytes_input(bytes)
   source_url <- seed_source_url_input(source_url)
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)

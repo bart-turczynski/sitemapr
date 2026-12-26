@@ -140,6 +140,20 @@ test_that("sitemap_tree_from_bytes validates its inputs", {
   )
 })
 
+test_that("any text can name the source of the bytes", {
+  names <- c(
+    "C:/a:b@c/s.xml",
+    "file:///tmp/s.xml",
+    "ftp://ex.com/s.xml",
+    "the sitemap of 10:30",
+    "sitemap@2x.xml"
+  )
+  for (name in names) {
+    tree <- sitemap_tree_from_bytes(seed_urlset("https://ex.com/a"), name)
+    expect_identical(tree$sitemap_url, name, info = name)
+  }
+})
+
 # ---- sitemap_tree(from = "sitemap"): exact-URL seed --------------------------
 
 test_that("from = 'sitemap' fetches one URL and expands it, no catalog", {

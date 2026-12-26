@@ -61,7 +61,9 @@ fake_verdicts <- new.env(parent = emptyenv())
 fake_verdict <- function(url, base, policy) {
   key <- rlang::hash(list(url, base, policy))
   if (is.null(fake_verdicts[[key]])) {
-    target <- if (is.null(base)) {
+    code <- ssrfr::ssrf_inspect_url(url, policy, base = base)$code
+    # A Location that is not UTF-8 is refused, and rurl cannot read it.
+    target <- if (is.null(base) || !validUTF8(url)) {
       url
     } else {
       rurl::resolve_url(
@@ -71,7 +73,6 @@ fake_verdict <- function(url, base, policy) {
         output = "serialized"
       )
     }
-    code <- ssrfr::ssrf_inspect_url(url, policy, base = base)$code
     fake_verdicts[[key]] <- list(target = target, code = code)
   }
   fake_verdicts[[key]]
@@ -88,7 +89,11 @@ fake_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   plan <- request
   if (!is.null(from)) {
     plan <- from$request
-    if (!fetch_same_origin(target, from$url)) {
+    # ssrfr takes a host with a dot at its end for the same host.
+    bare <- function(x) {
+      sub("^([a-z]+://[^/:]+)[.](?=[/:]|$)", "\\1", x, perl = TRUE)
+    }
+    if (!fetch_same_origin(bare(target), bare(from$url))) {
       kept <- ascii_lower(names(plan$headers)) %in% ascii_lower(plan$carry)
       plan <- if (any(kept)) {
         list(headers = plan$headers[kept], carry = plan$carry)

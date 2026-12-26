@@ -205,9 +205,10 @@ fetch_user_agent <- function(policy, user_agent) {
 # The `Authorization` value of a request_auth_basic() or request_auth_bearer().
 request_auth_value <- function(auth) {
   if (identical(auth$scheme, "bearer")) {
-    return(paste("Bearer", auth$token))
+    return(paste("Bearer", readable_text(auth$token)))
   }
-  paste("Basic", base64_encode(paste0(auth$username, ":", auth$password)))
+  login <- readable_text(c(auth$username, auth$password))
+  paste("Basic", base64_encode(paste(login, collapse = ":")))
 }
 
 base64_alphabet <- c(LETTERS, letters, 0:9, "+", "/")
@@ -312,6 +313,7 @@ fetch_redirect_target <- function(result, binding, base) {
   if (!identical(state$location_count, 1L) || !is.character(location)) {
     return(NA_character_)
   }
+  location <- fetch_location_text(location)
   resolved <- tryCatch(
     rurl::resolve_url(
       location,
@@ -319,18 +321,52 @@ fetch_redirect_target <- function(result, binding, base) {
       url_standard = "whatwg",
       output = "serialized"
     ),
-    error = function(e) NA_character_
+    error = function(e) if (is_time_limit(e)) stop(e) else NA_character_
   )
-  target <- resolved
   if (length(resolved) != 1L || is.na(resolved)) {
-    target <- location
-  } else {
-    # A malformed query escape keeps its case as the Location wrote it, under
-    # any rurl (SITE-ufnqdmck).
-    target <- url_serialized_keep_malformed(resolved, location, base)
+    # Whole, as a "#" in it can be part of a password (hide_login()).
+    return(escape_controls(location))
   }
+  # A malformed query escape keeps its case as the Location wrote it, under any
+  # rurl (SITE-ufnqdmck).
+  target <- url_serialized_keep_malformed(resolved, location, base)
   # The URL ssrfr requests: the fragment is never sent.
   sub("#.*$", "", target)
+}
+
+# An address that cannot be read, as a message can show it: a server could
+# otherwise write words of its own into it, control a terminal, or turn the
+# direction of the text. That takes spaces, the control characters (C0, DEL and
+# C1) and the marks of bidirectional text.
+escape_controls <- function(url) {
+  marks <- "\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+  pattern <- paste0("[\\x01-\\x20\\x7f", marks, "]")
+  at <- gregexpr(pattern, url, perl = TRUE)
+  regmatches(url, at) <- lapply(regmatches(url, at), function(found) {
+    vapply(
+      found,
+      function(char) {
+        paste(sprintf("%%%02X", as.integer(charToRaw(char))), collapse = "")
+      },
+      ""
+    )
+  })
+  url
+}
+
+# A Location header's text, for the record of the chain. ssrfr refuses one that
+# is not valid UTF-8 ("parse"), and which of R's own functions stop at it
+# differs from version to version, so its bytes above ASCII are percent-encoded
+# (#126).
+fetch_location_text <- function(location) {
+  if (validUTF8(location)) {
+    return(location)
+  }
+  bytes <- charToRaw(location)
+  text <- rawToChar(bytes, multiple = TRUE)
+  high <- bytes > as.raw(0x7f)
+  text[high] <- sprintf("%%%02X", as.integer(bytes[high]))
+  paste(text, collapse = "")
 }
 
 # Does a redirect step the scheme DOWN from https to http? ssrfr refuses it
@@ -346,11 +382,9 @@ fetch_is_downgrade <- function(from_url, to_url) {
 # step. Every chain keeps its own record, so several can be followed side by
 # side:
 #   url, current  the first URL, and the one whose turn it is
-#   home          the URL whose origin gets the policy's headers (origin_url)
 #   chain, hops   the URLs before `current`, and one page_hop_record() for each
 #                 hop that was answered
-#   crossed       whether a hop left the first origin, which strips the plan
-#                 for good
+#   login         whether the last hop that was answered carried the login
 #   withheld      the names of the caller's headers that a hop went without,
 #   sites         and the sites that did not get them (R/held-back.R)
 #   used          the seconds the chain has taken itself: its lookups, fetches
@@ -374,10 +408,9 @@ fetch_chain_start <- function(
   list(
     url = url,
     current = url,
-    home = origin_url,
     chain = character(),
     hops = list(),
-    crossed = FALSE,
+    login = FALSE,
     withheld = character(),
     sites = character(),
     used = 0,
@@ -429,6 +462,11 @@ fetch_chain_settle <- function(chain, result) {
     chain$used <- chain$used + fetch_hop_took(chain$prepared)
     result <- fetch_text_headers(result)
   }
+  too_large <- identical(result$cause, "response-too-large")
+  if (inherits(result, "ssrfr_response") || too_large) {
+    # Before a retry, which may give no answer (#123).
+    chain <- fetch_chain_withhold(chain)
+  }
   again <- fetch_chain_retry(chain, result)
   if (!is.null(again)) {
     return(again)
@@ -439,7 +477,6 @@ fetch_chain_settle <- function(chain, result) {
     chain$hops <- c(chain$hops, fetch_oversized_hop(result, chain$current))
     return(fetch_chain_end(chain, failed))
   }
-  chain <- fetch_chain_withhold(chain)
   next_url <- fetch_redirect_target(result, chain$prepared, chain$current)
   hop <- page_hop_record(chain$current, result$status, next_url)
   chain$hops <- c(chain$hops, list(hop))
@@ -490,7 +527,6 @@ fetch_chain_follow <- function(chain, next_url) {
     over <- catch_source_failure(fetch_chain_over_budget(chain, next_url))
     return(fetch_chain_end(chain, over))
   }
-  chain$crossed <- chain$crossed || !fetch_same_origin(next_url, chain$url)
   chain$chain <- c(chain$chain, chain$current)
   chain$current <- next_url
   chain$from <- chain$prepared
@@ -505,11 +541,14 @@ fetch_chain_end <- function(chain, done) {
   chain
 }
 
-# Note the headers that the hop just answered went without.
+# Note the headers that the hop just answered went without, by the request that
+# ssrfr prepared for it.
 fetch_chain_withhold <- function(chain) {
-  held <- held_back_at(chain$policy, chain$current, home = chain$home)
+  carried <- names(chain$prepared$request$headers)
+  held <- held_back_at(chain$policy, chain$current, carried)
   chain$withheld <- union(chain$withheld, held$headers)
   chain$sites <- union(chain$sites, held$site)
+  chain$login <- any(ascii_lower(carried) %in% credential_headers)
   chain
 }
 
@@ -523,7 +562,12 @@ fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
     class = "sitemapr_redirect_limit",
     url = url,
     max_redirects = limits$max_redirects,
-    redirect_chain = redirect_chain
+    redirect_chain = vapply(
+      redirect_chain,
+      refused_source_ref,
+      "",
+      USE.NAMES = FALSE
+    )
   )
 }
 
@@ -535,18 +579,19 @@ fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
 fetch_abort_refusal <- function(refusal, chain, limits) {
   code <- refusal$code
   if (identical(code, "downgrade")) {
-    from_url <- utils::tail(chain$chain, 1L)
+    from_url <- refused_source_ref(utils::tail(chain$chain, 1L))
+    to_url <- refused_source_ref(chain$current)
     rlang::abort(
       sprintf(
         "Refused an HTTPS to HTTP downgrade redirect from %s to %s.",
         from_url,
-        chain$current
+        to_url
       ),
       class = c("sitemapr_scheme_downgrade", "sitemapr_ssrf_blocked"),
       reason = code,
       url = chain$url,
       from_url = from_url,
-      to_url = chain$current,
+      to_url = to_url,
       hop = refusal$hop
     )
   }
@@ -555,9 +600,11 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     fetch_abort_redirect_limit(chain$url, limits, urls)
   }
   url <- refusal$url
-  if (!is.character(url) || length(url) != 1L || is.na(url)) {
+  # It is the Location as it came where that is not valid UTF-8 (#126).
+  if (!rlang::is_string(url) || is.na(url) || !validUTF8(url)) {
     url <- chain$current
   }
+  url <- refused_source_ref(url)
   rlang::abort(
     sprintf("SSRF guard blocked %s (%s).", url, code),
     class = "sitemapr_ssrf_blocked",
@@ -665,10 +712,10 @@ fetch_chain <- function(
 
 # The terminal response of a finished chain with the chain's facts: `final_url`
 # (the last hop's URL), `redirect_chain` (every URL before it), `hops`,
-# `elapsed`, `crossed`, whether its plan had `credentials`, and `held_back`. A
-# refusal or failure is raised as its classed condition, with the `hops` that
-# were answered before it. Either way the call's log gets the sites whose
-# headers were held back.
+# `elapsed`, whether a login of its plan was `dropped` on the way, and
+# `held_back`. A refusal or failure is raised as its classed condition, with the
+# `hops` that were answered before it. Either way the call's log gets the sites
+# whose headers were held back.
 fetch_chain_outcome <- function(chain) {
   add_held_back_sites(chain$policy, chain$sites)
   if (inherits(chain$done, "condition")) {
@@ -681,8 +728,7 @@ fetch_chain_outcome <- function(chain) {
     redirect_chain = chain$chain,
     hops = chain$hops,
     elapsed = chain$used,
-    crossed = chain$crossed,
-    credentials = fetch_plan_has_credentials(chain$request),
+    dropped = fetch_plan_has_credentials(chain$request) && !chain$login,
     held_back = chain$withheld
   )
 }
@@ -893,8 +939,9 @@ fetch_http_error_message <- function(
       if (length(held_back) > 0L) {
         sprintf(
           paste(
-            "Held back from it, as another site led there: %s. To send a",
-            "header there as well, name it in `carry` of request_policy()."
+            "Held back from it, as another site led there: %s. If a header is",
+            "no secret, you can name it in `carry` of request_policy(), which",
+            "sends it to every site a call reaches."
           ),
           paste0("'", held_back, "'", collapse = ", ")
         )
@@ -927,9 +974,7 @@ fetch_terminal_record <- function(out, url) {
   is_2xx <- status >= 200L && status < 300L
   error_class <- if (is_2xx) NA_character_ else "sitemapr_http_error"
   if (!is_2xx) {
-    dropped <- isTRUE(out$crossed) &&
-      isTRUE(out$credentials) &&
-      status %in% c(401L, 407L)
+    dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
     from_caller(rlang::warn(
       fetch_http_error_message(status, final_url, dropped, out$held_back),
       class = "sitemapr_http_error",
@@ -1031,12 +1076,13 @@ fetch_policy_refusal <- function(cnd) {
 # performed so far in its field `hops`.
 
 # One captured hop record: the requested url, the HTTP status, and the resolved
-# redirect Location (NA when the response is terminal, i.e. not a followed 3xx).
+# redirect Location (NA when the response is terminal, i.e. not a followed 3xx),
+# without a login that the server put into it, as conditions carry the record.
 page_hop_record <- function(url, status, location) {
   list(
     url = as.character(url)[[1L]],
     status = as.integer(status)[[1L]],
-    location = as.character(location)[[1L]]
+    location = refused_source_ref(as.character(location)[[1L]])
   )
 }
 

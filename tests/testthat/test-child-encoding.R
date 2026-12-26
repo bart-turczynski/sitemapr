@@ -52,7 +52,8 @@ test_that("a child has the encoding findings of the same file alone", {
     c("ENCODING_NOT_UTF8", "ENCODING_CONFLICT", "ENCODING_BOM_DETECTED"),
     alone$code
   )
-  expect_disjoint(op_url(c("clean.xml", "cut.xml.gz")), alone$subject_ref)
+  clean <- op_url(c("clean.xml", "cut.xml.gz"))
+  expect_length(intersect(clean, alone$subject_ref), 0L)
 
   index <- op_quiet(validate_sitemap(op_url("index.xml")))
   expect_equal(ce_encoding(index), alone, ignore_attr = "row.names")

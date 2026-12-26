@@ -7,7 +7,9 @@
 gsc_submission(property)
 }
 \arguments{
-\item{property}{The verified property/site URL the submission is bound to.
+\item{property}{The verified property/site URL the submission is bound to:
+the site whose pages, or whose listed sitemaps, are on another site than
+the file you submit. It covers one site, by scheme, host and port.
 Required: it is the irreducible input and cannot be inferred. Its shape is
 validated by \code{\link[=ruleset_context]{ruleset_context()}}.}
 }

@@ -244,21 +244,21 @@ url_restore_malformed_case <- function(query, src) {
   if (length(mb) != length(ms)) {
     return(url_old_rurl_case(query))
   }
-  for (k in seq_along(mb)) {
-    for (j in 1:2) {
-      pb <- mb[k] + j
-      ps <- ms[k] + j
-      if (pb > length(b) || ps > length(s) || b[pb] == charToRaw("%")) {
-        break
-      }
-      lower <- as.integer(s[ps])
-      upper <- as.integer(b[pb])
-      if (lower >= 0x61L && lower <= 0x7AL && upper == lower - 32L) {
-        b[pb] <- s[ps]
-      }
-    }
+  open <- rep(TRUE, length(mb))
+  for (j in 1:2) {
+    open <- open & mb + j <= length(b) & ms + j <= length(s)
+    open[open] <- b[mb[open] + j] != charToRaw("%")
+    raised <- open
+    raised[open] <- url_is_raised(b[mb[open] + j], s[ms[open] + j])
+    b[mb[raised] + j] <- s[ms[raised] + j]
   }
   rawToChar(b)
+}
+
+# Which bytes of `b` are the upper case of the lower-case ASCII letter in `s`.
+url_is_raised <- function(b, s) {
+  lower <- as.integer(s)
+  lower >= 0x61L & lower <= 0x7AL & as.integer(b) == lower - 32L
 }
 
 # rurl 3.0.1 and 3.1.0's scan of one query: upper-case the two bytes after each
@@ -577,18 +577,24 @@ build_fetch_key <- function(parsed, site = FALSE) {
   key
 }
 
-# Keep the submitted fetch identity for refused references in reports.
-# Leave other URLs, including malformed inputs, as advertised.
+# Keep the submitted fetch identity for refused references in reports, and hide
+# the login of an address that cannot be read. Leave other URLs as advertised.
+# The text decides for one without "scheme://": a version of rurl can read
+# "user:pw/x@a.test/" as an address with the scheme "user".
 refused_source_ref <- function(url) {
-  if (grepl("@", url, fixed = TRUE)) {
-    parsed <- parse_url_adapter(url)
-    userinfo <- parsed$has_password ||
-      !is.na(parsed$user) && nzchar(parsed$user)
-    if (userinfo && url_parse_usable(parsed$parse_status)) {
-      return(build_fetch_key(parsed))
-    }
+  if (is.na(url) || !grepl(at_sign, url)) {
+    return(url)
   }
-  url
+  if (!has_explicit_scheme(url)) {
+    return(hide_login(url))
+  }
+  parsed <- parse_url_adapter(url)
+  # A comma in the host is between two addresses (is_host_and_port()).
+  if (!url_parse_usable(parsed$parse_status) || grepl("[,;]", parsed$host)) {
+    return(hide_unreadable_login(url))
+  }
+  userinfo <- parsed$has_password || !is.na(parsed$user) && nzchar(parsed$user)
+  if (userinfo) build_fetch_key(parsed) else url
 }
 
 #' Assemble sitemapr's canonical sitemap URL (identity key)

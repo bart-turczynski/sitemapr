@@ -671,7 +671,7 @@ forbidden by sitemaps.org, §8):
 | ruleset | rule | provenance |
 |---|---|---|
 | `sitemaps.org` | children must be on the **same site** as the index ("can only specify Sitemaps that are found on the same site"). The protocol states **no** directory restriction on the child *files* — the same-or-lower-directory rule applies to URLs *within* a sitemap, not to index children | `documented` |
-| `google` | same-site retained **and** children must be in the **same-or-lower directory** as the index (Google-specific, from large-sitemaps — not baseline); a cross-site child is allowed only when configured cross-submission establishes it | `documented` |
+| `google` | same-site retained **and** children must be in the **same-or-lower directory** as the index (Google-specific, from large-sitemaps — not baseline); a cross-site child is allowed only when configured cross-submission establishes it (by (c)), and must then still be in that directory, for which Google states no waiver | `documented` |
 | `bing` | inherits the baseline same-site rule; modern cross-site child behavior is not documented (a `documentation_gap`, noted after the table — the *enforced* rule is the inherited same-site one) | `inherited_protocol` |
 | `yandex` | same-site children (its error dictionary lists a mismatch as a warning); no ownership exception documented | `documented` |
 
@@ -698,8 +698,11 @@ same file; they stay independent.
 but a hard page-scope failure from (a) (`PROTOCOL_URL_OUT_OF_SCOPE`) MUST be
 suppressed to an engine-accepted result when (c) establishes authority for that
 page's host (Google verified cross-submission; an exact target-host robots.txt
-reference; the baseline cross-submit mechanism). Absent authority evidence, (a)'s
-out-of-scope finding stands. This keeps the relations independent while preventing
+reference; the baseline cross-submit mechanism). A robots.txt reference does so
+only for a page on another site than the sitemap: both Google and sitemaps.org
+describe it as the way to host a sitemap elsewhere, and neither says that it
+lifts the directory rule on the sitemap's own site (#121). Absent authority
+evidence, (a)'s out-of-scope finding stands. This keeps the relations independent while preventing
 a legitimate cross-site GSC (or robots.txt-cross-submitted) sitemap from emitting a
 false hard failure — the authority result governs, it does not merely downgrade
 severity. Sources: sitemaps.org "Sitemap file location";

@@ -50,11 +50,19 @@ source_run <- function(
   evidence = NULL,
   offline = FALSE
 ) {
+  limits <- check_limits_arg(limits, "limits", fetch_limits)
+  index_limits <- resolve_index_limits(index_limits)
+  policy <- held_back_log(check_policy_arg(policy))
   list(
     user_agent = user_agent,
-    limits = check_limits_arg(limits, "limits", fetch_limits),
-    index_limits = resolve_index_limits(index_limits),
-    policy = held_back_log(check_policy_arg(policy)),
+    limits = limits,
+    index_limits = index_limits,
+    policy = policy,
+    # One for every fetch of the call but those of the robots check, which
+    # robotstxtr makes, so that the wait between two requests to a host also
+    # holds between an index and its children, and from one source to the next
+    # (ADR-008 §6). NULL without a throttle.
+    throttle_state = throttle_state_new(policy$throttle),
     rows = rows,
     checks = checks,
     delivery = delivery,
@@ -105,7 +113,8 @@ check_switch <- function(value, arg) {
 # A source that is no file, as a message shows it: without its credentials and
 # its query, also where it was given without a scheme (`user:pw@host/path`).
 remote_source_label <- function(input) {
-  if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", input, useBytes = TRUE)) {
+  input <- trim_space(enc2utf8(input))
+  if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", input)) {
     return(internal_error_source(input))
   }
   sub("^https://", "", internal_error_source(paste0("https://", input)))
@@ -160,7 +169,8 @@ obtain_source <- function(source, run, rec = NULL) {
         source,
         user_agent = run$user_agent,
         limits = run$limits,
-        policy = policy
+        policy = policy,
+        throttle_state = run$throttle_state
       )
     )
   }
@@ -275,6 +285,7 @@ expand_document <- function(src, run) {
     net_limits = run$limits,
     policy = src$policy,
     sink = src$leaves$take,
+    throttle_state = run$throttle_state,
     evidence = run$evidence,
     encoding = !is.null(run$checks),
     from_file = src$is_local,

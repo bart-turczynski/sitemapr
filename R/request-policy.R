@@ -221,12 +221,17 @@ request_policy_check_headers <- function(headers) {
     return(NULL)
   }
   nms <- names(headers)
-  if (is.null(nms) || anyNA(nms) || !all(nzchar(nms))) {
-    request_policy_reject(
-      "`headers` must be a named list or character vector of header values."
-    )
+  if (!is.null(nms)) {
+    nms <- readable_text(nms)
   }
-  headers <- lapply(headers, as.character)
+  if (is.null(nms) || anyNA(nms) || !all(nzchar(nms))) {
+    request_policy_reject(paste(
+      "`headers` must be a named list or character vector of header values,",
+      "and the names valid UTF-8 text."
+    ))
+  }
+  headers <- lapply(headers, function(x) readable_text(as.character(x)))
+  names(headers) <- nms
   for (i in seq_along(headers)) {
     request_policy_check_header(nms[[i]], headers[[i]])
   }
@@ -250,7 +255,10 @@ request_policy_check_header <- function(name, value) {
   }
   if (anyNA(value) || any(grepl("[\r\n]", value))) {
     request_policy_reject(sprintf(
-      "`headers` field `%s` has an NA value or one with a CR or LF.",
+      paste(
+        "`headers` field `%s` has an NA value, one with a CR or LF, or one",
+        "that is not valid UTF-8 text."
+      ),
       name
     ))
   }
@@ -274,7 +282,11 @@ fetch_metadata_headers <- function() {
 # ssrfr's `user_agent` rule: one non-empty value of visible characters, spaces
 # and tabs, with no whitespace at either end.
 user_agent_ok <- function(value) {
-  if (!is.character(value) || length(value) != 1L || is.na(value)) {
+  if (!is.character(value) || length(value) != 1L) {
+    return(FALSE)
+  }
+  value <- readable_text(value)
+  if (is.na(value)) {
     return(FALSE)
   }
   bytes <- as.integer(charToRaw(enc2utf8(value)))
@@ -292,22 +304,22 @@ check_user_agent_arg <- function(value, arg) {
     rlang::abort(
       sprintf(
         paste(
-          "`%s` must be one non-empty string with no control character and",
-          "no whitespace at either end."
+          "`%s` must be one non-empty string of valid UTF-8 text with no",
+          "control character and no whitespace at either end."
         ),
         arg
       ),
       class = "sitemapr_bad_input"
     )
   }
-  invisible(value)
+  readable_text(value)
 }
 
 request_policy_check_user_agent <- function(value) {
   if (!user_agent_ok(value)) {
     request_policy_reject(paste(
-      "A `User-Agent` in `headers` must be one non-empty value with no",
-      "control character and no whitespace at either end."
+      "A `User-Agent` in `headers` must be one non-empty value of valid UTF-8",
+      "text with no control character and no whitespace at either end."
     ))
   }
   invisible()
@@ -320,8 +332,11 @@ request_policy_check_carry <- function(carry, headers) {
   if (is.null(carry) || length(carry) == 0L) {
     return(character())
   }
-  if (!is.character(carry) || anyNA(carry)) {
-    request_policy_reject("`carry` must be a character vector of header names.")
+  carry <- if (is.character(carry)) readable_text(carry) else NA
+  if (anyNA(carry)) {
+    request_policy_reject(
+      "`carry` must be a character vector of header names, in valid UTF-8 text."
+    )
   }
   lower <- ascii_lower(carry)
   bad <- carry[lower %in% c(credential_headers, "user-agent")]
@@ -357,13 +372,16 @@ request_policy_check_auth <- function(auth) {
   }
   ok <- vapply(
     fields,
-    function(x) is.character(x) && length(x) == 1L && !is.na(x),
+    function(x) {
+      is.character(x) && length(x) == 1L && !is.na(readable_text(x))
+    },
     logical(1)
   )
   if (!all(ok) || grepl("[\r\n]", request_auth_value(auth))) {
-    request_policy_reject(
-      "`auth` credentials must be single strings with no CR or LF."
-    )
+    request_policy_reject(paste(
+      "`auth` credentials must be single strings of valid UTF-8 text with no",
+      "CR or LF."
+    ))
   }
   invisible(auth)
 }
@@ -568,9 +586,10 @@ request_retry_check_statuses <- function(statuses) {
 #' consecutive requests to one host (`min_interval`, seconds) OR a request
 #' budget per time window (`requests` per `window` seconds, evenly paced at
 #' `window / requests`). Pacing is shared across every hop of one logical
-#' operation (roots, redirects, robots, discovery candidates, and index
-#' children), so an index traversal's many children pace against one set of host
-#' buckets. `NULL` (the default policy field) means no pacing.
+#' operation (roots, redirects, a robots.txt read for its sitemaps, discovery
+#' candidates, index children and inspected pages), so an index traversal's many
+#' children pace against one set of host buckets. The requests of the robots
+#' check are not paced. `NULL` (the default policy field) means no pacing.
 #'
 #' @param min_interval Minimum seconds between consecutive requests to one host.
 #' @param requests,window A request budget: at most `requests` requests per
@@ -628,6 +647,10 @@ request_throttle_positive <- function(value, name) {
 # [backoff_min, backoff_max] window so a runaway multiplier can never sleep past
 # the configured ceiling. Deterministic given `i`, so it is unit-testable.
 retry_backoff_seconds <- function(i, backoff_min, backoff_max) {
+  # The power is infinite from the 1,025th attempt on, and 0 times that is NaN.
+  if (backoff_min == 0) {
+    return(0)
+  }
   base <- backoff_min * 2^max(0L, as.integer(i) - 1L)
   min(backoff_max, max(backoff_min, base))
 }

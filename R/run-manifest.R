@@ -31,7 +31,7 @@
 layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
-  sink$checks <- list()
+  sink$checks <- new_entries()
   # An environment and a counter, as an index can add 50,000 records.
   sink$evidence <- new.env(parent = emptyenv())
   sink$count <- 0L
@@ -58,7 +58,9 @@ layer_sink_record <- function(sink, layer) {
 
 # Add what `from`, the sink of a streamed expansion, recorded to `sink`.
 layer_sink_join <- function(sink, from) {
-  sink$checks <- c(sink$checks, from$checks)
+  for (checks in entry_list(from$checks)) {
+    add_entry(sink$checks, checks)
+  }
   for (record in sink_records(from)) {
     sink_add_record(sink, record)
   }

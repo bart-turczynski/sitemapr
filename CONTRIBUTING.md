@@ -37,7 +37,8 @@ gate by hand on `HEAD`:
 ```
 
 The gate checks the committed tree, never uncommitted edits. A docs-only
-change runs spelling and `pkgdown::check_pkgdown()`; any other runs the docs
+change runs spelling, the docs bindings (`tools/check-doc-bindings.R`) and
+`pkgdown::check_pkgdown()`; any other runs those, then the docs
 drift, findings-registry, R-floor, line-width, CRAN incoming, lint, URL,
 README and NEWS checks, then `R CMD check --as-cran`. See
 [design/ci.md](https://gitlab.com/bart-turczynski/sitemapr/-/blob/main/design/ci.md)

@@ -10,7 +10,7 @@ template's.
 | Tier | Where | What runs |
 | --- | --- | --- |
 | hygiene hooks | pre-commit, at commit and at push | `.pre-commit-config.yaml`. At commit: the hygiene fixers (end of file, trailing whitespace, line endings; the byte-sensitive corpus excluded), the large-file, merge-conflict, YAML, TOML and case-conflict checks, `air-format`, and codespell. At push: codespell again, the citation, BugReports, NEWS and toolchain checks, the `check-news.py` and `bestpractices-url.py` self-tests when those scripts change, and the `fleet-ci-hook-installed` check (refuses the push when fleet-ci's hook is not installed) |
-| T0 | every push whose diff against `main` is docs-only (`docs/**/*.md`, `design/**/*.md`, `_pkgdown.yml` and the like), locally, the pre-push hook | the gate's docs tier, `.fleet-ci/gate` in the fleet image: spelling and `pkgdown::check_pkgdown()` |
+| T0 | every push whose diff against `main` is docs-only (`docs/**/*.md`, `design/**/*.md`, `_pkgdown.yml` and the like), locally, the pre-push hook | the gate's docs tier, `.fleet-ci/gate` in the fleet image: spelling, the engine rules' bindings to `docs/` (`tools/check-doc-bindings.R`) and `pkgdown::check_pkgdown()` |
 | T1 | every other push, locally, the pre-push hook | the gate's full tier: on the host first, the registry-revision host gate (`tools/check-registry-revision.R`, against the merge base with the local `origin/main`, so only as fresh as the last fetch; `docs/repo-hygiene.md`); T0's checks, then docs drift (`scripts/check-docs-drift.R`), the findings registry, the R floor and line-width guards (`tools/check-*.R`), the CRAN incoming spelling and file-URI checks (`tools/check-incoming.R`), lintr on the package, `tools/`, `scripts/check-urls.R` and `scripts/check-news-version.R`, the URL check (`scripts/check-urls.R`), README drift (`scripts/check-readme-drift.sh`), the NEWS heading (`scripts/check-news-version.R`), and one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off) |
 | T2 | the weekly `deep-check` schedule; every T3 run | `t2-check-release`, `t2-check-oldrel`, `t2-check-devel`, `x-floor` (R 4.1.3, in place of `t2-floor`), `x-robotstxtr-head` (the tests against robotstxtr's main; the schedule only, never a T3 run), `t2-locale`, `t2-ascran` (incoming and URLs on), `coverage` (fails below 95%), `osv-audit`, `security-audit`, `citation-version` |
 | T3 | a `RELEASE=1` web pipeline on `main`; a `v*` tag | all of T2 plus `t3-manual` (the PDF manual); the tag, or `RELEASE=1` on a tag, adds `pages` |
@@ -91,14 +91,16 @@ would inherit it.
   dated snapshot, and sitemapr's floor closure cannot come from one: rurl
   (>= 3.0.1) and the other fleet packages postdate the last snapshot whose
   curl builds against R 4.1.3's libcurl. `x-floor` (on `.t2-job`) keeps the
-  former `floor-check`, with robotstxtr from CRAN; `.gitlab-ci.yml` has the
-  detail.
+  former `floor-check`, with ssrfr and robotstxtr at the commits `Remotes`
+  names; `.gitlab-ci.yml` has the detail.
 - **No sanitizer leg (`FLEET_SANITIZERS: "false"`).** sitemapr has no
   compiled code; the former CI had none either.
-- **The Turkish-locale test runs in T1 and `t2-locale` only.**
-  `test-ascii.R` switches `LC_CTYPE` to `tr_TR.UTF-8` and skips without it.
-  `.fleet-ci.yml`'s `locales` builds it for the local gate and `t2-locale`;
-  the other T2 legs skip that test, as the former CI's legs all did.
+- **The tests in other locales run in T1 and `t2-locale` only.**
+  `test-ascii.R` switches `LC_CTYPE` to `tr_TR.UTF-8`, and
+  `test-unreadable-text.R` to a Latin-1, a Russian and a Japanese encoding;
+  they skip without them. `.fleet-ci.yml`'s `locales` builds them for the local
+  gate and `t2-locale`; the other T2 legs skip these tests, as the former CI's
+  legs all did.
 - **`t2-locale`'s leg runs under `LC_ALL=C`**, the template's default, which
   the former CI never ran. It passed, tests included, when run once through
   the gate on a throwaway commit (`locale_legs: [C]`, SEOR-stasqeuk). That

@@ -120,7 +120,7 @@ sink_evidence <- function(sink, mode) {
     source = unlist(lapply(records, `[[`, "source")),
     profile = unlist(lapply(records, `[[`, "profile"))
   ))
-  at <- order(sources$source, sources$profile, method = "radix")
+  at <- byte_order(sources$source, sources$profile)
   sources <- sources[at, ]
   rownames(sources) <- NULL
   list(

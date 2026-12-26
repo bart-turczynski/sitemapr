@@ -120,12 +120,12 @@ offline_index_finding <- function(children, base) {
 # that is offline finds it too. Counted as an expansion does.
 offline_child_cap_findings <- function(decoded, base, limits) {
   acc <- list2env(
-    list(limits = limits, outcomes = list()),
+    list(limits = limits, outcomes = new_entries()),
     parent = emptyenv()
   )
   children <- followed_children(decoded)
   dedup_and_cap_children(children$loc[!children$hidden], base, 1L, acc)
-  outcomes <- lapply(acc$outcomes, function(outcome) {
+  outcomes <- lapply(entry_list(acc$outcomes), function(outcome) {
     outcome$detail$unread <- TRUE
     outcome
   })

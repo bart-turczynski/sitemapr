@@ -10,6 +10,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A sitemap is no longer refused when a comment before its root has a non-ASCII character between dashes (XML 1.0 §2.5, #90).
 * A sitemap behind a comment that starts with `<!-->`, or a DOCTYPE with a `>` in its identifier, is no longer misread, which left an index's children unread (XML 1.0 §2.5, #102).
 * A sitemap behind `<!DOCTYPE html>` and a long comment or an entity declaration is now read instead of refused as a web page (#107).
+* A sitemap that is cut off after a prefix without a declaration is no longer read as complete on Windows (XML 1.0 §2.1, #128).
 * A small document of many `<!...>` declarations no longer keeps a read busy for seconds (XML 1.0 §2.8, #112).
 * A sitemap with the letters "ustar" at byte 258, as in a URL that ends in "mustard", is no longer taken for a tar archive (#106).
 * A sitemap that holds only whitespace is now reported as unsupported instead of read as empty (#64).
@@ -43,6 +44,11 @@ First development release: a deterministic toolkit for reading and validating XM
 * Windows drive-letter and UNC paths are recognized as local files on every platform, so a missing one fails as a missing file rather than an invalid URL.
 * Case folding is ASCII-only, so scheme, host, header and hreflang matching survives a Turkish or Azeri locale (SITE-rkstwdsr).
 * Each warning of the XML parser, such as an undeclared prefix, is now given once per read, validation or audit, not up to four times (#109).
+* An address or setting that is not valid UTF-8 now stops with one error on every R version, which does not quote it (#126).
+* A local file whose name from `list.files()` has characters outside ASCII no longer ends a validation or an audit in an internal error (#126).
+* An error, a probe, a report title or a failed fetch no longer shows the login in an address that was refused or cannot be read (#126).
+* An address with a slip in its scheme, such as `https:/example.com`, is now an error; it was read as the host `https` (#126).
+* In a session in the C locale, text in UTF-8 that you pass, such as `robots_txt`, keeps its characters outside ASCII (#129).
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
@@ -156,6 +162,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * `sitemap_contract()` reports the findings-contract generation, the registry revision, and the supported `sitemap-validator` and `robotstxtr` version ranges (ADR-009).
 * `sitemap_contract()$registry_revision` may carry a `.N` suffix (`2026-12-15.2`) for a second registry change on one day; compare the suffix numerically.
 * Three Yandex-only codes ship: `PROTOCOL_URL_DECODED_TOO_LONG`, `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, and `ENGINE_UNSUPPORTED_SITEMAP_FORMAT`.
+* Under `google`, a listed sitemap on another site, in or below the index's folder, that your cross-site submission covers is no longer `INDEX_CHILD_OUT_OF_SCOPE` (Google, "large sitemaps", #120).
+* Under `google`, `robots_cross_submission()` no longer lets a sitemap list pages above its own folder on its own site (Google, "build a sitemap", #121).
 
 ## Reporting
 
@@ -212,6 +220,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * A 401 or 407 after a redirect that left the first origin now says the policy's credentials were not sent.
 * A sitemap index child or a robots.txt `Sitemap:` URL on another origin than the URL passed is fetched without those credentials too.
 * With `inspect_pages = TRUE`, a page carries those credentials only when it shares an origin with the URL passed whose sitemap lists it; every page a local sitemap file lists keeps them.
+* `request_throttle()` now also spaces an index from its first child, and one source of a call from the next, and them from the pages it inspects (#122).
+* The note about held-back headers now also names a site that answered only before a retry or with too large a body, and the first site when a redirect returns to it (#123).
+* A time limit that you set and that runs out at a redirect now ends the call, and `request_retry(backoff_min = 0)` works past 1,024 tries (#124).
 
 ## Requirements
 

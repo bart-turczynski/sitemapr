@@ -29,7 +29,9 @@ robots_is_http_url <- function(url) {
     return(FALSE)
   }
   parsed <- parse_url_adapter(url)
-  url_parse_usable(parsed$parse_status[[1L]]) &&
+  # As create_source_records() has it: an audit reads the address again.
+  !scheme_mistyped(url) &&
+    url_parse_usable(parsed$parse_status[[1L]]) &&
     !is.na(parsed$host[[1L]]) &&
     nzchar(parsed$host[[1L]])
 }
@@ -50,6 +52,8 @@ parse_robots_sitemaps <- function(text) {
 
   valid <- vapply(vals, robots_is_http_url, logical(1L), USE.NAMES = FALSE)
   if (!all(valid)) {
+    # As text of the server's, which goes to the terminal.
+    shown <- vapply(vals[!valid], hide_login, "", USE.NAMES = FALSE)
     from_caller(rlang::warn(
       sprintf(
         paste(
@@ -57,7 +61,7 @@ parse_robots_sitemaps <- function(text) {
           "absolute http(s) URLs: %s"
         ),
         sum(!valid),
-        toString(vals[!valid])
+        toString(shown_value(escape_controls(shown)))
       ),
       class = "sitemapr_robots_bad_directive"
     ))
@@ -89,15 +93,9 @@ check_robots_txt <- function(robots_txt) {
       class = "sitemapr_bad_input"
     )
   }
-  # Declared-latin1 text converts; a line that still is not UTF-8 would be NA
-  # from split_lines() and its directive silently lost.
-  robots_txt <- enc2utf8(robots_txt)
-  if (!all(validUTF8(robots_txt))) {
-    rlang::abort(
-      "`robots_txt` must be valid UTF-8 text.",
-      class = "sitemapr_bad_input"
-    )
-  }
+  # Declared-latin1 text converts; a line that is not readable would be NA from
+  # split_lines() and its directive silently lost.
+  robots_txt <- check_readable(robots_txt, "robots_txt")
   # A leading byte-order mark is not whitespace and would hide a first-line
   # directive, as it would in a fetched body (text_as_string() strips it).
   sub("^\ufeff", "", paste(robots_txt, collapse = "\n"))

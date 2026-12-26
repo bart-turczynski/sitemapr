@@ -323,7 +323,7 @@ sitemap_tree <- function(
   max_active = NULL,
   robots_txt = NULL
 ) {
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   from <- match.arg(from)
   check_switch(use_robots, "use_robots")
   check_switch(use_known_paths, "use_known_paths")

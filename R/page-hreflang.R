@@ -164,27 +164,35 @@ page_hreflang_extract <- function(art) {
 }
 
 # The sitemap-declared hreflang set for one loc, from its `alternates`
-# list-column entry (each an <xhtml:link> carrying rel/hreflang/href attributes,
-# read via the shared hreflang_link_attrs()). Links with no href / no hreflang,
-# or a rel that is present and not "alternate", are dropped. Relatives resolve
-# against the loc. Returns the same normalized "tag<TAB>key" set.
+# list-column entry (each an <xhtml:link> carrying rel/hreflang/href
+# attributes). Relatives resolve against the loc. Returns the same normalized
+# "tag<TAB>key" set.
 page_hreflang_declared_set <- function(alt, loc) {
   if (is.null(alt) || length(alt) == 0L) {
     return(character(0))
   }
   links <- list()
   for (entry in alt) {
-    a <- hreflang_link_attrs(entry)
-    if (is.null(a$href) || is.null(a$hreflang)) {
-      next
+    link <- page_hreflang_declared_link(entry)
+    if (!is.null(link)) {
+      links[[length(links) + 1L]] <- link
     }
-    rel <- if (is.null(a$rel)) NA_character_ else ascii_lower(trim_space(a$rel))
-    if (!is.na(rel) && rel != "alternate") {
-      next
-    }
-    links[[length(links) + 1L]] <- list(tag = a$hreflang, href = a$href)
   }
   page_hreflang_norm_set(links, loc)
+}
+
+# One such link's tag and href, read via the shared hreflang_link_attrs(). NULL
+# for a link with no href or no hreflang, or with a rel that is present and not
+# "alternate".
+page_hreflang_declared_link <- function(entry) {
+  a <- hreflang_link_attrs(entry)
+  if (is.null(a$href) || is.null(a$hreflang)) {
+    return(NULL)
+  }
+  rel <- if (is.null(a$rel)) NA_character_ else ascii_lower(trim_space(a$rel))
+  if (is.na(rel) || rel == "alternate") {
+    list(tag = a$hreflang, href = a$href)
+  }
 }
 
 # The structured per-finding context (§0.7): the loc, the page-declared set, the

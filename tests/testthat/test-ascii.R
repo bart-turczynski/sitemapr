@@ -45,9 +45,8 @@ test_that("trim_space() gives what trimws() does, in linear time", {
   expect_identical(trim_space(x), trimws(x))
   expect_identical(trim_space(character()), character())
   # trimws() needs minutes for this one.
-  long <- paste0("a", strrep(" ", 5e5), "b")
-  expect_lt(system.time(out <- trim_space(long))[["elapsed"]], 5)
-  expect_identical(out, long)
+  long <- function(n) paste0("a", strrep(" ", n), "b")
+  expect_identical(expect_linear_time(trim_space, long, 1e5), long(1e5))
 })
 
 test_that("shown_value() cuts only a long value", {

@@ -95,6 +95,30 @@ test_that("a working declared sitemap yields no failure finding", {
   expect_identical(sum(seen$urls == "https://ex.com/s.xml"), 1L)
 })
 
+test_that("a slip in one Sitemap: line does not stop the audit", {
+  lines <- c(
+    "https://https://ex.com/a.xml",
+    "https://http//ex.com/a.xml",
+    "http://https:/ex.com/a.xml",
+    "https://%68ttps://ex.com/a.xml",
+    "https://ex.com/a.xml,https://me:secret@ex.com/b.xml",
+    "https://me:secret@ex.com:x/a.xml",
+    "//ex.com/a.xml"
+  )
+  for (line in lines) {
+    robots <- paste0("Sitemap: ", c(line, "https://ex.com/s.xml"))
+    httr2::local_mocked_responses(root_mock(
+      list(
+        "https://ex.com/robots.txt" = paste(robots, collapse = "\n"),
+        "https://ex.com/s.xml" = root_urlset("https://ex.com/p")
+      ),
+      seen = new.env(parent = emptyenv())
+    ))
+    audit <- suppressWarnings(audit_sitemap("https://ex.com", from = "root"))
+    expect_identical(audit_urls(audit)$loc, "https://ex.com/p", info = line)
+  }
+})
+
 test_that("a declared sitemap that 404s is FETCH_FAILED naming robots.txt", {
   seen <- new.env(parent = emptyenv())
   httr2::local_mocked_responses(root_mock(

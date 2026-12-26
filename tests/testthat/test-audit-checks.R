@@ -243,6 +243,20 @@ test_that("a message is true for every engine its row names", {
   # Another site is out of bounds for all, in any directory.
   expect_match(scope$message[[2L]], "far.xml", fixed = TRUE)
   expect_match(scope$message[[2L]], "(same site;", fixed = TRUE)
+  # Google accepts the other site with a submission that covers it, and still
+  # reports the folder: two problems, and two rows.
+  for (context in list(gsc_submission(rs_other), robots_cross_submission())) {
+    found <- audit_findings(ac_audit(
+      op_url("deep/index.xml"),
+      checks = ac_engines,
+      ruleset_context = context
+    ))
+    far <- found$code == "INDEX_CHILD_OUT_OF_SCOPE" &
+      grepl("far.xml", found$message, fixed = TRUE)
+    expect_identical(found$rulesets[far], c("google", "bing, yandex"))
+    allowed <- sub("^.*[(](.*);.*$", "\\1", found$message[far])
+    expect_identical(allowed, c("same-or-lower directory", "same site"))
+  }
 })
 
 test_that("an audit without engines keeps its ten columns", {
@@ -377,7 +391,7 @@ test_that("engine rules cost no request, and robots.txt one per site", {
   plain <- requests(NULL)
   expect_identical(requests(ac_engines), plain)
   robots <- paste0(c(op_site, rs_other), "robots.txt")
-  expect_disjoint(robots, plain)
+  expect_length(intersect(robots, plain), 0L)
   expect_identical(sort(setdiff(requests("robots"), plain)), sort(robots))
   for (checks in list("robots", "all")) {
     got <- requests(checks)

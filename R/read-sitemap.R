@@ -332,7 +332,7 @@ read_sitemap <- function(
   max_active = NULL,
   offline = FALSE
 ) {
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
   policy <- policy_set_max_active(policy, max_active)
@@ -373,7 +373,7 @@ read_sitemaps <- function(
   max_active = NULL,
   offline = FALSE
 ) {
-  check_user_agent_arg(user_agent, "user_agent")
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   read_sitemap(
     x,
     user_agent = user_agent,

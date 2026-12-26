@@ -192,6 +192,76 @@ test_that("an unparseable URL raises sitemapr_input_parse_error", {
   )
 })
 
+test_that("a scheme with a slip in it is not read as a host", {
+  # The host would be "https", which then got the login of the site.
+  wrong <- c(
+    "https:/site.test/s.xml",
+    "HTTP:/site.test/",
+    "https:\\\\site.test\\s.xml",
+    " https:site.test",
+    "https//site.test/s.xml",
+    "https;//site.test/s.xml",
+    "http?://site.test/s.xml",
+    "\"https://site.test/s.xml\"",
+    "\ufeffhttps://site.test/s.xml",
+    "https://https://site.test/s.xml",
+    "http://https:/site.test/s.xml",
+    "htps:/site.test/",
+    "ht\ttps://site.test/",
+    "https://a.test/s.xml, https://me:secret@site.test/s.xml",
+    "https://a.test/s.xml,ftp://me:secret@site.test/s.xml",
+    "https://a.test/s.xml|https:/me:secret@site.test/s.xml",
+    "https://a.test/s.xml\u00a0<me:secret@site.test/s.xml>"
+  )
+  for (x in wrong) {
+    expect_error(
+      source_records(x),
+      "Could not parse input as a URL",
+      class = "sitemapr_input_parse_error",
+      info = x
+    )
+    expect_error(
+      sitemap_tree_from_bytes("https://site.test/1", source_url = x),
+      class = "sitemapr_input_parse_error",
+      info = x
+    )
+  }
+  right <- c(
+    "https.test:8080/a",
+    "http.test//a",
+    "a.test/x:/y",
+    "a.test?u=b://",
+    "a.test/?u=https://me@b.test/"
+  )
+  for (x in right) {
+    expect_identical(source_records(x)$host, sub("[:/?].*$", "", x), info = x)
+  }
+  expect_identical(source_records("https://site.test:/a")$host, "site.test")
+})
+
+test_that("a path with an \"@\" is no address, unless it holds a login", {
+  paths <- c(
+    "//tmp/me@home/s.xml",
+    "/a:b@c/s.xml",
+    "\\\\server@SSL\\share\\me@home.xml",
+    "\\\\server\\share\\10:30@home.xml",
+    "C:/me:a@home/s.xml",
+    "file:///tmp/a:b@c.xml",
+    "file://C:/me@home/s.xml",
+    "file://C:\\me@home\\s.xml"
+  )
+  logins <- c(
+    "//me:se/cret@site.test/s.xml",
+    "//me:secret%40site.test/s.xml",
+    "//me:secret\uff20site.test/s.xml",
+    "\\\\me:secret@site.test\\s.xml",
+    "file://me:secret@site.test/s.xml",
+    "file://me:se/cret@site.test/s.xml"
+  )
+  expect_identical(is_local_file_input(paths), rep(TRUE, length(paths)))
+  expect_identical(is_local_file_input(logins), rep(FALSE, length(logins)))
+})
+
 test_that("a host rurl warns about is accepted on either parse path", {
   # SITE-xuhfmlvu: `%41` sends this one to rurl (warning-invalid-tld); the
   # fast path reports the same status for a plain URL on the same host.
