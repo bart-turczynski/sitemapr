@@ -173,6 +173,15 @@ test_that("a non-element libxml2 error maps to a document-scoped finding", {
   expect_identical(out$subject_ref, ref)
 })
 
+test_that("an error that libxml2 cut in a character becomes a finding", {
+  start <- sprintf("Element '{%s}lastmod': ", schema_core_namespace)
+  cut <- paste0(start, "'\xc5\x82\xc5")
+  Encoding(cut) <- "UTF-8"
+  out <- schema_error_findings(cut, "document")
+  expect_identical(out$severity, "warning")
+  expect_identical(out$subject_ref, "document#field:lastmod")
+})
+
 test_that("an invalid result with no usable error message still emits a row", {
   # xml_validate reported invalid but surfaced no message: the failure must not
   # be silently dropped.
@@ -294,4 +303,186 @@ test_that("the package declares no system requirement beyond xml2's", {
   # `../../DESCRIPTION` does not exist, so the relative read errored there.
   sysreq <- packageDescription("sitemapr", fields = "SystemRequirements")
   expect_true(is.na(sysreq))
+})
+
+# The message of each schema finding on a <urlset> with one <url> that holds
+# `entry`, after its last colon.
+schema_reasons <- function(entry) {
+  doc <- read_sitemap_xml(charToRaw(paste0(
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
+    ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"',
+    ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+    entry,
+    "</urlset>"
+  )))
+  sub("^.* schema validation: ", "", validate_schema(doc, ref)$message)
+}
+
+test_that("a schema finding says what is wrong with the tag (#139)", {
+  entry <- function(...) {
+    paste0("<url><loc>https://news.test/a</loc>", ..., "</url>")
+  }
+  place <- "^it is not allowed at this place"
+  expect_match(
+    schema_reasons(entry(
+      "<changefreq>daily</changefreq><lastmod>2026-12-25</lastmod>"
+    )),
+    place
+  )
+  expect_match(schema_reasons(entry("<foo/>")), place)
+  expect_match(
+    schema_reasons("<url><lastmod>2026-12-25</lastmod></url>"),
+    place
+  )
+  expect_identical(schema_reasons(""), "it has no <url>.")
+  expect_identical(schema_reasons("<url/>"), "a required tag is missing in it.")
+  expect_match(schema_reasons(entry("stray")), "text outside its tags")
+  expect_match(
+    schema_reasons("<url><loc>https://a.test/<b/></loc></url>"),
+    "only text"
+  )
+  expect_match(
+    schema_reasons('<url a="1"><loc>https://a.test/</loc></url>'),
+    "attribute"
+  )
+  expect_match(schema_reasons(entry("<image:foo/>")), "knows no such tag")
+  expect_match(schema_reasons("<url><loc>abc</loc></url>"), "shorter")
+  expect_match(schema_reasons(entry("<changefreq>x</changefreq>")), "lists")
+  expect_match(schema_reasons(entry("<priority>2</priority>")), "higher")
+  expect_match(schema_reasons(entry("<priority>-1</priority>")), "lower")
+  expect_match(schema_reasons(entry("<priority>high</priority>")), "this value")
+  long <- entry(
+    "<video:video><video:thumbnail_loc>https://a.test/t</video:thumbnail_loc>",
+    "<video:title>",
+    strrep("a", 101L),
+    "</video:title><video:description>d</video:description>",
+    "<video:content_loc>https://a.test/v</video:content_loc></video:video>"
+  )
+  expect_match(schema_reasons(long), "longer")
+})
+
+test_that("a date the W3C note allows is not called a bad value (#139)", {
+  date <- function(x) {
+    schema_reasons(paste0(
+      "<url><loc>https://news.test/a</loc><lastmod>",
+      x,
+      "</lastmod></url>"
+    ))
+  }
+  for (x in c(
+    "2026",
+    "2026-12",
+    "2026-12-25T10:20Z",
+    " 2026-12-25T10:20+01:00\n"
+  )) {
+    expect_match(date(x), "^the date is valid in the W3C format", info = x)
+  }
+  for (x in c("yesterday", "2026-02-31", "2026-12-25T10:20")) {
+    expect_identical(date(x), "the schema does not allow this value.", info = x)
+  }
+  expect_identical(date("2026-12-25T10:20:30Z"), character(0))
+  # Not refused for its form, so the form is not the reason.
+  expect_no_match(date("2026-12-25T10:20:30+15:00"), "W3C")
+})
+
+test_that("a root without the sitemap namespace is named as the reason", {
+  for (root in c("<urlset>", '<urlset xmlns="http://www.w3.org/1999/xhtml">')) {
+    doc <- read_sitemap_xml(charToRaw(paste0(root, "<url/></urlset>")))
+    out <- validate_schema(doc, ref)
+    expect_match(out$message, "root element is not in the sitemap namespace")
+  }
+})
+
+test_that("a value can't choose the reason, and never shows in it (#139)", {
+  trick <- "x': This element is not expected. Missing child element(s)"
+  out <- schema_reasons(paste0(
+    "<url><loc>https://news.test/a</loc><changefreq>",
+    trick,
+    "</changefreq></url>"
+  ))
+  expect_identical(out, "the value is not one of those the schema lists.")
+  out <- schema_reasons(paste0(
+    "<url><loc>https://news.test/a</loc>",
+    "<changefreq>entity reference</changefreq></url>"
+  ))
+  expect_identical(out, "the value is not one of those the schema lists.")
+  out <- schema_reasons(paste0(
+    "<url><loc>https://news.test/a</loc>",
+    "<changefreq>' daily'</changefreq></url>"
+  ))
+  expect_identical(out, "the value is not one of those the schema lists.")
+  # A quote in a namespace ends no name.
+  out <- suppressWarnings(schema_reasons(paste0(
+    '<url xmlns:q="it\'s entity reference" q:x="1">',
+    "<loc>https://news.test/a</loc></url>"
+  )))
+  expect_match(out, "attribute")
+})
+
+test_that("unknown wording gives a finding without a reason", {
+  core <- "Element '{http://www.sitemaps.org/schemas/sitemap/0.9}%s': %s"
+  known <- schema_error_findings(sprintf(core, "loc", "New words."), ref)
+  expect_identical(
+    known$message,
+    "Element <loc> in the core namespace scope failed XSD schema validation."
+  )
+})
+
+test_that("two faults of one tag stay two, in either order (#139)", {
+  bad <- c("<priority>2</priority>", "<priority>high</priority>")
+  reasons <- function(values) {
+    schema_reasons(paste0(
+      "<url><loc>https://news.test/a</loc>",
+      values,
+      "</url>",
+      collapse = ""
+    ))
+  }
+  expect_length(unique(reasons(bad)), 2L)
+  expect_setequal(reasons(bad), reasons(rev(bad)))
+})
+
+test_that("an empty value is called empty (#139)", {
+  empty <- "the value is empty."
+  expect_identical(schema_reasons("<url><loc> </loc></url>"), empty)
+  for (tag in c("lastmod", "changefreq", "priority")) {
+    out <- schema_reasons(sprintf(
+      "<url><loc>https://news.test/a</loc><%s></%s></url>",
+      tag,
+      tag
+    ))
+    expect_identical(unique(out), empty, info = tag)
+  }
+  # libxml2 reports both, and both are true.
+  out <- schema_reasons("<url><loc><b>https://a.test/x</b></loc></url>")
+  expect_setequal(out, c("it holds tags where only text may be.", empty))
+})
+
+test_that("a tag that must be empty is called that (#139)", {
+  link <- function(content) {
+    doc <- read_sitemap_xml(charToRaw(paste0(
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
+      ' xmlns:xhtml="http://www.w3.org/1999/xhtml"><url>',
+      '<loc>https://news.test/a</loc><xhtml:link rel="alternate"',
+      ' hreflang="de" href="https://news.test/de">',
+      content,
+      "</xhtml:link></url></urlset>"
+    )))
+    validate_schema(doc, ref)$message
+  }
+  expect_match(link("\n"), "text or a line break, but must be empty")
+  expect_match(link("<loc>a</loc>"), "holds tags, but must be empty")
+})
+
+test_that("a very long value that is not ASCII gives its finding (#144)", {
+  # libxml2 cuts its message, for one of these inside a character.
+  for (pad in c("", "a", "aa")) {
+    out <- schema_reasons(paste0(
+      "<url><loc>https://news.test/a</loc><changefreq>",
+      pad,
+      strrep("\u4e2d", 30000L),
+      "</changefreq></url>"
+    ))
+    expect_identical(out, "the value is not one of those the schema lists.")
+  }
 })

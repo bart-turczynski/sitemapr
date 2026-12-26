@@ -11,6 +11,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A sitemap behind a comment that starts with `<!-->`, or a DOCTYPE with a `>` in its identifier, is no longer misread, which left an index's children unread (XML 1.0 §2.5, #102).
 * A sitemap behind `<!DOCTYPE html>` and a long comment or an entity declaration is now read instead of refused as a web page (#107).
 * A sitemap that is cut off after a prefix without a declaration is no longer read as complete on Windows (XML 1.0 §2.1, #128).
+* Text or a second root after a sitemap is now an error on Windows too, where a prefix without a declaration hid it (XML 1.0 §2.1, #140).
 * A small document of many `<!...>` declarations no longer keeps a read busy for seconds (XML 1.0 §2.8, #112).
 * A sitemap with the letters "ustar" at byte 258, as in a URL that ends in "mustard", is no longer taken for a tar archive (#106).
 * A sitemap that holds only whitespace is now reported as unsupported instead of read as empty (#64).
@@ -47,17 +48,22 @@ First development release: a deterministic toolkit for reading and validating XM
 * An address or setting that is not valid UTF-8 now stops with one error on every R version, which does not quote it (#126).
 * A local file whose name from `list.files()` has characters outside ASCII no longer ends a validation or an audit in an internal error (#126).
 * An error, a probe, a report title or a failed fetch no longer shows the login in an address that was refused or cannot be read (#126).
+* A refused address no longer shows its user name, which can be a token: results have `https://redacted:@site.test/` instead (#145).
+* Printing a `request_policy()` or a login no longer shows the password, the token or the values of headers (#134).
 * An address with a slip in its scheme, such as `https:/example.com`, is now an error; it was read as the host `https` (#126).
 * In a session in the C locale, text in UTF-8 that you pass, such as `robots_txt`, keeps its characters outside ASCII (#129).
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
+* A limit set with `setTimeLimit()` now ends the call in every step of sitemapr's; some took it for a fault of the sitemap and went on (#133).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 * In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).
+* A sitemap sent with a wrong `Content-Encoding` header is now reported as that, not as a failed connection (RFC 9110 §8.4, #143).
 
 ## Validation
 
 * `validate_sitemap()` returns a stable, deterministic findings tibble, one row per issue with a `code`, `severity`, and `layer`.
+* A text sitemap checked directly now gets the address rules it gets through an index, such as scope, escaping and fragments, by line (#138).
 * Severity now says what is lost: an `error` is something listed that won't be used, and 15 codes changed level (#80).
 * A sitemap that an index lists now gets the same encoding findings as when it is submitted alone (#70).
 * The 50 MB limit on the uncompressed size now also applies to indexes, text sitemaps, compressed index children and each sitemap in an archive (sitemaps.org protocol, #67).
@@ -97,6 +103,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * A video or news entry without a required field now reports `PROTOCOL_VIDEO_FIELD_INVALID` or `PROTOCOL_NEWS_FIELD_INVALID` (#78).
 * An entry with a second `<loc>` now reports `PROTOCOL_LOC_MULTIPLE`, since only the first address is read (sitemaps.org protocol, #78).
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
+* A `SCHEMA_INVALID` finding now says what is wrong with the tag, such as its place, a missing tag or a value that is too long (#139).
+* A very long wrong value that is not ASCII no longer stops the schema check with an error (#144).
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.
 
@@ -107,9 +115,11 @@ First development release: a deterministic toolkit for reading and validating XM
 * The robots check needs `robotstxtr` 0.4.0 or later, and is skipped with a warning when an older one is installed (#125).
 * `ROBOTS_HEADER_HELD_BACK` names the login and headers the robots check did not send; after a 401 or 403 it uses the file an audit read with them (#125).
 * A call that checks robots.txt now requests it once per origin, not again for each source and each child of an index (#113).
+* The robots check decides all addresses on a site together, so a large sitemap takes far less time (#135).
 * `check_robots` in `validate_sitemap()` and `validate_sitemaps()` opts into checking the advertised URLs against the host's `robots.txt`, as `robots_user_agent` (`"*"` by default).
 * `validate_sitemap_robots()` and `validate_sitemaps_robots()` run that check under a `robots_context()`, with engine presets from `robots_context_preset()` (ADR-009).
-* `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and a non-default `robots_user_agent` is an error.
+* `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and `robots_user_agent` is an error.
+* Under an engine's rules, audits and `validate_sitemap_ruleset()` now check robots.txt for its own crawler, such as Googlebot, unless you name one; the message of a blocked URL names the group used (#137).
 * A matcher backend `robotstxtr` reports as unavailable yields `ROBOTS_INDETERMINATE` for every URL rather than a guessed allow.
 * `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr`.
 * `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.
@@ -136,6 +146,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 ## Resource bounds
 
+* An index that lists thousands of sitemaps is now read, validated and audited in seconds, not minutes (#136).
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * A capped finding code's total now counts every source of the call, in any order (#63).
@@ -167,10 +178,12 @@ First development release: a deterministic toolkit for reading and validating XM
 * `sitemap_contract()$registry_revision` may carry a `.N` suffix (`2026-12-15.2`) for a second registry change on one day; compare the suffix numerically.
 * Three Yandex-only codes ship: `PROTOCOL_URL_DECODED_TOO_LONG`, `PROTOCOL_TAG_DATA_LIMIT_EXCEEDED`, and `ENGINE_UNSUPPORTED_SITEMAP_FORMAT`.
 * Under `google`, a listed sitemap on another site, in or below the index's folder, that your cross-site submission covers is no longer `INDEX_CHILD_OUT_OF_SCOPE` (Google, "large sitemaps", #120).
+* `gsc_submission()` takes several properties, matches `sc-domain:` and folder properties as Google does, and refuses any other text (#132).
 * Under `google`, `robots_cross_submission()` no longer lets a sitemap list pages above its own folder on its own site (Google, "build a sitemap", #121).
 
 ## Reporting
 
+* Messages now show control characters in an address or a value percent-encoded; printed, they could change what a terminal shows (#141).
 * `report_sitemap(audit =)` now covers several engines in one report: each finding names its rules, and a table shows where the engines disagree (#84).
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
@@ -227,8 +240,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * A sitemap index child or a robots.txt `Sitemap:` URL on another origin than the URL passed is fetched without those credentials too.
 * With `inspect_pages = TRUE`, a page carries those credentials only when it shares an origin with the URL passed whose sitemap lists it; every page a local sitemap file lists keeps them.
 * `request_throttle()` now also spaces an index from its first child, and one source of a call from the next, and them from the pages it inspects (#122).
+* `request_throttle()` now counts its interval from the end of one request to the start of the next, so a slow connection no longer shortens it (#142).
 * The note about held-back headers now also names a site that answered only before a retry or with too large a body, and the first site when a redirect returns to it (#123).
-* A time limit that you set and that runs out at a redirect now ends the call, and `request_retry(backoff_min = 0)` works past 1,024 tries (#124).
+* `request_retry(backoff_min = 0)` works past 1,024 tries (#124).
 
 ## Requirements
 

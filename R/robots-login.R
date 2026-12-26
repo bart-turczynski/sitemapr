@@ -38,35 +38,19 @@ robots_note_asked <- function(context, evidence) {
   invisible(NULL)
 }
 
-# `fetched`, the decisions robots_decide_fetched() made, as a list of parts:
-# those on a robots.txt that answered 401 or 403 itself are made again on the
-# text that discovery read with the caller's login or headers, if it did.
-robots_own_copy <- function(fetched, context) {
+# Where a robots.txt in `evidence` answered 401 or 403 itself, and discovery
+# read it with the caller's login or headers, the decisions rest on that text.
+robots_own_copy <- function(evidence, context) {
   read <- context$notes$read
-  evidence <- fetched$evidence
-  at <- evidence$source_id %in%
+  refused <- evidence$source_id %in%
     read$id &
     evidence$final_http_status %in% c(401L, 403L) &
     is.element(evidence$redirect_count, 0L)
-  if (is.null(read$text) || !any(at)) {
-    return(list(fetched))
+  if (!is.null(read$text) && any(refused)) {
+    robots_rules_supply(context, read$origin, read$text)
+    context$notes$asked[[read$id]]$own_copy <- TRUE
   }
-  robots_rules_supply(context, read$origin, read$text)
-  context$notes$asked[[read$id]]$own_copy <- TRUE
-  theirs <- fetched$results$source_id %in% read$id
-  own <- robots_decide_known(
-    fetched$results$url[theirs],
-    context$rules[[read$id]],
-    context
-  )
-  if (all(theirs)) {
-    return(list(own))
-  }
-  others <- list(
-    results = fetched$results[!theirs, , drop = FALSE],
-    evidence = evidence[!at, , drop = FALSE]
-  )
-  list(others, own)
+  invisible(NULL)
 }
 
 # What root discovery got from `url`, the robots.txt of `origin`: the fetch

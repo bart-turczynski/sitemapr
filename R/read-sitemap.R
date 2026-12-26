@@ -71,11 +71,9 @@ document_rows <- function(src) {
   }
   parsed <- parse_dispatch(src$decoded)
   problems <- document_problems(parsed, src$base)
-  if (count_listed_sitemaps(parsed$children) > 0L) {
-    problems <- rbind(
-      unread_children_problem(parsed$children, src$base),
-      problems
-    )
+  unread <- count_listed_sitemaps(parsed$children)
+  if (unread > 0L) {
+    problems <- rbind(unread_children_problem(unread, src$base), problems)
   }
   row_output(
     parsed$rows,
@@ -137,9 +135,9 @@ count_listed_sitemaps <- function(children) {
   length(distinct_children(loc[named])$locs)
 }
 
-# The notice of an offline call, for a problem and a finding alike.
-unread_children_message <- function(children) {
-  n <- count_listed_sitemaps(children)
+# The notice of an offline call about the `n` sitemaps that an index lists, for
+# a problem and a finding alike.
+unread_children_message <- function(n) {
   sprintf(
     "Offline: the %d %s this index lists %s not read.",
     n,
@@ -148,12 +146,12 @@ unread_children_message <- function(children) {
   )
 }
 
-unread_children_problem <- function(children, path) {
+unread_children_problem <- function(n, path) {
   parse_problems(
     severity = "warning",
     category = "index-expansion",
     subject_ref = path,
-    message = unread_children_message(children)
+    message = unread_children_message(n)
   )
 }
 
@@ -166,7 +164,7 @@ sitemap_public_source_records <- function(x) {
       anyNA(x) ||
       !all(nzchar(x))
   ) {
-    rlang::abort(
+    abort(
       "`x` must be a non-empty character vector of sitemap sources.",
       class = "sitemapr_bad_input"
     )
@@ -184,10 +182,11 @@ read_source_failure_problem <- function(source, cnd) {
     subject_ref = subject,
     message = sprintf(
       "Submitted sitemap source %s failed: %s",
-      subject,
+      message_text(subject),
       conditionMessage(cnd)
     ),
-    reason_code = fetch_reason_code(cnd)
+    reason_code = fetch_reason_code(cnd),
+    lines = TRUE
   )
 }
 
@@ -274,6 +273,14 @@ combine_row_outputs <- function(outs) {
 #' without credentials, query and fragment, or `NA`) and the original error as
 #' its `parent`. A limit set with [setTimeLimit()] normally ends the call with
 #' R's own error.
+#'
+#' @section Printing text from a sitemap:
+#' A message, in a table or in a condition, is safe to print. It shows control
+#' characters and marks that turn the direction of text, such as `U+202E`,
+#' percent-encoded: a sitemap or a server could otherwise use them to change
+#' what a terminal shows. The columns with data, such as `loc`, `subject_ref`
+#' and `evidence`, have the text as the document has it, so clean it before you
+#' write it to a terminal with `cat()`.
 #'
 #' @param x One or more sitemap URLs or paths to local sitemap files (`.xml`,
 #'   `.txt`, `.gz`, or `.tar.gz`).

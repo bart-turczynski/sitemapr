@@ -65,7 +65,7 @@ page_hreflang_html_links <- function(body, final_url) {
   if (length(body) == 0L) {
     return(list(base = final_url, links = list()))
   }
-  doc <- tryCatch(xml2::read_html(body), error = function(e) NULL)
+  doc <- catch_error(xml2::read_html(body), function(e) NULL)
   if (is.null(doc)) {
     return(list(base = final_url, links = list()))
   }

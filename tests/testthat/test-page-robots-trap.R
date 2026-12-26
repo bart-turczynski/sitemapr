@@ -14,13 +14,15 @@ skip_if_not_installed("httr2")
 prt_facts <- function(
   urls = "https://example.com/a",
   decision = "disallow",
-  context = robots_context()
+  context = robots_context(),
+  group = "*"
 ) {
   structure(
     list(
       context = context,
       urls = urls,
       decision = decision,
+      group = group,
       decisions = NULL,
       view = NULL
     ),

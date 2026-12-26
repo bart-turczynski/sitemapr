@@ -58,7 +58,7 @@ text_as_string <- function(x) {
   bom <- text_detect_bom(x)
   if (!is.null(bom)) {
     if (!identical(bom$encoding, "UTF-8")) {
-      rlang::abort(
+      abort(
         sprintf(
           paste0(
             "The text sitemap begins with a %s byte-order mark; the text ",
@@ -72,13 +72,15 @@ text_as_string <- function(x) {
     x <- x[-seq_along(bom$bytes)]
   }
 
-  s <- tryCatch(
+  here <- environment()
+  s <- catch_error(
     rawToChar(x),
-    error = function(cnd) {
-      rlang::abort(
+    function(cnd) {
+      abort(
         "The text sitemap could not be decoded as UTF-8 text.",
         class = "sitemapr_text_parse_error",
-        parent = cnd
+        parent = cnd,
+        call = here
       )
     }
   )

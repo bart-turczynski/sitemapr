@@ -225,9 +225,9 @@ leaves out is read as the first one: `2024` is 2024-01-01 at midnight UTC.
 
 The official XSD is narrower than the W3C note: it refuses `YYYY`, `YYYY-MM` and
 a time without seconds. Such a date is read and gets no
-`PROTOCOL_LASTMOD_INVALID`, but does get `SCHEMA_INVALID`, which reports what the
-schema says. A year or a month alone is also `PROTOCOL_LASTMOD_DATE_ONLY` in
-strict mode.
+`PROTOCOL_LASTMOD_INVALID`, but does get `SCHEMA_INVALID`, whose message says that
+the date is valid in the W3C format and what the schema wants. A year or a month
+alone is also `PROTOCOL_LASTMOD_DATE_ONLY` in strict mode.
 
 ### 4.1 `lastmod` quality heuristics (Bing-driven) — corpus-level findings
 
@@ -413,7 +413,15 @@ Rules XSD 1.0 cannot express (SPEC §19):
 
 ### 7.2 Text sitemaps (dedicated path, never XML — SPEC §18)
 - Non-empty; split on `\n` / `\r\n` / `\r`.
-- Each line: a URL, scheme `http`/`https`, parseable, host present, ≤ 2,048 chars.
+- Each line: a URL, with the rules of a `<loc>` in an XML sitemap: scheme
+  `http`/`https`, parseable, host present, < 2,048 chars, percent-escaped, within
+  the sitemap's scope (§12.2), and listed once. No source quoted in §12.9 exempts
+  text files from a rule for addresses.
+- So a text sitemap gets the same findings on its addresses whether it is
+  checked directly or listed by an index (#138). Checked directly, a finding
+  points to its line (`#line:<n>`), and a long address is
+  `PROTOCOL_TEXT_URL_TOO_LONG` instead of `PROTOCOL_URL_TOO_LONG`. Yandex's
+  limit on the data in a tag (§12.7) is not checked directly: the file has none.
 - Blank lines: silently skipped in non-strict; in **strict** each emits an `info`
   with its (1-based) line number and processing continues.
 - Invalid lines reported individually with line number + excerpt **truncated to
@@ -615,8 +623,19 @@ value sets:
   `child-of-index`): `supplied`≈`seed`/`submitted-*`, `robots_txt_reference`≈`robots`,
   `guessed_path`≈`guessed-path`, `index_child`≈`child-of-index`,
   `archive_derived`≈`extracted-archive`.
-- **`property_scope`** — the verified property/site a submission is bound to; it
-  does not by itself grant authority beyond that property.
+- **`property_scope`** — the verified Search Console properties a submission is
+  bound to, one or several; it does not by itself grant authority beyond them.
+  Each is written as Search Console names it, and any other text is refused
+  (#132, quotes in §12.9):
+  - `sc-domain:example.com`, a domain property, covers the domain and its
+    subdomains on every protocol, port and path. No `www.`, no public suffix,
+    no `*`, and no name without a dot.
+  - `https://example.com/shop/`, a URL-prefix property, covers the URLs that
+    start with it, compared as normalized URLs. Another scheme, subdomain or
+    port is not covered, and the prefix ends with `/`, which may be left out
+    after a host alone.
+  - Google's page says nothing about ports. A URL with another port does not
+    start with the prefix. A domain property names no port, so it has them all.
 - **`authority_evidence`** — **structured, never boolean**:
   `verified_property_set` | `target_host_robots_reference` | `same_location_default`
   | `absent` | `conflicting`.
@@ -913,6 +932,8 @@ stated" means that the quoted page names no effect.
 - **G-build**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap>
 - **G-large**: <https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps>
 - **G-report**: <https://support.google.com/webmasters/answer/7451001>
+- **G-property**: <https://support.google.com/webmasters/answer/34592>
+- **G-sites**: <https://developers.google.com/webmaster-tools/v1/sites>
 - **G-lastmod**: <https://developers.google.com/search/blog/2023/06/sitemaps-lastmod-ping>
 - **B-help**: <https://www.bing.com/webmasters/help/Sitemaps-3b5cf6ed>
 - **B-2025**: <https://blogs.bing.com/webmaster/July-2025/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search>
@@ -932,6 +953,13 @@ from a rendered copy.
 | sitemaps.org | S-protocol | "If you have a Sitemap index file, you can include the location of just that file. You don't need to list each individual Sitemap listed in the index file." | reads the listed sitemaps of an index that a robots.txt names | — |
 | google | G-large | "Once you've split up your sitemap, you can use a sitemap index file as a way to submit many sitemaps at once." | submits the listed sitemaps with the index | — |
 | google | G-build | "You can include the sitemaps in a sitemap index file if you prefer and work with that sitemap index from here on." | accepts sitemaps for several sites when the index that lists them is submitted through Search Console | — |
+| google | G-property | "A Domain property aggregates data for all subdomains, protocols, and subpaths of the property." | includes them | — |
+| google | G-property | "a child domain doesn't contain data about the parent domain" | leaves the parent domain out | — |
+| google | G-property | "Don't include a www prefix." and "We don't support domain-property verification of public suffixes." | has no such domain property | — |
+| google | G-property | "Any URLs that begin with this prefix are included in that property." | includes them | — |
+| google | G-property | "Includes only URLs with the specified prefix, including the protocol (http/https)." | leaves out another protocol, and another subdomain ("www. does not match") | — |
+| google | G-property | "Specify the full URL prefix for your property, including the final / mark." | not stated | — |
+| google | G-sites | "`sc-domain:example.com` (for a Domain property)" | names a domain property so in its API | — |
 | **§12.2a page scope** | | | | |
 | sitemaps.org | S-protocol | "URLs that are not considered valid are dropped from further consideration." | drops the URL | — |
 | google | G-build | "unless you submit your sitemap through Search Console, a sitemap affects only descendants of the parent directory" | applies the sitemap only to pages in or below its directory, unless it was submitted through Search Console | — |
@@ -1044,11 +1072,14 @@ sitemapr's interpretation *on top of* that vocabulary.
 ### 13.0 Naming bridge — sitemap ruleset ↔ robots policy ruleset
 
 The two value sets are **different axes** and are related by a documented
-**preset**, never a silent derivation (ADR-009 §1 independence):
+**preset** (ADR-009 §1 independence). Since 2026-12-25 (#137) an engine's preset
+is also the default of a call for that engine's rules. The `rfc9309` preset is
+only for a caller who asks for it: the default under the baseline is in the
+second table.
 
 | `sitemap_ruleset` (§12, sitemapr-owned) | `robots_policy_ruleset` (`robotstxtr`) |
 |---|---|
-| `sitemaps.org` (baseline / "no engine") | `rfc9309` |
+| `sitemaps.org` (baseline / "no engine") | `rfc9309`, not a default |
 | `google` | `google` |
 | `bing` | `assumed_rfc9309`, with the `bing` matcher |
 | `yandex` | `yandex` |
@@ -1064,15 +1095,36 @@ and the context records `policy_ruleset = "assumed_rfc9309"`. Yandex is not
 treated the same way because Yandex documents its own status policy, which
 robotstxtr implements as `yandex`. Provenance: `application_choice`.
 
-Selecting a sitemap ruleset does **not** select a robots policy. A Bing *sitemap*
-ruleset does not imply a Bing *robots* policy: the two are chosen independently,
-because "which engine's sitemap rules am I validating under" and "which engine's
-robots semantics govern access" are different questions.
+**The default crawler of a ruleset** (#137). Where the caller names no crawler,
+`validate_sitemap_ruleset()` and `audit_sitemap()` check robots.txt under the
+rules of an engine for that engine's own crawler:
 
-**Explicit carrier.** The robots axes are carried explicitly by
-`robots_context(product_token, policy_ruleset, matcher_backend)`; nothing
-derives them from `sitemap_ruleset`. Provenance: `application_choice` (the
-bridge is a named sitemapr product decision, not an engine-documented mapping).
+| rules | crawler | status policy and matcher |
+|---|---|---|
+| `sitemaps.org` | `*` | `google`, `google` |
+| `google` | `Googlebot` | `google`, `google` |
+| `bing` | `Bingbot` | `assumed_rfc9309`, `bing` |
+| `yandex` | `Yandex` | `yandex`, `yandex` |
+
+- **Each of these crawlers reads only its own group**, and the group `*` where
+  the file has none for it (RFC 9309 §2.2.1). For a crawler that the caller
+  names, the matcher decides: Google's reads the group `Googlebot` for
+  `Googlebot-Image` before `*`. The message of a finding names the group whose
+  rule decided.
+- **The caller's choice wins.** `robots_user_agent` or `robots_context` holds for
+  every ruleset of the call, also as `"*"`. A `robots_user_agent` has Google's
+  status policy and matcher.
+- **sitemaps.org belongs to no crawler**, so its findings are about `*`, under the
+  defaults of `robots_context()`, as in `validate_sitemap()`.
+- One request per site serves every ruleset of the call.
+
+Provenance: `application_choice`. It is what the reader of an engine's findings
+expects, not a mapping that an engine documents.
+
+**Explicit carrier.** The robots axes are carried by
+`robots_context(product_token, policy_ruleset, matcher_backend)`, and the
+questions stay apart: "which engine's sitemap rules am I validating under" and
+"which crawler does robots.txt let in" can have different answers in one call.
 
 **This is live public surface** (SITE-fsawklnl). `robots_context()` and the
 preset constructor `robots_context_preset()` are exported, and
@@ -1091,13 +1143,13 @@ is exactly the baseline case of it. Which call to reach for:
 | want | call |
 |---|---|
 | neither axis | `validate_sitemap()` (`robots_user_agent=` string shorthand) |
-| sitemap ruleset only | `validate_sitemap_ruleset(x, ruleset)` |
+| sitemap ruleset, and robots.txt for its own crawler | `validate_sitemap_ruleset(x, ruleset, check_robots = TRUE)` |
 | robots only | `validate_sitemap_robots(x, context)` |
 | both | `validate_sitemap_ruleset(x, ruleset, robots_context = context)` |
 
-Combining still derives nothing. A `bing` sitemap ruleset with a `yandex`
-robots context is a legal pair and each side is honored on its own terms; the
-bridge above stays a preset a caller opts into, never an implication. Each axis
+A `bing` sitemap ruleset with a `yandex`
+robots context is a legal pair and each side is honored on its own terms: the
+default above holds only where the caller names no crawler. Each axis
 governs its own columns — the additive ruleset columns appear only under an
 engine overlay, `robots_context` only when a context is supplied — so a
 baseline call carrying a robots context returns exactly what

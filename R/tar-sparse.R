@@ -20,7 +20,7 @@
 
 # A problem with one sparse member. `archive_sparse_failure()` reports it.
 tar_abort_sparse <- function(detail) {
-  rlang::abort(detail, class = "sitemapr_sparse_error")
+  abort(detail, class = "sitemapr_sparse_error")
 }
 
 tar_is_gnu_sparse <- function(typeflag) typeflag == 0x53L

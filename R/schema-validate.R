@@ -50,6 +50,8 @@ schema_max_ns_searches <- 20L
 schema_document_namespaces <- function(doc) {
   declared <- unique(unname(xml2::xml_ns(doc)))
   declared <- declared[nzchar(declared)]
+  # xml2 leaves out the mark, and unmarked text equals no other in a C session.
+  Encoding(declared) <- "UTF-8"
   if (length(declared) == 0L) {
     return(character())
   }
@@ -108,16 +110,113 @@ schema_value_severity <- c(
   priority = "info"
 )
 
+# How libxml2 begins the sentence that says what is wrong, and what a finding
+# says for it, in words of our own. The words quote nothing: libxml2's sentence
+# can hold a value of the document. The first start that fits counts, so
+# a longer one goes before a shorter one.
+schema_error_words <- c(
+  "This element is not expected" = paste(
+    "it is not allowed at this place. Check the order of the tags, whether",
+    "this one is repeated or unknown, and whether a required one is missing",
+    "before it."
+  ),
+  "Missing child element(s)" = "a required tag is missing in it.",
+  "No matching global declaration" = paste(
+    "the root element is not in the sitemap namespace (xmlns)."
+  ),
+  "No matching global element declaration" = "the schema knows no such tag.",
+  "Character content is not allowed, because the content type is empty" = paste(
+    "it holds text or a line break, but must be empty."
+  ),
+  "Element content is not allowed, because the content type is empty" = paste(
+    "it holds tags, but must be empty."
+  ),
+  "Character content" = "it holds text outside its tags.",
+  "Element content is not allowed" = "it holds tags where only text may be.",
+  "[facet 'maxLength']" = "the value is longer than the schema allows.",
+  "[facet 'minLength']" = "the value is shorter than the schema allows.",
+  "[facet 'enumeration']" = "the value is not one of those the schema lists.",
+  "[facet 'pattern']" = "the value does not have the form the schema wants.",
+  "[facet 'maxInclusive']" = "the value is higher than the schema allows.",
+  "[facet 'minInclusive']" = "the value is lower than the schema allows.",
+  "'" = "the schema does not allow this value."
+)
+
+# The two containers hold one kind of tag, so what is missing has a name.
+schema_error_empty <- c(
+  urlset = "it has no <url>.",
+  sitemapindex = "it has no <sitemap>."
+)
+
+# What libxml2 writes before that sentence. No tag name can hold a quote.
+# The namespace of an attribute can, and then the words after it are unknown.
+schema_error_prefix <- "^Element '([{][^}]*[}])?[^']*'(, attribute '[^']*')?: "
+
+# How libxml2 begins the sentence about a value that is empty.
+schema_error_no_text <- paste0(
+  "^('' is not a valid value of |\\[facet '[A-Za-z]+'\\] The value ",
+  "('' is not (an element of the set|accepted by the pattern)|",
+  "has a length of '0'))"
+)
+
+# The reason of each libxml2 error, for the element `el_local` in the namespace
+# `el_ns` ("" where the error names none); "" for wording that is not known.
+# Only the start of the sentence counts, since a value further on can hold any
+# of these phrases.
+schema_error_reasons <- function(errors, el_ns, el_local) {
+  prefixed <- grepl(schema_error_prefix, errors)
+  said <- ifelse(prefixed, sub(schema_error_prefix, "", errors), "")
+  out <- rep("", length(errors))
+  for (start in names(schema_error_words)) {
+    out[!nzchar(out) & startsWith(said, start)] <- schema_error_words[[start]]
+  }
+  core <- el_ns == schema_core_namespace
+  empty <- core &
+    startsWith(said, "Missing child") &
+    el_local %in% names(schema_error_empty)
+  out[empty] <- schema_error_empty[el_local[empty]]
+  bare <- prefixed & !nzchar(el_ns) & startsWith(said, "This element")
+  out[bare] <- "it has a tag without a namespace."
+  out[core & el_local == "lastmod" & schema_value_is_date(said)] <- paste(
+    "the date is valid in the W3C format, but the official schema wants a full",
+    "date, and seconds with a time."
+  )
+  out[grepl(schema_error_no_text, said)] <- "the value is empty."
+  attribute <- grepl("^Element '[^']*', attribute '", errors) |
+    startsWith(said, "The attribute ")
+  out[
+    attribute
+  ] <- "an attribute of it is missing, not allowed or has a bad value."
+  out
+}
+
+# Whether libxml2 refuses a value for being a date in one of the W3C forms that
+# the schema does not take: without a day, or a time without seconds. libxml2
+# words every refusal alike.
+schema_value_is_date <- function(said) {
+  pattern <- paste0(
+    "(?s)^'\\s*([0-9]{4}(-[0-9]{2})?|",
+    "[0-9-]{10}T[0-9]{2}:[0-9]{2}(Z|[+-][0-9:]+))",
+    "\\s*' is not a valid value of .*$"
+  )
+  hit <- grepl(pattern, said, perl = TRUE)
+  hit[hit] <- !is.na(parse_lastmod(sub(pattern, "\\1", said[hit], perl = TRUE)))
+  hit
+}
+
 # Map libxml2 validation error strings to SCHEMA_INVALID findings, each scoped
 # to the offending element and its namespace when the message names one (libxml2
 # prefixes structural and datatype errors with `Element '{ns}local'`).
 #
-# xml2 passes on only the text of an error, so that is what tells a bad value
-# from bad structure. Only the first character after the prefix is read: a
-# datatype error goes on with the quoted value or a `[facet ...]`, a structural
-# one with a sentence. Nothing the document contains comes before it.
+# xml2 passes on only the text of an error, so that is what gives the reason
+# (schema_error_reasons()) and tells a bad value from bad structure. For the
+# latter only the first character after the prefix is read: a datatype error
+# goes on with the quoted value or a `[facet ...]`, a structural one with a
+# sentence. Nothing the document contains comes before it.
 schema_error_findings <- function(errors, subject_ref) {
   pattern <- "^Element '\\{([^}]*)\\}([^']*)'"
+  # libxml2 cuts a long value where a character may not end.
+  errors <- escape_invalid(errors)
   match <- regmatches(errors, regexec(pattern, errors))
   named <- lengths(match) == 3L
   field <- function(i) {
@@ -130,6 +229,8 @@ schema_error_findings <- function(errors, subject_ref) {
   value <- el_ns == schema_core_namespace &
     el_local %in% names(schema_value_severity) &
     grepl(paste0(pattern, ": ['[]"), errors)
+  reasons <- schema_error_reasons(errors, el_ns, el_local)
+  reasons <- ifelse(nzchar(reasons), paste0(": ", reasons), ".")
   severity <- rep("warning", length(errors))
   severity[value] <- schema_value_severity[el_local[value]]
   build_findings(
@@ -148,12 +249,13 @@ schema_error_findings <- function(errors, subject_ref) {
     message = ifelse(
       named,
       sprintf(
-        "%s <%s> in the %s namespace scope failed XSD schema validation.",
+        "%s <%s> in the %s namespace scope failed XSD schema validation%s",
         ifelse(value, "The value of element", "Element"),
         el_local,
-        labels[match(el_ns, namespaces)]
+        labels[match(el_ns, namespaces)],
+        reasons
       ),
-      "The document failed XSD schema validation."
+      paste0("The document failed XSD schema validation", reasons)
     ),
     excerpt = ifelse(named, sprintf("{%s}%s", el_ns, el_local), NA_character_)
   )
@@ -165,7 +267,9 @@ schema_error_findings <- function(errors, subject_ref) {
 # internal parser message.
 schema_invalid_findings <- function(errors, subject_ref) {
   errors <- errors[!is.na(errors) & nzchar(errors)]
-  if (any(grepl("entity reference", errors, fixed = TRUE))) {
+  # An error about a tag can quote these words from the document.
+  about_document <- !startsWith(errors, "Element '")
+  if (any(grepl("entity reference", errors[about_document], fixed = TRUE))) {
     return(build_findings(
       layer = "schema",
       code = "SCHEMA_INVALID",

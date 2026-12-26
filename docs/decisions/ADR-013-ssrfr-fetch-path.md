@@ -101,7 +101,11 @@ which `fetch_failure_code()` (`R/validate-sitemap.R`) reports as
 ssrfr's limits (its field count or bytes) raises `sitemapr_header_ceiling`, a
 subclass of `sitemapr_transport_error`, so it is `FETCH_FAILED` too; unlike
 the other transport causes, it does not start the inferred-https retry on
-http, since a response did arrive (`fetch_connection_failure()`).
+http, since a response did arrive (`fetch_connection_failure()`). A body that
+does not fit its `Content-Encoding` (ssrfr's check `content-coding`) raises
+`sitemapr_content_coding`, which is treated the same way and carries the HTTP
+status where ssrfr gives it. With a status of 400 or above it is that error
+answer and no condition, as nothing reads its body (#143).
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): a downgrade refusal is reported as refused.
 `sitemapr_scheme_downgrade` inherits from `sitemapr_ssrf_blocked`
@@ -182,8 +186,11 @@ SHA pin (4398c5c or later, which contains 13008a4), and later on ssrfr 1.1.0.
 The floor is `ssrfr (>= 1.1.0)` since 2026-12-25 (#73), for
 `ssrf_fetch_batch()`. The floor does not guarantee it: ssrfr's development
 version was 1.1.0 from 2026-12-05, 19 days before that function, and with such a
-version `max_active` above 1 fails. The guarantee is again the pin, 4120398,
-until 1.1.0 is on CRAN. It also has the bounded gzip decoding of ssrfr#36.
+version `max_active` above 1 fails. The guarantee is again the pin
+until 1.1.0 is on CRAN: 4120398, and ab0df58 since 2026-12-26 (#142). The first
+also has the bounded gzip decoding of ssrfr#36. The second says when a hop
+started (ssrfr#43), without which a throttle keeps no gap, and gives the status
+of an answer that it could not decode (ssrfr#40).
 
 Open, for SITE-oxymkxdw:
 

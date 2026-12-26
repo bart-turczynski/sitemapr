@@ -180,6 +180,7 @@ test_that("a robots check is that of a validation", {
   calls <- list(
     list(),
     list(robots_user_agent = "Googlebot"),
+    list(robots_user_agent = "*"),
     list(robots_context = bing)
   )
   for (args in calls) {
@@ -465,6 +466,7 @@ test_that("a value of `checks` that means nothing is refused before a fetch", {
   # A setting for a check that does not run.
   refused("`ruleset_context` needs", ruleset_context = ruleset_context())
   refused("`robots_user_agent` needs \"robots\"", robots_user_agent = "Bot")
+  refused("`robots_user_agent` needs \"robots\"", robots_user_agent = "*")
   refused(
     "`robots_context` needs \"robots\"",
     checks = "google",

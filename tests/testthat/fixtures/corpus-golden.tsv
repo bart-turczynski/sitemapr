@@ -22,7 +22,7 @@ text/empty.txt	UNSUPPORTED_FORMAT
 text/invalid-urls.txt	PROTOCOL_URL_NOT_ABSOLUTE
 text/long-urls.txt	PROTOCOL_TEXT_URL_TOO_LONG
 text/mac-line-endings.txt	<none>
-text/mixed-schemes-and-query.txt	<none>
+text/mixed-schemes-and-query.txt	PROTOCOL_URL_FRAGMENT
 text/trailing-whitespace.txt	<none>
 text/utf8-bom.txt	ENCODING_BOM_DETECTED
 text/valid.txt	<none>

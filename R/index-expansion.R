@@ -93,18 +93,20 @@ resolve_index_limits <- function(limits) {
 
 # Use discovery's canonical URL identity for cycle detection. A hostless
 # location has no resource to visit, even when two indexes list the same text.
-index_loc_key <- function(url, hostless = NA_character_) {
-  parsed <- parse_url_adapter(url)
-  if (is.na(parsed$host) || !nzchar(parsed$host)) {
-    return(hostless)
-  }
-  build_fetch_key(parsed)
+# Its key is NA. All addresses are parsed in one call: an index can list 50,000,
+# and one call for each takes minutes (#136).
+index_loc_key <- function(urls) {
+  parsed <- parse_url_adapter(urls)
+  keys <- rep(NA_character_, length(urls))
+  hosted <- !is.na(parsed$host) & nzchar(parsed$host)
+  keys[hosted] <- build_fetch_key(parsed[hosted, , drop = FALSE])
+  keys
 }
 
 # The keys of the addresses of a root index.
 root_index_keys <- function(urls) {
-  keys <- lapply(unique(urls), index_loc_key, hostless = character(0))
-  as.character(unlist(keys))
+  keys <- index_loc_key(unique(urls))
+  keys[!is.na(keys)]
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
@@ -142,9 +144,9 @@ index_child_cross_submitted <- function(index_url, child_locs, ruleset) {
   if (!identical(ruleset$ruleset, "google")) {
     return(rep(FALSE, length(child_locs)))
   }
-  site <- url_origin(parse_url_adapter(child_locs))
+  parsed <- parse_url_adapter(child_locs)
   own <- url_origin(parse_url_adapter(index_url))
-  site != own & loc_authority_covers(ruleset, site, own)
+  url_origin(parsed) != own & loc_authority_covers(ruleset, parsed, own)
 }
 
 # (b) index-child scope finding producer (sitemap-spec §12.2b), the SEPARATE
@@ -221,7 +223,7 @@ index_budget_stop <- function(parent_url, child_depth, acc) {
 # The different sitemaps among `locs`, in order: list(locs, keys), the keys by
 # their full-URL identity.
 distinct_children <- function(locs) {
-  keys <- vapply(locs, index_loc_key, character(1L))
+  keys <- index_loc_key(locs)
   keep <- !duplicated(keys)
   # Within this index only, deduplicate hostless entries by their text.
   # Blank and absent locations still share one missing-location report.
@@ -573,12 +575,16 @@ fetch_index_child <- function(child, acc) {
       stop(crec)
     }
     code <- fetch_reason_code(crec)
+    undecoded <- inherits(crec, "sitemapr_content_coding")
     record_outcome(
       acc,
       fetch_failure_kind(crec),
       child,
+      # As for an HTTP error: the address that sent the answer.
+      if (undecoded) crec$url else NA_character_,
       reason_code = if (!is.na(code)) code,
       refusal = if (!is.na(code)) fetch_refusal_text(crec),
+      undecoded = if (undecoded) undecoded_text(crec$status),
       max_redirects = crec$max_redirects,
       chain = crec$redirect_chain
     )
@@ -587,8 +593,7 @@ fetch_index_child <- function(child, acc) {
   # Without its body: the records are kept until the whole index is read.
   add_entry(acc$sources, drop_body(crec))
   acc$total_sitemaps <- acc$total_sitemaps + 1L
-  final_key <- index_loc_key(crec$final_url, hostless = character(0))
-  visit(final_key, acc)
+  visit(index_loc_key(crec$final_url), acc)
 
   if (!is.na(crec$error_class)) {
     record_outcome(
@@ -717,19 +722,22 @@ stream_leaf_ref <- function(source) {
 # cleanly and attributably instead of leaking the raw callback error or a
 # half-updated accumulator.
 stream_emit_leaf <- function(on_urls, rows, source) {
-  tryCatch(
+  here <- environment()
+  catch_error(
     on_urls(rows, source),
-    error = function(cnd) {
+    function(cnd) {
       leaf <- stream_leaf_ref(source)
-      rlang::abort(
+      abort(
         sprintf(
           "Streaming callback failed for leaf %s: %s",
           leaf,
           conditionMessage(cnd)
         ),
+        lines = TRUE,
         class = "sitemapr_stream_callback_error",
         leaf = leaf,
-        parent = cnd
+        parent = cnd,
+        call = here
       )
     }
   )

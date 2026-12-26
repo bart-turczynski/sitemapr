@@ -19,8 +19,8 @@ ruleset_context_for_child(
 \code{robots_txt_reference}, \code{supplied}, \code{guessed_path}, \code{index_child}, or
 \code{archive_derived}.}
 
-\item{property_scope}{The verified property/site string (a URL) or \code{NA}
-(default).}
+\item{property_scope}{The verified Search Console properties, one or several,
+as \code{\link[=gsc_submission]{gsc_submission()}} describes them, or \code{NA} (default).}
 
 \item{authority_evidence}{One of \code{absent} (default), \code{verified_property_set},
 \code{target_host_robots_reference}, \code{same_location_default}, or \code{conflicting}.}

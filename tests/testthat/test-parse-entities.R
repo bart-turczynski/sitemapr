@@ -115,9 +115,11 @@ test_that("a parameter entity or a second declaration changes nothing", {
 test_that("an external entity is still not read", {
   secret <- withr::local_tempfile()
   writeLines("secret", secret)
+  # "file:///C:/..." on Windows, or the address is none and the test empty.
+  path <- sub("^/?", "/", normalizePath(secret, winslash = "/"))
   dtd <- sprintf(
     '<!DOCTYPE urlset [<!ENTITY s SYSTEM "file://%s"><!ENTITY b "&s;">]>',
-    secret
+    path
   )
   image <- "<image:image><image:loc>/i%s</image:loc></image:image>"
   expect_written_out(dtd, sprintf(image, "&b;&s;"), sprintf(image, ""))

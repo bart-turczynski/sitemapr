@@ -103,7 +103,7 @@ byte_order <- function(...) {
 check_readable <- function(x, arg, class = "sitemapr_bad_input") {
   readable <- readable_text(x)
   if (anyNA(readable[!is.na(x)])) {
-    rlang::abort(sprintf("`%s` must be valid UTF-8 text.", arg), class = class)
+    abort(sprintf("`%s` must be valid UTF-8 text.", arg), class = class)
   }
   readable
 }

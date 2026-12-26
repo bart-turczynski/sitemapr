@@ -99,7 +99,8 @@ source_views <- function(parts, src, checks) {
   found <- bind_findings(parts)
   sink <- src$layer_sink
   recorded <- recorded_checks(sink)
-  evidence <- sink_evidence(sink, checks$mode)
+  # Only the robots check can differ in what it reached.
+  evidence <- if (!isTRUE(sink$by_ruleset)) sink_evidence(sink, checks$mode)
   each_ruleset(checks$rulesets, function(ruleset, name) {
     findings <- assemble_findings(
       list(findings_for_ruleset(found, name)),
@@ -117,7 +118,11 @@ source_views <- function(parts, src, checks) {
           recorded,
           name
         ),
-        evidence = evidence,
+        evidence = if (isTRUE(sink$by_ruleset)) {
+          sink_evidence(sink, checks$mode, name)
+        } else {
+          evidence
+        },
         layers = sink$layers
       )
     )

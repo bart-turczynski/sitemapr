@@ -1072,7 +1072,7 @@ test_that("request_policy rejects a non-throttle object", {
 })
 
 test_that("the default (throttle = NULL) policy paces nothing", {
-  # No throttle configured -> a NULL state -> throttle_before_request no-ops.
+  # No throttle configured -> a NULL state -> nothing is paced.
   expect_null(request_policy()$throttle)
   expect_null(throttle_state_new(request_policy()$throttle))
   # And a default-policy fetch still completes normally (nothing to pace).
@@ -1200,6 +1200,104 @@ test_that("an inferred-https header ceiling does not fall back to http", {
     class = "sitemapr_header_ceiling"
   )
   expect_identical(state$urls, "https://example.com/sitemap.xml")
+})
+
+test_that("a body that does not fit its Content-Encoding is named (#143)", {
+  fetched <- function(..., inferred = FALSE) {
+    log <- new.env(parent = emptyenv())
+    httr2::local_mocked_responses(function(req) {
+      log$seen <- c(log$seen, req$url)
+      fake_failure("protocol-error", ...)
+    })
+    cnd <- rlang::catch_cnd(
+      fetch_source("https://example.com/s.xml", scheme_inferred = inferred),
+      classes = "sitemapr_transport_error"
+    )
+    list(cnd = cnd, seen = log$seen)
+  }
+  # An answer arrived, so nothing is asked over http.
+  got <- fetched(check = "content-coding", status = 200L, inferred = TRUE)
+  expect_identical(got$seen, "https://example.com/s.xml")
+  expect_s3_class(got$cnd, "sitemapr_content_coding")
+  expect_identical(got$cnd$status, 200L)
+  expect_identical(fetch_failure_code(got$cnd), "FETCH_FAILED")
+  expect_match(
+    conditionMessage(got$cnd),
+    "https://example.com/s.xml (HTTP 200) cannot be decoded: its Content-Enc",
+    fixed = TRUE
+  )
+  # An ssrfr that gives the check without the status.
+  got <- fetched(check = "content-coding")
+  expect_identical(got$cnd$status, NA_integer_)
+  expect_match(conditionMessage(got$cnd), "s.xml cannot be decoded")
+  # One that does not name the check either: as for any broken connection.
+  got <- fetched(check = "transport", inferred = TRUE)
+  expect_length(got$seen, 2L)
+  expect_false(inherits(got$cnd, "sitemapr_content_coding"))
+  expect_match(conditionMessage(got$cnd), "at the connection level")
+})
+
+test_that("an error whose body cannot be decoded is that error (#143)", {
+  # The status decides, as nothing reads the body of an error.
+  httr2::local_mocked_responses(function(req) {
+    fake_failure("protocol-error", check = "content-coding", status = 404L)
+  })
+  expect_warning(
+    rec <- fetch_source("https://example.com/s.xml"),
+    "HTTP 404 while fetching",
+    class = "sitemapr_http_error"
+  )
+  expect_identical(rec$status, 404L)
+  tree <- sitemap_tree("https://example.com/s.xml", from = "sitemap")
+  expect_identical(tree$reason, "not-found")
+  # A page is not taken for one that nobody answered for, either.
+  expect_identical(page_fetch("https://example.com/")$outcome, "http_status")
+})
+
+test_that("a 503 whose body cannot be decoded is asked again (#143)", {
+  log <- new.env(parent = emptyenv())
+  log$seen <- 0L
+  httr2::local_mocked_responses(function(req) {
+    log$seen <- log$seen + 1L
+    if (log$seen == 1L) {
+      fake_failure("protocol-error", check = "content-coding", status = 503L)
+    } else {
+      mock_ok(url = req$url)
+    }
+  })
+  local_mocked_bindings(retry_sleep = function(seconds) NULL)
+  policy <- request_policy(retry = request_retry(max_tries = 2L))
+  rec <- fetch_source("https://example.com/s.xml", policy = policy)
+  expect_identical(rec$status, 200L)
+  expect_identical(log$seen, 2L)
+})
+
+test_that("discovery says undecodable, not unreachable (#143)", {
+  httr2::local_mocked_responses(function(req) {
+    if (grepl("robots.txt", req$url, fixed = TRUE)) {
+      return(httr2::response(
+        url = req$url,
+        body = charToRaw("Sitemap: https://example.com/s.xml")
+      ))
+    }
+    fake_failure("protocol-error", check = "content-coding", status = 200L)
+  })
+  tree <- sitemap_tree("https://example.com/", use_known_paths = FALSE)
+  expect_identical(tree$reason, "undecodable")
+  out <- audit_sitemap(
+    "https://example.com/",
+    from = "root",
+    use_known_paths = FALSE
+  )
+  found <- audit_findings(out)
+  expect_match(
+    found$message[found$code == "FETCH_FAILED"],
+    "could not be fetched: undecodable (The answer for",
+    fixed = TRUE
+  )
+  page <- page_fetch("https://example.com/")
+  expect_identical(page$outcome, "transport_fail")
+  expect_length(page$hops, 1L)
 })
 
 test_that("an inferred https that redirects to http starts again on http", {

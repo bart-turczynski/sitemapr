@@ -29,6 +29,8 @@
 #   sitemapr_transport_error  abort  url, cause
 #   sitemapr_header_ceiling   abort  url, cause, limit (also
 #                                    sitemapr_transport_error)
+#   sitemapr_content_coding   abort  url, cause, status (also
+#                                    sitemapr_transport_error)
 #   sitemapr_http_error       warn   status, url, error_class (non-abort)
 
 # ---- the ssrfr boundary ------------------------------------------------------
@@ -313,15 +315,17 @@ fetch_redirect_target <- function(result, binding, base) {
   if (!identical(state$location_count, 1L) || !is.character(location)) {
     return(NA_character_)
   }
-  location <- fetch_location_text(location)
-  resolved <- tryCatch(
+  # ssrfr refuses a Location that is not valid UTF-8 ("parse"), but the record
+  # of the chain has it.
+  location <- escape_invalid(location)
+  resolved <- catch_error(
     rurl::resolve_url(
       location,
       base,
       url_standard = "whatwg",
       output = "serialized"
     ),
-    error = function(e) if (is_time_limit(e)) stop(e) else NA_character_
+    function(e) NA_character_
   )
   if (length(resolved) != 1L || is.na(resolved)) {
     # Whole, as a "#" in it can be part of a password (hide_login()).
@@ -332,41 +336,6 @@ fetch_redirect_target <- function(result, binding, base) {
   target <- url_serialized_keep_malformed(resolved, location, base)
   # The URL ssrfr requests: the fragment is never sent.
   sub("#.*$", "", target)
-}
-
-# An address that cannot be read, as a message can show it: a server could
-# otherwise write words of its own into it, control a terminal, or turn the
-# direction of the text. That takes spaces, the control characters (C0, DEL and
-# C1) and the marks of bidirectional text.
-escape_controls <- function(url) {
-  marks <- "\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
-  pattern <- paste0("[\\x01-\\x20\\x7f", marks, "]")
-  at <- gregexpr(pattern, url, perl = TRUE)
-  regmatches(url, at) <- lapply(regmatches(url, at), function(found) {
-    vapply(
-      found,
-      function(char) {
-        paste(sprintf("%%%02X", as.integer(charToRaw(char))), collapse = "")
-      },
-      ""
-    )
-  })
-  url
-}
-
-# A Location header's text, for the record of the chain. ssrfr refuses one that
-# is not valid UTF-8 ("parse"), and which of R's own functions stop at it
-# differs from version to version, so its bytes above ASCII are percent-encoded
-# (#126).
-fetch_location_text <- function(location) {
-  if (validUTF8(location)) {
-    return(location)
-  }
-  bytes <- charToRaw(location)
-  text <- rawToChar(bytes, multiple = TRUE)
-  high <- bytes > as.raw(0x7f)
-  text[high] <- sprintf("%%%02X", as.integer(bytes[high]))
-  paste(text, collapse = "")
 }
 
 # Does a redirect step the scheme DOWN from https to http? ssrfr refuses it
@@ -464,10 +433,9 @@ fetch_chain_settle <- function(chain, result) {
   chain$wait <- 0
   if (inherits(chain$prepared, "ssrfr_binding")) {
     chain$used <- chain$used + fetch_hop_took(chain$prepared)
-    result <- fetch_text_headers(result)
+    result <- fetch_text_headers(fetch_error_answer(result))
   }
-  too_large <- identical(result$cause, "response-too-large")
-  if (inherits(result, "ssrfr_response") || too_large) {
+  if (fetch_answered(result)) {
     # Before a retry, which may give no answer (#123).
     chain <- fetch_chain_withhold(chain)
   }
@@ -478,7 +446,7 @@ fetch_chain_settle <- function(chain, result) {
   chain$attempt <- 1L
   failed <- catch_source_failure(fetch_chain_raise(result, chain))
   if (!is.null(failed)) {
-    chain$hops <- c(chain$hops, fetch_oversized_hop(result, chain$current))
+    chain$hops <- c(chain$hops, fetch_answered_hop(result, chain$current))
     return(fetch_chain_end(chain, failed))
   }
   next_url <- fetch_redirect_target(result, chain$prepared, chain$current)
@@ -525,6 +493,12 @@ fetch_chain_retry <- function(chain, result) {
   chain
 }
 
+fetch_answered <- function(result) {
+  inherits(result, "ssrfr_response") ||
+    identical(result$cause, "response-too-large") ||
+    is_undecoded(result)
+}
+
 # Go on to `next_url`, or end the chain at the redirect limit.
 fetch_chain_follow <- function(chain, next_url) {
   if (length(chain$chain) >= chain$limits$max_redirects) {
@@ -558,7 +532,7 @@ fetch_chain_withhold <- function(chain) {
 }
 
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
-  rlang::abort(
+  abort(
     sprintf(
       "Exceeded the redirect limit while fetching %s: %s.",
       url,
@@ -586,7 +560,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
   if (identical(code, "downgrade")) {
     from_url <- refused_source_ref(utils::tail(chain$chain, 1L))
     to_url <- refused_source_ref(chain$current)
-    rlang::abort(
+    abort(
       sprintf(
         "Refused an HTTPS to HTTP downgrade redirect from %s to %s.",
         from_url,
@@ -618,7 +592,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     "The request for %s was refused (%s)."
   }
   why <- refusal_text(code, host, refusal$address)
-  rlang::abort(
+  abort(
     sprintf(shown, url, why),
     class = "sitemapr_ssrf_blocked",
     reason = code,
@@ -630,7 +604,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
 }
 
 fetch_abort_body_ceiling <- function(limits, observed) {
-  rlang::abort(
+  abort(
     sprintf(
       "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
       as.numeric(limits$max_bytes)
@@ -641,11 +615,40 @@ fetch_abort_body_ceiling <- function(limits, observed) {
   )
 }
 
+# What is wrong with an answer whose body ssrfr could not decode, after the
+# words that name it. ssrfr reads a body that is plain or gzip (its ADR 0010),
+# and does not say which of these faults it was. An ssrfr from before its #40
+# gives no status, and then the text has none.
+undecoded_text <- function(status) {
+  sprintf(
+    paste0(
+      "%s cannot be decoded: its Content-Encoding header is wrong, or its ",
+      "data is damaged or in a form that is not read"
+    ),
+    if (is.na(status)) "" else sprintf(" (HTTP %d)", status)
+  )
+}
+
+# About the hop that failed, not about the address the chain started from.
+fetch_abort_content_coding <- function(chain, failure) {
+  url <- refused_source_ref(chain$current)
+  status <- failure_status(failure)
+  abort(
+    sprintf("The answer for %s%s.", url, undecoded_text(status)),
+    class = c("sitemapr_content_coding", "sitemapr_transport_error"),
+    url = url,
+    cause = failure$cause,
+    status = status
+  )
+}
+
 # Re-raise an ssrfr failure (SITE-nqjznbyx, Mapping): a body over
 # `max_response_size` as `sitemapr_body_ceiling`, a header section over
 # ssrfr's limits (its field count or bytes) as `sitemapr_header_ceiling`, the
-# `timeout` cause as `sitemapr_timeout` (FETCH_TIMEOUT), and every other cause
-# as `sitemapr_transport_error` (FETCH_FAILED, as is the header ceiling).
+# `timeout` cause as `sitemapr_timeout` (FETCH_TIMEOUT), a body that does not
+# fit its Content-Encoding as `sitemapr_content_coding`, and every other cause
+# as `sitemapr_transport_error` (FETCH_FAILED, as are the header ceiling and the
+# content coding).
 fetch_abort_failure <- function(failure, chain, limits) {
   cause <- failure$cause
   detail <- failure$detail
@@ -654,7 +657,7 @@ fetch_abort_failure <- function(failure, chain, limits) {
       fetch_abort_body_ceiling(limits, detail$observed_bytes)
     }
     limit <- if (is.character(detail$limit)) detail$limit else NA_character_
-    rlang::abort(
+    abort(
       sprintf(
         "The response from %s exceeded the header limit (%s); refused.",
         chain$url,
@@ -667,7 +670,7 @@ fetch_abort_failure <- function(failure, chain, limits) {
     )
   }
   if (identical(cause, "timeout")) {
-    rlang::abort(
+    abort(
       sprintf(
         "Request to %s timed out after %s s.",
         chain$url,
@@ -679,7 +682,10 @@ fetch_abort_failure <- function(failure, chain, limits) {
       cause = cause
     )
   }
-  rlang::abort(
+  if (is_undecoded(failure)) {
+    fetch_abort_content_coding(chain, failure)
+  }
+  abort(
     sprintf(
       "Request to %s failed at the connection level (%s).",
       chain$url,
@@ -717,10 +723,14 @@ fetch_chain <- function(
       retry_sleep(chain$wait)
     }
     chain <- fetch_chain_prepare(chain)
-    if (inherits(chain$prepared, "ssrfr_binding")) {
-      throttle_before_request(throttle_state, chain$current)
+    if (inherits(chain$prepared, "ssrfr_binding") && !is.null(throttle_state)) {
+      chain$host <- throttle_host_key(chain$current)
+      throttle_wait(throttle_state, chain$host)
     }
-    chain <- fetch_chain_settle(chain, fetch_chain_hop(chain))
+    start <- if (!is.null(throttle_state)) clock_now(throttle_state)
+    result <- fetch_chain_hop(chain)
+    chain_reserve(chain, start, throttle_state)
+    chain <- fetch_chain_settle(chain, result)
   }
   fetch_chain_outcome(chain)
 }
@@ -748,17 +758,45 @@ fetch_chain_outcome <- function(chain) {
   )
 }
 
-# The record, in a list, of a hop whose body went over `max_bytes`: it still
-# arrived, with the status ssrfr observed. Any other failure has none.
-fetch_oversized_hop <- function(result, url) {
-  detail <- result$detail
+# The record, in a list, of a hop whose body went over `max_bytes` or could not
+# be decoded: it still arrived, with the status ssrfr observed. Any other
+# failure has none, nor has a body that could not be decoded from an ssrfr that
+# gives no status.
+fetch_answered_hop <- function(result, url) {
+  status <- failure_status(result)
   too_large <- identical(result$cause, "response-too-large") &&
-    !identical(detail$check, "header")
-  if (!too_large) {
+    !identical(result$detail$check, "header")
+  if (!too_large && (!is_undecoded(result) || is.na(status))) {
     return(list())
   }
-  status <- if (is.numeric(detail$status)) detail$status else NA_integer_
   list(page_hop_record(url, status, NA_character_))
+}
+
+# Whether an answer arrived whose body ssrfr could not decode.
+is_undecoded <- function(result) {
+  inherits(result, "ssrfr_failure") &&
+    identical(result$detail$check, "content-coding")
+}
+
+# The HTTP status of the answer that a failure is about, or NA.
+failure_status <- function(failure) {
+  status <- failure$detail$status
+  if (is.numeric(status)) as.integer(status)[1L] else NA_integer_
+}
+
+# An error answer, such as a 404, whose body could not be decoded, as that
+# answer without a body: nothing reads the body of an error. It has no headers
+# either, as ssrfr gives none, so a retry waits as if there was no Retry-After.
+# Any other `result` as it is.
+fetch_error_answer <- function(result) {
+  status <- failure_status(result)
+  if (!is_undecoded(result) || is.na(status) || status < 400L) {
+    return(result)
+  }
+  structure(
+    list(status = status, headers = character(), body = raw()),
+    class = "ssrfr_response"
+  )
 }
 
 # The redirect past sitemapr's budget. A downgrade is refused first, by ssrfr,
@@ -805,9 +843,9 @@ fetch_source_input <- function(url, scheme_inferred) {
 
 # A connection-level failure of an inferred-https URL, or its redirect down to
 # http, starts a new chain on http. Its origin stays the https URL, so the
-# cleartext retry carries no credentials. A header ceiling is re-raised: a
-# response arrived. Any other failure, and any failure of an explicit https
-# URL, is re-raised.
+# cleartext retry carries no credentials. A header ceiling and a content coding
+# are re-raised: a response arrived. Any other failure, and any failure of an
+# explicit https URL, is re-raised.
 fetch_connection_failure <- function(
   cnd,
   url_str,
@@ -819,7 +857,8 @@ fetch_connection_failure <- function(
 ) {
   inferred <- isTRUE(scheme_inferred) &&
     startsWith(ascii_lower(url_str), "https://")
-  if (inferred && !inherits(cnd, "sitemapr_header_ceiling")) {
+  answered <- c("sitemapr_header_ceiling", "sitemapr_content_coding")
+  if (inferred && !inherits(cnd, answered)) {
     http_url <- sub("^https://", "http://", url_str, ignore.case = TRUE)
     return(fetch_follow(
       url = http_url,
@@ -990,7 +1029,7 @@ fetch_terminal_record <- function(out, url) {
   error_class <- if (is_2xx) NA_character_ else "sitemapr_http_error"
   if (!is_2xx) {
     dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
-    from_caller(rlang::warn(
+    from_caller(warn(
       fetch_http_error_message(status, final_url, dropped, out$held_back),
       class = "sitemapr_http_error",
       status = status,
@@ -1041,7 +1080,7 @@ fetch_child_source <- function(
   throttle_state = NULL,
   chain = NULL
 ) {
-  tryCatch(
+  catch_error(
     with_phase(
       "fetch",
       url,
@@ -1057,7 +1096,7 @@ fetch_child_source <- function(
         fetch_terminal_record(fetch_chain_outcome(chain), url)
       }
     ),
-    error = function(cnd) if (is_time_limit(cnd)) stop(cnd) else cnd
+    identity
   )
 }
 

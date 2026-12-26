@@ -256,7 +256,8 @@ test_that("a path with an \"@\" is no address, unless it holds a login", {
     "//me:secret\uff20site.test/s.xml",
     "\\\\me:secret@site.test\\s.xml",
     "file://me:secret@site.test/s.xml",
-    "file://me:se/cret@site.test/s.xml"
+    "file://me:se/cret@site.test/s.xml",
+    "file://me@site.test/s.xml"
   )
   expect_identical(is_local_file_input(paths), rep(TRUE, length(paths)))
   expect_identical(is_local_file_input(logins), rep(FALSE, length(logins)))

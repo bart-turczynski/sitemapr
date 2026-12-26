@@ -38,8 +38,16 @@
 
 # Is `robotstxtr` installed? Wrapped in a named function so tests can stub the
 # optional-dependency guard without touching the real package state.
+# requireNamespace() would take a time limit that runs out while the package
+# loads for a missing package.
 robotstxtr_available <- function() {
-  requireNamespace("robotstxtr", quietly = TRUE)
+  catch_error(
+    {
+      suppressWarnings(suppressMessages(loadNamespace("robotstxtr")))
+      TRUE
+    },
+    function(cnd) FALSE
+  )
 }
 
 # The install command named in the optional-dependency guard message.
@@ -102,7 +110,7 @@ robotstxtr_namespace <- function() {
 robotstxtr_engine_contract_raw <- function() {
   ns <- robotstxtr_namespace()
   if (!exists("robots_engine_contract_v1", envir = ns, inherits = FALSE)) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "the installed 'robotstxtr' does not expose ",
@@ -122,7 +130,7 @@ robotstxtr_engine_contract_raw <- function() {
 robotstxtr_engine_contract <- function() {
   contract <- robotstxtr_engine_contract_raw()
   if (!identical(contract$contract_id, robotstxtr_contract_id())) {
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "incompatible 'robotstxtr' engine contract: sitemapr is built ",
@@ -144,7 +152,7 @@ robotstxtr_engine_contract <- function() {
     if (is.null(schema)) {
       schema <- "unknown"
     }
-    rlang::abort(
+    abort(
       sprintf(
         paste0(
           "the installed 'robotstxtr' reports engine contract '%s' but ",
@@ -185,16 +193,31 @@ robots_result_col <- function(rows, name, default = NA_character_) {
   col
 }
 
+# The rule that decided each of `rows`, for a message, with the group it is in
+# where robotstxtr tells: "matched disallow '/private' in the 'Googlebot'
+# group". A rule of the `*` group says nothing about a crawler with a group of
+# its own.
+robots_matched_rules <- function(rows) {
+  group <- robots_result_col(rows, "group")
+  paste0(
+    sprintf(
+      "matched %s '%s'",
+      robots_result_col(rows, "matched_rule_type"),
+      robots_result_col(rows, "matched_rule_value")
+    ),
+    ifelse(is.na(group), "", sprintf(" in the '%s' group", group))
+  )
+}
+
 # The ROBOTS_DISALLOWED message for a vector of disallowed URLs. Evidence
 # carries the matcher's matched robots.txt rule: the `type: value` snippet in
 # `excerpt` (e.g. `disallow: /private`) and the one-based `matched_line` in
 # `line`. Vectorized over rows — see `robots_findings_from_facts()`.
 robots_disallowed_messages <- function(loc, rows) {
   sprintf(
-    "Sitemap-listed URL %s is disallowed by robots.txt (matched %s '%s').",
+    "Sitemap-listed URL %s is disallowed by robots.txt (%s).",
     loc,
-    robots_result_col(rows, "matched_rule_type"),
-    robots_result_col(rows, "matched_rule_value")
+    robots_matched_rules(rows)
   )
 }
 
@@ -252,7 +275,7 @@ robots_indeterminate_excerpts <- function(rows) {
 # its own advertising sitemap base. Deriving findings from one would silently
 # emit zero rows, so it fails loudly instead.
 robots_view_required <- function() {
-  rlang::abort(
+  abort(
     paste0(
       "ROBOTS_* findings must be derived from a per-source facts object ",
       "carrying a row view, not from a merged one."
@@ -297,13 +320,11 @@ robots_sitemap_disallowed_finding <- function(base, url, res_row) {
     subject_ref = base,
     message = sprintf(
       paste0(
-        "Sitemap document %s is disallowed by its own robots.txt (matched ",
-        "%s '%s'); crawlers are told not to fetch a sitemap the site ",
-        "advertises."
+        "Sitemap document %s is disallowed by its own robots.txt (%s); ",
+        "crawlers are told not to fetch a sitemap the site advertises."
       ),
       url,
-      res_row$matched_rule_type,
-      res_row$matched_rule_value
+      robots_matched_rules(res_row)
     ),
     excerpt = sprintf(
       "%s: %s",
@@ -341,15 +362,18 @@ validate_robots_sitemap <- function(
 }
 
 # The findings with the facts they come from, as robots_part() gives them.
+# `context` can stand for several (robots_contexts()).
 robots_sitemap_part <- function(sitemap_url, context, base = NA_character_) {
   url <- robots_testable_locs(sitemap_url)
   if (length(url) == 0L) {
-    return(list(facts = NULL, findings = empty_findings()))
+    return(list(facts = list(NULL), findings = empty_findings()))
   }
-  facts <- robots_evaluate_facts(url, context = context)
+  facts <- robots_evaluate_each(url, context)
   list(
     facts = facts,
-    findings = robots_sitemap_findings_from_facts(facts, base)
+    findings = under_each_ruleset(facts, function(facts) {
+      robots_sitemap_findings_from_facts(facts, base)
+    })
   )
 }
 
@@ -410,13 +434,20 @@ validate_robots <- function(locs, context, base = NA_character_) {
 }
 
 # Evaluate one source's advertised locs and return BOTH halves: the ROBOTS_*
-# findings and the facts object they were derived from. `validate_robots()` is
+# findings and the facts object they were derived from. A run for several
+# rulesets has one facts object for each, by name, and marks each finding with
+# its ruleset (robots_contexts()). `validate_robots()` is
 # the findings-only composition; the validate pipeline calls this instead
 # because the §5.4 trap synthesis (E.3b) has to retain the facts — the whole
 # point of the E.1b split is that ONE evaluation feeds both consumers.
 robots_part <- function(locs, context, base = NA_character_) {
-  facts <- robots_evaluate_facts(locs, context = context)
-  list(facts = facts, findings = robots_findings_from_facts(facts, base))
+  facts <- robots_evaluate_each(locs, context)
+  list(
+    facts = facts,
+    findings = under_each_ruleset(facts, function(facts) {
+      robots_findings_from_facts(facts, base)
+    })
+  )
 }
 
 # Derive the ROBOTS_* findings from an already-evaluated facts object (E.1b).

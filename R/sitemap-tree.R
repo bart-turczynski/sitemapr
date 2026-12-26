@@ -375,9 +375,9 @@ sitemap_tree <- function(
 # error in the caller's own argument is not called an internal one.
 check_tree_source <- function(x) {
   if (length(x) > 1L) {
-    rlang::abort("`x` must be a single URL.", class = "sitemapr_bad_input")
+    abort("`x` must be a single URL.", class = "sitemapr_bad_input")
   }
   if (length(x) == 1L && is.na(x)) {
-    rlang::abort("`x` must not be NA.", class = "sitemapr_bad_input")
+    abort("`x` must not be NA.", class = "sitemapr_bad_input")
   }
 }

@@ -8,7 +8,8 @@
   holds for sitemapr's own fetches under sitemapr `safety_level = "strict"` only;
   amended 2026-12-25 by #83 — §5: an audit takes engine rules as an argument;
   amended 2026-12-25 by #118 — §1: an index submitted to Google submits what it lists;
-  amended 2026-12-25 by #120 and #121 — what a cross-site submission covers)
+  amended 2026-12-25 by #120 and #121 — what a cross-site submission covers;
+  amended 2026-12-25 by #137 — §1: an engine's findings are about its own crawler)
 - Date: 2026-07-16
 - Deciders: Bart Turczyński
 - Related: `docs/decisions/ADR-010-page-inspection.md` (page-fetch body contract —
@@ -95,12 +96,33 @@ are what is stored and reported.
 - `discovery_provenance` — how the artifact was found (organic discovery, robots.txt reference,
   supplied). A robots.txt *reference used as cross-site trust* is distinct from robots.txt *discovery*.
 - `property_scope` — the verified property/site a submission is bound to (does not by itself grant
-  authority beyond that property).
+  authority beyond that property). Amended 2026-12-25 (#132): one or several Search Console
+  properties, each a domain property (`sc-domain:example.com`) or a URL prefix ending in `/`, matched
+  as Google does (`docs/sitemap-spec.md` §12.1). Any other text is an error, as a check that ignored
+  it, or read it as more than it is, would be wrong without a sign.
 - `authority_evidence` — **structured** per-source evidence, never a boolean: verified-property set |
   exact target-host robots.txt reference | same-location default | absent | conflicting.
 
 **User-agent group selection is NOT a context axis** — it is a matcher/ruleset *capability* (and
 carries a ruleset revision), specified in robotstxtr's engine-profiles doc, not here.
+
+**An engine's view asks for that engine's own crawler** (amended 2026-12-25, #137). When the caller
+names no crawler, `sitemap_ruleset` now sets the default of the three robots axes: `google` checks
+robots.txt as Googlebot, `bing` as Bingbot and `yandex` as Yandex, each with the values of its robots
+preset (`docs/sitemap-spec.md` §13.0). The rules of sitemaps.org belong to no crawler and keep `*`.
+Before, every view used `*`, so the Google view called an address blocked that a group for Googlebot
+allows, and missed one that is blocked for Googlebot alone.
+
+- The axes stay independent: each combination can be chosen, and the values used are reported. A
+  crawler that the caller names, by `robots_user_agent` or `robots_context`, holds for every ruleset
+  of the call. `"*"` is such a choice.
+- Each of these crawlers reads the group `*` where the file has none for it (RFC 9309 §2.2.1). For a
+  crawler that the caller names, the matcher decides: Google's reads the group Googlebot for
+  Googlebot-Image before `*`. The messages of `ROBOTS_DISALLOWED` and `ROBOTS_SITEMAP_DISALLOWED` name
+  the group whose rule decided.
+- One request per site still serves the whole call. Each ruleset's evidence records what its own
+  policy could decide: with a 203, say, Google's reads the rules and Yandex's does not.
+- `validate_sitemap()` has no ruleset and keeps `"*"` as its default.
 
 **Per-source invariant:** `submission_channel`, `discovery_provenance`, `property_scope`, and
 `authority_evidence` are **per-source facts**; a sitemap-index child inherits nothing implicitly. The

@@ -247,12 +247,8 @@ Rules 1 and 2, and rule 5's path clause, come from `rurl`'s parser under the
 pinned options. Rules 3, 4 and 6 and rule 5's query and redirect-target clauses
 are sitemapr's own code, so they do not move when `rurl` does.
 
-**Compatibility.** `DESCRIPTION` allows `rurl (>= 3.0.1)`, but these rules were verified only
-under CRAN `rurl` 3.1.0 and the installed development `rurl`; `rurl` 3.0.1 is
-not verified. Its WHATWG host parse differs: since 3.1.0 a host whose UTS-46
-mapping yields a forbidden code point, such as a fullwidth `#` or `%` (U+FF03,
-U+FF05), fails the parse (RURL-crsrkcoh), so rule 1 can give a different key
-under 3.0.1.
+**Compatibility.** These rules were verified under CRAN `rurl` 3.1.0, the
+oldest that `DESCRIPTION` allows, and the installed development `rurl`.
 
 ## Amendment (2026-12-22)
 
@@ -276,7 +272,8 @@ including excerpts and encoded index-child references, can contain the
 input verbatim or in recoverable form. This comparison provides no redaction.
 The group stays local to the lint. Traversal, discovery and page sampling
 still use the shared string and can collapse entries that the lint distinguishes.
-Scope checks, fetch policy and text sitemap duplicate checks are unchanged.
+Scope checks and fetch policy are unchanged. The duplicate check of a text
+sitemap follows the same rules since 2026-12-25 (#138).
 
 ## Amendment (2026-12-24, #80)
 

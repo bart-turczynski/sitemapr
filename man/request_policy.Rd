@@ -52,7 +52,7 @@ and \code{1} fetch one at a time. The result is the same whatever the value
 and keep up: one that gets too many requests at once may answer some too
 late or turn them down. \code{throttle} still spaces the requests to one host,
 so with it a value above 1 helps only when the sitemaps are on several
-hosts that answer about equally fast.
+hosts.
 
 Sitemaps are fetched ahead of their turn, up to four times \code{max_active} for
 each level of nested indexes, and are kept in memory until then. When a
@@ -224,6 +224,15 @@ it leads to: its redirects, and the sitemaps and pages that an online index
 there lists, follow the rule above (ADR-003 §2). A sitemap that the file
 lists and that an address before it led to is not read again with your
 credentials.
+}
+
+\section{Printing a policy}{
+
+\code{print()}, \code{format()} and \code{as.character()}, and so \code{paste()} and \code{message()},
+show what is set, and \verb{<hidden>} for a user name, a password, a token and the
+value of each header. Everything else can show them, such as \code{str()},
+\code{dput()}, \code{$}, \code{[}, \code{unclass()}, a data frame with the policy in a cell, and
+a file that you save it to.
 }
 
 \examples{

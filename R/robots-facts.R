@@ -14,8 +14,8 @@
 #
 # Two deliberate design points:
 #
-# 1. The robots axes are carried EXPLICITLY, never derived from
-#    `sitemap_ruleset`. ADR-009 keeps its axes independent, and
+# 1. The robots axes are carried EXPLICITLY, not read off `sitemap_ruleset`
+#    here. ADR-009 keeps its axes independent, and
 #    `ruleset_context()` carries only the four sitemap-source axes — a robots
 #    policy ruleset and a matcher backend are different questions from "which
 #    engine's sitemap rules am I validating under". The carrier itself
@@ -37,6 +37,7 @@ robots_facts_empty <- function(context, unasked = FALSE) {
       context = context,
       urls = character(0),
       decision = character(0),
+      group = character(0),
       decisions = NULL,
       view = NULL,
       unasked = unasked
@@ -79,7 +80,8 @@ robots_row_flags <- function(results, evidence) {
 # (`input_id`, `decision_source`, `robots_url`, `http_status`, `error_*`) is
 # consumed nowhere in sitemapr, and deriving it would be an unread copy of the
 # sibling's shim rather than the minimum a finding needs. The shim has no reason
-# for a refusal, so `reason_code` and `refused_host` are added here.
+# for a refusal and no group, so `reason_code`, `refused_host` and `group` are
+# added here.
 robots_findings_view <- function(results, evidence) {
   n <- nrow(results)
   flags <- robots_row_flags(results, evidence)
@@ -113,10 +115,24 @@ robots_findings_view <- function(results, evidence) {
     matched_line = matched_line,
     matched_rule_type = matched_rule_type,
     matched_rule_value = matched_rule_value,
+    group = robots_deciding_group(results),
     reason_code = robots_reason_code(evidence)[flags$idx],
     refused_host = robots_refused_host(evidence)[flags$idx],
     stringsAsFactors = FALSE
   )
+}
+
+# The robots.txt group whose rules decided each URL: the crawler's own, or "*"
+# where the file has none for it. NA where no rule was looked at, and with a
+# robotstxtr that does not tell (0.3.1).
+robots_deciding_group <- function(results) {
+  group <- results[["group_token"]]
+  if (is.null(group)) {
+    group <- rep(NA_character_, nrow(results))
+  }
+  status <- results$matcher_status
+  group[is.na(status) | status != "evaluated"] <- NA_character_
+  group
 }
 
 # ssrfr's code for each robots.txt that was refused, or whose address could not
@@ -191,18 +207,23 @@ robots_decision_trichotomy <- function(results, evidence) {
 # own message is quoted so the cause stays diagnosable, and the install hint
 # names the upgrade that fixes it.
 robots_engine_failed_warn <- function(cnd) {
-  from_caller(rlang::warn(
-    sprintf(
-      paste0(
-        "robots allow/disallow check skipped: the 'robotstxtr' engine failed ",
-        "to evaluate robots.txt (%s). Upgrade it with %s."
+  class <- "sitemapr_robots_engine_failed"
+  from_caller(
+    warn(
+      sprintf(
+        paste0(
+          "robots allow/disallow check skipped: the 'robotstxtr' engine ",
+          "failed to evaluate robots.txt (%s). Upgrade it with %s."
+        ),
+        conditionMessage(cnd),
+        robotstxtr_install_hint()
       ),
-      conditionMessage(cnd),
-      robotstxtr_install_hint()
+      lines = TRUE,
+      class = class,
+      parent = cnd
     ),
-    class = "sitemapr_robots_engine_failed",
-    parent = cnd
-  ))
+    class = class
+  )
 }
 
 # --- One robots.txt per origin and call (#113) -------------------------------
@@ -224,17 +245,25 @@ robots_rules_new <- function() {
   new.env(parent = emptyenv())
 }
 
-# The decisions on `urls`, which are all different, in their order.
+# The decisions on `urls`, which are all different, in their order: one set for
+# each of robots_contexts(), under its name. Where robotstxtr failed on the
+# rules of one, its error is there instead, and the others keep theirs.
 robots_decide <- function(urls, context) {
   asked <- robots_engine_urls(urls)
-  decisions <- robots_decide_asked(unique(asked), context)
-  if (!identical(asked, urls)) {
+  each <- robots_decide_asked(unique(asked), context)
+  if (identical(asked, urls)) {
+    return(each)
+  }
+  lapply(each, function(decisions) {
+    if (inherits(decisions, "condition")) {
+      return(decisions)
+    }
     row <- match(asked, decisions$results$url)
     decisions$results <- decisions$results[row, , drop = FALSE]
     decisions$results$url <- urls
     rownames(decisions$results) <- NULL
-  }
-  decisions
+    decisions
+  })
 }
 
 # The URLs as robotstxtr gets them. It takes some hosts for another site than a
@@ -261,21 +290,48 @@ robots_engine_urls <- function(urls) {
   urls
 }
 
+# Each site that `rules` does not have is asked first, with one plain address,
+# and then all of its addresses are decided on the answer together: robotstxtr
+# parses each address that it gets with a request on its own, which takes
+# minutes for a large sitemap (#135). An address that it refuses still goes to
+# it, and it makes no request for that one.
 robots_decide_asked <- function(urls, context) {
-  known <- robots_known_origins(urls, context$rules)
-  groups <- split(urls, known)
-  parts <- Map(
-    function(urls, id) robots_decide_known(urls, context$rules[[id]], context),
-    groups,
-    names(groups)
-  )
-  new <- urls[is.na(known)]
-  if (length(new) > 0L) {
-    fetched <- robots_decide_fetched(new, context)
-    robots_rules_keep(context$rules, fetched)
-    robots_note_asked(context, fetched$evidence)
-    parts <- c(parts, robots_own_copy(fetched, context))
+  if (is.null(context$rules)) {
+    context$rules <- robots_rules_new()
   }
+  at <- robots_sites(urls)
+  robots_ask_sites(setdiff(at, c(NA, names(context$rules))), context)
+  at[!at %in% names(context$rules)] <- NA_character_
+  groups <- split(urls, at)
+  contexts <- robots_contexts(context)
+  left <- if (anyNA(at)) robots_decide_fetched(urls[is.na(at)], contexts)
+  decide <- function(i) {
+    robots_stop_failed(left[[i]])
+    parts <- Map(
+      function(urls, id) {
+        robots_decide_known(urls, context$rules[[id]], contexts[[i]], i)
+      },
+      groups,
+      names(groups)
+    )
+    robots_join_decisions(c(parts, left[i]), urls)
+  }
+  each <- lapply(seq_along(contexts), function(i) {
+    catch_error(decide(i), function(cnd) cnd)
+  })
+  stats::setNames(each, names(contexts))
+}
+
+# robotstxtr can fail under the rules of one engine. Its error then stands in
+# the place of what it decided there, until that is needed.
+robots_stop_failed <- function(decided) {
+  if (inherits(decided, "condition")) {
+    stop(decided)
+  }
+}
+
+# Several `parts` of the decisions on `urls` as one, in their order.
+robots_join_decisions <- function(parts, urls) {
   if (length(parts) == 1L) {
     return(parts[[1L]])
   }
@@ -286,33 +342,54 @@ robots_decide_asked <- function(urls, context) {
   list(results = results, evidence = evidence)
 }
 
-# For each URL the address of its robots.txt, where `rules` has that and
-# robotstxtr would ask for it; otherwise NA. robotstxtr refuses some URLs that
-# parse here, such as one with a space. An evaluation without a product token
-# names them, and makes no request.
-robots_known_origins <- function(urls, rules) {
-  none <- rep(NA_character_, length(urls))
-  if (length(rules) == 0L) {
-    return(none)
+# Request the robots.txt at each address in `sites`, and remember the answers.
+robots_ask_sites <- function(sites, context) {
+  if (length(sites) == 0L) {
+    return(invisible(NULL))
   }
+  urls <- sub("robots\\.txt$", "", sites)
+  asked <- robots_decide_fetched(urls, robots_contexts(context))
+  evidence <- robots_rules_keep(context$rules, asked)
+  if (is.null(evidence)) {
+    stop(asked[[1L]])
+  }
+  robots_note_asked(context, evidence)
+  robots_own_copy(evidence, context)
+}
+
+# For each URL the address of its robots.txt, or NA where robotstxtr would not
+# ask for it: it refuses some URLs that parse here, such as one with a tab.
+# `known` keeps that question to the URLs on those sites, and the rest are NA.
+robots_sites <- function(urls, known = NULL) {
   parsed <- parse_url_adapter(urls)
   at <- robots_txt_url(url_origin(parsed))
-  at[!at %in% names(rules)] <- NA_character_
+  if (!is.null(known)) {
+    at[!at %in% known] <- NA_character_
+  }
   plain <- !is.na(parsed$parse_status) & parsed$parse_status == "ok-fast"
   unsure <- which(!is.na(at) & !plain)
-  if (length(unsure) > 0L) {
-    row <- robots_engine_decisions(
-      urls[unsure],
-      list(
-        product_token = NA_character_,
-        policy_ruleset = "google",
-        matcher_backend = "google"
-      )
-    )$results
-    invalid <- which(row$error_class == "robots_invalid_url")
-    at[unsure[invalid]] <- NA_character_
-  }
+  at[unsure[robots_refused(urls[unsure])]] <- NA_character_
   at
+}
+
+# Which of `urls` robotstxtr refuses. It has a function for that, which 0.3.1
+# lacks. There, an evaluation without a product token names them, and makes no
+# request.
+robots_refused <- function(urls) {
+  if (length(urls) == 0L) {
+    return(logical(0))
+  }
+  if ("robots_origin_key" %in% getNamespaceExports("robotstxtr")) {
+    origin_key <- getExportedValue("robotstxtr", "robots_origin_key")
+    return(is.na(origin_key(urls)))
+  }
+  none <- list(
+    product_token = NA_character_,
+    policy_ruleset = "google",
+    matcher_backend = "google"
+  )
+  error <- robots_engine_decisions(urls, list(none))$results$error_class
+  !is.na(error) & error == "robots_invalid_url"
 }
 
 # The caller's safety settings hold for the robots check too (seor ADR 0016 §1),
@@ -340,36 +417,66 @@ robotstxtr_takes_settings <- function() {
   all(c("safety_level", "fetch_allow_ranges", "fetch_user_agent") %in% known)
 }
 
-# A context without `settings` fetches as robotstxtr does by default, at
-# "strict" and with no range reopened.
-robots_engine_decisions <- function(urls, context) {
+# What robotstxtr says of `urls` under each of `contexts`, one after the other,
+# with one request per site for all of them. They share their settings. Without
+# any, it fetches as it does by default, at "strict" and with no range reopened.
+robots_engine_decisions <- function(urls, contexts) {
+  axis <- function(name) {
+    rep(vapply(contexts, `[[`, "", name), each = length(urls))
+  }
   rlang::exec(
     robotstxtr::robots_evaluate_url_v1,
-    urls,
-    robots_product_token = robots_engine_product_token(context$product_token),
-    robots_policy_ruleset = context$policy_ruleset,
-    matcher_backend = context$matcher_backend,
-    !!!context$settings
+    rep(urls, length(contexts)),
+    robots_product_token = robots_engine_product_token(axis("product_token")),
+    robots_policy_ruleset = axis("policy_ruleset"),
+    matcher_backend = axis("matcher_backend"),
+    !!!contexts[[1L]]$settings
   )
 }
 
-# Decide with a request to each origin. robotstxtr numbers the sources of each
-# evaluation from 1, so they are named by the address of the robots.txt here.
-robots_decide_fetched <- function(urls, context) {
-  decisions <- robots_engine_decisions(urls, context)
-  id <- decisions$evidence$requested_url
-  source <- match(decisions$results$source_id, decisions$evidence$source_id)
-  decisions$results$source_id <- id[source]
-  decisions$evidence$source_id <- id
-  decisions
+# Decide under each of `contexts` with a request to each origin. robotstxtr
+# numbers the sources of each evaluation from 1, so they are named by the
+# address of the robots.txt here. If it fails, each context asks on its own, so
+# that only those lose their decisions under which it fails.
+robots_decide_fetched <- function(urls, contexts) {
+  decisions <- catch_error(
+    robots_engine_decisions(urls, contexts),
+    function(cnd) cnd
+  )
+  if (inherits(decisions, "condition")) {
+    if (length(contexts) == 1L) {
+      return(list(decisions))
+    }
+    alone <- lapply(contexts, function(context) {
+      robots_decide_fetched(urls, list(context))[[1L]]
+    })
+    return(unname(alone))
+  }
+  evidence <- decisions$evidence
+  id <- evidence$requested_url
+  results <- decisions$results
+  results$source_id <- id[match(results$source_id, evidence$source_id)]
+  evidence$source_id <- id
+  lapply(seq_along(contexts), function(i) {
+    own <- results[(i - 1L) * length(urls) + seq_along(urls), , drop = FALSE]
+    rownames(own) <- NULL
+    list(results = own, evidence = evidence)
+  })
 }
 
 # Put the robots.txt text of `origin` that the caller supplied among the rules,
 # as if it had been requested there.
 robots_rules_supply <- function(context, origin, text) {
   id <- robots_txt_url(origin)
-  decisions <- robots_engine_text(text, paste0(origin, "/"), context, id)
-  robots_rules_keep(context$rules, decisions)
+  each <- lapply(robots_contexts(context), function(context) {
+    catch_error(
+      robots_engine_text(text, paste0(origin, "/"), context, id),
+      function(cnd) cnd
+    )
+  })
+  if (is.null(robots_rules_keep(context$rules, each))) {
+    context$rules[[id]] <- list(results = each)
+  }
 }
 
 robots_engine_text <- function(text, urls, context, id) {
@@ -383,35 +490,44 @@ robots_engine_text <- function(text, urls, context, id) {
   )
 }
 
-# Remember what an evaluation got from each origin: its row of evidence, one row
-# of results, and the body as text. A body with a NUL byte cannot be text, so
-# that robots.txt is requested again.
-robots_rules_keep <- function(rules, decisions) {
-  if (is.null(rules)) {
-    return(invisible(NULL))
+# Remember what an evaluation got from each origin: its row of evidence, the
+# body as text, and one row of results for each context, in the order of `each`,
+# the decisions of all of them. A body with a NUL byte cannot be text and stays
+# raw, which robotstxtr reads as it reads the same bytes from a site. Returns
+# the evidence, or NULL if robotstxtr failed under all of them.
+robots_rules_keep <- function(rules, each) {
+  failed <- vapply(each, inherits, NA, "condition")
+  if (all(failed)) {
+    return(NULL)
   }
-  evidence <- decisions$evidence
+  evidence <- each[!failed][[1L]]$evidence
   for (i in seq_len(nrow(evidence))) {
     body <- as.raw(evidence$body[[i]])
-    if (any(body == as.raw(0L))) {
-      next
-    }
-    text <- rawToChar(body)
-    Encoding(text) <- "bytes"
     id <- evidence$source_id[[i]]
-    row <- match(id, decisions$results$source_id)
+    if (!any(body == as.raw(0L))) {
+      body <- rawToChar(body)
+      Encoding(body) <- "bytes"
+    }
     rules[[id]] <- list(
       evidence = evidence[i, , drop = FALSE],
-      result = decisions$results[row, , drop = FALSE],
-      text = text
+      results = lapply(each, function(decisions) {
+        if (inherits(decisions, "condition")) {
+          return(decisions)
+        }
+        results <- decisions$results
+        results[match(id, results$source_id), , drop = FALSE]
+      }),
+      text = body
     )
   }
-  invisible(NULL)
+  invisible(evidence)
 }
 
-# Decide with what `rules` has on the origin of these URLs.
-robots_decide_known <- function(urls, known, context) {
-  results <- known$result
+# Decide with `known`, what `rules` has on the origin of these URLs, under
+# `context`, which is number `i` of the call's.
+robots_decide_known <- function(urls, known, context, i) {
+  results <- known$results[[i]]
+  robots_stop_failed(results)
   partial <- identical(known$evidence$evidence_status, "partial")
   if (identical(results$policy_action, "use_rules") && !partial) {
     id <- known$evidence$source_id
@@ -429,6 +545,12 @@ robots_decide_known <- function(urls, known, context) {
 # built for every context, so an engine other than Google produces findings
 # rather than an error.
 robots_evaluate_facts <- function(locs, context = robots_context()) {
+  robots_evaluate_each(locs, context)[[1L]]
+}
+
+# The facts under each of robots_contexts(), by its name.
+robots_evaluate_each <- function(locs, context) {
+  contexts <- robots_contexts(context)
   testable <- robots_testable_locs(locs)
   all <- length(testable)
   if (isFALSE(context$asks)) {
@@ -436,7 +558,7 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
   }
   unasked <- length(testable) < all
   if (length(testable) == 0L) {
-    return(robots_facts_empty(context, unasked))
+    return(lapply(contexts, robots_facts_empty, unasked = unasked))
   }
   # Gate the sibling's contract before touching the v1 API, so an incompatible
   # robotstxtr fails loudly here rather than erroring on a missing field.
@@ -455,26 +577,40 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
   # finding about the sitemap. Fixed upstream, so a current robotstxtr never
   # trips this — but robotstxtr is Suggests and installed wholesale, so a
   # version pin cannot repair an already-installed build (SITE-wgifofwc).
-  decisions <- tryCatch(
+  decisions <- catch_error(
     robots_decide(testable, context),
-    error = function(cnd) {
-      robots_engine_failed_warn(cnd)
-      NULL
-    }
+    function(cnd) rep(list(cnd), length(contexts))
   )
-  if (is.null(decisions)) {
-    return(robots_facts_empty(context))
+  failed <- vapply(decisions, inherits, NA, "condition")
+  said <- vapply(decisions[failed], conditionMessage, "")
+  for (cnd in decisions[failed][!duplicated(said)]) {
+    robots_engine_failed_warn(cnd)
   }
+  Map(
+    function(context, decisions, failed) {
+      if (failed) {
+        return(robots_facts_empty(context))
+      }
+      robots_facts(context, decisions, unasked)
+    },
+    contexts,
+    decisions,
+    failed
+  )
+}
+
+robots_facts <- function(context, decisions, unasked) {
+  results <- decisions$results
+  evidence <- decisions$evidence
+  view <- robots_findings_view(results, evidence)
   structure(
     list(
       context = context,
-      urls = decisions$results$url,
-      decision = robots_decision_trichotomy(
-        decisions$results,
-        decisions$evidence
-      ),
+      urls = results$url,
+      decision = robots_decision_trichotomy(results, evidence),
+      group = view$group,
       decisions = decisions,
-      view = robots_findings_view(decisions$results, decisions$evidence),
+      view = view,
       unasked = unasked
     ),
     class = "sitemapr_robots_facts"
@@ -484,8 +620,8 @@ robots_evaluate_facts <- function(locs, context = robots_context()) {
 # The `locs` on a site whose robots.txt the caller supplied: the only ones that
 # can be decided without a request.
 robots_supplied_locs <- function(locs, context) {
-  known <- robots_known_origins(robots_engine_urls(locs), context$rules)
-  locs[!is.na(known)]
+  at <- robots_sites(robots_engine_urls(locs), names(context$rules))
+  locs[!is.na(at)]
 }
 
 # Merge the per-source facts a validate call accumulated into ONE consultable
@@ -504,12 +640,14 @@ robots_facts_merge <- function(parts) {
   }
   urls <- unlist(lapply(parts, function(p) p$urls), use.names = FALSE)
   decision <- unlist(lapply(parts, function(p) p$decision), use.names = FALSE)
+  group <- unlist(lapply(parts, function(p) p$group), use.names = FALSE)
   keep <- !duplicated(urls)
   structure(
     list(
       context = parts[[1L]]$context,
       urls = urls[keep],
       decision = decision[keep],
+      group = group[keep],
       decisions = NULL,
       view = NULL
     ),
@@ -528,6 +666,11 @@ robots_decision_for <- function(facts, url) {
   out <- rep("undetermined", length(url))
   out[!is.na(idx)] <- facts$decision[idx[!is.na(idx)]]
   out
+}
+
+# The group of robots.txt whose rules decided `url`, or NA.
+robots_group_for <- function(facts, url) {
+  facts$group[match(as.character(url), facts$urls)]
 }
 
 # Is a consultable robots decision available at all? The §7 gate: the synthesis

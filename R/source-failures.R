@@ -46,6 +46,8 @@ call_errors <- c(
   "sitemapr_invalid_robots_context",
   "sitemapr_invalid_ruleset_context",
   "sitemapr_robotstxtr_contract",
+  # Our warning about it, under `options(warn = 2)`.
+  "sitemapr_robots_engine_failed",
   "sitemapr_stream_callback_error"
 )
 
@@ -54,7 +56,7 @@ source_failure_class <- function(cnd) {
 }
 
 is_source_failure <- function(cnd) {
-  length(source_failure_class(cnd)) > 0L
+  length(source_failure_class(cnd)) > 0L && !inherits(cnd, call_errors)
 }
 
 # The value of `expr`, or the condition of the failure that ended it.
@@ -89,9 +91,13 @@ with_phase <- function(phase, source, expr) {
   })
 }
 
-# Whether the caller's setTimeLimit() ran out. R gives that error no class, and
-# R.utils::withTimeout() knows it by its text, so the text has to stay.
+# Whether the caller's setTimeLimit() ran out. R gives that error no class of
+# its own, and R.utils::withTimeout() knows it by its text, so the text has to
+# stay.
 is_time_limit <- function(cnd) {
+  if (!identical(class(cnd), c("simpleError", "error", "condition"))) {
+    return(FALSE)
+  }
   limits <- c(
     "reached elapsed time limit",
     "reached session elapsed time limit",
@@ -101,10 +107,25 @@ is_time_limit <- function(cnd) {
   conditionMessage(cnd) %in% gettext(limits, domain = "R")
 }
 
+# The value of `expr`, or what `handle` makes of the error that ended it. The
+# one way here to catch every error: the caller's time limit is about the call
+# and not about what `expr` read, so it goes on, as R gave it (#133). A test
+# finds a handler that catches every error without this. A
+# handler that signals a condition gives it the frame of the function it is
+# written in as `call`: rlang would name this one.
+catch_error <- function(expr, handle) {
+  tryCatch(expr, error = function(cnd) {
+    if (is_time_limit(cnd)) {
+      stop(cnd)
+    }
+    handle(cnd)
+  })
+}
+
 abort_internal <- function(cnd, phase, source) {
   source <- internal_error_source(source)
   at <- if (is.na(source)) "" else paste(" at", source)
-  rlang::abort(
+  abort(
     c(
       sprintf("Internal error in sitemapr%s (phase: %s).", at, phase),
       i = "This is a bug in the package. The call returns no partial result."
@@ -135,18 +156,38 @@ at_sign <- "(@|\uff20|\ufe6b|%(25)*40)"
 # The colon in a login, written in the same ways.
 login_colon <- "(:|\uff1a|%(25)*3[Aa])"
 
+# How a text without a scheme begins if it has a login: with a colon, or with a
+# path after a host that has a dot. So "img@2x/s.xml" and "/@name/" have none.
+schemeless_login <- paste0(
+  "^[^/?#]*(",
+  login_colon,
+  "[^/?#]*@|",
+  at_sign,
+  "[^/?#]*[.][^/?#]*/)"
+)
+
+# The beginning of `url` before its host, with a `scheme` or without one. The
+# parser takes any number of slashes there, and people forget the colon.
+url_start <- function(url, scheme) {
+  start <- sprintf("(?i)^((%s|https?)?//[/\\\\]*)?", scheme)
+  regmatches(url, regexpr(start, url, perl = TRUE))
+}
+
 # `url`, one address, without its login. This looks at the text alone. Where a
-# host or a port is none, the login may be anywhere. Without a scheme, a name
-# such as "sitemap@2x.xml" has no login, as no colon is before its "@".
-hide_login <- function(url) {
-  scheme <- regmatches(url, regexpr("^([A-Za-z][A-Za-z0-9+.-]*://)?", url))
+# host or a port is none, the login may be anywhere. Without a scheme, `url` may
+# be a name such as "sitemap@2x.xml", unless it is known to be an `address`.
+hide_login <- function(url, address = FALSE) {
+  scheme <- url_start(url, "[a-z][a-z0-9+.-]*:")
   rest <- substring(url, nchar(scheme) + 1L)
+  address <- address || nzchar(scheme)
   host <- sub("^.*@", "", sub("[/?#].*$", "", rest))
   if (two_addresses(url) || !is_host_and_port(host)) {
-    return(hide_unreadable_login(url))
+    return(hide_unreadable_login(url, address))
   }
-  colon <- if (nzchar(scheme)) "" else paste0(login_colon, "[^/?#]*")
-  paste0(scheme, sub(paste0("^[^/?#]*", colon, "@"), "", rest))
+  if (address || grepl(schemeless_login, rest, perl = TRUE)) {
+    rest <- sub("^[^/?#]*@", "", rest)
+  }
+  paste0(scheme, rest)
 }
 
 # Does another address with a password follow in `url`, as in
@@ -155,15 +196,43 @@ hide_login <- function(url) {
 # no login.
 two_addresses <- function(url) {
   login <- regmatches(url, regexpr(paste0("^.*", at_sign), url))
-  separator <- ",;|\\s\u00a0\u3000\u3001\uff0c"
+  separator <- ",;|\u3001\uff0c"
+  space <- "\\s\u00a0\u3000"
+  # A user name ends where the next address can begin. So no text is read twice,
+  # however many beginnings it has.
+  name <- function(without) {
+    sprintf(
+      "(?:[^]/?#:\uff1a%%\\\\%s%s]++|\\\\(?!\\\\)|%%(?!(25)*3a))",
+      separator,
+      without
+    )
+  }
+  colon <- paste0(login_colon, "(?![/\\\\]|[0-9]{1,5}[/?#\\\\])")
   second <- paste0(
     "(?i)[",
+    space,
     separator,
-    "][\"'<(]*[a-z][a-z0-9+.-]*(:[/\\\\]+|[/\\\\]{2,})(?!\\[)[^]/?#:",
-    separator,
-    "]*",
-    login_colon,
-    "(?![/\\\\]|[0-9]{1,5}[/?#\\\\])"
+    "][\"'<(]*",
+    # A scheme with a slash or more, or the usual one without any.
+    "(https?:|[a-z][a-z0-9+.-]*+(:[/\\\\]|[/\\\\]{2}))[/\\\\]*+(?!\\[)(",
+    # A user name with a space in it is none if it begins as a host does, with a
+    # dot in its first word, and the password has a space too: that is a text
+    # such as "see https://b.test at 10:30 by me@c.test".
+    paste(
+      paste0(name(space), "*+", colon),
+      paste0(name(""), "*+", colon, "[^", space, "]*+$"),
+      paste0(
+        name(paste0(space, ".")),
+        "++[",
+        space,
+        "]",
+        name(""),
+        "*+",
+        colon
+      ),
+      sep = "|"
+    ),
+    ")"
   )
   length(login) == 1L && grepl(second, login, perl = TRUE)
 }
@@ -173,38 +242,44 @@ two_addresses <- function(url) {
 is_host_and_port <- function(x) {
   port <- suppressWarnings(as.integer(sub("^.*:", "", x)))
   grepl("^([^][@:,;|[:space:]]+|\\[[^]]*\\])(:[0-9]{1,5})?$", x) &&
-    !grepl("%(25)*(40|3A)|^https?$", x, ignore.case = TRUE) &&
+    !grepl("[\uff20\ufe6b\uff1a]|%(25)*(40|3a)|^https?$", ascii_lower(x)) &&
     (is.na(port) || port <= 65535L)
 }
 
 # The same for an address that cannot be read. A password in it can hold a
 # slash, a "?", a "#" or an "@", and the "@" can be encoded. So all up to the
 # last "@" goes, unless no colon is before it, which may be a path such as
-# "/@name". The mark says that something is missing.
-hide_unreadable_login <- function(url) {
-  # Also a word before the address, which has no colon and so no password.
-  scheme <- regmatches(url, regexpr("^([^:@]*://)?", url))
+# "/@name". The mark says that something is missing. For `address`, see
+# hide_login().
+hide_unreadable_login <- function(url, address = FALSE) {
+  # The fullwidth and the small "@" are typed for the plain one.
+  url <- gsub("\uff20", "@", url, fixed = TRUE)
+  url <- gsub("\ufe6b", "@", url, fixed = TRUE)
+  # Also a word before the address, which is no login.
+  scheme <- url_start(url, "[^:@]*:")
   rest <- substring(url, nchar(scheme) + 1L)
   login <- regmatches(rest, regexpr(paste0("^.*", at_sign), rest))
-  secret <- login_colon
-  if (nzchar(scheme)) {
-    secret <- paste0("^[^/?#]*", at_sign, "|", login_colon)
-  }
-  if (length(login) == 0L || !grepl(secret, login)) {
+  if (length(login) == 0L) {
     return(url)
   }
-  paste0(scheme, "redacted:@", substring(rest, nchar(login) + 1L))
+  site <- substring(rest, nchar(login) + 1L)
+  secret <- grepl(login_colon, login)
+  if (address || nzchar(scheme)) {
+    secret <- secret || grepl(paste0("^[^/?#]*", at_sign), login)
+  }
+  secret <- secret || grepl(schemeless_login, rest, perl = TRUE)
+  if (secret) paste0(scheme, "redacted:@", site) else url
 }
 
 # ---- errors of the caller's --------------------------------------------------
 
 # Give one of our warnings. Where `options(warn = 2)` makes an error of it, that
 # is no bug of the package, so the error keeps its message and gets the class
-# that says so. (An error from the caller's own warning handler never comes by
-# here: R looks for its handlers outside of ours.)
-from_caller <- function(warn) {
-  tryCatch(warn, error = function(cnd) {
-    class(cnd) <- c("sitemapr_caller_error", class(cnd))
+# that says so, and `class`. (An error from the caller's own warning handler
+# never comes by here: R looks for its handlers outside of ours.)
+from_caller <- function(warn, class = NULL) {
+  catch_error(warn, function(cnd) {
+    class(cnd) <- c(class, "sitemapr_caller_error", class(cnd))
     stop(cnd)
   })
 }

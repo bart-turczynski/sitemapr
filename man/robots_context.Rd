@@ -26,9 +26,10 @@ three axes.
 \description{
 Bundles the three \strong{independent} robots axes one allow/disallow evaluation
 runs under. It is the carrier \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}} accepts, and it is
-deliberately separate from \code{\link[=ruleset_context]{ruleset_context()}}: selecting a sitemap ruleset
-does not select a robots policy (ADR-009 §1). A Bing \emph{sitemap} ruleset does
-not imply a Bing \emph{robots} policy — the two are chosen independently.
+deliberately separate from \code{\link[=ruleset_context]{ruleset_context()}}: a Bing \emph{sitemap} ruleset can
+go with a Yandex \emph{robots} context (ADR-009 §1). Only where you name no
+crawler do the rules of an engine check for its own
+(\code{\link[=robots_context_preset]{robots_context_preset()}}).
 }
 \details{
 \itemize{

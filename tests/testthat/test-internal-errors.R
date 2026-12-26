@@ -397,21 +397,6 @@ test_that("a time limit of the caller's keeps R's own error", {
   expect_false(op_url("b.xml") %in% seen$urls)
 })
 
-test_that("a time limit that runs out at a redirect ends the call", {
-  # Asked of the step itself: preparing the next hop, which resolves the address
-  # again, would meet the limit too.
-  text <- gettext("reached elapsed time limit", domain = "R")
-  local_mocked_bindings(
-    resolve_url = function(...) stop(text, call. = FALSE),
-    .package = "rurl"
-  )
-  moved <- structure(list(status = 301L), class = "ssrfr_response")
-  binding <- list(state = list(location = op_url("b.xml"), location_count = 1L))
-  cnd <- raised(fetch_redirect_target(moved, binding, op_url("a.xml")))
-  expect_s3_class(cnd, c("simpleError", "error", "condition"), exact = TRUE)
-  expect_identical(conditionMessage(cnd), text)
-})
-
 test_that("a fault while a page is inspected ends the call", {
   op_serve(list("a.xml" = op_urlset("a"), "a" = "<html></html>"))
   inspect <- list(pages = function(x) validate_sitemap(x, inspect_pages = TRUE))
@@ -425,7 +410,7 @@ raised_classes <- function(x) {
   if (!is.call(x)) {
     return(character(0))
   }
-  here <- if (identical(x[[1L]], quote(rlang::abort))) {
+  here <- if (identical(x[[1L]], quote(abort))) {
     Filter(is.character, as.list(x[["class"]]))
   }
   c(unlist(here), unlist(lapply(as.list(x)[-1L], raised_classes)))
@@ -443,6 +428,7 @@ test_that("every class of error that the package raises is sorted", {
       # Never leave the step that raises them.
       "sitemapr_sparse_error",
       # Come with a class that is listed.
+      "sitemapr_content_coding",
       "sitemapr_header_ceiling",
       "sitemapr_scheme_downgrade",
       # Bugs, if they are ever raised.

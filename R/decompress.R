@@ -70,7 +70,7 @@ default_max_decompressed <- function() {
 # (`fetch_abort_failure()`, R/fetch.R), so both over-size paths map to the one
 # FETCH_BODY_CEILING_EXCEEDED finding code.
 gzip_abort_ceiling <- function(max_bytes, bytes_read) {
-  rlang::abort(
+  abort(
     sprintf(
       "Decompressed stream exceeded the %.0f-byte ceiling; discarded.",
       max_bytes
@@ -88,7 +88,7 @@ gzip_min_bytes <- 18L
 # Abort for a stream the trailer check rejects, with the class and message
 # style of the `memDecompress()` failure in gzip_mem_decompress().
 gzip_abort_trailer <- function(detail, ...) {
-  rlang::abort(
+  abort(
     paste("The gzip stream is corrupt or truncated:", detail),
     class = "sitemapr_decompression_error",
     ...
@@ -157,9 +157,9 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
   blocks <- list()
   total <- 0
   repeat {
-    chunk <- suppressWarnings(tryCatch(
+    chunk <- suppressWarnings(catch_error(
       readBin(con, what = "raw", n = stored_block_max),
-      error = function(cnd) raw()
+      function(cnd) raw()
     ))
     if (length(chunk) == 0L) {
       break
@@ -198,16 +198,18 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
 # `memDecompress(type = "gzip")`, with a failure re-raised as the classed
 # decompression error.
 gzip_mem_decompress <- function(bytes) {
-  tryCatch(
+  here <- environment()
+  catch_error(
     memDecompress(bytes, type = "gzip"),
-    error = function(cnd) {
-      rlang::abort(
+    function(cnd) {
+      abort(
         paste(
           "The gzip stream is corrupt or truncated and could not be",
           "decompressed."
         ),
         class = "sitemapr_decompression_error",
-        parent = cnd
+        parent = cnd,
+        call = here
       )
     }
   )

@@ -35,7 +35,7 @@ the `inst/` one** or the check fails.
 | `layer` | `character` | Which processing layer produced this finding (see layer vocabulary). |
 | `subject_type` | `character` | What the finding refers to (`"document"`, `"entry"`, `"field"`, `"index-child"`, `"archive-member"`, `"page-url"`, `"source"`, `"report"`). |
 | `subject_ref` | `character` | Stable reference within the subject (e.g. `"https://example.com/sitemap.xml"`, `"https://…#entry:42"`, `"https://…#field:loc"`). Never a raw integer offset; always anchored to a stable identifier. |
-| `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. An address that a sitemap, a robots.txt or a page gives can be quoted as it stands there, a login in it included. |
+| `message` | `character` | Human-readable description of the finding. Suitable for display; may change across patch releases. An address that a sitemap, a robots.txt or a page gives can be quoted as it stands there, a login in it included, except that control characters and marks of bidirectional text are percent-encoded. |
 | `evidence` | `list` | Named list: `excerpt` (character ≤ 500 chars; ≤ 200 chars for text-sitemap lines), `line` (integer or `NA`), `column` (integer or `NA`). Always a normalized snippet, never raw parser output. A finding about a request that was refused, or about an address that cannot be read, has a fourth field, `reason_code` (character): `ssrfr`'s code, such as `private` or `downgrade` ([Refused requests](#refused-requests)). Other findings do not have it. |
 | `mode` | `character` | The mode under which the finding was produced: `"strict"` or `"non-strict"`. |
 | `is_strict_only` | `logical` | `TRUE` if the rule only fires in `strict` mode and is suppressed in `non-strict`. |
@@ -317,6 +317,12 @@ caller gave, and for sitemapr's own requests its address. `parse` and
 `reason` `unreachable` in a tree. robotstxtr's `https_downgrade` is shown as
 `downgrade`.
 
+An address with a login is refused, and neither its password nor its user name,
+which can be a token, is shown: results have `https://redacted:@site.test/`. So
+two refused addresses that differ only in their user name look the same. An
+address that a sitemap or a robots.txt lists stays as it is there in a finding
+about that entry, in `audit_urls()` and in a tree.
+
 ### Schema codes (`SCHEMA_*`)
 - `SCHEMA_INVALID` — document fails XSD validation (Layer C). The XSD check
   runs on the submitted document only, never on a nested index reached through
@@ -326,6 +332,14 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   (same `subject_ref`, message and evidence), so submitting both gives one
   finding. The index's other faults are left to its own check, and nothing
   is added when that check stops at an unknown namespace either way.
+
+  The message ends with the reason: a tag at the wrong place, a missing tag, a
+  value that is too long, and so on. The words are sitemapr's own and quote
+  neither the document nor libxml2 (`schema_error_words` in
+  `R/schema-validate.R`). Where libxml2 says something that isn't known, the
+  message has no reason. One tag with two different faults gives two findings,
+  and so does a value that holds a tag instead of text: "holds tags" and "is
+  empty". A fault that many entries share gives one, without a number.
 - `SCHEMA_UNKNOWN_NAMESPACE` — namespace not recognized and not imported into
   the runtime-generated profile
 
@@ -365,7 +379,7 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   (sitemaps.org: URLs "must be URL-escaped"; follow RFC-3986/3987 — ADR-005).
   `info` when the raw `loc` is a valid IRI (RFC-3987) whose URI form is what
   crawlers fetch; `warning` when it contains a character illegal in both a URI
-  and an IRI (raw space, `<`, `>`, `{`, `}`, …). XML entity-escaping of
+  and an IRI (raw space, `<`, `>`, `{`, `}`, a control character, …). XML entity-escaping of
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
 - `PROTOCOL_LOC_MISSING` — a sitemap entry has no usable `<loc>`, so it gives
   no URL (`error`). Two cases, told apart by the message:
@@ -402,7 +416,7 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   `PROTOCOL_URL_NO_HOST`, in XML and text sitemaps alike; `https://:80/`
   stays `PROTOCOL_URL_NO_HOST`, and a zero-padded valid port (`:00080`) is
   no finding
-- `PROTOCOL_URL_TOO_LONG` — `loc` exceeds 2 048 characters (XML; the
+- `PROTOCOL_URL_TOO_LONG` — `loc` has 2 048 characters or more (XML; the
   text-sitemap variant is `PROTOCOL_TEXT_URL_TOO_LONG`)
 - `PROTOCOL_URL_DECODED_TOO_LONG` — **per-engine ruleset code**
   (`ruleset = yandex`, `active`; emitted only under the `yandex` overlay). A `loc`
@@ -423,7 +437,8 @@ caller gave, and for sitemapr's own requests its address. `parse` and
 - `PROTOCOL_URL_OUT_OF_SCOPE` — `loc` does not share scheme+host+port+path
   prefix with its parent sitemap file
 - `PROTOCOL_URL_FRAGMENT` — `loc` contains a fragment (`info`)
-- `PROTOCOL_URL_USERINFO` — `loc` contains userinfo (`info`)
+- `PROTOCOL_URL_USERINFO` — `loc` contains userinfo: a user name, a password or
+  both (`info`)
 - `PROTOCOL_IMAGE_COUNT_EXCEEDED` — more than 1 000 images per page entry
 - `PROTOCOL_IMAGE_FIELD_INVALID` — an `<image:image>` without a usable address:
   `<image:loc>` is missing, blank, not an absolute `http`/`https` URL, or has no
@@ -437,7 +452,7 @@ caller gave, and for sitemapr's own requests its address. `parse` and
   missing required field is one finding each, next to the `SCHEMA_INVALID` that
   names neither the entry nor the field
 - `PROTOCOL_NEWS_COUNT_EXCEEDED` — more than 1 000 `<news:news>` entries per file
-- `PROTOCOL_TEXT_URL_TOO_LONG` — text sitemap URL exceeds 2 048 chars
+- `PROTOCOL_TEXT_URL_TOO_LONG` — text sitemap URL has 2 048 characters or more
 - `PROTOCOL_TEXT_BLANK_LINE` — blank line in text sitemap; strict-only `info`
 
 ### Hreflang codes (`HREFLANG_*`)
@@ -704,7 +719,10 @@ row.
 - `ROBOTS_DISALLOWED` — a sitemap-listed URL is disallowed by robots.txt
   (`error`). Evidence carries the matched rule: `type: value` in `excerpt`
   (e.g. `disallow: /private`) and the one-based robots.txt line in `line`.
-  Advertising a URL that robots.txt blocks is a well-known SEO defect.
+  The message names the group the rule is in: the crawler's own, or `*` where
+  robots.txt has none for it. Under the rules of an engine the crawler is that
+  engine's own, unless the caller names one (ADR-009 §1). Advertising a URL that
+  robots.txt blocks is a well-known SEO defect.
 - `ROBOTS_INDETERMINATE` — robots.txt could not be fetched or evaluated (a
   5xx/timeout/network/TLS failure or a refused request), so the decision is
   undetermined (`info`). For a refused request `evidence` has the `reason_code`,
@@ -769,7 +787,7 @@ additional columns:
 |---|---|---|
 | `ruleset` | `character` | The `sitemap_ruleset` the finding was produced under: `"sitemaps.org"` / `"google"` / `"bing"` / `"yandex"`. Value set owned by `docs/sitemap-spec.md` §12.0; extensible. |
 | `ruleset_revision` | `character` | The published revision string of that ruleset (ADR-009 §1/§7), so cross-repo consumers can pin a compatible version. |
-| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope`, and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the call, also on the findings of the sitemaps that an index lists; only `ENGINE_UNSUPPORTED_SITEMAP_FORMAT` on a listed feed has that of a child without evidence. |
+| `context` | `list` | Named list of the **independent** context axes active for the finding (ADR-009 §1; there is deliberately no single `profile` scalar): `submission_channel`, `discovery_provenance`, `property_scope` (`NA`, or one or several Search Console properties), and the **structured** `authority_evidence` (never a boolean — see §12.1). As given for the call, also on the findings of the sitemaps that an index lists; only `ENGINE_UNSUPPORTED_SITEMAP_FORMAT` on a listed feed has that of a child without evidence. |
 | `provenance` | `character` | Exactly **one** of the seven ADR-009 §0 tags for the rule that produced this finding (see below). One fact, one tag. |
 
 `ruleset` is promoted to a top-level column (the most-filtered axis); the

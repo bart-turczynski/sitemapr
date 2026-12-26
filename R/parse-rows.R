@@ -37,7 +37,7 @@ parse_recycle <- function(x, n, fill) {
     return(rep(x, n))
   }
   if (length(x) != n) {
-    rlang::abort(
+    abort(
       sprintf(
         "Expected a length-%d or length-1 vector, got length %d.",
         n,
@@ -56,7 +56,7 @@ parse_recycle_list <- function(x, n) {
     return(vector("list", n))
   }
   if (!is.list(x)) {
-    rlang::abort(
+    abort(
       "A list-column must be supplied as a list.",
       class = "sitemapr_row_length_error"
     )
@@ -65,7 +65,7 @@ parse_recycle_list <- function(x, n) {
     return(rep(x, n))
   }
   if (length(x) != n) {
-    rlang::abort(
+    abort(
       sprintf(
         "Expected a length-%d or length-1 list, got length %d.",
         n,

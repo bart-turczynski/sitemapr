@@ -362,7 +362,7 @@ new_sitemap_audit_diff <- function(components, settings, rulesets) {
 
 audit_diff_check_class <- function(x) {
   if (!inherits(x, "sitemap_audit_diff")) {
-    rlang::abort(
+    abort(
       "`x` must be a `sitemap_audit_diff` object.",
       class = "sitemapr_bad_input"
     )
@@ -529,7 +529,7 @@ compare_sitemap_audits <- function(old, new, coverage = FALSE) {
 
 audit_diff_require_audit <- function(x, arg) {
   if (!inherits(x, "sitemap_audit")) {
-    rlang::abort(
+    abort(
       sprintf("`%s` must be a `sitemap_audit` object.", arg),
       class = "sitemapr_bad_input"
     )

@@ -112,7 +112,7 @@ test_that("authority_evidence is structured, never boolean", {
   expect_error(ruleset_context(authority_evidence = FALSE))
 })
 
-test_that("property_scope accepts NA or a non-empty string, else rejects", {
+test_that("property_scope accepts NA or properties, else rejects", {
   expect_true(is.na(ruleset_context(property_scope = NA)$property_scope))
   expect_identical(
     ruleset_context(property_scope = "https://a.example/")$property_scope,
@@ -123,7 +123,11 @@ test_that("property_scope accepts NA or a non-empty string, else rejects", {
     class = "sitemapr_invalid_ruleset_context"
   )
   expect_error(
-    ruleset_context(property_scope = c("a", "b")),
+    ruleset_context(property_scope = c("https://a.example/", NA)),
+    class = "sitemapr_invalid_ruleset_context"
+  )
+  expect_error(
+    ruleset_context(property_scope = character()),
     class = "sitemapr_invalid_ruleset_context"
   )
   expect_error(

@@ -22,8 +22,9 @@
 #   past the policy's `max_redirects` is the "redirect-limit" refusal, and a
 #   body over `max_response_size` the "response-too-large" failure with
 #   `check = "decoded-bytes"`, its status and the bytes observed.
-# - the binding says what the hop took, next to nothing, as `state$elapsed` less
-#   `budget$elapsed`.
+# - the binding says when the hop started, at once, as `state$started`, and what
+#   it took, nothing, as `state$elapsed` less `budget$elapsed`. A test that
+#   counts time sets both.
 # - a mock that raises `httr2_timeout` is the "timeout" failure, and one that
 #   raises any other `httr2_failure` the "connect-failed" failure.
 #
@@ -118,6 +119,7 @@ fake_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   state$location <- NULL
   state$location_count <- NULL
   state$elapsed <- 0
+  state$started <- NULL
   structure(
     list(
       hop = hop,
@@ -158,7 +160,8 @@ fake_from_httr2 <- function(resp) {
 }
 
 fake_hop_fetch <- function(binding, mock) {
-  binding$state$elapsed <- 0.001
+  binding$state$started <- 0
+  binding$state$elapsed <- 0
   req <- fake_httr2_request(binding)
   resp <- tryCatch(
     mock(req),

@@ -73,7 +73,7 @@ checked_or_excluded <- function(stages, applies, reason) {
 
 # Record evidence for `source`, one name or several with the same evidence.
 # `sink` is the source's layer_sink_new(). NULL-safe, like layer_sink_record().
-record_evidence <- function(sink, source, ...) {
+record_evidence <- function(sink, source, ..., ruleset = NULL) {
   if (is.null(sink) || length(source) == 0L) {
     return(invisible(NULL))
   }
@@ -86,12 +86,17 @@ record_evidence <- function(sink, source, ...) {
   source <- as.character(source)
   sink_add_record(
     sink,
-    list(source = source, profile = rep(profile, length(source)))
+    list(
+      source = source,
+      profile = rep(profile, length(source)),
+      ruleset = ruleset
+    )
   )
 }
 
 sink_add_record <- function(sink, record) {
   sink$count <- sink$count + 1L
+  sink$by_ruleset <- isTRUE(sink$by_ruleset) || !is.null(record$ruleset)
   assign(as.character(sink$count), record, envir = sink$evidence)
   invisible(NULL)
 }
@@ -110,9 +115,18 @@ note_evidence <- function(seen, ...) {
 }
 
 # What a sink recorded, in an order that does not depend on when a source was
-# visited, and whether the strict-only checks applied.
-sink_evidence <- function(sink, mode) {
+# visited, and whether the strict-only checks applied. A record with another
+# `ruleset` than this one is left out.
+sink_evidence <- function(sink, mode, ruleset = NULL) {
   records <- unname(sink_records(sink))
+  if (isTRUE(sink$by_ruleset)) {
+    records <- Filter(
+      function(record) {
+        is.null(record$ruleset) || identical(record$ruleset, ruleset)
+      },
+      records
+    )
+  }
   if (length(records) == 0L) {
     return(NULL)
   }
@@ -123,9 +137,10 @@ sink_evidence <- function(sink, mode) {
   at <- byte_order(sources$source, sources$profile)
   sources <- sources[at, ]
   rownames(sources) <- NULL
+  used <- sort(unique(sources$profile), method = "radix")
   list(
     sources = sources,
-    profiles = sink$profiles[sort(names(sink$profiles), method = "radix")],
+    profiles = sink$profiles[used],
     strict = !identical(mode, "non-strict")
   )
 }
@@ -441,38 +456,26 @@ hreflang_graph_evidence <- function(graph, open = character()) {
   )
 }
 
-# A submitted text sitemap. `urls`, `absolute` and `hosted` say whether any line
-# is a URL, an absolute one, and one with a host.
-text_evidence <- function(
-  lines,
-  urls,
-  absolute,
-  hosted,
-  limits = protocol_limits()
-) {
+# A submitted text sitemap. `lines` and `urls` say whether it has any, and
+# `address` is what validate_loc_urls() noted. The scope of its URLs has
+# evidence in `source_checks`.
+text_evidence <- function(lines, urls, address, limits = protocol_limits()) {
   text <- "Text sitemap"
+  size <- address$stage == "url-length"
   join_evidence(
     document_evidence("text"),
     checked_or_excluded("text-blank", lines, "No lines"),
-    checked_or_excluded("text-length", hosted, "No URLs with a host"),
-    checked_or_excluded("url-absolute", urls, "No URLs"),
-    checked_or_excluded("url-host", absolute, "No absolute URLs"),
-    checked_or_excluded("url-duplicate", hosted, "No URLs with a host"),
-    if (urls) {
-      limit_evidence("url-count", limits$max_url_count)
-    } else {
-      stage_evidence("url-count", "excluded", "No URLs")
-    },
+    lapply(address, `[`, !size),
+    stage_evidence("text-length", address$state[size], address$reason[size]),
     stage_evidence(
       "url-length",
       "excluded",
       "Text sitemap, see PROTOCOL_TEXT_URL_TOO_LONG"
     ),
-    if (hosted) {
-      reason <- "Not checked in text sitemaps"
-      stage_evidence(c("url-rules", "url-scope"), "missed", reason)
+    if (urls) {
+      limit_evidence("url-count", limits$max_url_count)
     } else {
-      stage_evidence("url-rules", "excluded", "No URLs with a host")
+      stage_evidence("url-count", "excluded", "No URLs")
     },
     stage_evidence(
       c(
@@ -1040,6 +1043,14 @@ nested_index_evidence <- function(empty, followed, limits) {
 
 # ---- robots and pages --------------------------------------------------------
 
+# What `make` says of each of `each`, the facts of one source: under the ruleset
+# that names them, or under all where there is one.
+record_robots_evidence <- function(sink, source, each, make) {
+  for (i in seq_along(each)) {
+    record_evidence(sink, source, make(each[[i]]), ruleset = names(each)[i])
+  }
+}
+
 # The URLs one source lists, against robots.txt. `facts` is
 # robots_evaluate_facts()'s result.
 robots_evidence <- function(locs, facts) {
@@ -1086,7 +1097,7 @@ robots_sitemap_evidence <- function(url, facts) {
   }
   if (all(is.na(allowed))) {
     reason <- sprintf(
-      "robots.txt could not be read (%s)",
+      "robots.txt could not be evaluated (%s)",
       robots_undecided_because(facts$view)[[1L]]
     )
     return(stage_evidence("robots-sitemap", "missed", reason))
@@ -1371,7 +1382,7 @@ discovery_evidence <- function(
   for (i in seq_along(rejected)) {
     record(rejected[[i]], stage_evidence("fetch", "stopped", codes[[i]]))
   }
-  reason <- "A usual sitemap address gave no answer"
+  reason <- "A usual sitemap address gave no answer that can be read"
   record(unanswered, stage_evidence("fetch", "stopped", reason))
   sink_evidence(sink, "strict")
 }

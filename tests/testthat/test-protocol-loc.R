@@ -116,6 +116,12 @@ test_that("userinfo produces an info PROTOCOL_URL_USERINFO", {
   ui <- out[out$code == "PROTOCOL_URL_USERINFO", ]
   expect_identical(nrow(ui), 1L)
   expect_identical(ui$severity, "info")
+  # A password alone is one too (RFC 3986 section 3.2.1).
+  out <- validate_protocol(
+    rows_for("https://:pw@example.com/a"),
+    sitemap_url = sm_url
+  )
+  expect_identical(sum(out$code == "PROTOCOL_URL_USERINFO"), 1L)
 })
 
 # --- Yandex decoded URL length (§12.5) ---
@@ -459,6 +465,14 @@ test_that("a URI-and-IRI-illegal char is a warning PROTOCOL_URL_NOT_ESCAPED", {
   ne <- out[out$code == "PROTOCOL_URL_NOT_ESCAPED", ]
   expect_identical(nrow(ne), 1L)
   expect_identical(ne$severity, "warning")
+})
+
+test_that("a C1 control character is in no IRI", {
+  # RFC 3987 section 2.2: `ucschar` begins at U+00A0.
+  loc <- c("https://example.com/a\u009bb", "https://example.com/a\u00a0b")
+  out <- validate_protocol(rows_for(loc), sitemap_url = sm_url)
+  severity <- out$severity[out$code == "PROTOCOL_URL_NOT_ESCAPED"]
+  expect_setequal(severity, c("warning", "info"))
 })
 
 test_that("a fully-escaped ASCII loc yields no PROTOCOL_URL_NOT_ESCAPED", {

@@ -19,7 +19,8 @@ audit_engines <- function() {
 
 # What the arguments of audit_sitemap() that choose checks ask for:
 #   rulesets  the rulesets of the run (ruleset_specs()), sitemaps.org first
-#   robots    whether to check robots.txt, and `robots_axis`, for which crawler
+#   robots    whether to check robots.txt, and `robots_axis`, for which crawler:
+#             NULL for that of each ruleset
 audit_checks_input <- function(
   checks,
   ruleset_context,
@@ -36,7 +37,7 @@ audit_checks_input <- function(
   if (!is.null(robots_context)) {
     audit_check_needs("robots_context", robots, "robots")
   }
-  if (!identical(robots_user_agent, "*")) {
+  if (!is.null(robots_user_agent)) {
     audit_check_needs("robots_user_agent", robots, "robots")
   }
   if (is.null(ruleset_context)) {
@@ -84,7 +85,7 @@ audit_checks_expand <- function(checks) {
 
 audit_checks_refuse <- function(message) {
   values <- toString(dQuote(audit_check_values(), FALSE))
-  rlang::abort(
+  abort(
     paste0(message, " It can be any of ", values, "."),
     class = "sitemapr_bad_input"
   )
@@ -94,7 +95,7 @@ audit_checks_refuse <- function(message) {
 # `from = "root"` would.
 audit_check_needs <- function(arg, asked, values) {
   if (length(asked) == 0L) {
-    rlang::abort(
+    abort(
       sprintf(
         "`%s` needs %s in `checks`.",
         arg,
@@ -321,7 +322,7 @@ audit_view <- function(x, ruleset, kept = audit_has_views(x)) {
 audit_check_ruleset <- function(x, ruleset) {
   known <- sitemap_rulesets()
   if (!rlang::is_string(ruleset) || !ruleset %in% known) {
-    rlang::abort(
+    abort(
       sprintf(
         "`ruleset` must be NULL or one of %s.",
         toString(dQuote(known, FALSE))
@@ -333,7 +334,7 @@ audit_check_ruleset <- function(x, ruleset) {
     how <- if (ruleset %in% audit_engines()) {
       sprintf(" To add them: `%s`.", engines_request(x$findings, ruleset))
     }
-    rlang::abort(
+    abort(
       paste0("This audit did not check the ", ruleset, " rules.", how),
       class = "sitemapr_bad_input"
     )

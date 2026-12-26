@@ -340,14 +340,16 @@ its round, not the other hops in it.
 
 - *Throttle (§2).* A throttled round holds one hop for each host whose turn has
   come. A second one would start when ssrfr had a slot for it, at a time that
-  the throttle would not know. ssrfr starts the hops of a round one after the
-  other and says how long each took, not when it started. So a host's slot is
-  counted from the end of the round less that time: never too early, and later
-  than needed for a hop that ended before the round did. With hosts that take
-  very different times, a throttled read can therefore be slower than with
-  `max_active` at 1 (21 seconds against 29 with 20 children on each of two
-  hosts, one a second, that take 0.05 and 1 second). With one host it takes a
-  little longer too, as a hop is prepared after the wait and not during it.
+  the throttle would not know. A host's interval counts from the end of its own
+  hop, alone and in a round: the clock right before the call, plus what ssrfr
+  says of the hop, `started` and the time it took (#142). The request goes out
+  between those two moments, once a connection is open, and nobody knows when.
+  So from the start of the hop two requests could follow each other too soon,
+  and from its end they can't. The price is that a host gets one request in its
+  interval plus the time it takes to answer. A slow host in a round delays
+  another one's next hop, a retry included, to the end of the round, and no
+  further. With one host, rounds take a little longer than turns, as a hop is
+  prepared after the wait and not during it.
 - *Time.* A chain's `timeout` counts the chain's own time, not the rounds it
   sat through (ADR-013 §4).
 

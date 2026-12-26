@@ -30,25 +30,34 @@ fetch_rounds <- function(
   })
   chains <- lapply(chains, chain_with_host, throttle_state)
   ready <- numeric(length(chains))
-  now <- rounds_now(throttle_state)
+  # The clock of the throttle, which a test can replace, or one for this call.
+  clock <- throttle_state
+  if (is.null(clock)) {
+    clock <- clock_new(sleep = retry_sleep)
+  }
   while (length(open <- which(!chains_done(chains))) > 0L) {
     hosts <- vapply(chains[open], `[[`, character(1L), "host")
+    now <- clock_now(clock)
     turn <- round_turn(hosts, ready[open], now, throttle_state)
     if (turn$at > now) {
-      rounds_sleep(throttle_state, turn$at - now)
-      now <- turn$at
+      clock_sleep(clock, turn$at - now)
     }
     go <- open[turn$go]
     if (!is.null(throttle_state)) {
       go <- utils::head(go, max_active)
     }
-    chains[go] <- fetch_round(chains[go], throttle_state, max_active)
-    # After a sleep the clock may be a little behind.
-    now <- max(now, rounds_now(throttle_state))
-    ready[go] <- now + vapply(chains[go], `[[`, numeric(1L), "wait")
+    chains[go] <- fetch_round(chains[go], clock, throttle_state, max_active)
+    ready[go] <- vapply(chains[go], chain_due, numeric(1L), clock_now(clock))
     chains[go] <- lapply(chains[go], chain_with_host, throttle_state)
   }
   chains
+}
+
+# When the next hop of `chain` is due: its wait for a retry runs from the end of
+# its last hop, not from that of the round, or from `now` if that hop never got
+# to start.
+chain_due <- function(chain, now) {
+  if (is.null(chain$ended)) now + chain$wait else chain$ended + chain$wait
 }
 
 chains_done <- function(chains) {
@@ -88,45 +97,36 @@ round_turn <- function(hosts, ready, now, throttle_state) {
   list(at = at, go = go[!duplicated(hosts[go])])
 }
 
-# The clock and the sleep of the throttle, which a test can replace, or the
-# real ones.
-rounds_now <- function(throttle_state) {
-  as.numeric(
-    if (is.null(throttle_state)) Sys.time() else throttle_state$now()
-  )
-}
-
-rounds_sleep <- function(throttle_state, seconds) {
-  if (is.null(throttle_state)) {
-    retry_sleep(seconds)
-  } else {
-    throttle_state$sleep(seconds)
-  }
-}
-
 # One hop of each of `chains`. The hops are prepared first, one after the other,
 # as each name has to be looked up.
-fetch_round <- function(chains, throttle_state, max_active) {
+fetch_round <- function(chains, clock, throttle_state, max_active) {
+  prepare <- function(chain) {
+    chain <- fetch_chain_prepare(chain)
+    chain$ended <- clock_now(clock)
+    chain
+  }
   chains <- lapply(chains, function(chain) {
-    unless_broken(chain, fetch_chain_prepare(chain))
+    unless_broken(chain, prepare(chain))
   })
   open <- which(!chains_done(chains))
   hops <- lapply(chains[open], `[[`, "prepared")
   several <- sum(vapply(hops, inherits, logical(1L), "ssrfr_binding")) > 1L
-  start <- rounds_now(throttle_state)
+  start <- clock_now(clock)
   # An error here is about no one hop.
   results <- with_phase("fetch", NA_character_, fetch_hops(hops, max_active))
-  end <- rounds_now(throttle_state)
   chains[open] <- Map(
     function(chain, result) {
       unless_broken(chain, {
         if (several && lacked_files(result)) {
-          chain <- fetch_chain_prepare(chain)
-          start <- rounds_now(throttle_state)
+          chain <- prepare(chain)
+          start <- chain$ended
           result <- fetch_chain_hop(chain)
-          end <- rounds_now(throttle_state)
         }
-        chain_reserve(chain, start, end, throttle_state)
+        # A hop that could not be prepared ended there.
+        if (inherits(chain$prepared, "ssrfr_binding")) {
+          chain$ended <- hop_ended(chain$prepared, start)
+        }
+        chain_reserve(chain, start, throttle_state)
         fetch_chain_settle(chain, result)
       })
     },
@@ -136,15 +136,22 @@ fetch_round <- function(chains, throttle_state, max_active) {
   chains
 }
 
-# Take the slot of the host that a hop of `chain` was asked of between `start`
-# and `end`. ssrfr starts the hops of a round one after the other, which takes a
-# second for a hundred, and says how long each one took. So the hop started at
-# the latest that long before `end`, and the host's next one is not too early.
-chain_reserve <- function(chain, start, end, throttle_state) {
-  hop <- chain$prepared
-  if (!is.null(throttle_state) && inherits(hop, "ssrfr_binding")) {
-    sent <- max(start, end - fetch_hop_took(hop))
-    throttle_reserve(throttle_state, chain$host, sent)
+# When a hop ended, in a fetch that was called at `start`: by then its request
+# was out. ssrfr says when the hop started, but its connection opened later, by
+# a time that nobody knows. NULL for a hop that never started.
+hop_ended <- function(hop, start) {
+  if (!is.null(hop$state$started)) {
+    start + hop$state$started + fetch_hop_took(hop)
+  }
+}
+
+# Take the slot of the host that a hop of `chain` was asked of, from the hop's
+# own end: from its start, the next request could come too soon. A hop that
+# never started takes none.
+chain_reserve <- function(chain, start, throttle_state) {
+  ended <- hop_ended(chain$prepared, start)
+  if (!is.null(throttle_state) && !is.null(ended)) {
+    throttle_reserve(throttle_state, chain$host, ended)
   }
 }
 
@@ -166,10 +173,5 @@ lacked_files <- function(result) {
 # reached (ADR-008 §5). The caller's time limit is not about the chain, so it is
 # passed on.
 unless_broken <- function(chain, expr) {
-  tryCatch(expr, error = function(cnd) {
-    if (is_time_limit(cnd)) {
-      stop(cnd)
-    }
-    fetch_chain_end(chain, cnd)
-  })
+  catch_error(expr, function(cnd) fetch_chain_end(chain, cnd))
 }

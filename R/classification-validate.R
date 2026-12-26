@@ -217,7 +217,7 @@ xml_parts_or_format_finding <- function(expr, base, sink = NULL) {
 # read by validation either (#64).
 refuse_format <- function(bytes, fmt) {
   read_sitemap_xml(bytes)
-  rlang::abort(
+  abort(
     sprintf("Unsupported sitemap content (sniffed format: %s).", fmt),
     class = "sitemapr_xml_parse_error"
   )

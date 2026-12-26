@@ -19,8 +19,8 @@ ruleset_context(
 \code{robots_txt_reference}, \code{supplied}, \code{guessed_path}, \code{index_child}, or
 \code{archive_derived}.}
 
-\item{property_scope}{The verified property/site string (a URL) or \code{NA}
-(default).}
+\item{property_scope}{The verified Search Console properties, one or several,
+as \code{\link[=gsc_submission]{gsc_submission()}} describes them, or \code{NA} (default).}
 
 \item{authority_evidence}{One of \code{absent} (default), \code{verified_property_set},
 \code{target_host_robots_reference}, \code{same_location_default}, or \code{conflicting}.}
@@ -43,9 +43,8 @@ its own exact, extensible value set (\code{sitemapr} owns them):
 submission facts is \code{"absent"}.
 \item \code{discovery_provenance} — how the artifact was found. A robots.txt reference
 used as cross-site trust is distinct from robots.txt \emph{discovery}.
-\item \code{property_scope} — the verified property/site a submission is bound to (a
-URL/site string or \code{NA}); it does not by itself grant authority beyond that
-property.
+\item \code{property_scope} — the verified Search Console properties a submission is
+bound to, or \code{NA}; it does not by itself grant authority beyond them.
 \item \code{authority_evidence} — \strong{structured, never boolean}: the kind of evidence
 that establishes cross-site authority for this source.
 }

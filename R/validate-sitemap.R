@@ -90,7 +90,7 @@ source_parts <- function(src, run) {
     return(list(validate_classification(meta, src$base)))
   }
   if (identical(decoded$format, "text")) {
-    return(validate_text_parts(src))
+    return(validate_text_parts(src, run$checks$rulesets))
   }
   xml_parts_or_format_finding(
     if (identical(decoded$format, "feed")) {
@@ -105,12 +105,18 @@ source_parts <- function(src, run) {
   )
 }
 
-validate_text_parts <- function(src) {
+validate_text_parts <- function(src, rulesets) {
   lines <- decoded_or_abort(src$decoded)$lines
   append_robots_part(
     list(
       check_doc_size(src),
-      validate_text_lines(lines, src$base, layer_sink = src$layer_sink)
+      validate_text_lines(
+        lines,
+        src$base,
+        sitemap_url = src$final_url,
+        rulesets = rulesets,
+        layer_sink = src$layer_sink
+      )
     ),
     text_sitemap_locs(lines),
     src$robots_ctx,
@@ -397,11 +403,12 @@ validate_failure_finding <- function(source, cnd) {
     subject_ref = ref,
     message = sprintf(
       "Submitted sitemap source %s failed: %s",
-      subject,
+      message_text(subject),
       conditionMessage(cnd)
     ),
     excerpt = subject,
-    reason_code = fetch_reason_code(cnd)
+    reason_code = fetch_reason_code(cnd),
+    lines = TRUE
   )
 }
 
@@ -485,7 +492,15 @@ as_robots_context <- function(x) {
 # `rules` collect each robots.txt the call has fetched (robots_decide()), and
 # `notes` what each request for one got (R/robots-login.R). source_run() adds
 # the `settings` of these requests.
-resolve_robots_context <- function(check_robots, robots, supplied = FALSE) {
+#
+# `robots` is what the caller chose (as_robots_context()), or NULL for each of
+# `rulesets` with its own crawler (robots_context_for()).
+resolve_robots_context <- function(
+  check_robots,
+  robots,
+  supplied = FALSE,
+  rulesets = run_manifest_baseline
+) {
   if (!check_robots) {
     return(NULL)
   }
@@ -515,7 +530,11 @@ resolve_robots_context <- function(check_robots, robots, supplied = FALSE) {
       return(NULL)
     }
   }
-  context <- as_robots_context(robots)
+  context <- if (is.null(robots)) {
+    robots_context_for(rulesets)
+  } else {
+    as_robots_context(robots)
+  }
   context$rules <- robots_rules_new()
   context$notes <- robots_rules_new()
   if (!asks) {
@@ -526,7 +545,7 @@ resolve_robots_context <- function(check_robots, robots, supplied = FALSE) {
 
 # `message` ends with how to get the package, and the command follows it.
 robots_unavailable_warn <- function(message) {
-  rlang::warn(
+  warn(
     sprintf(
       "%s with %s. All other checks go on.",
       message,
@@ -655,8 +674,11 @@ append_robots_part <- function(
   # consults. The findings half is byte-identical to the former
   # `validate_robots()` call.
   part <- robots_part(locs, robots_ctx, base)
-  record_evidence(layer_sink, base, robots_evidence(locs, part$facts))
-  page_sink_add_robots(sink, part$facts)
+  record_robots_evidence(layer_sink, base, part$facts, function(facts) {
+    robots_evidence(locs, facts)
+  })
+  # Page inspection runs for one ruleset, so there is one set of facts.
+  page_sink_add_robots(sink, part$facts[[1L]])
   parts[[length(parts) + 1L]] <- part$findings
   parts
 }
@@ -688,11 +710,9 @@ append_robots_sitemap_part <- function(
     return(parts)
   }
   part <- robots_sitemap_part(sitemap_url, robots_ctx, base)
-  record_evidence(
-    layer_sink,
-    base,
-    robots_sitemap_evidence(sitemap_url, part$facts)
-  )
+  record_robots_evidence(layer_sink, base, part$facts, function(facts) {
+    robots_sitemap_evidence(sitemap_url, facts)
+  })
   parts[[length(parts) + 1L]] <- part$findings
   parts
 }
@@ -829,7 +849,11 @@ validate_sitemap_core <- function(
       c("check_robots", "inspect_pages")
     )
   )
-  robots_ctx <- resolve_robots_context(check_robots, robots)
+  robots_ctx <- resolve_robots_context(
+    check_robots,
+    robots,
+    rulesets = run_manifest_ruleset_name(ruleset)
+  )
   optional <- option_evidence(
     robots = check_robots,
     pages = inspect_pages,
@@ -983,6 +1007,7 @@ validate_sitemap_core <- function(
 #'   robots product token). Defaults to sitemapr's inspector UA.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble described in `docs/findings-contract.md`: the
 #'   columns `code`, `severity`, `layer`, `subject_type`, `subject_ref`,
 #'   `message`, `evidence`, `mode`, `is_strict_only`, and `remediation_hint`, in
@@ -1113,7 +1138,8 @@ check_ruleset_context <- function(context, arg) {
 #
 # The conflict is detected by VALUE, not by missing(): `validate_sitemaps_*()`
 # delegates by forwarding every argument explicitly, so nothing is ever missing
-# in the inner call.
+# in the inner call. NULL is no choice: resolve_robots_context() then takes the
+# own crawler of each ruleset.
 resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
   if (is.null(robots_context)) {
     return(robots_user_agent)
@@ -1123,7 +1149,7 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
       "`robots_context` must be a `robots_context()` object or NULL."
     )
   }
-  if (!identical(robots_user_agent, "*")) {
+  if (!is.null(robots_user_agent)) {
     robots_context_reject(
       paste0(
         "`robots_context` and `robots_user_agent` both select the robots ",
@@ -1169,10 +1195,10 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #' This is the engine-aware entry point, and it carries **both** engine-aware
 #' axes: pass `robots_context =` to select an engine's robots semantics in the
 #' same call (SITE-otfmeyqx). The two axes stay independent as ADR-009 §1
-#' requires — neither is derived from the other, so a Bing sitemap ruleset with
-#' a Yandex robots context is a legal and honored pair — but they are no longer
-#' mutually exclusive, and a combined call runs the pipeline once rather than
-#' fetching everything twice. Each axis governs its own columns: the additive
+#' requires, so a Bing sitemap ruleset with a Yandex robots context is a legal
+#' and honored pair, and a combined call runs the pipeline once rather than
+#' fetching everything twice. Where you name no crawler, `check_robots = TRUE`
+#' checks for the engine's own. Each axis governs its own columns: the additive
 #' ruleset columns appear only under an engine overlay, and `robots_context`
 #' appears only when an explicit robots context is supplied. Use
 #' [validate_sitemap_robots()] when you want the robots axis alone.
@@ -1188,17 +1214,25 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   additive columns). This is the RULESET context; the robots context is the
 #'   separate `robots_context` argument, and passing one where the other belongs
 #'   is rejected rather than silently accepted.
+#' @param robots_user_agent The crawler to check robots.txt for when
+#'   `check_robots = TRUE`, by its name there, such as `"Googlebot"`, or `"*"`
+#'   for the group for all. `NULL` (the default) takes the engine's own, as
+#'   [robots_context_preset()] has it: Googlebot, Bingbot or Yandex, and `"*"`
+#'   under the sitemaps.org rules. An engine's own crawler without a group in
+#'   robots.txt reads the group `*`. The message about a blocked URL names the
+#'   group that blocks it.
 #' @param robots_context A robots evaluation context from [robots_context()] or
-#'   [robots_context_preset()], or `NULL` (the default) to leave the robots axis
-#'   as [validate_sitemap()] treats it. Supplying one runs the robots layer by
-#'   construction — as in [validate_sitemap_robots()], the context IS the
+#'   [robots_context_preset()], or `NULL` (the default) to leave the choice to
+#'   `check_robots` and `robots_user_agent`. Supplying one runs the robots layer
+#'   by construction — as in [validate_sitemap_robots()], the context IS the
 #'   request, so `check_robots` need not also be set — and appends the
-#'   `robots_context` list-column. It cannot be combined with a non-default
+#'   `robots_context` list-column. It cannot be combined with
 #'   `robots_user_agent`: that argument is the string shorthand for the same
 #'   axis, and honoring both would make it ambiguous which one decided the
 #'   findings.
 #' @inheritParams validate_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()]. Under the baseline
 #'   `sitemap_ruleset` it is exactly the pinned ten columns; under an engine
 #'   overlay it additionally carries `ruleset` (character), `ruleset_revision`
@@ -1250,7 +1284,7 @@ validate_sitemap_ruleset <- function(
   index_limits = NULL,
   policy = request_policy(),
   check_robots = FALSE,
-  robots_user_agent = "*",
+  robots_user_agent = NULL,
   robots_context = NULL,
   inspect_pages = FALSE,
   page_sample = 50L,
@@ -1309,7 +1343,7 @@ validate_sitemaps_ruleset <- function(
   index_limits = NULL,
   policy = request_policy(),
   check_robots = FALSE,
-  robots_user_agent = "*",
+  robots_user_agent = NULL,
   robots_context = NULL,
   inspect_pages = FALSE,
   page_sample = 50L,
@@ -1399,6 +1433,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   result.
 #' @inheritParams validate_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns
 #'   — plus a `robots_context` list-column of the context as a named list,
 #'   appended last. The same source, mode and context yield a row-for-row

@@ -27,8 +27,9 @@ policy_allow_ranges <- function(policy) {
   if (is.null(ranges)) character() else ranges
 }
 
-safety_reject <- function(message, class) {
-  rlang::abort(message, class = c(class, "sitemapr_invalid_request_policy"))
+safety_reject <- function(message, class, lines = FALSE) {
+  class <- c(class, "sitemapr_invalid_request_policy")
+  abort(message, lines = lines, class = class)
 }
 
 # `safety_level` must be one value of fetch_safety_levels().
@@ -158,7 +159,7 @@ fetch_check_allow_range <- function(entry, i, invalid) {
 }
 
 fetch_endpoint_reject <- function(message) {
-  safety_reject(message, "sitemapr_invalid_fetch_allow_ranges")
+  safety_reject(message, "sitemapr_invalid_fetch_allow_ranges", lines = TRUE)
 }
 
 # A validated host route names a provider endpoint exactly when denying it
@@ -231,7 +232,7 @@ fetch_provider_endpoint_addresses <- function() {
 # Runs one step of the endpoint check, turning any error it raises (ssrfr's
 # included) into the classed refusal: the check fails closed, never open.
 fetch_endpoint_check <- function(expr) {
-  tryCatch(expr, error = function(e) {
+  catch_error(expr, function(e) {
     if (inherits(e, "sitemapr_invalid_fetch_allow_ranges")) {
       stop(e)
     }

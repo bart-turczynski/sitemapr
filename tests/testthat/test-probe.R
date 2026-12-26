@@ -379,3 +379,22 @@ test_that("print shows final_url only when it differs from the request URL", {
     fixed = TRUE
   )))
 })
+
+test_that("probe_url() says that a body does not fit its header (#143)", {
+  probed <- function(status) {
+    httr2::local_mocked_responses(function(req) {
+      fake_failure("protocol-error", check = "content-coding", status = status)
+    })
+    probe_url("https://example.com/s.xml")
+  }
+  out <- probed(200L)
+  expect_identical(out$detected_type, "fetch_error")
+  expect_identical(out$status_code, 200L)
+  expect_match(out$suggested_next, "Content-Encoding")
+  expect_match(out$problems$message, "(HTTP 200) cannot be", fixed = TRUE)
+  out <- probed(404L)
+  expect_identical(out$detected_type, "not_found")
+  expect_identical(out$status_code, 404L)
+  expect_match(out$suggested_next, "verify the URL")
+  expect_match(probed(NULL)$suggested_next, "Content-Encoding")
+})

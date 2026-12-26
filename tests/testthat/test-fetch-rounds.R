@@ -436,41 +436,240 @@ test_that("one wait between requests holds for the whole call", {
   expect_identical(sent(inspect, c(pages, html)), c(0, 5, 10, 15, 20))
 })
 
-test_that("a host's interval counts from when its hop started", {
-  # Three hosts, at most two hops at once. In the first round each hop starts a
-  # second after the one before it, later ones start together.
-  hosts <- c(fr_a, fr_b, "https://c.example/")
-  urls <- paste0(rep(hosts, each = 3L), 1:3, ".xml")
-  clock <- fr_clock(5, stats::setNames(lapply(urls, urlset_xml), urls))
+# A replacement for fetch_hops() whose hops start together at once and take
+# `took` seconds each, by the URL, on `clock`.
+fr_timed_hops <- function(clock, took) {
   fetch <- fetch_hop
-  local_mocked_bindings(fetch_hops = function(hops, max_active) {
-    clock$rounds <- c(clock$rounds, length(hops))
-    took <- if (length(clock$rounds) == 1L) 1 else 0
-    lapply(hops, function(hop) {
+  function(hops, ...) {
+    ready <- vapply(hops, inherits, logical(1L), "ssrfr_binding")
+    results <- hops
+    results[ready] <- lapply(hops[ready], function(hop) {
       result <- fetch(hop)
-      hop$state$elapsed <- took
-      clock$at <- clock$at + took
+      hop$state$elapsed <- took(hop$url)
       result
     })
-  })
-  fetch_side_by_side(urls, max_active = 2L, throttle_state = clock$state)
-  expect_identical(max(clock$rounds), 2L)
-  for (host in hosts) {
-    sent <- unlist(clock$sent[startsWith(names(clock$sent), host)])
-    expect_length(sent, 3L)
-    expect_gte(min(diff(sort(sent))), 5)
-  }
-
-  # One host alone waits no longer than its interval, whatever a hop takes.
-  alone <- fr_clock(5, stats::setNames(lapply(urls, urlset_xml), urls))
-  local_mocked_bindings(fetch_hops = function(hops, max_active) {
-    results <- lapply(hops, fetch)
-    hops[[1L]]$state$elapsed <- 3
-    alone$at <- alone$at + 3
+    took <- vapply(hops[ready], function(hop) hop$state$elapsed, numeric(1L))
+    clock$at <- clock$at + max(took)
     results
+  }
+}
+
+test_that("a host's interval counts from the end of its own hop (#142)", {
+  fast <- paste0(fr_a, 1:2, ".xml")
+  slow <- paste0(fr_b, 1:2, ".xml")
+  urls <- c(fast, slow)
+  pages <- stats::setNames(lapply(urls, urlset_xml), urls)
+  clock <- fr_clock(5, pages)
+  took <- function(url) if (startsWith(url, fr_b)) 9 else 1
+  local_mocked_bindings(fetch_hops = fr_timed_hops(clock, took))
+  fetch_side_by_side(urls, max_active = 2L, throttle_state = clock$state)
+  # The round of the first two ends after 9 seconds. The fast host was done
+  # after one, so its next hop is due by then.
+  expect_identical(unlist(clock$sent[fast], use.names = FALSE), c(0, 9))
+  expect_identical(unlist(clock$sent[slow], use.names = FALSE), c(0, 14))
+
+  # One host, in rounds and by turns.
+  urls <- paste0(fr_a, 1:3, ".xml")
+  pages <- stats::setNames(lapply(urls, urlset_xml), urls)
+  took <- function(url) 3
+  rounds <- fr_clock(5, pages)
+  local_mocked_bindings(fetch_hops = fr_timed_hops(rounds, took))
+  fetch_side_by_side(urls, throttle_state = rounds$state)
+  expect_identical(unlist(rounds$sent, use.names = FALSE), c(0, 8, 16))
+  turns <- fr_clock(5, pages)
+  timed <- fr_timed_hops(turns, took)
+  local_mocked_bindings(fetch_hop = function(hop) timed(list(hop))[[1L]])
+  lapply(urls, fetch_source, throttle_state = turns$state)
+  expect_identical(unlist(turns$sent, use.names = FALSE), c(0, 8, 16))
+})
+
+test_that("a retry's wait counts from the end of its own hop (#142)", {
+  fast <- paste0(fr_a, "1.xml")
+  slow <- paste0(fr_b, "1.xml")
+  answer <- function(visit) {
+    if (visit == 1L) list(status = 503L) else urlset_xml(fr_a)
+  }
+  pages <- stats::setNames(list(answer, urlset_xml(fr_b)), c(fast, slow))
+  clock <- fr_clock(5, pages)
+  took <- function(url) if (startsWith(url, fr_b)) 9 else 1
+  local_mocked_bindings(fetch_hops = fr_timed_hops(clock, took))
+  retry <- request_retry(max_tries = 2L, backoff_min = 3, backoff_max = 3)
+  fetch_side_by_side(
+    c(fast, slow),
+    policy = request_policy(retry = retry),
+    max_active = 2L,
+    throttle_state = clock$state
+  )
+  # Due after 1 + 3 seconds, and by the throttle after 1 + 5, but the round of
+  # both hosts ends after 9.
+  expect_identical(clock$sent[[fast]], c(0, 9))
+})
+
+test_that("a retry of a failed preparation waits from there (#142)", {
+  bad <- paste0(fr_a, "1.xml")
+  slow <- paste0(fr_b, "1.xml")
+  pages <- stats::setNames(
+    list(urlset_xml(fr_a), urlset_xml(fr_b)),
+    c(bad, slow)
+  )
+  clock <- fr_clock(1, pages)
+  took <- function(url) if (startsWith(url, fr_b)) 9 else 1
+  prepare <- fetch_prepare_hop
+  tried <- new.env(parent = emptyenv())
+  local_mocked_bindings(
+    fetch_hops = fr_timed_hops(clock, took),
+    fetch_prepare_hop = function(target, ...) {
+      if (identical(target, bad) && is.null(tried$once)) {
+        tried$once <- TRUE
+        return(fake_failure("unresolvable"))
+      }
+      prepare(target, ...)
+    }
+  )
+  retry <- request_retry(
+    max_tries = 2L,
+    backoff_min = 3,
+    backoff_max = 3,
+    retry_on_failure = TRUE
+  )
+  fetch_side_by_side(
+    c(bad, slow),
+    policy = request_policy(retry = retry),
+    max_active = 2L,
+    throttle_state = clock$state
+  )
+  # Due after 3 seconds, but the round of the slow host ends after 9.
+  expect_identical(clock$sent[[bad]], 9)
+})
+
+test_that("a clock set back in a wait or a lookup takes no gap away (#142)", {
+  urls <- paste0(fr_a, 1:3, ".xml")
+  pages <- function(real) {
+    page <- function(visit) {
+      real$sent <- c(real$sent, real$at)
+      urlset_xml(fr_a)
+    }
+    stats::setNames(rep(list(page), 3L), urls)
+  }
+  prepare <- fetch_prepare_hop
+  for (during in c("wait", "lookup")) {
+    for (rounds in c(TRUE, FALSE)) {
+      real <- new.env(parent = emptyenv())
+      real$at <- 0
+      real$back <- 0
+      fr_serve(pages(real))
+      state <- throttle_state_new(
+        request_throttle(min_interval = 5),
+        now = function() 1000 + real$at - real$back,
+        sleep = function(seconds) {
+          real$at <- real$at + seconds
+          if (during == "wait") real$back <- 10
+        }
+      )
+      local_mocked_bindings(fetch_prepare_hop = function(...) {
+        if (during == "lookup" && real$at > 0) {
+          real$back <- 10
+        }
+        prepare(...)
+      })
+      if (rounds) {
+        fetch_side_by_side(urls, throttle_state = state)
+      } else {
+        lapply(urls, fetch_source, throttle_state = state)
+      }
+      expect_identical(real$sent, c(0, 5, 10), info = paste(during, rounds))
+    }
+  }
+})
+
+test_that("a sleep moves the clock on by its length, and no less (#142)", {
+  # The machine's clock is set back by `back` seconds during the sleep, and the
+  # sleep lasts `lasted` of the five seconds asked for.
+  after <- function(back, lasted = 5) {
+    at <- new.env(parent = emptyenv())
+    at$read <- 1000
+    clock <- clock_new(
+      now = function() at$read,
+      sleep = function(seconds) at$read <- at$read + lasted - back
+    )
+    clock_sleep(clock, 5)
+    first <- clock_now(clock)
+    at$read <- at$read + 1
+    c(first, clock_now(clock))
+  }
+  expect_identical(after(0), c(1005, 1006))
+  expect_identical(after(0, lasted = 4), c(1005, 1006))
+  expect_identical(after(0, lasted = 7), c(1007, 1008))
+  expect_identical(after(3), c(1005, 1006))
+  expect_identical(after(3600), c(1005, 1006))
+})
+
+test_that("a clock set back takes no retry's wait away (#142)", {
+  url <- paste0(fr_a, "1.xml")
+  real <- new.env(parent = emptyenv())
+  real$at <- 0
+  real$back <- 0
+  page <- function(visit) {
+    real$sent <- c(real$sent, real$at)
+    real$back <- 60
+    if (visit < 3L) list(status = 503L) else urlset_xml(fr_a)
+  }
+  fr_serve(stats::setNames(list(page), url))
+  build <- clock_new
+  local_mocked_bindings(clock_new = function(...) {
+    build(
+      now = function() 1000 + real$at - real$back,
+      sleep = function(seconds) real$at <- real$at + seconds
+    )
   })
-  fetch_side_by_side(urls[1:3], throttle_state = alone$state)
-  expect_identical(unlist(alone$sent, use.names = FALSE), c(0, 5, 10))
+  retry <- request_retry(max_tries = 3L, backoff_min = 3, backoff_max = 6)
+  fetch_side_by_side(url, policy = request_policy(retry = retry))
+  expect_identical(real$sent, c(0, 3, 9))
+})
+
+test_that("a clock that is set back takes no gap away (#142)", {
+  urls <- paste0(fr_a, 1:3, ".xml")
+  # The first fetch ends with the clock ten seconds back. `real` goes on.
+  for (rounds in c(TRUE, FALSE)) {
+    real <- new.env(parent = emptyenv())
+    real$at <- 0
+    real$back <- 0
+    pages <- lapply(urls, function(url) {
+      function(visit) {
+        real$sent <- c(real$sent, real$at)
+        real$back <- 10
+        urlset_xml(fr_a)
+      }
+    })
+    fr_serve(stats::setNames(pages, urls))
+    state <- throttle_state_new(
+      request_throttle(min_interval = 5),
+      now = function() 1000 + real$at - real$back,
+      sleep = function(seconds) real$at <- real$at + seconds
+    )
+    if (rounds) {
+      fetch_side_by_side(urls, throttle_state = state)
+    } else {
+      lapply(urls, fetch_source, throttle_state = state)
+    }
+    expect_identical(real$sent, c(0, 5, 10))
+  }
+})
+
+test_that("a hop that never started takes no slot (#142)", {
+  state <- throttle_state_new(request_throttle(min_interval = 5))
+  hop <- list(budget = list(elapsed = 2), state = list(elapsed = 6))
+  chain <- list(host = "a.example", prepared = hop)
+  chain_reserve(chain, 100, state)
+  expect_length(state$next_allowed, 0L)
+  # It waited 3 seconds for its slot, and took 4 of the chain's 6.
+  chain$prepared$state$started <- 3
+  chain_reserve(chain, 100, state)
+  expect_identical(state$next_allowed, list(a.example = 112))
+  # A refused hop has no state at all.
+  chain <- list(host = "b.example", prepared = fake_refusal("loopback"))
+  chain_reserve(chain, 100, state)
+  expect_named(state$next_allowed, "a.example")
 })
 
 test_that("a wait for the throttle takes nothing from a chain's own time", {

@@ -100,9 +100,9 @@ page_canonical_resolve <- function(raw, base) {
   if (length(raw) == 0L || is.na(raw) || !nzchar(raw)) {
     return(NA_character_)
   }
-  out <- tryCatch(
+  out <- catch_error(
     xml2::url_absolute(raw, base),
-    error = function(e) NA_character_
+    function(e) NA_character_
   )
   if (length(out) == 0L || is.na(out) || !nzchar(out)) {
     return(NA_character_)
@@ -132,10 +132,7 @@ page_html_canonicals <- function(body, final_url) {
   if (length(body) == 0L) {
     return(list(base = final_url, targets = character(0)))
   }
-  doc <- tryCatch(
-    xml2::read_html(body),
-    error = function(e) NULL
-  )
+  doc <- catch_error(xml2::read_html(body), function(e) NULL)
   if (is.null(doc)) {
     return(list(base = final_url, targets = character(0)))
   }

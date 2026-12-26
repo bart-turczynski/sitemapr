@@ -122,6 +122,13 @@
 #' lists and that an address before it led to is not read again with your
 #' credentials.
 #'
+#' @section Printing a policy:
+#' `print()`, `format()` and `as.character()`, and so `paste()` and `message()`,
+#' show what is set, and `<hidden>` for a user name, a password, a token and the
+#' value of each header. Everything else can show them, such as `str()`,
+#' `dput()`, `$`, `[`, `unclass()`, a data frame with the policy in a cell, and
+#' a file that you save it to.
+#'
 #' @param headers Optional named list or named character vector of HTTP
 #'   headers to send. A `User-Agent` here replaces the `user_agent` argument.
 #'   Names must be HTTP tokens, and values must not be `NA` or contain a CR or
@@ -159,7 +166,7 @@
 #'   and keep up: one that gets too many requests at once may answer some too
 #'   late or turn them down. `throttle` still spaces the requests to one host,
 #'   so with it a value above 1 helps only when the sitemaps are on several
-#'   hosts that answer about equally fast.
+#'   hosts.
 #'
 #'   Sitemaps are fetched ahead of their turn, up to four times `max_active` for
 #'   each level of nested indexes, and are kept in memory until then. When a
@@ -257,7 +264,7 @@ request_policy <- function(
 # Raise the shared invalid-policy abort. Factored out so each field validator
 # stays a single small guarded block (keeps the constructor's complexity low).
 request_policy_reject <- function(message) {
-  rlang::abort(message, class = "sitemapr_invalid_request_policy")
+  abort(message, class = "sitemapr_invalid_request_policy")
 }
 
 # Header fields the transport owns: ssrfr refuses them in a request plan
@@ -375,7 +382,7 @@ user_agent_ok <- function(value) {
 # discovery step would read the refusal as an unreachable source.
 check_user_agent_arg <- function(value, arg) {
   if (!user_agent_ok(value)) {
-    rlang::abort(
+    abort(
       sprintf(
         paste(
           "`%s` must be one non-empty string of valid UTF-8 text with no",
@@ -536,17 +543,22 @@ check_policy_arg <- function(policy) {
 }
 
 # `x` built again from its fields by `constructor`, which checks them: a setting
-# can be edited after it was built.
+# can be edited after it was built. The call has the names of the fields and not
+# their values, which a traceback would print.
 rebuild_setting <- function(x, constructor) {
   fields <- intersect(names(formals(constructor)), names(x))
-  do.call(constructor, unclass(x)[fields])
+  values <- list2env(unclass(x)[fields], parent = emptyenv())
+  args <- lapply(stats::setNames(nm = fields), as.name)
+  do.call(constructor, args, envir = values)
 }
 
 #' Basic-authentication credentials for a request-policy
 #'
 #' @param username,password Credential strings, sent as an
 #'   `Authorization: Basic` header.
-#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`.
+#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`. It
+#'   prints without the user name and the password, but `str()` and `$` show
+#'   them.
 #' @family request-policy
 #' @export
 #' @examples
@@ -562,7 +574,8 @@ request_auth_basic <- function(username, password) {
 #'
 #' @param token Bearer token string, sent as an `Authorization: Bearer`
 #'   header.
-#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`.
+#' @return A `sitemapr_request_auth` object for `request_policy(auth = )`. It
+#'   prints without the token, but `str()` and `$` show it.
 #' @family request-policy
 #' @export
 #' @examples
@@ -659,13 +672,16 @@ request_retry_check_statuses <- function(statuses) {
 #' that host's pace, not the origin's. Supply EITHER a minimum interval between
 #' consecutive requests to one host (`min_interval`, seconds) OR a request
 #' budget per time window (`requests` per `window` seconds, evenly paced at
-#' `window / requests`). Pacing is shared across every hop of one logical
+#' `window / requests`). The interval runs from the end of one request to the
+#' start of the next, so a host that takes a second to answer gets its requests
+#' a second further apart. Pacing is shared across every hop of one logical
 #' operation (roots, redirects, a robots.txt read for its sitemaps, discovery
 #' candidates, index children and inspected pages), so an index traversal's many
 #' children pace against one set of host buckets. The requests of the robots
 #' check are not paced. `NULL` (the default policy field) means no pacing.
 #'
-#' @param min_interval Minimum seconds between consecutive requests to one host.
+#' @param min_interval Minimum seconds between the end of one request to a host
+#'   and the start of the next.
 #' @param requests,window A request budget: at most `requests` requests per
 #'   `window` seconds to one host, evenly paced (interval `window / requests`).
 #'   Both must be supplied together and take precedence over `min_interval`.
@@ -797,12 +813,42 @@ throttle_state_new <- function(throttle, now = Sys.time, sleep = Sys.sleep) {
   if (is.null(throttle)) {
     return(NULL)
   }
-  state <- new.env(parent = emptyenv())
+  state <- clock_new(now, sleep)
   state$min_interval <- throttle$min_interval
   state$next_allowed <- list()
-  state$now <- now
-  state$sleep <- sleep
   state
+}
+
+# A clock that never goes back, from `now`, the machine's, which can be set
+# back, and `sleep`. By the machine's, a slot taken before would then lie far
+# ahead, or one taken after in the past.
+clock_new <- function(now = Sys.time, sleep = Sys.sleep) {
+  clock <- new.env(parent = emptyenv())
+  clock$now <- now
+  clock$sleep <- sleep
+  clock$read <- -Inf
+  clock$behind <- 0
+  clock
+}
+
+# The seconds by `clock`. When the machine's was set back, this one stands still
+# for that reading and goes on from there.
+clock_now <- function(clock) {
+  read <- as.numeric(clock$now())
+  clock$behind <- clock$behind + max(0, clock$read - read)
+  clock$read <- read
+  read + clock$behind
+}
+
+# Sleep by `clock`, which is then on by `seconds` at least, also when the
+# machine's was set back meanwhile, or the sleep was a little short.
+clock_sleep <- function(clock, seconds) {
+  due <- clock_now(clock) + seconds
+  clock$sleep(seconds)
+  # Read it first: that changes `behind`.
+  now <- clock_now(clock)
+  clock$behind <- clock$behind + max(0, due - now)
+  invisible()
 }
 
 # The throttle bucket key for a URL: its canonical host with an explicit,
@@ -817,31 +863,20 @@ throttle_host_key <- function(url) {
   if (nzchar(port)) paste0(host, port) else host
 }
 
-# Pace one request to `url`'s host bucket. If that host's next-allowed time is
-# ahead of now, sleep until then (via the injected `sleep`), then reserve the
-# slot `min_interval` seconds out. Buckets are independent per host, so distinct
-# origins never pace against each other and a redirect to another host waits on
-# its OWN bucket. A NULL state is a no-op.
-throttle_before_request <- function(state, url) {
-  if (is.null(state)) {
-    return(invisible())
+# Wait until the host `key` (throttle_host_key()) may be asked again. Buckets
+# are independent per host, so distinct origins never pace against each other
+# and a redirect to another host waits on its OWN bucket.
+throttle_wait <- function(state, key) {
+  wait <- max(0, state$next_allowed[[key]] - clock_now(state))
+  if (wait > 0) {
+    clock_sleep(state, wait)
   }
-  key <- throttle_host_key(url)
-  cur <- as.numeric(state$now())
-  earliest <- state$next_allowed[[key]]
-  if (!is.null(earliest) && earliest > cur) {
-    state$sleep(earliest - cur)
-    cur <- earliest
-  }
-  state$next_allowed[[key]] <- cur + state$min_interval
   invisible()
 }
 
-# Take the slot of the host `key` (throttle_host_key()) for a request sent
-# `now`, without a wait: that the host's turn has come is known (round_turn()).
+# Take the slot of the host `key` for a request that ended at `now`: its next
+# one can start `min_interval` seconds later.
 throttle_reserve <- function(state, key, now) {
-  if (!is.null(state)) {
-    state$next_allowed[[key]] <- now + state$min_interval
-  }
+  state$next_allowed[[key]] <- now + state$min_interval
   invisible()
 }

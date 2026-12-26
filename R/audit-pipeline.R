@@ -152,7 +152,13 @@ audit_combine_trees <- function(parts) {
 #'     checks with `check_robots = TRUE`. It
 #'     requests the robots.txt of each site once, as [validate_sitemap()]
 #'     describes. It needs the optional `robotstxtr` package, version 0.4.0 or
-#'     later, and without it is skipped with a warning.
+#'     later, and without it is skipped with a warning. The findings of
+#'     `"google"`, `"bing"` and `"yandex"` are about that engine's own crawler:
+#'     Googlebot, Bingbot and Yandex. Those of the sitemaps.org rules are about
+#'     the group `*`, and so are those of an engine whose crawler has no group
+#'     in robots.txt. The message about a blocked URL names the group that
+#'     blocks it. A crawler that you name in `robots_user_agent` or
+#'     `robots_context` holds for all of them.
 #'   \item `"all"`: every check this version of sitemapr has. A later version
 #'     can have more. A job that needs steady results should name its checks.
 #' }
@@ -211,11 +217,14 @@ audit_combine_trees <- function(parts) {
 #'   [ruleset_context()], for the engine rules that depend on it, as `context`
 #'   in [validate_sitemap_ruleset()]. For an index it holds for the sitemaps it
 #'   lists too. It needs an engine in `checks`.
-#' @param robots_user_agent,robots_context Which crawler the `"robots"` check is
-#'   for, as in [validate_sitemap_ruleset()]: the robots.txt group to match, or
-#'   a [robots_context()]. They need `"robots"` in `checks`.
+#' @param robots_user_agent,robots_context The one crawler that the `"robots"`
+#'   check is for, as in [validate_sitemap_ruleset()]: its name in robots.txt,
+#'   `"*"` for the group for all, or a [robots_context()]. `NULL` (the default)
+#'   checks for the own crawler of each engine in `checks`. They need `"robots"`
+#'   in `checks`.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Printing text from a sitemap
 #' @return A [sitemap_audit()] object: a classed list with the components
 #'   `urls`, `findings`, `sources`, `problems`, and `tree`. Access them with
 #'   [audit_urls()], [audit_findings()], [audit_sources()], [audit_problems()],
@@ -289,7 +298,7 @@ audit_sitemap <- function(
   offline = FALSE,
   checks = NULL,
   ruleset_context = NULL,
-  robots_user_agent = "*",
+  robots_user_agent = NULL,
   robots_context = NULL
 ) {
   check_switch(collect, "collect")
@@ -325,7 +334,8 @@ audit_sitemap <- function(
   robots_ctx <- resolve_robots_context(
     wanted$robots,
     wanted$robots_axis,
-    supplied = !is.null(robots_txt)
+    supplied = !is.null(robots_txt),
+    rulesets = names(wanted$rulesets)
   )
   optional <- option_evidence(
     robots = wanted$robots,
@@ -372,7 +382,7 @@ audit_sitemap <- function(
 # caller opts out of collection or supplies a per-leaf callback.
 audit_delivery <- function(collect, on_urls) {
   if (!is.null(on_urls) && !is.function(on_urls)) {
-    rlang::abort(
+    abort(
       "`on_urls` must be a function of (rows, source) or NULL.",
       class = "sitemapr_bad_input"
     )

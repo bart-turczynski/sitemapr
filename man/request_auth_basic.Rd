@@ -11,7 +11,9 @@ request_auth_basic(username, password)
 \code{Authorization: Basic} header.}
 }
 \value{
-A \code{sitemapr_request_auth} object for \code{request_policy(auth = )}.
+A \code{sitemapr_request_auth} object for \code{request_policy(auth = )}. It
+prints without the user name and the password, but \code{str()} and \code{$} show
+them.
 }
 \description{
 Basic-authentication credentials for a request-policy

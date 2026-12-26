@@ -160,11 +160,11 @@ test_that("a hostile document is tried for its end in linear time", {
 
 test_that("a cut that the parser does not report is not well-formed", {
   # As libxml2 2.12 reads any of these: the warning, and the tree so far. The
-  # try for the end is left to the parser.
+  # tries for the end and for what follows it are left to the parser.
   parse <- xml2::read_xml
   local_mocked_bindings(
     read_xml = function(x) {
-      if (grepl("sitemapr-end", rawToChar(x), fixed = TRUE)) {
+      if (grepl("sitemapr-", rawToChar(x), fixed = TRUE)) {
         return(parse(x))
       }
       warning("Namespace prefix x on url is not defined [201]")
@@ -366,4 +366,93 @@ test_that("an archive member that cannot be read is never shown as checked", {
     utils::tar(path, c("ok.xml", "cut.xml.gz"), "gzip", tar = "internal")
   })
   expect_stopped(validate_sitemap(path), path, "inner gzip")
+})
+
+# libxml2 2.12 says nothing of what follows the root either, once it warned
+# (#140; XML 1.0 section 2.1, rule 27).
+test_that("a document that goes on after its root is refused", {
+  refused <- function(x) {
+    cnd <- expect_error(
+      suppressWarnings(read_sitemap_xml(charToRaw(x))),
+      class = "sitemapr_xml_parse_error",
+      info = x
+    )
+    conditionMessage(cnd$parent)
+  }
+  for (tail in c("<urlset><url>", "PHP Notice", "<urlset/>", "</urlset>")) {
+    said <- refused(paste0("<urlset><x:a/></urlset>", tail))
+    expect_match(said, "^Extra content at the end of the document", info = tail)
+  }
+  for (tail in c("a < b", "<!-- a", "<!DOCTYPE a>", "&amp;", "&b;", "<?p")) {
+    refused(paste0("<urlset><x:a/></urlset>", tail))
+    expect_true(xml_goes_on(charToRaw(paste0("<a/>", tail))), info = tail)
+  }
+  # A tail that the check could take for its own doing.
+  root <- "<urlset><x:a/></urlset>"
+  refused(paste0(root, strrep("<b>", 400L)))
+  refused(paste0(root, strrep("<b>", 400L), strrep("</b>", 400L), "PHP"))
+  refused(paste0(root, "<sitemapr-around/></sitemapr-around>PHP"))
+  # The shortest name that is free, in a few searches.
+  long <- charToRaw(paste0("sitemapr-around", strrep("-", 5000L)))
+  expect_identical(
+    xml_free_name("sitemapr-around", long),
+    paste0("sitemapr-around", strrep("-", 5001L))
+  )
+  refused(paste0(root, "<![CDATA[ ]]>"))
+  for (value in c("PHP Notice", "<url/>")) {
+    dtd <- sprintf("<!DOCTYPE urlset [<!ENTITY e \"%s\">]>", value)
+    refused(paste0(dtd, root, "&e;"))
+  }
+  # Two that xml_is_cut() takes for whole.
+  refused("<urlset><x:a/><sitemapr-end>")
+  refused(paste0("<urlset><x:a/><", strrep("a", 9000L), ">"))
+})
+
+test_that("a document that ends with its root is read", {
+  read <- function(x) {
+    xml2::xml_name(xml2::xml_root(suppressWarnings(read_sitemap_xml(x))))
+  }
+  prologs <- c(
+    "",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+    "\ufeff<?xml version=\"1.0\"?><!-- \u0142 <urlset> --><?p <urlset ?> ",
+    paste0(
+      "<!DOCTYPE urlset [<!ENTITY a \"]>'\"><!-- ]> ' --><?q ]> ?>\n",
+      "<!ELEMENT b (#PCDATA)>]\n>\n"
+    ),
+    "<!DOCTYPE urlset SYSTEM \"a>[b\" >"
+  )
+  tails <- c("", "\n", "<!-- <a> -->", " <!---->\n<?p </urlset> ?>\t<?q?>")
+  for (prolog in prologs) {
+    for (tail in tails) {
+      x <- paste0(prolog, "<urlset><x:a/></urlset>", tail)
+      expect_identical(read(charToRaw(enc2utf8(x))), "urlset", info = x)
+      expect_identical(read(x), "urlset", info = x)
+      expect_true(xml_goes_on(paste0(x, "b")), info = x)
+    }
+  }
+  for (to in c("UTF-16LE", "UTF-16BE")) {
+    wide <- function(x) {
+      iconv(paste0("\ufeff<!-- \u0142 -->", x), "UTF-8", to, toRaw = TRUE)[[1L]]
+    }
+    expect_false(xml_goes_on(wide("<a>\u0142</a> <?p?>")), info = to)
+    expect_true(xml_goes_on(wide("<a>\u0142</a>PHP")), info = to)
+  }
+  # As deep as the parser goes; the check adds a level.
+  deep <- paste0(strrep("<a>", 255L), "<x:a/>", strrep("</a>", 255L))
+  expect_identical(read(deep), "a")
+})
+
+test_that("a long prolog or tail takes linear time", {
+  ways <- list(
+    function(n) paste0("<a/>", strrep("<b/>", n)),
+    function(n) paste0("<a/>", strrep("<!-- ", n)),
+    function(n) paste0("<a/>", strrep("<!-- --><?p?>", n)),
+    function(n) paste0("<a/>", strrep("a <", n)),
+    function(n) paste0(strrep("<!-- --><?a?> ", n), "<a/>"),
+    function(n) paste0("<!DOCTYPE a [", strrep("<!-- ' -->", n), "]><a/>")
+  )
+  for (make in ways) {
+    expect_linear_time(xml_goes_on, function(n) charToRaw(make(n)), 5e4)
+  }
 })

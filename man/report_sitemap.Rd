@@ -95,7 +95,8 @@ them. Each finding names the rules it falls under. The section \strong{Where the
 rules differ} lists the checks on which the engines disagree, with what each
 says of it, and \strong{Checks} gives the verdicts under every engine. The counts
 are of problems: one that engines rate differently has a row for each level,
-and is counted once, at its most serious level.
+and is counted once, at its most serious level. A URL that robots.txt blocks
+for several crawlers is counted once too.
 
 Two sections read the run rather than the findings. The \strong{Checks} section is
 driven by the finding-code registry: it gives every check this package

@@ -1,8 +1,9 @@
 # An address can hold a login, "https://user:password@site.test/". Such an
 # address is refused, and no error, warning, result, report or printout shows
-# the password, however the address is written (#126). One table: every form of
-# the address in each place that shows one. A password with a character that
-# ends a part of an address has "hunter2" on both sides of it.
+# the password (#126) or the user name (#145), however the address is written.
+# One table: every form of the address in each place that shows one. A password
+# with a character that ends a part of an address has "hunter2" on both sides
+# of it.
 
 skip_if_not_installed("httr2")
 
@@ -32,6 +33,9 @@ lh_forms <- c(
   "encoded @" = "https://user:hunter2%40site.test/s.xml",
   "@ encoded twice" = "https://user:hunter2%2540site.test/s.xml",
   "encoded colon and @" = "https://user%3Ahunter2%40site.test/s.xml",
+  # The parser takes all of these two for the user name (#145).
+  "encoded colon" = "https://user%3Ahunter2@site.test/s.xml",
+  "full-width colon" = "https://user\uff1ahunter2@site.test/s.xml",
   "a slash in it" = "https://user:hunter2/hunter2@site.test/s.xml",
   "a question mark in it" = "https://user:hunter2?hunter2@site.test/s.xml",
   "a hash in it" = "https://user:hunter2#hunter2@site.test/s.xml",
@@ -57,9 +61,41 @@ lh_forms <- c(
   "two addresses, a domain in it" = paste0(
     "https://site.test/a.xml, https://IT\\user:hunter2@site.test/s.xml"
   ),
+  "two addresses, a space in it" = paste0(
+    "https://site.test/a.xml, https://us er:hunter2@site.test/s.xml"
+  ),
+  "two addresses, spaces in it" = paste0(
+    "https://site.test/a.xml, https://us er:hun hunter2@site.test/s.xml"
+  ),
+  "two addresses, a long user name" = paste0(
+    "https://site.test/a.xml, https://",
+    strrep("u", 5000L),
+    ":hunter2@site.test/s.xml"
+  ),
+  "two addresses, no slashes" = paste0(
+    "https://site.test/a.xml, https:user:hunter2@site.test/s.xml"
+  ),
   "a file address, a domain in it" = "file://IT\\user:hunter2@site.test/s.xml",
   "another scheme" = "ftp://user:hunter2@site.test/s.xml",
-  "an internal host" = "https://user:hunter2@10.0.0.7/s.xml"
+  "an internal host" = "https://user:hunter2@10.0.0.7/s.xml",
+  # A token as the user name, without a password (#145).
+  "a user name alone" = "https://hunter2@site.test/s.xml",
+  "a user name, an empty password" = "https://hunter2:@site.test/s.xml",
+  "a user name, no scheme" = "hunter2@site.test/s.xml",
+  "a user name, two slashes" = "//hunter2@site.test/s.xml",
+  "a user name, two slashes, no path" = "//hunter2@site.test",
+  "a user name, three slashes" = "https:///hunter2@site.test/s.xml",
+  "a user name, one slash" = "https:/hunter2@site.test/s.xml",
+  "a user name, no colon" = "https//hunter2@site.test/s.xml",
+  "a user name, angle brackets" = "<https://hunter2@site.test/s.xml>",
+  "a user name, encoded @" = "https://hunter2%40site.test/s.xml",
+  "a user name, full-width @" = "https://hunter2\uff20site.test/s.xml",
+  "a user name, a bad port" = "https://hunter2@site.test:99999/s.xml",
+  "a user name, a bad port, no scheme" = "hunter2@site.test:99999/s.xml",
+  "a user name, no colon, no path" = "https//hunter2@site.test",
+  "a user name, two slashes, bad port" = "//hunter2@site.test:99999",
+  "a user name, a file address" = "file://hunter2@site.test/s.xml",
+  "a user name, an internal host" = "https://hunter2@10.0.0.7/s.xml"
 )
 
 # All that `f()` shows, as text: its warnings and messages, and its result or
@@ -96,6 +132,19 @@ lh_index <- function(child) {
   )
 }
 
+test_that("a wrong Content-Encoding does not show the login (#143)", {
+  # Only an address that was fetched gets here, so the other forms can't.
+  for (form in c("as it is", "upper-case scheme")) {
+    undecoded <- function() {
+      fetch_abort_content_coding(
+        list(current = lh_forms[[form]]),
+        fake_failure("protocol-error", check = "content-coding", status = 200L)
+      )
+    }
+    lh_expect_hidden(undecoded, form, "content coding")
+  }
+})
+
 test_that("no function shows the login of the address it was given", {
   net <- scripted_net(list(
     "https://site.test/gone.xml" = net_answer("", status = 404L)
@@ -108,7 +157,8 @@ test_that("no function shows the login of the address it was given", {
     probe_url = function(url) probe_url(url),
     sitemap_tree = function(url) sitemap_tree(url),
     from_bytes = function(url) sitemap_tree_from_bytes(page, source_url = url),
-    report_title = function(url) report_title_input(NULL, url)
+    report_title = function(url) report_title_input(NULL, url),
+    property = function(url) ruleset_context(property_scope = url)
   )
   for (place in names(each)) {
     for (form in names(lh_forms)) {
@@ -117,7 +167,14 @@ test_that("no function shows the login of the address it was given", {
     }
   }
   # These pass it on.
-  some <- c("as it is", "angle brackets", "a slash in it", "a bad address")
+  some <- c(
+    "as it is",
+    "angle brackets",
+    "a slash in it",
+    "a bad address",
+    "a user name alone",
+    "a user name, no scheme"
+  )
   others <- list(
     read_sitemaps = function(url) read_sitemaps(url),
     validate_sitemap = function(url) validate_sitemap(url),
@@ -137,6 +194,29 @@ test_that("no function shows the login of the address it was given", {
   expect_no_match(as.character(net$log()$url), "hunter2")
 })
 
+test_that("a text that has to be an address shows no user name", {
+  # Without a scheme and a path each could be a name, where a name will do.
+  net <- scripted_net(list())
+  for (url in c(
+    "hunter2@site.test",
+    "hunter2@site.test:99999",
+    "hunter2@999.1.1.1",
+    "hunter2%40site.test",
+    "hunter2\uff20site.test",
+    "<hunter2@site.test>"
+  )) {
+    for (call in list(
+      read_sitemap,
+      probe_url,
+      sitemap_tree,
+      function(url) ruleset_context(property_scope = url)
+    )) {
+      lh_expect_hidden(function() call(url), url, "no path")
+    }
+  }
+  expect_null(net$log())
+})
+
 # As a redirect, each of these is an address with the login in its path: on the
 # same site, and requested there, or a file.
 lh_paths <- c(
@@ -153,7 +233,17 @@ lh_paths <- c(
   "two addresses, quotes",
   "two addresses, a mail address in it",
   "two addresses, a domain in it",
-  "a file address, a domain in it"
+  "two addresses, a space in it",
+  "two addresses, spaces in it",
+  "two addresses, a long user name",
+  "two addresses, no slashes",
+  "a file address, a domain in it",
+  "a user name, no scheme",
+  "a user name, one slash",
+  "a user name, no colon",
+  "a user name, no colon, no path",
+  "a user name, angle brackets",
+  "a user name, a bad port, no scheme"
 )
 
 test_that("no function shows a login that a server puts into an address", {
@@ -178,7 +268,8 @@ test_that("no function shows a login that a server puts into an address", {
       "robots.txt"
     )
   }
-  for (form in c("as it is", "a slash in it", "a bad address")) {
+  some <- c("as it is", "a slash in it", "a bad address", "a user name alone")
+  for (form in some) {
     url <- lh_forms[[form]]
     net <- scripted_net(list(
       "https://site.test/moved.xml" = net_moved(url),
@@ -205,6 +296,8 @@ test_that("no function shows a login that a server puts into an address", {
 
 test_that("text without a login stays as it is", {
   addresses <- c(
+    "https://site.test/?note=see https://b.test at 10:30 by me@c.test/",
+    "https://site.test/?q=use https: or http: me@b.test",
     "https://site.test:8443/a:b@c.xml",
     "https://site.test/a,b/c:d@e.xml",
     "https://[2001:db8::1]:8443/@name",
@@ -221,7 +314,15 @@ test_that("text without a login stays as it is", {
     expect_identical(hide_login(x), x)
     expect_false(scheme_mistyped(x), info = x)
   }
-  names <- c("sitemap@2x.xml", "bytes from me@home", "me@the site.xml")
+  names <- c(
+    "sitemap@2x.xml",
+    "bytes from me@home",
+    "me@the site.xml",
+    "/@name/s.xml",
+    "/a/img@2x/s.xml",
+    "my dir/@name/s.xml",
+    "img@2x/s.xml"
+  )
   for (x in names) {
     expect_identical(hide_login(x), x)
     expect_identical(refused_source_ref(x), x)
@@ -229,4 +330,52 @@ test_that("text without a login stays as it is", {
   for (x in c(addresses, names, "/tmp/a:b@c.xml")) {
     expect_identical(report_source_label(x), x)
   }
+})
+
+test_that("the search for a second address takes a long text", {
+  slashes <- strrep("\\", 20000L)
+  url <- paste0("https://a.test/, https:", slashes, "me@b.test")
+  expect_silent(expect_false(two_addresses(url)))
+  expect_true(two_addresses(sub("me@", "me:pw@", url, fixed = TRUE)))
+  # Each of these beginnings could have a user name up to the end (#145).
+  for (part in c(" a\\\\", ",a//x:y", " a//b:c", ",a//b.c d")) {
+    url <- paste0("https://a.test/", strrep(part, 5000L), "me@b.test/x")
+    took <- system.time(two_addresses(url))[["user.self"]]
+    expect_lt(took, 5)
+  }
+})
+
+test_that("a refused address is shown with a mark in place of its user name", {
+  scripted_net(list())
+  url <- "https://ghp_abc@site.test/s.xml"
+  shown <- "https://redacted:@site.test/s.xml"
+  other <- "https://ghp_xyz@site.test/s.xml"
+  audit <- suppressWarnings(audit_sitemap(c(url, other)))
+  row <- found(audit_findings(audit), "FETCH_SSRF_BLOCKED")
+  expect_setequal(row$subject_ref, sitemap_subject_ref(shown))
+  expect_no_match(shown_text(audit), "ghp_")
+  expect_identical(sitemap_tree(url, from = "sitemap")$sitemap_url, shown)
+  # The key still tells the two apart.
+  sources <- create_source_records(c(url, other))
+  expect_identical(sources$normalized_url, c(shown, shown))
+  expect_identical(anyDuplicated(sources$loc_key), 0L)
+})
+
+test_that("the mark for a user name stays out of the rest of an address", {
+  urls <- c(
+    "https://site.test/s.xml?to=https://one@b.test/x",
+    "https://site.test/s.xml?to=https://two@b.test/x"
+  )
+  expect_identical(create_source_records(urls)$normalized_url, urls)
+  expect_identical(
+    hide_key_login("https://me@site.test/?to=https://me@b.test/"),
+    "https://redacted:@site.test/?to=https://me@b.test/"
+  )
+})
+
+test_that("a user name in an address that a sitemap lists stays", {
+  url <- "https://me@site.test/p"
+  scripted_net(list("https://site.test/s.xml" = net_sitemap(url)))
+  audit <- audit_sitemap("https://site.test/s.xml")
+  expect_identical(audit_urls(audit)$loc, url)
 })

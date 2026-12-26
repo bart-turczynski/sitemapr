@@ -118,7 +118,7 @@ tar_field_octal <- function(header, offset, len) {
 }
 
 archive_abort_malformed <- function(detail) {
-  rlang::abort(
+  abort(
     sprintf("The tar archive is malformed: %s.", detail),
     class = "sitemapr_malformed_archive"
   )
@@ -540,7 +540,7 @@ archive_member_ref <- function(source_ref, member) {
 # first, as only a sound stream is known to be too large an archive.
 archive_check_size <- function(opened, limits) {
   if (opened$stored > limits$max_archive_bytes) {
-    rlang::abort(
+    abort(
       sprintf(
         "Archive size %.0f bytes exceeds the limit of %.0f bytes.",
         opened$stored,
@@ -557,7 +557,7 @@ archive_check_size <- function(opened, limits) {
 }
 
 archive_abort_decompressed <- function(limit) {
-  rlang::abort(
+  abort(
     sprintf("Decompressed size exceeds the limit of %.0f bytes.", limit),
     class = "sitemapr_archive_limit",
     limit = "decompressed_bytes"
@@ -779,7 +779,7 @@ archive_check_file_count <- function(file_count, limits) {
   if (file_count <= limits$max_file_count) {
     return(invisible(NULL))
   }
-  rlang::abort(
+  abort(
     sprintf(
       "Archive member count exceeds the limit of %d files.",
       limits$max_file_count
@@ -845,7 +845,7 @@ parse_sitemap_archive <- function(
   }
 
   if (length(members) == 0L) {
-    rlang::abort(
+    abort(
       "The tar archive contains no regular-file members.",
       class = "sitemapr_empty_archive"
     )

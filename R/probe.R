@@ -136,7 +136,7 @@ probe_looks_like_robots <- function(url, bytes) {
 # outer format. `decomp_ok` is FALSE only when a gzip stream fails to inflate,
 # past the ceiling included.
 probe_prepare_bytes <- function(body) {
-  opened <- tryCatch(open_document(body), error = function(e) NULL)
+  opened <- catch_error(open_document(body), function(e) NULL)
   if (is.null(opened) || !is.null(opened$failure)) {
     return(list(
       bytes = body,
@@ -158,7 +158,7 @@ probe_prepare_bytes <- function(body) {
 # <url> entries for a urlset; NA for feed / generic XML. `ok` is FALSE when the
 # body is not well-formed XML.
 probe_xml_details <- function(bytes, fmt) {
-  doc <- tryCatch(read_sitemap_xml(bytes), error = function(e) NULL)
+  doc <- catch_error(read_sitemap_xml(bytes), function(e) NULL)
   if (is.null(doc)) {
     return(list(
       root = NA_character_,
@@ -331,18 +331,27 @@ probe_error_record <- function(
 }
 
 # Turn a caught fetch abort (SSRF / timeout / redirect / ceiling) into a
-# fetch_error record rather than propagating it — probe is diagnostic.
+# fetch_error record rather than propagating it — probe is diagnostic. An answer
+# that could not be decoded has a status, and needs advice of its own.
 probe_fetch_error <- function(url, cnd) {
   final_url <- if (!is.null(cnd$url)) cnd$url else url
-  probe_error_record(
+  undecoded <- inherits(cnd, "sitemapr_content_coding")
+  out <- probe_error_record(
     url,
     final_url,
-    NA_integer_,
+    if (undecoded) cnd$status else NA_integer_,
     NA_character_,
     "fetch_error",
     sprintf("fetch failed: %s", conditionMessage(cnd)),
     fetch_reason_code(cnd)
   )
+  if (undecoded) {
+    out$suggested_next <- paste(
+      "check the Content-Encoding header that the server sends, and that a",
+      "gzip body is complete"
+    )
+  }
+  out
 }
 
 # Assemble a probe record from a successful fetch_source() metadata record. A
@@ -404,7 +413,7 @@ probe_remote <- function(url, source, limits, user_agent, policy) {
 
 probe_check_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url) || !nzchar(url)) {
-    rlang::abort(
+    abort(
       "`url` must be a single non-empty, non-NA character string.",
       class = "sitemapr_bad_input"
     )
@@ -500,7 +509,8 @@ probe_url <- function(
     return(probe_local(source$normalized_url[[1L]]))
   }
   policy <- held_back_log(policy)
-  probe <- probe_remote(hide_login(url), source, limits, user_agent, policy)
+  shown <- hide_login(url, address = TRUE)
+  probe <- probe_remote(shown, source, limits, user_agent, policy)
   probe$problems <- rbind(probe$problems, call_problems(policy))
   probe
 }

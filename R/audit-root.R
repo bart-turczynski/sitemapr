@@ -280,7 +280,8 @@ unread_site_finding <- function(found, origin, policy) {
     return(NULL)
   }
   code <- fetch_failure_code(failed$cnd)
-  why <- failed_fetch_reason("unreachable", failed$status, failed$cnd)
+  reason <- unread_reason(failed$cnd)
+  why <- failed_fetch_reason(reason, failed$status, failed$cnd)
   build_findings(
     code = code,
     severity = fetch_failure_severity(code),
@@ -367,7 +368,7 @@ login_sent_message <- function(failed, policy) {
 
 audit_root_record <- function(x) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
-    rlang::abort(
+    abort(
       "With `from = \"root\"`, `x` must be a single site-root URL.",
       class = "sitemapr_bad_input",
       call = rlang::caller_env()
@@ -544,7 +545,8 @@ audit_discovery_manifest <- function(
   rejected <- which(disc$provenance == "robots" & disc$status != "accepted")
   # An answer such as 403 or 404 is one, and says that no sitemap is served.
   unanswered <- disc$provenance != "robots" &
-    (disc$reason == "unreachable" |
+    (disc$reason %in%
+      c("unreachable", "undecodable") |
       disc$http_status %in% c(408L, 429L, 500:599))
   conditions <- attr(disc, "conditions")
   checks <- lapply(rejected, function(i) {

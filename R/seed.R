@@ -94,7 +94,7 @@ seed_tree_from_url <- function(
   policy = request_policy()
 ) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
-    rlang::abort(
+    abort(
       "`x` must be a single non-empty sitemap URL when `from = \"sitemap\"`.",
       class = "sitemapr_bad_input"
     )
@@ -146,7 +146,7 @@ seed_bytes_input <- function(bytes) {
   if (is.raw(bytes)) {
     return(bytes)
   }
-  rlang::abort(
+  abort(
     "`bytes` must be a raw vector or a length-1 character string.",
     class = "sitemapr_bad_input"
   )
@@ -171,7 +171,7 @@ seed_source_url_input <- function(source_url) {
     }
     return(hide_login(source_url))
   }
-  rlang::abort(
+  abort(
     "`source_url` must be a single non-empty URL.",
     class = "sitemapr_bad_input"
   )

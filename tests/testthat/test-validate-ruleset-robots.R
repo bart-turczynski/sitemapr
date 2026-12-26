@@ -118,22 +118,18 @@ test_that("supplying a robots context turns the layer on by construction", {
 
 test_that("the two robots-axis surfaces cannot both be supplied", {
   path <- vrr_urlset("https://allow.example/ok")
-  expect_error(
-    validate_sitemap_ruleset(
-      path,
-      "google",
-      robots_user_agent = "Bingbot",
-      robots_context = robots_context()
-    ),
-    class = "sitemapr_invalid_robots_context"
-  )
-  # The default "*" is not a conflict: it is the absence of a choice.
-  expect_no_error(with_robots(validate_sitemap_ruleset(
-    path,
-    "google",
-    robots_user_agent = "*",
-    robots_context = robots_context()
-  )))
+  # "*" is a choice too: without one, an engine's own crawler is checked.
+  for (crawler in c("Bingbot", "*")) {
+    expect_error(
+      validate_sitemap_ruleset(
+        path,
+        "google",
+        robots_user_agent = crawler,
+        robots_context = robots_context()
+      ),
+      class = "sitemapr_invalid_robots_context"
+    )
+  }
 })
 
 test_that("each context argument rejects the other's object", {
