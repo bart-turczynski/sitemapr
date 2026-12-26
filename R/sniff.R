@@ -354,10 +354,13 @@ sniff_deep_root <- function(bytes, start) {
   ascii <- sniff_ascii(bytes[seq.int(start$at, length(bytes))], start$unit)
   scanned <- sniff_prologue_end(ascii)
   root <- if (is.na(scanned)) {
+    # Bytes in an encoding that only the HTTP header names are read as Latin-1
+    # here: the names of the roots are ASCII.
     tryCatch(
-      suppressWarnings(
-        sprintf("<%s>", xml2::xml_name(xml2::xml_root(read_sitemap_xml(bytes))))
-      ),
+      suppressWarnings({
+        doc <- read_sitemap_xml(bytes, "ISO-8859-1")
+        sprintf("<%s>", xml2::xml_name(xml2::xml_root(doc)))
+      }),
       sitemapr_xml_parse_error = function(cnd) ""
     )
   } else {

@@ -355,7 +355,9 @@ note_missing_locs <- function(acc, url, entries) {
 # cannot be copied, so the bytes are parsed again for the one that is changed.
 # The first parse gave the parser's warnings.
 index_missing_loc_docs <- function(decoded) {
-  stripped <- suppressWarnings(read_sitemap_xml(decoded$bytes))
+  stripped <- suppressWarnings(
+    read_sitemap_xml(decoded$bytes, decoded$charset)
+  )
   entries <- xml2::xml_find_all(
     xml2::xml_root(stripped),
     xpath_child_core("sitemap")
@@ -649,7 +651,7 @@ child_refused_format <- function(decoded) {
 decode_index_child <- function(crec, acc) {
   tryCatch(
     with_phase("decode", crec$final_url, {
-      decoded <- decode_document(attr(crec, "body"), crec$final_url)
+      decoded <- decode_document(attr(crec, "body"), crec$final_url, crec)
       if (decoded$format %in% xml_sitemap_formats) {
         audit_record_locations(acc$evidence, decoded, crec$final_url)
       }

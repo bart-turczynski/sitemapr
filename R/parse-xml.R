@@ -137,7 +137,10 @@ parse_priority <- function(x) {
 # cut off after it warned of something else, such as a prefix without a
 # declaration, nor of text after the root. So a document with a warning is tried
 # for its end (#128) and for what follows it (#140).
-read_sitemap_xml <- function(x) {
+#
+# `charset` is the one of the HTTP header, NA without one.
+read_sitemap_xml <- function(x, charset = NA_character_) {
+  encoding <- parser_encoding(x, charset)
   # One warning for each such name: a list that grows would be copied each time.
   heard <- new.env(parent = emptyenv())
   count <- new.env(parent = emptyenv())
@@ -151,7 +154,7 @@ read_sitemap_xml <- function(x) {
   }
   doc <- catch_error(
     withCallingHandlers(
-      xml2::read_xml(x),
+      xml_tree(x, encoding),
       warning = function(cnd) {
         count$warnings <- count$warnings + 1L
         assign(sprintf("%09d", count$warnings), cnd, envir = heard)
@@ -171,21 +174,35 @@ read_sitemap_xml <- function(x) {
   if (count$warnings == 0L) {
     return(doc)
   }
-  if (xml_is_cut(x)) {
+  if (xml_is_cut(x, encoding)) {
     name <- xml2::xml_name(xml2::xml_root(doc))
     refuse(simpleError(sprintf("Premature end of data in tag %s", name)))
   }
-  if (xml_goes_on(x)) {
+  if (xml_goes_on(x, encoding)) {
     refuse(simpleError("Extra content at the end of the document"))
   }
   doc
+}
+
+# The tree of `x`, which the parser reads in `encoding`, or in the one it finds
+# where that is NA. Told of one, it must not go over to the one that the XML
+# declaration names: libxml2 2.9 does.
+xml_tree <- function(x, encoding = NA_character_) {
+  if (is.na(encoding)) {
+    return(xml2::read_xml(x))
+  }
+  xml2::read_xml(
+    x,
+    encoding = encoding,
+    options = c("NOBLANKS", "IGNORE_ENC")
+  )
 }
 
 # Whether an element of `x`, a document that the parser took, is still open at
 # its end. An end tag of a name that no element has is put after it: the parser
 # reports that as a mismatch where an element is open, and else as nothing or
 # as text after the root.
-xml_is_cut <- function(x) {
+xml_is_cut <- function(x, encoding = NA_character_) {
   tag <- "sitemapr-end"
   end <- sprintf("</%s>", tag)
   x <- if (is.character(x)) {
@@ -195,7 +212,7 @@ xml_is_cut <- function(x) {
   }
   said <- catch_error(
     {
-      suppressWarnings(xml2::read_xml(x))
+      suppressWarnings(xml_tree(x, encoding))
       ""
     },
     conditionMessage
@@ -210,7 +227,7 @@ xml_is_cut <- function(x) {
 # that gave up in silence does not get there. White space as a character
 # reference passes, and so does any tail of a root that is nested as deep as the
 # parser goes, where the element of ours is one level too many.
-xml_goes_on <- function(x) {
+xml_goes_on <- function(x, encoding = NA_character_) {
   x <- if (is.character(x)) charToRaw(enc2utf8(x)) else x
   before <- xml_prolog_size(x)
   name <- xml_free_name("sitemapr-around", x)
@@ -221,12 +238,13 @@ xml_goes_on <- function(x) {
     xml_tag_bytes(sprintf("<%1$s/></%1$s>", name), x)
   )
   around <- catch_error(
-    suppressWarnings(xml2::read_xml(bytes)),
+    suppressWarnings(xml_tree(bytes, encoding)),
     function(cnd) cnd
   )
   if (inherits(around, "condition")) {
     said <- conditionMessage(around)
-    return(!grepl("Excessive depth", said, fixed = TRUE) || !xml_is_deep(x))
+    deep <- grepl("Excessive depth", said, fixed = TRUE)
+    return(!deep || !xml_is_deep(x, encoding))
   }
   alone <- "count(*) = 2 and *[2][self::%s] and not(text()[normalize-space()])"
   if (!xml2::xml_find_lgl(around, sprintf(alone, name))) {
@@ -260,8 +278,8 @@ xml_free_name <- function(name, x) {
 
 # Whether elements of `x`, a document that the parser took, are nested 255 deep.
 # The parser stops soon after that.
-xml_is_deep <- function(x) {
-  doc <- suppressWarnings(xml2::read_xml(x))
+xml_is_deep <- function(x, encoding = NA_character_) {
+  doc <- suppressWarnings(xml_tree(x, encoding))
   xml2::xml_find_lgl(doc, sprintf("boolean(%s)", strrep("/*", 255L)))
 }
 
@@ -485,6 +503,6 @@ xml_read_result <- function(decoded) {
 #' @keywords internal
 #' @noRd
 parse_sitemap_xml <- function(x, source_sitemap = NA_character_) {
-  opened <- list(bytes = x, format = "xml")
+  opened <- list(bytes = x, format = "xml", charset = NA_character_)
   parse_dispatch(decode_xml(opened, source_sitemap))
 }

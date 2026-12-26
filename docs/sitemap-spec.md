@@ -190,6 +190,12 @@ naming the conflicting signals and the chosen resolution; the **BOM-vs-XML-decl*
 pair — and only that pair — elevates to `warning` in strict mode
 (`ENCODING_BOM_DECLARATION_CONFLICT`).
 
+XML is read in the encoding this order gives. The parser is told of a BOM's
+encoding, because libxml2 2.9 lets the declaration win over it (RFC 7303 §3.2
+says the BOM does). It is told of the HTTP charset only where the bytes are not
+valid UTF-8: some servers put one charset on every file, and a UTF-8 sitemap
+without a declaration keeps its addresses.
+
 Conflict resolution is a separate question from CONFORMANCE. Whatever the
 signals resolve to, the protocol requires the file itself to be UTF-8 (§12.5
 baseline, from §2/§4/§7), so the first signal in that same priority order that

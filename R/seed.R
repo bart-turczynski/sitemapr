@@ -140,7 +140,7 @@ seed_tree_from_url <- function(
   }
 
   rec <- fetched$rec
-  parsed <- parse_candidate(attr(rec, "body"), rec$final_url)
+  parsed <- parse_candidate(attr(rec, "body"), rec$final_url, rec)
   if (is.null(parsed)) {
     return(seed_rejected_tree(rec$final_url, "unparseable"))
   }

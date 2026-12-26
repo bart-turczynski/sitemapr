@@ -84,12 +84,13 @@ count_pages <- function(parsed) {
 }
 
 # The content of a candidate's or a seed's `body`, or NULL when it is no sitemap
-# that can be read. Any other error is a bug, and ends the call (#108).
-parse_candidate <- function(body, url) {
+# that can be read. Any other error is a bug, and ends the call (#108). `record`
+# is the source_metadata() of the response.
+parse_candidate <- function(body, url, record = NULL) {
   parsed <- catch_source_failure(with_phase(
     "decode",
     url,
-    parse_dispatch(decode_document(body, url))
+    parse_dispatch(decode_document(body, url, record))
   ))
   if (!inherits(parsed, "condition")) parsed
 }
@@ -131,7 +132,7 @@ sitemap_tree_expansions <- function(
     }
 
     candidate_url <- disc$candidate_url[[i]]
-    parsed <- parse_candidate(attr(rec, "body"), candidate_url)
+    parsed <- parse_candidate(attr(rec, "body"), candidate_url, rec)
     if (is.null(parsed)) {
       next
     }

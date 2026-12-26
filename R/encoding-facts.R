@@ -155,6 +155,37 @@ charset_for_document <- function(charset, content_type, was_gzip) {
   charset
 }
 
+# The encoding that the XML parser has to be told of, or NA where it finds the
+# right one itself. A byte-order mark is authoritative (RFC 7303 section 3.2),
+# but libxml2 2.9 lets the XML declaration win. The parser never sees the HTTP
+# header, whose `charset` comes after the declaration (docs/sitemap-spec.md §3).
+# It counts only for bytes that are not UTF-8: some servers add one and the same
+# charset to every file.
+parser_encoding <- function(bytes, charset = NA_character_) {
+  marked <- bom_encoding_of(bytes)
+  if (!is.na(marked) || !is.raw(bytes)) {
+    return(marked)
+  }
+  unread <- !is.na(charset) &&
+    !identical(norm_encoding(charset), "utf8") &&
+    is.na(declared_xml_encoding(bytes)) &&
+    !bytes_are_valid_utf8(bytes)
+  if (unread) charset else NA_character_
+}
+
+# The charset of a source's response, as far as it describes the document in it.
+# `record` is as in encoding_findings(), or NULL.
+record_charset <- function(record, gzip) {
+  if (is.null(record)) {
+    return(NA_character_)
+  }
+  charset_for_document(
+    record$charset[[1L]],
+    record$content_type[[1L]],
+    gzip
+  )
+}
+
 # The classification-layer encoding findings for one document, submitted or
 # listed by an index (#70): the three facts, bundled into a `source_meta()` and
 # handed to the D.6 producer. `decoded` is the document with its DECOMPRESSED
@@ -165,11 +196,7 @@ encoding_findings <- function(decoded, record, base) {
   if (is.null(decoded$bytes)) {
     return(empty_findings())
   }
-  charset <- charset_for_document(
-    record$charset[[1L]],
-    record$content_type[[1L]],
-    decoded$gzip
-  )
+  charset <- record_charset(record, decoded$gzip)
   validate_encoding(encoding_meta(decoded$bytes, charset), base)
 }
 

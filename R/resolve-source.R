@@ -269,7 +269,11 @@ read_local_bytes <- function(path, size) {
 }
 
 decode_source <- function(src, run) {
-  opened <- open_document(src$bytes, outer = src$meta$format)
+  opened <- open_document(
+    src$bytes,
+    outer = src$meta$format,
+    record = src$meta
+  )
   src$bytes <- NULL
   if (src$is_local && is_local_archive(opened)) {
     src$meta$format <- "tar"
