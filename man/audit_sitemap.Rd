@@ -109,7 +109,8 @@ A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the 
 and \code{\link[=audit_tree]{audit_tree()}}. In streaming mode (\code{collect = FALSE} or a supplied
 \code{on_urls}) the \code{urls} component is the empty row schema — the rows were
 streamed out per leaf — and carries the total number of streamed rows as
-its \code{"streamed_row_count"} attribute; \code{findings}, \code{sources}, \code{problems},
+its \code{"streamed_row_count"} attribute, and what \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}
+needs to tell whether they changed; \code{findings}, \code{sources}, \code{problems},
 and \code{tree} are UNCHANGED from a collected audit, so index-protocol findings
 stay complete because they are derived incrementally per leaf.
 }

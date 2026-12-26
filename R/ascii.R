@@ -98,6 +98,20 @@ byte_order <- function(...) {
   do.call(order, c(keys, method = "radix"))
 }
 
+# Numbers written out in full, each for itself, whatever `options(OutDec =)` and
+# `options(scipen =)` say. format() and as.character() follow both.
+number_text <- function(x) {
+  vapply(
+    x,
+    format,
+    "",
+    digits = 15L,
+    scientific = FALSE,
+    decimal.mark = ".",
+    USE.NAMES = FALSE
+  )
+}
+
 # As readable_text(), or an error that does not quote the text: an address may
 # hold a login.
 check_readable <- function(x, arg, class = "sitemapr_bad_input") {

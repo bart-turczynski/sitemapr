@@ -82,6 +82,19 @@ report gave the first one's total, and the result depended on source order.
    attribute `ruleset_findings`, since the cap per code shortens the joined
    table and an engine's totals can't be read back from it.
 
+12. **What the cap cuts is recorded for a comparison** (#155, 2026-12-26). For
+   each capped code `cut` has the number of its rows, a digest of them, and a
+   digest of the rows that were kept. With the first two,
+   `compare_sitemap_audits()` tells whether anything changed that the tables do
+   not show. The third says whether the table still has the rows that the cap
+   kept: after an edit by hand the record no longer counts. A digest adds up
+   the hashes of the rows (`R/row-digests.R`) and is not one hash of them all,
+   since then the order of the rows would count, and the comparison could not
+   prove that what it lists is all there is. Like the totals, `cut` is set once,
+   on the joined findings. The URLs of a streamed audit have the same record per
+   sitemap. It is an attribute of the `urls` table, next to
+   `streamed_row_count`, since it is about those rows and not about checks.
+
 ## Consequences
 
 - A new fact needs a field in `run_manifest()` and a joining rule in

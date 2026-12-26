@@ -303,6 +303,23 @@ the differences are then joined into rows with `rulesets`. The joined tables
 themselves cannot be compared, since the cap per code may leave out a row in one
 of them because of an engine that the other did not use.
 
+An audit does not always have all rows: the cap cuts the findings of a code, and
+a streamed audit keeps no URLs. The run then records how many rows there were and
+a digest of them (`R/row-digests.R`), per code in the run manifest (`cut`) and
+per sitemap in the attribute `streamed_sitemaps` of the empty `urls` table. A
+digest is the sum of the hashes of the rows. So it does not depend on their order,
+and what a comparison lists can be taken away from it to see whether that is all.
+
+In a code that was cut, a row counts as added or removed only if the other audit
+would have kept it too, had it found it: it sorts before the last row that the
+other table has. Everything else that the digests show is in `unlisted`, by code
+or sitemap and with both numbers. Without a digest, as in an audit put together
+by hand, `unlisted$changed` is `NA` and `audit_unchanged()` is `FALSE`: it is
+`TRUE` only for audits known to be equal. `REPORT_TRUNCATED` is not compared.
+
+Rows with the same key are counted in every component, so one of two equal
+entries that is gone is a change.
+
 ### Interpreting missing URLs in an audit comparison
 
 The default comparison reports differences in the five audit components.

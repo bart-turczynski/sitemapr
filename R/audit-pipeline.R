@@ -13,15 +13,18 @@
 
 # Where a streamed audit's rows go: the user callback (or NULL), and how many
 # rows went, over all sources of the call. The empty `urls` component carries
-# that number as its `streamed_row_count` attribute.
+# that number as its `streamed_row_count` attribute, and what `sitemaps` holds
+# of each as `streamed_sitemaps` (R/row-digests.R).
 stream_delivery <- function(on_urls) {
   delivery <- new.env(parent = emptyenv())
   delivery$on_urls <- on_urls
   delivery$n_rows <- 0
+  delivery$sitemaps <- new_entries()
   delivery
 }
 
-deliver_rows <- function(delivery, rows, source) {
+deliver_rows <- function(delivery, rows, source, rss = logical(nrow(rows))) {
+  record_streamed(delivery, project_typed_rows(rows, rss))
   if (!is.null(delivery$on_urls)) {
     stream_emit_leaf(delivery$on_urls, rows, source)
   }
@@ -38,7 +41,8 @@ leaf_consumer <- function(run) {
   leaves$parts <- list()
   leaves$layer_sink <- layer_sink_new()
   leaves$take <- function(rows, source, leaf) {
-    deliver_rows(run$delivery, rows, source)
+    rss <- rep(identical(leaf$variant, "rss2.0"), nrow(rows))
+    deliver_rows(run$delivery, rows, source, rss)
     leaves$parts <- c(
       leaves$parts,
       index_leaf_parts(rows, leaf, run$checks, leaves$layer_sink)
@@ -71,7 +75,7 @@ audit_rows <- function(src, run) {
     return(out)
   }
   if (is.null(src$leaves) && nrow(out$rows) > 0L) {
-    deliver_rows(run$delivery, out$rows, out$sources)
+    deliver_rows(run$delivery, out$rows, out$sources, out$rss)
   }
   out$rows <- empty_sitemap_rows()
   out$rss <- logical()
@@ -234,7 +238,8 @@ audit_combine_trees <- function(parts) {
 #'   and [audit_tree()]. In streaming mode (`collect = FALSE` or a supplied
 #'   `on_urls`) the `urls` component is the empty row schema — the rows were
 #'   streamed out per leaf — and carries the total number of streamed rows as
-#'   its `"streamed_row_count"` attribute; `findings`, `sources`, `problems`,
+#'   its `"streamed_row_count"` attribute, and what [compare_sitemap_audits()]
+#'   needs to tell whether they changed; `findings`, `sources`, `problems`,
 #'   and `tree` are UNCHANGED from a collected audit, so index-protocol findings
 #'   stay complete because they are derived incrementally per leaf.
 #' @seealso [read_sitemap()] and [validate_sitemap()] for the equivalent
@@ -431,6 +436,7 @@ audit_result <- function(
   urls <- project_typed_rows(combined$rows, combined$rss)
   if (!is.null(run$delivery)) {
     attr(urls, "streamed_row_count") <- run$delivery$n_rows
+    attr(urls, "streamed_sitemaps") <- streamed_sitemaps(run$delivery)
   }
 
   found <- audit_tables(combined$findings, run, from, optional, robots_context)

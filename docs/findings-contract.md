@@ -961,8 +961,9 @@ report:
 | `ruleset_run` | The engine rulesets the call selected, only under an overlay |
 | `source_checks` | Page scope and lastmod checks per source, see below. In an audit of several rulesets a first column `ruleset` tells them apart |
 
-The manifest also holds what only the report needs: the real total of each code
-the report cap cut short, and the evidence below. When a call has several
+The manifest also holds what only the report and `compare_sitemap_audits()`
+need: the real total of each code the report cap cut short, a digest of all its
+rows, and the evidence below. When a call has several
 sources, their manifests are joined, a clean source's included.
 Checks and totals are kept per ruleset, so one run can hold several, and totals
 also for the whole table, one per row.

@@ -71,6 +71,14 @@ audit_severity_counts <- function(findings) {
   )
 }
 
+# How many URLs an audit found. A streamed one kept none, but has their number.
+urls_total <- function(urls) {
+  if (urls_streamed(urls)) {
+    return(attr(urls, "streamed_row_count", exact = TRUE))
+  }
+  nrow(urls)
+}
+
 # Guard: every public accessor / method takes a `sitemap_audit`.
 audit_check_class <- function(x) {
   if (!inherits(x, "sitemap_audit")) {
