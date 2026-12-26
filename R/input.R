@@ -54,7 +54,7 @@ is_local_file_input <- function(x, names = system_names(x)) {
     pattern <- paste0("(?s)^", root, "(?!", login, at_sign, ")")
     grepl(pattern, x, perl = TRUE, useBytes = TRUE)
   }
-  file_url <- begins("(?i)file://", "[^/\\\\:]*:[^/\\\\].*")
+  file_url <- begins("(?i)file://", "[^/:]*:[^/\\\\].*")
   absolute <- begins("/", "/([^/:]*:.*|[^/]*)") |
     begins("\\\\\\\\", "[^\\\\:]*:.*") |
     grepl("^[A-Za-z]:[/\\\\]", x)

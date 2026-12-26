@@ -211,7 +211,7 @@ test_that("a scheme with a slip in it is not read as a host", {
     "https://a.test/s.xml, https://me:secret@site.test/s.xml",
     "https://a.test/s.xml,ftp://me:secret@site.test/s.xml",
     "https://a.test/s.xml|https:/me:secret@site.test/s.xml",
-    "https://a.test/s.xml\u00a0<me:secret@site.test/s.xml>"
+    "https://a.test/s.xml\u00a0<https://me:secret@site.test/s.xml>"
   )
   for (x in wrong) {
     expect_error(
