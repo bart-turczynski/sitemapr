@@ -132,6 +132,19 @@ lh_index <- function(child) {
   )
 }
 
+test_that("a wrong Content-Encoding does not show the login (#143)", {
+  # Only an address that was fetched gets here, so the other forms can't.
+  for (form in c("as it is", "upper-case scheme")) {
+    undecoded <- function() {
+      fetch_abort_content_coding(
+        list(current = lh_forms[[form]]),
+        fake_failure("protocol-error", check = "content-coding", status = 200L)
+      )
+    }
+    lh_expect_hidden(undecoded, form, "content coding")
+  }
+})
+
 test_that("no function shows the login of the address it was given", {
   net <- scripted_net(list(
     "https://site.test/gone.xml" = net_answer("", status = 404L)
@@ -145,13 +158,7 @@ test_that("no function shows the login of the address it was given", {
     sitemap_tree = function(url) sitemap_tree(url),
     from_bytes = function(url) sitemap_tree_from_bytes(page, source_url = url),
     report_title = function(url) report_title_input(NULL, url),
-    property = function(url) ruleset_context(property_scope = url),
-    undecoded = function(url) {
-      fetch_abort_content_coding(
-        list(current = url),
-        fake_failure("protocol-error", check = "content-coding", status = 200L)
-      )
-    }
+    property = function(url) ruleset_context(property_scope = url)
   )
   for (place in names(each)) {
     for (form in names(lh_forms)) {
