@@ -423,7 +423,7 @@ fetch_failure_code <- function(cnd) {
     "FETCH_SSRF_BLOCKED"
   } else if (inherits(cnd, "sitemapr_timeout")) {
     "FETCH_TIMEOUT"
-  } else if (inherits(cnd, "sitemapr_body_ceiling")) {
+  } else if (inherits(cnd, too_large_failures)) {
     "FETCH_BODY_CEILING_EXCEEDED"
   } else if (inherits(cnd, "sitemapr_redirect_limit")) {
     "FETCH_REDIRECT_LIMIT"
@@ -684,7 +684,7 @@ append_robots_part <- function(
 }
 
 validate_one_source <- function(source, run) {
-  source_findings(resolve_source(source, run), run)
+  for_one_source(source, source_findings(resolve_source(source, run), run))
 }
 
 # The views of `src`, or of the failure that ended it. A source that was fetched
@@ -803,7 +803,7 @@ findings_ruleset_spec <- function(sitemap_ruleset, context) {
 # string or a `robots_context()`) — so the pipeline lives here once instead of
 # being copied per entry point.
 #
-# `mode` / `page_mode` are match.arg()ed by the callers, not here: their
+# `mode` / `page_mode` are checked by the callers, not here: their
 # defaults are the choice vectors themselves, which only the exported signature
 # can express.
 validate_sitemap_core <- function(
@@ -1006,7 +1006,7 @@ validate_sitemap_core <- function(
 #'   (recorded for the "what did the inspector see" caveat; distinct from a
 #'   robots product token). Defaults to sitemapr's inspector UA.
 #' @inheritParams read_sitemap
-#' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble described in `docs/findings-contract.md`: the
 #'   columns `code`, `severity`, `layer`, `subject_type`, `subject_ref`,
@@ -1062,7 +1062,7 @@ validate_sitemap <- function(
   page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
   validate_sitemap_core(
     x,
-    mode = match.arg(mode),
+    mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
@@ -1072,7 +1072,7 @@ validate_sitemap <- function(
     ruleset = NULL,
     inspect_pages = inspect_pages,
     page_sample = page_sample,
-    page_mode = match.arg(page_mode),
+    page_mode = check_choice(page_mode),
     page_budget = page_budget,
     page_user_agent = page_user_agent,
     offline = offline
@@ -1231,7 +1231,7 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   axis, and honoring both would make it ambiguous which one decided the
 #'   findings.
 #' @inheritParams validate_sitemap
-#' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()]. Under the baseline
 #'   `sitemap_ruleset` it is exactly the pinned ten columns; under an engine
@@ -1295,7 +1295,7 @@ validate_sitemap_ruleset <- function(
 ) {
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
-  sitemap_ruleset <- match.arg(sitemap_ruleset, sitemap_rulesets())
+  sitemap_ruleset <- check_choice(sitemap_ruleset, sitemap_rulesets())
   # Guard the `context` name collision head-on. Two context objects now reach
   # this signature, and before SITE-otfmeyqx a `robots_context()` passed as
   # `context` was accepted in silence: `findings_ruleset_spec()` stores it and
@@ -1307,7 +1307,7 @@ validate_sitemap_ruleset <- function(
   robots <- resolve_ruleset_robots_axis(robots_context, robots_user_agent)
   findings <- validate_sitemap_core(
     x,
-    mode = match.arg(mode),
+    mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
@@ -1320,7 +1320,7 @@ validate_sitemap_ruleset <- function(
     ruleset = findings_ruleset_spec(sitemap_ruleset, context),
     inspect_pages = inspect_pages,
     page_sample = page_sample,
-    page_mode = match.arg(page_mode),
+    page_mode = check_choice(page_mode),
     page_budget = page_budget,
     page_user_agent = page_user_agent,
     offline = offline
@@ -1432,7 +1432,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   always applied. Carried into the `robots_context` list-column of the
 #'   result.
 #' @inheritParams validate_sitemap
-#' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns
 #'   — plus a `robots_context` list-column of the context as a named list,
@@ -1478,7 +1478,7 @@ validate_sitemap_robots <- function(
   findings_add_robots_context(
     validate_sitemap_core(
       x,
-      mode = match.arg(mode),
+      mode = check_choice(mode),
       user_agent = user_agent,
       limits = limits,
       index_limits = index_limits,
@@ -1491,7 +1491,7 @@ validate_sitemap_robots <- function(
       ruleset = NULL,
       inspect_pages = inspect_pages,
       page_sample = page_sample,
-      page_mode = match.arg(page_mode),
+      page_mode = check_choice(page_mode),
       page_budget = page_budget,
       page_user_agent = page_user_agent
     ),

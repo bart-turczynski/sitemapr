@@ -317,7 +317,7 @@ page_inspection_run <- function(
   clock = Sys.time,
   fetch = page_fetch
 ) {
-  mode <- match.arg(mode)
+  mode <- check_choice(mode)
   dedup <- page_inspection_dedup(locs, origins)
   entries <- dedup$entries
   selected <- page_inspection_select(names(entries), sample_size, mode)

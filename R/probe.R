@@ -330,9 +330,9 @@ probe_error_record <- function(
   )
 }
 
-# Turn a caught fetch abort (SSRF / timeout / redirect / ceiling) into a
-# fetch_error record rather than propagating it — probe is diagnostic. An answer
-# that could not be decoded has a status, and needs advice of its own.
+# Turn a caught error of a fetch or of a file into a fetch_error record rather
+# than propagating it — probe is diagnostic. An answer that could not be decoded
+# has a status, and needs advice of its own.
 probe_fetch_error <- function(url, cnd) {
   final_url <- if (!is.null(cnd$url)) cnd$url else url
   undecoded <- inherits(cnd, "sitemapr_content_coding")
@@ -342,7 +342,7 @@ probe_fetch_error <- function(url, cnd) {
     if (undecoded) cnd$status else NA_integer_,
     NA_character_,
     "fetch_error",
-    sprintf("fetch failed: %s", conditionMessage(cnd)),
+    conditionMessage(cnd),
     fetch_reason_code(cnd)
   )
   if (undecoded) {
@@ -382,8 +382,12 @@ probe_from_record <- function(url, rec) {
 
 # Probe a local file: read its bytes and classify them without any fetch.
 probe_local <- function(path) {
-  size <- file.info(path)$size
-  body <- readBin(path, what = "raw", n = size)
+  body <- catch_source_failure(read_local_file(path))
+  if (inherits(body, "condition")) {
+    out <- probe_fetch_error(path, body)
+    out$suggested_next <- "check the path and the working folder"
+    return(out)
+  }
   cls <- probe_classify_body(body, path)
   new_sitemapr_probe(path, path, NA_integer_, NA_character_, cls)
 }
@@ -399,14 +403,10 @@ probe_remote <- function(url, source, limits, user_agent, policy) {
       user_agent = user_agent,
       policy = policy
     )),
-    sitemapr_ssrf_blocked = function(cnd) cnd,
-    sitemapr_timeout = function(cnd) cnd,
-    sitemapr_transport_error = function(cnd) cnd,
-    sitemapr_redirect_limit = function(cnd) cnd,
-    sitemapr_body_ceiling = function(cnd) cnd
+    sitemapr_fetch_error = identity
   )
   if (inherits(rec, "condition")) {
-    return(probe_fetch_error(url, rec))
+    return(probe_fetch_error(url, name_source(rec, source)))
   }
   probe_from_record(url, rec)
 }

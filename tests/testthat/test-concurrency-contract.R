@@ -179,7 +179,7 @@ test_that("a per-child fetch error becomes the same finding as sequential", {
     "https://example.com/child-3.xml"
   )
 
-  # A child 4xx surfaces as a non-fatal `sitemapr_http_error` warning in both
+  # A child 4xx surfaces as a non-fatal `sitemapr_http_warning` warning in both
   # modes (same as setup-steps-index.R); suppress it to compare the outputs.
   reference <- suppressWarnings(expand_root(root, body))
   concurrent <- suppressWarnings(expand_root(root, body, max_active = 3L))

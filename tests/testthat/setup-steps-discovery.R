@@ -215,7 +215,7 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
       # A missing guess (404) is a rejected discovery candidate; it must never
       # cross into the findings layer. Pointing validate_sitemap() (Layer F,
       # SITE-ymzvnlpr) at such a URL surfaces the transport failure as a classed
-      # `sitemapr_entrypoint_error` — it returns no findings tibble at all, so a
+      # `sitemapr_http_error` — it returns no findings tibble at all, so a
       # 404 can never become a finding row. The given's `404 for all guesses`
       # fixture is re-mocked here because run_discovery's frame-scoped mock was
       # torn down when the WHEN returned.
@@ -226,7 +226,7 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
       suppressWarnings(
         testthat::expect_error(
           sitemapr::validate_sitemap(missing),
-          class = "sitemapr_entrypoint_error"
+          class = "sitemapr_http_error"
         )
       )
     }

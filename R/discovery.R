@@ -142,7 +142,7 @@ try_discovery_fetch <- function(url, ...) {
     if (is.data.frame(url)) url$normalized_url[[1L]] else url,
     withCallingHandlers(
       fetch_source(url, ...),
-      sitemapr_http_error = function(w) invokeRestart("muffleWarning")
+      sitemapr_http_warning = function(w) invokeRestart("muffleWarning")
     )
   ))
 }

@@ -103,21 +103,6 @@ test_that("only R's own error is a time limit", {
   expect_identical(catch_error(stop(theirs), identity), theirs)
 })
 
-test_that("an error that a handler gives names the function it is about", {
-  expect_call <- function(expr, name) {
-    cnd <- rlang::catch_cnd(expr, "error")
-    expect_identical(rlang::call_name(conditionCall(cnd)), name)
-  }
-  expect_call(read_sitemap_xml("<a"), "read_sitemap_xml")
-  expect_call(text_as_string(as.raw(0:1)), "text_as_string")
-  expect_call(gzip_mem_decompress(as.raw(1:9)), "gzip_mem_decompress")
-  expect_call(stream_emit_leaf(stop, NULL, NULL), "stream_emit_leaf")
-  expect_call(
-    suppressWarnings(read_local_bytes(file.path(tempdir(), "none"), 1)),
-    "read_local_bytes"
-  )
-})
-
 # The handlers above are all there are: a new one that catches every error
 # itself would swallow the limit again.
 tl_catchers <- list(

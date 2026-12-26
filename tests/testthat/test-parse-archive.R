@@ -718,7 +718,7 @@ test_that("the general ceiling stops a bomb before it is materialized", {
   withr::with_options(list(sitemapr.max_decompressed = 1024^2), {
     cnd <- rlang::catch_cnd(read_sitemap(path))
   })
-  expect_s3_class(cnd, "sitemapr_body_ceiling")
+  expect_s3_class(cnd, "sitemapr_decompression_limit")
   # About one chunk past the ceiling, not all of it.
   expect_lt(cnd$bytes_read, 2 * 1024^2)
 })
@@ -765,14 +765,14 @@ test_that("a tar is held to the general ceiling, then to its own (#66)", {
   local_ceilings(2048, 2048)
   expect_identical(read_sitemap(path)$loc, "https://a/1")
   local_ceilings(2047, 2048)
-  expect_identical(error_class(), "sitemapr_body_ceiling")
+  expect_identical(error_class(), "sitemapr_decompression_limit")
   local_ceilings(2048, 2047)
   expect_identical(error_class(), "sitemapr_archive_limit")
   # Over both, the general ceiling is the one reported, whichever is lower.
   local_ceilings(2047, 1024)
-  expect_identical(error_class(), "sitemapr_body_ceiling")
+  expect_identical(error_class(), "sitemapr_decompression_limit")
   local_ceilings(1024, 2047)
-  expect_identical(error_class(), "sitemapr_body_ceiling")
+  expect_identical(error_class(), "sitemapr_decompression_limit")
 })
 
 test_that("a broken trailer is reported before the archive limit (#66)", {
@@ -793,7 +793,7 @@ test_that("only a tar is held to the archive's own ceiling (#66)", {
   local_ceilings(2048, 1)
   expect_identical(read_sitemap(plain)$loc, "https://a/1")
   local_ceilings(2047, 1e6)
-  expect_error(read_sitemap(plain), class = "sitemapr_body_ceiling")
+  expect_error(read_sitemap(plain), class = "sitemapr_decompression_limit")
 
   # A tar without entries is one too, by its zero blocks.
   empty <- write_gz(raw(2048L))
@@ -835,7 +835,7 @@ test_that("an inner .gz member is bounded by the decompressed limit", {
       "big.txt.gz",
       limits = archive_limits(max_decompressed_bytes = 1024L)
     ),
-    class = "sitemapr_body_ceiling"
+    class = "sitemapr_decompression_limit"
   )
 })
 

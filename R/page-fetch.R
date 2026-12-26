@@ -84,7 +84,7 @@ page_fetch_artifact <- function(
   request_user_agent,
   refusal = NULL
 ) {
-  outcome <- match.arg(outcome, page_evidence_status_values())
+  outcome <- check_choice(outcome, page_evidence_status_values())
   structure(
     list(
       requested_url = as.character(requested_url)[[1L]],

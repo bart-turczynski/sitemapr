@@ -80,7 +80,7 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
 
   # Run read_sitemap() on the configured index under the mock, capturing the
   # result, its problems/sources attributes, and any warning conditions raised
-  # (a child 4xx surfaces as a non-fatal `sitemapr_http_error` warning, which
+  # (a child 4xx surfaces as a non-fatal `sitemapr_http_warning` warning, which
   # the fetch_classification "child 4xx" scenario asserts on).
   idx_run_read <- function(context) {
     httr2::local_mocked_responses(idx_mock_fn(context))

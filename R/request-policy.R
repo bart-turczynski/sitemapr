@@ -84,13 +84,13 @@
 #' Once a redirect chain has left the first origin, the rest of the chain goes
 #' without, even when it returns (ADR-013 §6): a login flow that bounces through
 #' another origin loses its auth. A `401` or `407` response at the end of such a
-#' chain says so in its `sitemapr_http_error` warning.
+#' chain says so in its `sitemapr_http_error`.
 #'
 #' The result says which headers were held back, by name and site: [problems()]
 #' of a read, an audit or a tree, and the `problems` of a [probe_url()], have a
 #' row for each, and validation and audits have a `FETCH_HEADER_HELD_BACK`
-#' finding. The `sitemapr_http_error` warning of a request that went without one
-#' names it too. Credentials are held back without being listed, as `carry`
+#' finding. The error or warning about the status of a request that went without
+#' one names it too. Credentials are held back without being listed, as `carry`
 #' cannot send them.
 #'
 #' **The robots check asks as a crawler does**, without any of your headers and

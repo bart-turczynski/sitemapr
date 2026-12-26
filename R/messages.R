@@ -83,19 +83,48 @@ message_text <- function(x, lines = FALSE) {
   x
 }
 
-# rlang::abort() and rlang::warn(), with a message that anyone can print. They
-# signal from the function that calls them.
-abort <- function(message, ..., parent = NULL, lines = FALSE) {
+# rlang::abort() and rlang::warn(), with a message that anyone can print, and
+# with the classes that all our errors and warnings share. They signal from the
+# function that calls them.
+abort <- function(
+  message,
+  ...,
+  class = NULL,
+  parent = NULL,
+  lines = FALSE,
+  call = user_call()
+) {
   rlang::abort(
     message_text(message, lines),
     ...,
+    class = error_classes(class),
     parent = clean_cause(parent),
+    call = call,
     .frame = rlang::caller_env()
   )
 }
 
-warn <- function(message, ..., parent = NULL, lines = FALSE) {
-  rlang::warn(message_text(message, lines), ..., parent = clean_cause(parent))
+# The function of ours that the user called, as the call that an error names: a
+# name such as check_limits_arg() tells them nothing. Without its arguments, one
+# of which can be a policy with a token.
+user_call <- function() {
+  ours <- getNamespaceExports("sitemapr")
+  for (call in sys.calls()) {
+    name <- rlang::call_name(call)
+    if (!is.null(name) && name %in% ours) {
+      return(rlang::call2(name))
+    }
+  }
+  NULL
+}
+
+warn <- function(message, ..., class = NULL, parent = NULL, lines = FALSE) {
+  rlang::warn(
+    message_text(message, lines),
+    ...,
+    class = c(class, "sitemapr_warning"),
+    parent = clean_cause(parent)
+  )
 }
 
 # The error of a dependency, with a message that anyone can print. rlang shows
@@ -114,15 +143,9 @@ clean_cause <- function(cnd) {
   cnd
 }
 
-# Hand on a warning of a dependency's, from the handler that caught it. One with
-# a control character is given again without it. The parser ends some with a
-# line feed.
+# Give a warning of a dependency's again, with a message that anyone can print.
+# The parser ends some with a line feed.
 hand_on_warning <- function(cnd) {
-  said <- conditionMessage(cnd)
-  shown <- message_text(sub("\n+$", "", said))
-  if (!identical(shown, said)) {
-    cnd$message <- shown
-    warning(cnd)
-    invokeRestart("muffleWarning")
-  }
+  cnd$message <- message_text(sub("\n+$", "", conditionMessage(cnd)))
+  warning(cnd)
 }

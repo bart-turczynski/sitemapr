@@ -89,6 +89,11 @@ reference:
       - audit_accessors
       - sitemap_companions
 
+  - title: "Errors"
+    desc: "The classes of errors and warnings, and their fields."
+    contents:
+      - sitemapr_conditions
+
   - title: "Limits"
     desc: >
       Default bounds for discovery, sitemapindex expansion, and bounded HTTP

@@ -370,8 +370,7 @@ audit_root_record <- function(x) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
     abort(
       "With `from = \"root\"`, `x` must be a single site-root URL.",
-      class = "sitemapr_bad_input",
-      call = rlang::caller_env()
+      class = "sitemapr_bad_input"
     )
   }
   create_source_records(x, as = "site")

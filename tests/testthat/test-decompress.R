@@ -148,12 +148,12 @@ bomb_stream <- function(n = 64L * 1024L^2) {
   readBin(tf, what = "raw", n = file.info(tf)$size)
 }
 
-test_that("a stream inflating past the ceiling raises sitemapr_body_ceiling", {
+test_that("a stream inflating past the ceiling has a class of its own", {
   gz <- bomb_stream()
   expect_lt(length(gz), 1024L^2) # the point: tiny compressed, huge inflated
   expect_error(
     gzip_decompress(gz, max_bytes = 1024L^2),
-    class = "sitemapr_body_ceiling"
+    class = "sitemapr_decompression_limit"
   )
 })
 
@@ -178,7 +178,7 @@ test_that("the ceiling defaults to the sitemapr.max_decompressed option", {
   withr::local_options(sitemapr.max_decompressed = 1024L)
   expect_error(
     gzip_decompress(bomb_stream()),
-    class = "sitemapr_body_ceiling"
+    class = "sitemapr_decompression_limit"
   )
   withr::local_options(sitemapr.max_decompressed = 200 * 1024^2)
   expect_silent(gzip_decompress(gzip_stream("small")))
@@ -191,7 +191,7 @@ test_that("an over-ceiling zlib stream is caught after the fact", {
   zlib <- memCompress(charToRaw(strrep("z", 4096L)), type = "gzip")
   expect_error(
     gzip_decompress(zlib, max_bytes = 1024L),
-    class = "sitemapr_body_ceiling"
+    class = "sitemapr_decompression_limit"
   )
   expect_length(gzip_decompress(zlib, max_bytes = 1024L^2), 4096L)
 })

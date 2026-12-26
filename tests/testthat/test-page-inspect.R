@@ -445,7 +445,7 @@ test_that("a page fetch recovers from known failures only", {
   # page_fetch() makes an artifact of what its transport refuses. This is any
   # other failure of the list in R/source-failures.R.
   art <- fetch_one(function(...) {
-    rlang::abort("no", class = "sitemapr_entrypoint_error")
+    rlang::abort("no", class = "sitemapr_http_error")
   })
   expect_identical(art$outcome, "transport_fail")
   expect_identical(art$requested_url, "https://example.com/a")

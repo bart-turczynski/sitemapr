@@ -68,7 +68,7 @@ test_that("a session with colors changes no message", {
   expect_no_match(colors, "%1B")
 })
 
-test_that("abort() and warn() signal from their caller", {
+test_that("abort() and warn() clean what they are given", {
   f <- function() {
     abort(c("a\u001b", i = "b\nc"), class = "k", at = "d\u001b", parent = p)
   }
@@ -80,7 +80,8 @@ test_that("abort() and warn() signal from their caller", {
   )
   expect_identical(conditionMessage(cnd$parent), "e%1B\nf")
   expect_identical(cnd$at, "d\u001b")
-  expect_identical(cnd$call, quote(f()))
+  # No function that the user called: ours are not theirs to know.
+  expect_null(cnd$call)
   expect_null(rlang::catch_cnd(abort("a", call = NULL))$call)
   g <- function() warn("a\u009b", class = "k")
   cnd <- expect_warning(g(), class = "k")

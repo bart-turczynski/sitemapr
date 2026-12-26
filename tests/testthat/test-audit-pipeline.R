@@ -425,7 +425,7 @@ au_unsupported_feed <- function() {
 # ---- entry-point and unsupported roots ---------------------------------------
 
 test_that("a failed entry-point fetch becomes a problem, not an abort", {
-  # obtain_source() raises sitemapr_entrypoint_error; audit_one_source()
+  # obtain_source() raises sitemapr_http_error; audit_one_source()
   # catches it so one bad source cannot kill the whole audit.
   httr2::local_mocked_responses(
     function(req) httr2::response(status_code = 500L, url = req$url)
@@ -437,7 +437,7 @@ test_that("a failed entry-point fetch becomes a problem, not an abort", {
   expect_identical(nrow(audit_urls(a)), 0L)
   expect_true("FETCH_FAILED" %in% audit_findings(a)$code)
   expect_identical(nrow(audit_problems(a)), 1L)
-  expect_match(audit_problems(a)$message, "failed with HTTP 500")
+  expect_match(audit_problems(a)$message, "failed: HTTP 500")
 })
 
 test_that("an HTML body is reported as a masquerading sitemap", {

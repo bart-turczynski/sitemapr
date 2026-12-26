@@ -286,12 +286,12 @@ sitemap_tree_from_root <- function(
 #' @param net_limits Network limits for the per-candidate fetches, as from
 #'   `fetch_limits()`.
 #' @inheritParams read_sitemap
-#' @section Internal errors:
+#' @section Errors:
 #' A sitemap that cannot be fetched or read is a `rejected` row, or one without
-#' a page count. An error that sitemapr did not foresee is a bug in the package
-#' instead. It ends the call with a condition of class
-#' `sitemapr_internal_error`, as described in [read_sitemap()], and no tree is
-#' returned.
+#' a page count. Any error has the class `sitemapr_error`, and
+#' [sitemapr_conditions] lists the classes below it. An error that sitemapr did
+#' not foresee, a `sitemapr_internal_error`, is a bug in the package: it ends
+#' the call, and no tree is returned.
 #' @return A tibble with one row per evaluated sitemap (and per expanded index
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
 #'   `gzip`, `status`, `reason`, `reason_code`, and `provenance`. Accepted rows
@@ -332,7 +332,7 @@ sitemap_tree <- function(
   robots_txt = NULL
 ) {
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  from <- match.arg(from)
+  from <- check_choice(from)
   check_switch(use_robots, "use_robots")
   check_switch(use_known_paths, "use_known_paths")
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
@@ -347,7 +347,7 @@ sitemap_tree <- function(
 
   with_phase("combine", NA, {
     tree <- if (identical(from, "sitemap")) {
-      seed_tree_from_url(
+      seed_tree_from_input(
         x,
         user_agent = user_agent,
         net_limits = net_limits,

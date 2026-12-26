@@ -249,9 +249,12 @@ test_that("a request that fails without a header names it", {
   }
   run <- function(pages, x, carry = NULL) {
     policy <- hb_policy(carry = carry)
-    call <- function() try(read_sitemap(x, policy = policy), silent = TRUE)
-    heard <- hb_run(pages, call)$heard
-    grep("^HTTP 404", heard, value = TRUE)
+    hb_run(pages, function() {
+      tryCatch(
+        read_sitemap(x, policy = policy),
+        sitemapr_http_error = conditionMessage
+      )
+    })$result
   }
   moved <- stats::setNames(list(to), from)
   heard <- run(moved, from)

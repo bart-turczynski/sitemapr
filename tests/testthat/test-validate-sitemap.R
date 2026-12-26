@@ -266,15 +266,13 @@ test_that("an invalid `x` raises sitemapr_bad_input", {
   expect_error(validate_sitemap(42), class = "sitemapr_bad_input")
 })
 
-test_that("a 404 source raises sitemapr_entrypoint_error, never a finding", {
+test_that("a 404 source raises sitemapr_http_error, never a finding", {
   httr2::local_mocked_responses(function(req) {
     httr2::response(status_code = 404L, url = req$url)
   })
-  suppressWarnings(
-    expect_error(
-      validate_sitemap("https://example.com/missing.xml"),
-      class = "sitemapr_entrypoint_error"
-    )
+  expect_error(
+    validate_sitemap("https://example.com/missing.xml"),
+    class = "sitemapr_http_error"
   )
 })
 

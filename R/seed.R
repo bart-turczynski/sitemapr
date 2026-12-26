@@ -29,7 +29,8 @@ seed_accepted_tree <- function(
   net_limits,
   policy,
   redirects = NULL,
-  throttle_state = NULL
+  throttle_state = NULL,
+  from_file = FALSE
 ) {
   root_row <- sitemap_tree_rows(
     depth = 0L,
@@ -56,7 +57,8 @@ seed_accepted_tree <- function(
       net_limits = net_limits,
       policy = policy,
       throttle_state = throttle_state,
-      redirects = redirects
+      redirects = redirects,
+      from_file = from_file
     )
   )
   rbind(root_row, ex$tree)
@@ -83,10 +85,8 @@ seed_rejected_tree <- function(
   )
 }
 
-# Build a seed tree from an exact sitemap/sitemapindex URL: normalize the URL,
-# fetch it once (no catalog), parse the body, and expand a sitemapindex. A
-# fetch/HTTP/parse failure yields a single rejected seed row.
-seed_tree_from_url <- function(
+# Build a seed tree from one sitemap or sitemapindex, a URL or a file.
+seed_tree_from_input <- function(
   x,
   user_agent,
   net_limits,
@@ -101,8 +101,24 @@ seed_tree_from_url <- function(
   }
 
   rec_row <- create_source_records(x, as = "sitemap")
-  url <- rec_row$normalized_url[[1L]]
   policy <- request_policy_pin(policy, rec_row)
+  seed_tree <- if (is_local_source(rec_row)) {
+    seed_tree_from_file
+  } else {
+    seed_tree_from_url
+  }
+  seed_tree(rec_row, user_agent, net_limits, index_limits, policy)
+}
+
+# Fetch the sitemap once (no catalog), parse the body, and expand a
+# sitemapindex. A fetch/HTTP/parse failure yields a single rejected seed row.
+seed_tree_from_url <- function(
+  rec_row,
+  user_agent,
+  net_limits,
+  index_limits,
+  policy
+) {
   # The seed and what it lists share the wait between requests (ADR-008 §6).
   throttle_state <- throttle_state_new(policy$throttle)
 
@@ -116,7 +132,11 @@ seed_tree_from_url <- function(
     throttle_state = throttle_state
   )
   if (identical(fetched$status, "rejected")) {
-    return(seed_rejected_tree(url, fetched$reason, fetched$reason_code))
+    return(seed_rejected_tree(
+      rec_row$normalized_url[[1L]],
+      fetched$reason,
+      fetched$reason_code
+    ))
   }
 
   rec <- fetched$rec
@@ -136,6 +156,32 @@ seed_tree_from_url <- function(
     policy,
     redirects = unlist(rec$redirect_chain),
     throttle_state = throttle_state
+  )
+}
+
+# The same for a file. One that can't be read is an error: there is no address
+# that a rejected row could be about.
+seed_tree_from_file <- function(
+  source,
+  user_agent,
+  net_limits,
+  index_limits,
+  policy
+) {
+  read <- for_one_source(source, read_local_source(source, policy))
+  parsed <- parse_candidate(decode_candidate(read$bytes, read$base), read$base)
+  if (is.null(parsed)) {
+    return(seed_rejected_tree(read$base, "unparseable"))
+  }
+  seed_accepted_tree(
+    parsed,
+    read$base,
+    identical(read$meta$format, "gzip"),
+    user_agent,
+    index_limits,
+    net_limits,
+    policy,
+    from_file = TRUE
   )
 }
 
@@ -216,7 +262,7 @@ seed_site_url <- function(source_url) {
 #'   Defaults to `index_limits()`.
 #' @param policy A request policy applied to every index-child HTTP hop.
 #'   Defaults to the no-op policy.
-#' @inheritSection sitemap_tree Internal errors
+#' @inheritSection sitemap_tree Errors
 #' @return A tibble with the same 9-column contract as [sitemap_tree()]:
 #'   `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`, `status`,
 #'   `reason`, `reason_code` and `provenance`, and the same [problems()].

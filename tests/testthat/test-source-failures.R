@@ -92,7 +92,7 @@ unreadable <- list(
 )
 
 fetch_cases <- c(
-  "404 sitemapr_entrypoint_error FETCH_FAILED http-error",
+  "404 sitemapr_http_error FETCH_FAILED http-error",
   "timeout sitemapr_timeout FETCH_TIMEOUT unfetchable",
   "unreachable sitemapr_transport_error FETCH_FAILED unfetchable",
   "loop sitemapr_redirect_limit FETCH_REDIRECT_LIMIT unfetchable",
@@ -126,7 +126,8 @@ test_that("an unreadable document is a finding, unless no check can use it", {
   html <- "UNSUPPORTED_HTML_MASQUERADE"
   text <- "sitemapr_text_parse_error"
   format <- "sitemapr_unsupported_format ok classification"
-  ceiling <- "sitemapr_body_ceiling"
+  ceiling <- "sitemapr_decompression_limit"
+  too_large <- "FETCH_BODY_CEILING_EXCEEDED"
   content <- "sitemapr_xml_content_error"
   cases <- c(
     "cut.xml sitemapr_xml_parse_error ok classification UNSUPPORTED_FORMAT",
@@ -137,7 +138,7 @@ test_that("an unreadable document is a finding, unless no check can use it", {
     "root.xml sitemapr_unsupported_root ok classification UNSUPPORTED_ROOT",
     "feed.xml sitemapr_unsupported_feed ok classification UNSUPPORTED_ROOT",
     paste("utf16.txt", text, text, "classification UNSUPPORTED_FORMAT"),
-    paste("large.gz", ceiling, ceiling, "fetch FETCH_BODY_CEILING_EXCEEDED"),
+    paste("large.gz", ceiling, ceiling, "decompression", too_large),
     paste("name.xml", content, content, "fetch FETCH_FAILED")
   )
   serve_children(unreadable)
@@ -223,7 +224,7 @@ test_that("a 404 that the session turns into an error is still a 404", {
   expect_error(
     read_sitemap(op_url("404")),
     "HTTP 404",
-    class = "sitemapr_caller_error"
+    class = "sitemapr_http_error"
   )
 })
 

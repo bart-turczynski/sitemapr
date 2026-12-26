@@ -57,7 +57,7 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
       context$warnings,
       inherits,
       logical(1),
-      "sitemapr_http_error"
+      "sitemapr_http_warning"
     )
     expect_true(any(raised))
   })
