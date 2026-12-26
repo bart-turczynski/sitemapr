@@ -21,21 +21,23 @@ report_sitemap(
 }
 \arguments{
 \item{x}{A single source: a sitemap URL (character) or a path to a
-local sitemap file. When both \code{urls} and \code{findings} are supplied, \code{x} is
-used only as the displayed source label.}
+local sitemap file. When \code{audit}, \code{urls} or \code{findings} is supplied, \code{x} is
+used only as the displayed source label, without a login it may hold.}
 
 \item{output}{Optional path to write the HTML file to. When supplied, the
 report is written there (UTF-8) and the path is returned invisibly;
 otherwise the HTML is returned as an \link[htmltools:HTML]{htmltools::HTML} string.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}, passed to
-\code{\link[=validate_sitemap]{validate_sitemap()}} when \code{findings} is not supplied.}
+\code{\link[=validate_sitemap]{validate_sitemap()}} when the report validates \code{x} itself. The report names
+the mode that its findings were made in.}
 
 \item{urls}{Optional precomputed \code{\link[=read_sitemap]{read_sitemap()}} result (a tibble with the
-\code{sources} attribute). When \code{NULL} (the default) it is computed from \code{x}.}
+\code{sources} attribute). Another table is an error of class
+\code{sitemapr_bad_input}.}
 
 \item{findings}{Optional precomputed \code{\link[=validate_sitemap]{validate_sitemap()}} findings tibble.
-When \code{NULL} (the default) it is computed from \code{x}.}
+Another table is an error of class \code{sitemapr_bad_input}.}
 
 \item{audit}{Optional \code{\link[=audit_sitemap]{audit_sitemap()}} result supplying both the URL rows
 and the findings from a single pass (so a URL source is fetched once, not
@@ -44,7 +46,7 @@ explicit \code{urls} or \code{findings} still wins. \code{x} is then used only a
 source label.}
 
 \item{title}{The HTML document \verb{<title>}. Defaults to a title derived from
-\code{x}.}
+\code{x}. An address in it is shown without its login.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
@@ -125,9 +127,20 @@ directions.
 
 By default the source \code{x} is both read (via \code{\link[=read_sitemap]{read_sitemap()}}, for the URL
 rows and per-source metadata) and validated (via \code{\link[=validate_sitemap]{validate_sitemap()}}, for
-the findings). To avoid re-fetching a URL source, or to render results you
-have already computed, pass them via \code{urls} and/or \code{findings}; in that case
-\code{x} is used only as the report's source label.
+the findings). To render results you have already computed, pass them via
+\code{audit}, or via \code{urls} and \code{findings}. Then nothing is read, and \code{x} is used
+only as the report's source label. With one of the two tables alone, the
+report says that what the other would tell is not known.
+
+The report never gives a zero that nothing proves. Where no check ran, it
+says that errors are not known. The number of URLs of an audit that streamed
+them, and of findings that the limit per code left out, are the real ones. A
+sitemap that could not be read is marked as such, and does not count as read.
+
+The CSV button saves the rows that the page shows: the first 1,000, or those
+that a search leaves. A cell that starts with \code{=}, \code{+}, \code{-}, \code{@}, a tab or a
+carriage return gets a leading apostrophe, as a spreadsheet would run it as a
+formula.
 }
 \section{Errors}{
 

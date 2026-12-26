@@ -257,6 +257,9 @@ evidence_members <- "Not checked in archive members"
 evidence_in_members <- "Checked in each archive member"
 evidence_hidden <- "Elements inside an XML entity are not read"
 evidence_unread_member <- "A sitemap in the archive was not read"
+evidence_unsafe_member <- "Unsafe archive member path"
+evidence_unreadable <- "The file could not be read"
+evidence_no_address <- "The index does not list an absolute URL"
 
 # The file as a whole, up to knowing what kind of document it is. `end` is the
 # code of the finding that ended the source, NULL for one that was read.
@@ -715,7 +718,7 @@ record_member_ends <- function(sink, members, base) {
   }
   # Members whose bytes were not looked at.
   closed <- c(
-    "unsafe-name" = "Unsafe archive member path",
+    "unsafe-name" = evidence_unsafe_member,
     "undecodable-name" = "UNSUPPORTED_MALFORMED_ARCHIVE",
     "sparse-unreadable" = "UNSUPPORTED_FORMAT"
   )
@@ -904,7 +907,7 @@ child_evidence <- function(case, limits) {
     return(join_evidence(
       stage_evidence("fetch", "checked"),
       stage_evidence("robots-sitemap", "missed", evidence_children),
-      stage_evidence("gzip", "stopped", "The file could not be read")
+      stage_evidence("gzip", "stopped", evidence_unreadable)
     ))
   }
   if (identical(kind, "missing-loc")) {
@@ -912,7 +915,7 @@ child_evidence <- function(case, limits) {
   } else if (
     startsWith(code, "FETCH_") && !case$absolute && kind != "refused"
   ) {
-    code <- "The index does not list an absolute URL"
+    code <- evidence_no_address
   }
   if (!startsWith(code, "UNSUPPORTED_")) {
     return(stage_evidence("fetch", "stopped", code))

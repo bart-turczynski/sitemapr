@@ -353,6 +353,27 @@ lists the URL. Treat `unobserved` as inconclusive. The comparison makes no
 claim about page availability. Neither extra table affects `summary()` or
 `audit_unchanged()`, which still describe the component differences.
 
+### Zeros that are not known
+
+An empty table does not say why it is empty. `R/run-known.R` answers for the
+report, `print()` and `summary()`, from the run manifest:
+
+- **Findings.** None is a result only if the evidence has a check that ran and
+  the table is unchanged. Otherwise the head says "Errors not known" with the
+  reason, and `summary()` gives `NA`. Rows without evidence speak for themselves
+  alone: "No errors in these findings". The counts include what the cap left out.
+- **URLs.** A streamed audit has its number in `streamed_row_count`. Zero is a
+  result only if no source missed the stage that counts entries.
+- **Sitemaps.** One that stopped before its root element was read, or whose URLs
+  were left out whole, is "not read". It has a row with the reason, also if no
+  server answered and there is no source record, and is not in the count of
+  sitemaps. Without evidence, as with `read_sitemap()` alone, the problems and
+  the HTTP status tell.
+
+`report_sitemap()` reads nothing once it is given `audit`, `urls` or `findings`.
+What was not given is not known. The folder tree is a table of nodes, built and
+written level by level (`R/report-tree.R`), so no address can exhaust the stack.
+
 ### `validate_sitemap()` → findings tibble
 
 See `docs/findings-contract.md` for the full column contract. A default call

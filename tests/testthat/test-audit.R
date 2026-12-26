@@ -113,7 +113,12 @@ test_that("print.sitemap_audit reports component counts", {
 
   expect_output(print(audit), "<sitemap_audit>")
   expect_output(print(audit), "urls:\\s+2")
-  expect_output(print(audit), "findings: 0")
+  # Nobody checked these URLs, so that there are no findings is not known.
+  expect_output(
+    print(audit),
+    "findings: not known: no check is on record",
+    fixed = TRUE
+  )
   # print() returns its argument invisibly.
   expect_identical(withVisible(print(audit))$value, audit)
   expect_false(withVisible(print(audit))$visible)
@@ -130,8 +135,11 @@ test_that("summary.sitemap_audit returns component and severity counts", {
     s$findings,
     c("fatal", "error", "warning", "info")
   )
-  expect_identical(unname(s$findings), rep(0L, 4L))
+  expect_identical(unname(s$findings), rep(NA_integer_, 4L))
   expect_identical(s$n_sources, 1L)
+
+  checked <- summary(audit_sitemap(path, offline = TRUE))
+  expect_identical(checked$findings[["fatal"]], 0L)
 })
 
 test_that("a non-data-frame component is rejected by class", {

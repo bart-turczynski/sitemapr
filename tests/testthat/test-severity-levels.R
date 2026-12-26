@@ -246,10 +246,15 @@ test_that("an explicit index keeps a noindex page a warning under Yandex", {
 })
 
 test_that("the report says how much is left when there are no errors", {
+  # The run is of a clean sitemap, and the rows are as if it had found them.
+  clean <- validate_sitemap(
+    test_path("fixtures", "corpus", "xml", "valid-core.xml")
+  )
+  manifest <- findings_manifest(clean)
   label <- function(severity) {
     findings <- empty_findings_contract()[rep(NA_integer_, length(severity)), ]
     findings$severity <- severity
-    report_status(findings)$label
+    report_status(run_manifest_stamp(findings, manifest))$label
   }
   expect_identical(label(character()), "No errors (0 warnings, 0 infos)")
   expect_identical(
