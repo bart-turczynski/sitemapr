@@ -144,6 +144,20 @@ test_that("a loc on a host rurl warns about is still inspected", {
   )
 })
 
+test_that("sorting out the pages takes time in proportion to them (#148)", {
+  make <- function(n) sprintf("https://a.test/%d", seq_len(n) %/% 2)
+  run <- function(locs) {
+    page_inspection_dedup(locs, rep(c("one", "two"), length.out = length(locs)))
+  }
+  dedup <- expect_linear_time(run, make, 16000)
+  expect_identical(dedup$eligible, 16000L)
+  expect_length(dedup$entries, 8001L)
+  second <- dedup$entries[[2L]]
+  expect_identical(second$fetch_url, "https://a.test/1")
+  expect_identical(second$advertised, rep("https://a.test/1", 2L))
+  expect_identical(second$origins, c("two", "one"))
+})
+
 test_that("a duplicate loc is fetched exactly once by the run", {
   log <- pi_new_log()
   pi_install_mock(log, function(url) pi_mock_ok(url))
