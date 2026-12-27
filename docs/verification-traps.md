@@ -1,6 +1,6 @@
 # Verification traps
 
-Seven ways this repository's own gates have reported the wrong answer, and what
+Eight ways this repository's own gates have reported the wrong answer, and what
 to do instead. Every entry below was paid for once — the date and the issue id
 name the run that found it. They are collected here because none of them is
 discoverable from the code: each is a case where a check passed, or failed, for
@@ -208,3 +208,20 @@ over the same text after CRAN's own ignore patterns, and it reads
 `.Rbuildignore` to judge a link. Hunspell is not CRAN's aspell, so a word one
 knows and the other doesn't can still slip through either way. Treat the
 win-builder NOTE as the final word, and add any new trap it finds here.
+
+## 8. In a parallel run, a setup file's mocks miss the test environment
+
+The suite runs in two processes by default (`Config/testthat/parallel`). In a trial run
+with four (2026-12-27, #168), tests in `test-fetch-rounds.R` failed that pass in
+a serial run.
+
+**Why.** Tests run in a copy of the package's namespace.
+`local_mocked_bindings()` replaces a function in both, but a parallel worker of
+testthat (3.3.2) tells it about the copy only after the setup files have run. A
+mock that a setup file installs then reaches the package and not the tests. A
+test that takes the function by its bare name gets the real one.
+
+**How to apply.** A setup file that mocks a function of this package also
+assigns it, as `setup-fake-ssrfr.R` does. To look into a failure in one process,
+set `TESTTHAT_PARALLEL=false`. `TESTTHAT_CPUS` sets the number of processes, unless
+the option `Ncpus` does.
