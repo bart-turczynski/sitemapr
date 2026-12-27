@@ -211,7 +211,7 @@ win-builder NOTE as the final word, and add any new trap it finds here.
 
 ## 8. In a parallel run, a setup file's mocks miss the test environment
 
-The suite runs in two processes (`Config/testthat/parallel`). In a trial run
+The suite runs in two processes by default (`Config/testthat/parallel`). In a trial run
 with four (2026-12-27, #168), tests in `test-fetch-rounds.R` failed that pass in
 a serial run.
 
@@ -223,4 +223,5 @@ test that takes the function by its bare name gets the real one.
 
 **How to apply.** A setup file that mocks a function of this package also
 assigns it, as `setup-fake-ssrfr.R` does. To look into a failure in one process,
-set `TESTTHAT_PARALLEL=false`; `TESTTHAT_CPUS` sets the number of processes.
+set `TESTTHAT_PARALLEL=false`. `TESTTHAT_CPUS` sets the number of processes, unless
+the option `Ncpus` does.
