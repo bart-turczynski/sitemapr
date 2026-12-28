@@ -288,6 +288,9 @@ test_that("a rule that spells an escape as the sitemap does still matches", {
   expect_identical(decide(rules, spelled), rep("allow", 2L))
   rules <- "Disallow: /~user/a\nAllow: /%7Eu"
   expect_identical(decide(rules, spelled), rep("disallow", 2L))
+  # An escape counts as the one letter that it stands for.
+  rules <- "Disallow: /%7Eu\nAllow: /~us"
+  expect_identical(decide(rules, spelled), rep("allow", 2L))
   # An empty query is part of the address.
   expect_identical(
     decide("Disallow: /*?", c("a?", "a%7E?", "a")),

@@ -271,10 +271,14 @@ robots_decide <- function(urls, context) {
   })
 }
 
+# An escape that a plain letter has no need of.
+plain_escape <- "%(2[DdEe]|3[0-9]|[46][1-9A-Fa-f]|[57][0-9Aa]|5[Ff]|7[Ee])"
+
 # How many bytes the rule has that decided each row, or -1 where none did. The
-# longest rule that matches counts (RFC 9309 section 2.2.2).
+# longest rule that matches counts, and the escape of a plain letter is one byte
+# (RFC 9309 section 2.2.2).
 robots_rule_length <- function(results) {
-  rule <- results$matched_rule_value
+  rule <- gsub(plain_escape, "x", results$matched_rule_value)
   ifelse(is.na(rule), -1L, nchar(rule, type = "bytes"))
 }
 
@@ -301,8 +305,7 @@ robots_engine_urls <- function(urls) {
 # that have any (`/%7Euser/`). A matcher does not undo such an escape in a rule,
 # so a rule that has it too matches only this spelling.
 robots_spelled_urls <- function(urls, asked) {
-  plain <- "%(2[DdEe]|3[0-9]|[46][1-9A-Fa-f]|[57][0-9Aa]|5[Ff]|7[Ee])"
-  for (i in which(asked != urls & grepl(plain, urls))) {
+  for (i in which(asked != urls & grepl(plain_escape, urls))) {
     url <- catch_error(
       rurl::resolve_url(
         urls[[i]],
