@@ -50,19 +50,3 @@ test_that("Inf lifts each of these limits", {
   expect_no_match(found$code, "PROTOCOL_URL_COUNT_EXCEEDED")
   expect_true(all(unlist(option_limits()) == Inf))
 })
-
-test_that("the help lists every option that the code reads", {
-  skip_if_not(dir.exists("../../R") && dir.exists("../../man"))
-  code <- unlist(lapply(
-    list.files("../../R", "[.]R$", full.names = TRUE),
-    readLines,
-    encoding = "UTF-8"
-  ))
-  code <- paste(code[!grepl("^\\s*#", code)], collapse = " ")
-  found <- gregexpr("getOption\\(\\s*\"sitemapr[a-z_.]+\"", code)
-  read <- sub(".*\"(.*)\"", "\\1", regmatches(code, found)[[1L]])
-  help <- readLines("../../man/sitemapr-options.Rd", encoding = "UTF-8")
-  help <- paste(help, collapse = " ")
-  listed <- regmatches(help, gregexpr("sitemapr[.][a-z_.]+[a-z]", help))[[1L]]
-  expect_setequal(listed, read)
-})

@@ -31,4 +31,24 @@ if (length(hits)) {
   cat(hits, sep = "\n")
   stop("the lines above name something only this repository has", call. = FALSE)
 }
-cat("check-help-words: PASS:", length(files), "files\n")
+
+# ?sitemapr-options lists each option that the code reads, and no other. Not a
+# test, because the built package has neither R/ nor man/.
+code <- unlist(lapply(
+  list.files("R", "[.]R$", full.names = TRUE),
+  readLines,
+  encoding = "UTF-8"
+))
+code <- paste(code[!grepl("^\\s*#", code)], collapse = " ")
+found <- gregexpr("getOption\\(\\s*\"sitemapr[a-z_.]+\"", code)
+read <- unique(sub(".*\"(.*)\"", "\\1", regmatches(code, found)[[1L]]))
+help <- readLines("man/sitemapr-options.Rd", encoding = "UTF-8")
+help <- paste(help, collapse = " ")
+found <- gregexpr("sitemapr[.][a-z_.]+[a-z]", help)
+listed <- unique(regmatches(help, found)[[1L]])
+if (length(read) == 0L || !setequal(listed, read)) {
+  odd <- c(setdiff(listed, read), setdiff(read, listed))
+  cat(odd, sep = "\n")
+  stop("?sitemapr-options and the code differ on these options", call. = FALSE)
+}
+cat("help words: PASS:", length(files), "files,", length(read), "options\n")
