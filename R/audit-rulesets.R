@@ -75,14 +75,11 @@ audit_checks_expand <- function(checks) {
   }
   unknown <- setdiff(checks, values)
   if (length(unknown) > 0L) {
-    # An address in the wrong place can hold a login.
-    audit_checks_refuse(
-      if (grepl("^[[:alnum:]._ -]{1,100}$", unknown[[1L]])) {
-        sprintf("`checks` cannot be \"%s\".", unknown[[1L]])
-      } else {
-        "`checks` has a value that is no check."
-      }
-    )
+    # Not repeated, as it can be an address with a login.
+    audit_checks_refuse(sprintf(
+      "Value %d of `checks` is no check.",
+      match(unknown[[1L]], checks)
+    ))
   }
   if ("all" %in% checks) setdiff(values, "all") else unique(checks)
 }

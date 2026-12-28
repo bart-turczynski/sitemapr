@@ -314,18 +314,22 @@ request_policy_check_headers <- function(headers) {
   headers <- lapply(headers, function(x) readable_text(as.character(x)))
   names(headers) <- nms
   for (i in seq_along(headers)) {
-    request_policy_check_header(nms[[i]], headers[[i]])
+    request_policy_check_header(nms[[i]], headers[[i]], i)
   }
   headers
 }
 
-request_policy_check_header <- function(name, value) {
+# An error repeats no name but one from our own lists: a name that the caller
+# gave can be an address with a login. So it says which field it is about.
+request_policy_check_header <- function(name, value, position) {
   lower <- ascii_lower(name)
   if (!grepl(http_token_re, name)) {
-    # The name is not repeated: it can be an address with a login.
-    request_policy_reject(paste(
-      "`headers` has a field whose name is not a valid HTTP field name",
-      "(RFC 9110 \u00a75.1)."
+    request_policy_reject(sprintf(
+      paste(
+        "The name of field %d of `headers` is not a valid HTTP field name",
+        "(RFC 9110 \u00a75.1)."
+      ),
+      position
     ))
   }
   if (lower %in% transport_owned_headers) {
@@ -337,10 +341,10 @@ request_policy_check_header <- function(name, value) {
   if (anyNA(value) || any(grepl("[\r\n]", value))) {
     request_policy_reject(sprintf(
       paste(
-        "`headers` field `%s` has an NA value, one with a CR or LF, or one",
+        "Field %d of `headers` has an NA value, one with a CR or LF, or one",
         "that is not valid UTF-8 text."
       ),
-      name
+      position
     ))
   }
   if (lower %in% ascii_lower(fetch_metadata_headers())) {
@@ -429,16 +433,10 @@ request_policy_check_carry <- function(carry, headers) {
   }
   missing <- carry[!lower %in% ascii_lower(names(headers))]
   if (length(missing)) {
-    request_policy_reject(
-      if (grepl(http_token_re, missing[[1L]])) {
-        sprintf(
-          "`carry` names `%s`, which `headers` does not set.",
-          missing[[1L]]
-        )
-      } else {
-        "`carry` has a name that `headers` does not set."
-      }
-    )
+    request_policy_reject(sprintf(
+      "`carry` has a name that `headers` does not set: number %d.",
+      match(missing[[1L]], carry)
+    ))
   }
   unique(carry)
 }

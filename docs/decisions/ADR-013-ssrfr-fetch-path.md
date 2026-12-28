@@ -187,7 +187,8 @@ The floor is `ssrfr (>= 1.1.0)` since 2026-12-25 (#73), for
 `ssrf_fetch_batch()`. The floor does not guarantee it: ssrfr's development
 version was 1.1.0 from 2026-12-05, 19 days before that function, and with such a
 version `max_active` above 1 fails. The guarantee is again the pin
-until 1.1.0 is on CRAN: 4120398, and ab0df58 since 2026-12-26 (#142). The first
+until 1.1.0 is on CRAN: 4120398,
+ab0df58 since 2026-12-26 (#142), and e79526a since 2026-12-28. The first
 also has the bounded gzip decoding of ssrfr#36. The second says when a hop
 started (ssrfr#43), without which a throttle keeps no gap, and gives the status
 of an answer that it could not decode (ssrfr#40).

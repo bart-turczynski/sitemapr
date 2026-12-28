@@ -383,12 +383,27 @@ test_that("a user name in an address that a sitemap lists stays", {
 test_that("no error repeats a login given as any argument", {
   scripted_net(list())
   url <- "https://me:s3cret@a.test/"
-  forms <- list(url, c(k = url), list(url), rlang::set_names("v", url))
+  coded <- "me%3As3cret%40a.test"
+  forms <- list(
+    url,
+    c(k = url),
+    c("a", url),
+    list(url),
+    rlang::set_names("v", url),
+    coded,
+    c("a", coded),
+    rlang::set_names("v", coded),
+    rlang::set_names(NA_character_, coded)
+  )
+  audit <- audit_sitemap(op_file(urlset_xml("https://a.test/1")))
   required <- function(fun) {
     names(Filter(rlang::is_missing, as.list(formals(fun))))
   }
   # What the call needs besides, good enough to come to the argument in hand.
-  filler <- function(arg) {
+  filler <- function(arg, name) {
+    if (grepl("^(audit_[^s]|compare_|print|summary)", name)) {
+      return(audit)
+    }
     switch(
       arg,
       source_url = "https://a.test/s.xml",
@@ -415,7 +430,7 @@ test_that("no error repeats a login given as any argument", {
     fun <- getExportedValue("sitemapr", name)
     for (arg in setdiff(names(formals(fun)), "...")) {
       others <- setdiff(required(fun), c("...", arg))
-      args <- lapply(rlang::set_names(others), filler)
+      args <- lapply(rlang::set_names(others), filler, name)
       for (form in forms) {
         args[[arg]] <- form
         if (any(grepl("s3cret", said(fun, args), fixed = TRUE))) {
