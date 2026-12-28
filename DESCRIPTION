@@ -40,13 +40,13 @@ Suggests:
     rmarkdown,
     robotstxtr (>= 0.3.1.9000),
     rosv,
-    testthat (>= 3.1.9),
+    testthat (>= 3.2.1),
     tools,
     webfakes,
     withr
 Remotes:
-    gitlab::bart-turczynski/robotstxtr@60a18b1412ba407ce0b93fa83d7d7390e8fdeda6,
-    gitlab::bart-turczynski/ssrfr@ab0df582d44d485ee90942dd1fb01ddec7771d74
+    gitlab::bart-turczynski/robotstxtr@5dfa153ffc5a0044bf77326b3a76f37b988224fc,
+    gitlab::bart-turczynski/ssrfr@73f73673413314b8a020e5c4930549a7e3bf6341
 Config/testthat/edition: 3
 Config/testthat/parallel: true
 VignetteBuilder: knitr
