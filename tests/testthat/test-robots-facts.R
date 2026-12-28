@@ -456,7 +456,7 @@ test_that("findings derived from facts equal the pre-refactor findings", {
       subject_ref = page_url_subject_ref(base, row$url),
       message = sprintf(
         paste0(
-          "robots.txt for %s could not be evaluated (%s); ",
+          "robots.txt gave no decision for %s (%s); ",
           "allow/disallow is undetermined."
         ),
         row$url,

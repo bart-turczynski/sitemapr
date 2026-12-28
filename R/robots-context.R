@@ -158,6 +158,13 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' any well-formed token. [robots_context_preset()] carries tokens known to be
 #' accepted.
 #'
+#' @section When robots.txt gives no decision:
+#' A robots.txt that is missing (404 or 410) allows every address. One that the
+#' server answers with any other error, such as 401, 403, 429 or 503, or that
+#' times out, gives `ROBOTS_INDETERMINATE`. That is so under every engine, also where the engine's own rules would allow
+#' everything then, as Google's do for a 403 and Yandex's for any status other
+#' than 200: sitemapr reports no "allowed" that rests on an error.
+#'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.
 #' @param policy_ruleset The robots status-policy ruleset; defaults to
@@ -272,7 +279,8 @@ robots_context_presets <- function() {
 #' policy `"assumed_rfc9309"` instead. The context records that value, so
 #' results never present the assumption as a Bing policy. The `yandex` preset
 #' keeps `"yandex"` as its policy ruleset because Yandex does document one: a
-#' 200 uses the rules, and any other status allows everything.
+#' 200 uses the rules, and any other status allows everything. sitemapr reports
+#' less than that: see "When robots.txt gives no decision".
 #'
 #' Not every preset is runnable on every install. `robotstxtr` publishes a
 #' `matcher_availability` per backend, and one reporting
@@ -285,6 +293,7 @@ robots_context_presets <- function() {
 #' @return An object of class `sitemapr_robots_context`, the same shape
 #'   [robots_context()] returns, carrying the expanded axis values plus the
 #'   `preset` name.
+#' @inheritSection robots_context When robots.txt gives no decision
 #' @seealso [robots_context()] for the general constructor and
 #'   [validate_sitemap_robots()] for the entry point that accepts the result.
 #' @export

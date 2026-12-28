@@ -221,13 +221,13 @@ robots_disallowed_messages <- function(loc, rows) {
   )
 }
 
-# The ROBOTS_INDETERMINATE message for a vector of URLs whose robots.txt could
-# not be evaluated: a 5xx, a time-out, a dead connection, a request that was
-# refused, or an address that cannot be read (`allowed` is NA).
+# The ROBOTS_INDETERMINATE message for a vector of URLs that robots.txt did
+# not decide about: a 403, a 5xx, a time-out, a dead connection, a request that
+# was refused, or an address that cannot be read (`allowed` is NA).
 robots_indeterminate_messages <- function(loc, rows) {
   sprintf(
     paste0(
-      "robots.txt for %s could not be evaluated (%s); ",
+      "robots.txt gave no decision for %s (%s); ",
       "allow/disallow is undetermined."
     ),
     loc,
@@ -243,7 +243,7 @@ robots_outcome_words <- c(
   network_error = "the request for it failed",
   tls_error = "no secure connection (TLS) to the server was possible",
   redirect_error = "its redirects could not be followed",
-  body_too_large = "the file is too large",
+  body_too_large = "the file is over the 512,000 bytes that are read",
   partial_response = "the server sent only part of it",
   fetched = "robotstxtr read it but gave no decision",
   supplied = "robotstxtr read it but gave no decision",

@@ -90,8 +90,8 @@ schema_unknown_ns_findings <- function(namespaces, subject_ref) {
     subject_ref = subject_ref,
     message = sprintf(
       paste0(
-        "Namespace '%s' is not recognized by the schema catalog; the ",
-        "document was not validated against it."
+        "Namespace '%s' is not recognized by the schema catalog, so the ",
+        "document was not validated against any schema."
       ),
       namespaces
     ),

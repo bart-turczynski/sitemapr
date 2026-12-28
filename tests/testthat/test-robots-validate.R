@@ -608,7 +608,7 @@ test_that("ROBOTS_INDETERMINATE has the status or the time-out in words", {
     out$message,
     sprintf(
       paste0(
-        "robots.txt for %s could not be evaluated (%s); ",
+        "robots.txt gave no decision for %s (%s); ",
         "allow/disallow is undetermined."
       ),
       urls,
