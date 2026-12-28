@@ -238,9 +238,12 @@ distinct_children <- function(locs) {
 
 # Deduplicate an index's children (distinct_children()) and apply the per-index
 # child-count cap. The same child listed twice is fetched and expanded exactly
-# once; overflow beyond the cap is dropped with one recorded outcome. Returns
+# once; overflow beyond the cap is dropped with one recorded outcome. An index
+# with more entries than the protocol allows gets one too where the cap let all
+# through, as some are repeated or the caller raised it (#154). Returns
 # `list(locs, keys)` of the survivors.
 dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
+  entries <- length(locs)
   listed <- distinct_children(locs)
   locs <- listed$locs
   keys <- listed$keys
@@ -256,6 +259,14 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
     )
     locs <- locs[seq_len(cap)]
     keys <- keys[seq_len(cap)]
+  } else if (entries > protocol_limits()$max_url_count) {
+    record_outcome(
+      acc,
+      "too-many-entries",
+      index_child(NA_character_, parent_url, child_depth),
+      listed = entries,
+      limit = protocol_limits()$max_url_count
+    )
   }
 
   list(locs = locs, keys = keys)
@@ -636,7 +647,11 @@ child_failure <- function(decoded) {
 # with refuse_format()'s reason.
 child_refused_format <- function(decoded) {
   tryCatch(
-    refuse_format(decoded$bytes, decoded$format),
+    if (decoded$gzip && identical(decoded$format, "tar")) {
+      abort(tar_over_network, class = "sitemapr_xml_parse_error")
+    } else {
+      refuse_format(decoded$bytes, decoded$format)
+    },
     sitemapr_xml_parse_error = function(e) {
       list(kind = "other-format", cause = xml_parse_detail(e))
     }

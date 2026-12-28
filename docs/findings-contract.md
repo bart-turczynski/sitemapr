@@ -666,7 +666,8 @@ Emitted under `layer = "classification"`.
 - `INDEX_CYCLE_DETECTED` — a child URL creates a cycle (self-ref, A→B→A, etc.;
   `warning`: the looped index was already read)
 - `INDEX_DEPTH_EXCEEDED` — recursion depth exceeded the configured limit (3)
-- `INDEX_CHILD_COUNT_EXCEEDED` — child count cap reached
+- `INDEX_CHILD_COUNT_EXCEEDED` — child count cap reached, or an index has more
+  entries than the 50,000 that the protocol allows, repeated ones included
 - `INDEX_TOTAL_SITEMAPS_EXCEEDED` — traversal-wide sitemap budget reached
   (`subject_type = "report"`; report-scoped truncation, not a child error)
 - `INDEX_TOTAL_URLS_EXCEEDED` — traversal-wide URL budget reached

@@ -205,6 +205,11 @@ decoded_or_abort <- function(decoded) {
   decoded
 }
 
+tar_over_network <- paste(
+  "tar.gz archives are supported only as local files,",
+  "not over the network."
+)
+
 # A decoded document as read_sitemap() reads it: list(kind, rows, children, …),
 # or an error for one it cannot read. A tar is an archive only as a local file
 # (PRD §1).
@@ -218,10 +223,7 @@ parse_dispatch <- function(decoded) {
   if (!is.null(decoded$failure)) {
     abort(
       if (decoded$gzip && identical(decoded$format, "tar")) {
-        paste(
-          "tar.gz archives are supported only as local files,",
-          "not over the network."
-        )
+        tar_over_network
       } else {
         sprintf(
           "Unsupported sitemap content (sniffed format: %s).",

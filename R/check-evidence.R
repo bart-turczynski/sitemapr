@@ -840,8 +840,10 @@ traversal_evidence <- function(limits) {
 record_child_evidence <- function(sink, ex, base) {
   kinds <- outcome_field(ex$outcomes, "kind")
   # A cycle leads to a sitemap that is read elsewhere in the run. The index's
-  # own evidence says that entries are hidden (hidden_evidence()).
-  outcomes <- ex$outcomes[!kinds %in% c("cycle", "hidden-loc")]
+  # own evidence says that entries are hidden (hidden_evidence()). Too many
+  # entries keep nothing from being checked.
+  none <- c("cycle", "hidden-loc", "too-many-entries")
+  outcomes <- ex$outcomes[!kinds %in% none]
   if (length(outcomes) == 0L) {
     return(invisible(NULL))
   }
@@ -1127,7 +1129,7 @@ robots_sitemap_evidence <- function(url, facts) {
   }
   if (all(is.na(allowed))) {
     reason <- sprintf(
-      "robots.txt could not be evaluated (%s)",
+      "robots.txt gave no decision (%s)",
       robots_undecided_because(facts$view)[[1L]]
     )
     return(stage_evidence("robots-sitemap", "missed", reason))

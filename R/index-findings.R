@@ -43,6 +43,12 @@ index_outcome_rules <- rbind(
     "index-child"
   ),
   outcome_rule(
+    "too-many-entries",
+    "INDEX_CHILD_COUNT_EXCEEDED",
+    "error",
+    "index-child"
+  ),
+  outcome_rule(
     "sitemap-budget",
     "INDEX_TOTAL_SITEMAPS_EXCEEDED",
     "info",

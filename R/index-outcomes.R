@@ -46,6 +46,8 @@ index_outcome_kinds <- rbind(
   ),
   # A limit cut an index short. `parent` is that index, and no child is named.
   outcome_kind("child-cap", "index-expansion", NA_character_),
+  # An index with more entries than the protocol allows, read in full.
+  outcome_kind("too-many-entries", NA_character_, NA_character_),
   outcome_kind("sitemap-budget", "index-expansion", NA_character_),
   # A leaf left out whole, as its rows would pass the URL budget.
   outcome_kind("url-budget", "index-expansion", "rejected", "url-budget"),
@@ -198,7 +200,7 @@ index_outcome_problems <- function(outcomes) {
 # The URL a problem is about. A limit concerns the index it stopped. A URL that
 # was refused, not followed or not readable is shown without credentials.
 index_outcome_subject <- function(outcome) {
-  if (outcome$kind %in% c("child-cap", "sitemap-budget")) {
+  if (outcome$kind %in% c("child-cap", "too-many-entries", "sitemap-budget")) {
     return(outcome$parent)
   }
   if (outcome$kind %in% c("cycle", "depth-exceeded", "refused")) {
@@ -263,6 +265,14 @@ index_outcome_messages <- list(
       url,
       detail$listed,
       detail$max_children
+    )
+  },
+  "too-many-entries" = function(url, outcome, detail) {
+    sprintf(
+      "Sitemap index %s has %d entries; the protocol limit is %d.",
+      url,
+      detail$listed,
+      detail$limit
     )
   },
   "sitemap-budget" = function(url, outcome, detail) {
