@@ -161,9 +161,10 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' @section When robots.txt gives no decision:
 #' A robots.txt that is missing (404 or 410) allows every address. One that the
 #' server answers with any other error, such as 401, 403, 429 or 503, or that
-#' times out, gives `ROBOTS_INDETERMINATE`. That is so under every engine, also where the engine's own rules would allow
-#' everything then, as Google's do for a 403 and Yandex's for any status other
-#' than 200: sitemapr reports no "allowed" that rests on an error.
+#' times out, gives `ROBOTS_INDETERMINATE`. That is so under every engine, also
+#' where the engine's own rules would allow everything then, as Google's do for
+#' a 403 and Yandex's for any status other than 200: sitemapr reports no
+#' "allowed" that rests on an error.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.
