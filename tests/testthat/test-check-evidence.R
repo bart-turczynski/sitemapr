@@ -67,7 +67,8 @@ not_asked <- c(
   "page-meta-robots",
   "page-xrobots",
   "page-hreflang",
-  "discovery"
+  "discovery",
+  "page-limits"
 )
 
 # Every stage after `stage`, for a source that stopped there.
@@ -661,7 +662,7 @@ test_that("pages left out by the sample or a limit are gaps", {
   expect_setequal(fetched$state, c("checked", "missed"))
   expect_true("Not in the sample of pages" %in% fetched$reason)
 
-  budget <- page_inspection_budget(max_pages = 1L)
+  budget <- page_limits(max_pages = 1L)
   stopped <- rows(run(mode = "full", budget = budget))
   expect_true(
     "The page inspection limit was reached (max_pages)" %in% stopped$reason

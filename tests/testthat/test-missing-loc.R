@@ -78,11 +78,11 @@ ml_all <- function(x, ...) {
     )
   }
   mine <- function(p) p[p$category == "protocol", ]
-  expect_identical(mine(audit_problems(audit)), mine(problems(rows)))
+  expect_identical(mine(audit_problems(audit)), mine(sitemap_problems(rows)))
   list(
     loc = rows$loc,
-    problems = mine(problems(rows)),
-    all_problems = problems(rows),
+    problems = mine(sitemap_problems(rows)),
+    all_problems = sitemap_problems(rows),
     findings = ml_findings(findings)
   )
 }
@@ -260,7 +260,7 @@ test_that("entry numbers match those of the entry's other findings", {
     f$subject_ref[f$code == "PROTOCOL_LASTMOD_INVALID"],
     paste0(path, "#entry:2")
   )
-  expect_match(problems(read_sitemap(path))$message[1L], "position 1 ")
+  expect_match(sitemap_problems(read_sitemap(path))$message[1L], "position 1 ")
 })
 
 test_that("clean sitemaps stay silent", {
@@ -333,7 +333,7 @@ test_that("very many entries with no loc give a bounded report", {
   expect_identical(findings_precap_totals(f)[[ml_code]], 5000L)
 
   withr::local_options(sitemapr.max_findings_per_code = Inf)
-  expect_identical(nrow(problems(read_sitemap(path))), 5000L)
+  expect_identical(nrow(sitemap_problems(read_sitemap(path))), 5000L)
 })
 
 test_that("the two loc problems are counted and capped apart", {
@@ -343,7 +343,7 @@ test_that("the two loc problems are counted and capped apart", {
     strrep("<url/>", 5L),
     paste(sprintf(twice, 1:4, 1:4), collapse = "")
   ))
-  message <- problems(read_sitemap(path))$message
+  message <- sitemap_problems(read_sitemap(path))$message
   expect_length(message, 6L)
   expect_setequal(
     message[5:6],
@@ -466,7 +466,10 @@ test_that("an entry with no loc past an expansion limit has a problem", {
     index_limits(max_total_sitemaps = 1L)
   )) {
     got <- list(
-      problems(suppressWarnings(read_sitemap(root, index_limits = limits))),
+      sitemap_problems(suppressWarnings(read_sitemap(
+        root,
+        index_limits = limits
+      ))),
       audit_problems(suppressWarnings(audit_sitemap(
         root,
         index_limits = limits

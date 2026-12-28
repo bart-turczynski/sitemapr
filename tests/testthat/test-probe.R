@@ -202,7 +202,7 @@ test_that("an HTML page is detected as html and suggests root discovery", {
   res <- probe_url(url)
 
   expect_identical(res$detected_type, "html")
-  expect_match(res$suggested_next, "sitemap_tree", fixed = TRUE)
+  expect_match(res$suggested_next, "discover_sitemaps", fixed = TRUE)
 })
 
 test_that("a robots.txt URL is detected as robots_txt", {
@@ -221,7 +221,7 @@ test_that("a robots.txt URL is detected as robots_txt", {
   res <- probe_url(url)
 
   expect_identical(res$detected_type, "robots_txt")
-  expect_match(res$suggested_next, "sitemap_tree", fixed = TRUE)
+  expect_match(res$suggested_next, "discover_sitemaps", fixed = TRUE)
 })
 
 test_that("a 404 is represented as not_found, not thrown", {

@@ -136,10 +136,10 @@ test_that("property_scope accepts NA or properties, else rejects", {
   )
 })
 
-test_that("ruleset_context_for_child() encodes the per-source invariant", {
+test_that("ruleset_context_child() encodes the per-source invariant", {
   # A child with no evidence inherits nothing: no submission, discovered as an
   # index child, no property, no authority.
-  child <- ruleset_context_for_child()
+  child <- ruleset_context_child()
 
   expect_s3_class(child, "sitemapr_ruleset_context")
   expect_identical(child$submission_channel, "absent")
@@ -148,8 +148,8 @@ test_that("ruleset_context_for_child() encodes the per-source invariant", {
   expect_identical(child$authority_evidence, "absent")
 })
 
-test_that("ruleset_context_for_child() is built only from its own evidence", {
-  child <- ruleset_context_for_child(
+test_that("ruleset_context_child() is built only from its own evidence", {
+  child <- ruleset_context_child(
     property_scope = "https://cdn.example.com/",
     authority_evidence = "verified_property_set"
   )
@@ -158,11 +158,11 @@ test_that("ruleset_context_for_child() is built only from its own evidence", {
   expect_identical(child$authority_evidence, "verified_property_set")
   # The helper takes no parent argument, so a parent index cannot pass anything
   # through it.
-  expect_false("parent" %in% names(formals(ruleset_context_for_child)))
+  expect_false("parent" %in% names(formals(ruleset_context_child)))
 })
 
-test_that("gsc_submission() yields the exact GSC-submission bundle", {
-  ctx <- gsc_submission("https://example.com/")
+test_that("ruleset_context_gsc() yields the exact GSC-submission bundle", {
+  ctx <- ruleset_context_gsc("https://example.com/")
 
   # Strongest check: the preset yields exactly the context S5 verified drives
   # cross-host acceptance.
@@ -181,8 +181,8 @@ test_that("gsc_submission() yields the exact GSC-submission bundle", {
   expect_identical(ctx$authority_evidence, "verified_property_set")
 })
 
-test_that("robots_cross_submission() sets both authority and discovery", {
-  ctx <- robots_cross_submission()
+test_that("ruleset_context_robots() sets both authority and discovery", {
+  ctx <- ruleset_context_robots()
 
   expect_identical(
     ctx,
@@ -202,10 +202,10 @@ test_that("preset axes stay independently overridable via ruleset_context()", {
   # them directly, and a partial context differs from the full bundle.
   expect_false(identical(
     ruleset_context(submission_channel = "search_console_api"),
-    gsc_submission("https://example.com/")
+    ruleset_context_gsc("https://example.com/")
   ))
 })
 
-test_that("gsc_submission() requires the property argument", {
-  expect_error(gsc_submission())
+test_that("ruleset_context_gsc() requires the property argument", {
+  expect_error(ruleset_context_gsc())
 })

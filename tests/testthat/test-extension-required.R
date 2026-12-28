@@ -58,7 +58,7 @@ er_file <- function(xml, env = parent.frame()) {
 }
 
 er_found <- function(x) {
-  out <- validate_sitemap(x)
+  out <- validate_sitemaps(x)
   out <- out[out$code %in% er_codes, ]
   expect_true(all(out$severity == "error"))
   out
@@ -227,7 +227,7 @@ test_that("a second address in an entry is reported where it is lost", {
     "Entry 2 has more than one <loc>; only the first is read,",
     "not 'https://example.com/b'."
   )
-  expect_identical(problems(rows)$message, message)
+  expect_identical(sitemap_problems(rows)$message, message)
   out <- er_found(path)
   expect_identical(out$code, "PROTOCOL_LOC_MULTIPLE")
   expect_identical(out$subject_ref, paste0(path, "#entry:2"))
@@ -240,7 +240,7 @@ test_that("a repeated or blank second loc loses no address", {
   for (loc in er_tag("loc", same)) {
     path <- er_file(er_doc(loc))
     expect_identical(nrow(er_found(path)), 0L)
-    expect_identical(nrow(problems(read_sitemap(path))), 0L)
+    expect_identical(nrow(sitemap_problems(read_sitemap(path))), 0L)
   }
 })
 
@@ -366,7 +366,7 @@ test_that("a sitemap index with two addresses in an entry reports it", {
   both <- er_found(c(root, nested))
   expect_identical(both$subject_ref, out$subject_ref)
   expect_match(
-    problems(read_sitemap(root))$message,
+    sitemap_problems(read_sitemap(root))$message,
     lost,
     fixed = TRUE,
     all = FALSE

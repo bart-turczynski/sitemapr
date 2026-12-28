@@ -365,7 +365,7 @@ findings_count_codes <- function(
 # codes, not over rows, so the loop is bounded by the vocabulary.
 findings_code_rank <- function(code) {
   rank <- integer(length(code))
-  for (idx in split(seq_along(code), code)) {
+  for (idx in split(seq_along(code), match(code, unique(code)))) {
     rank[idx] <- seq_along(idx)
   }
   rank

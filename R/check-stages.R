@@ -164,6 +164,11 @@ check_stages <- rbind(
   check_stage("page-hreflang", "PAGE_HREFLANG_MISMATCH"),
   # The call.
   check_stage("discovery", "DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST", "call"),
+  check_stage(
+    "page-limits",
+    c("INSPECTION_SAMPLE_CAP_HIT", "INSPECTION_FULL_CAP_HIT"),
+    "call"
+  ),
   check_stage("report", "REPORT_TRUNCATED", "call")
 )
 

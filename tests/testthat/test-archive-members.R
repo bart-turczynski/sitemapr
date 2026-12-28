@@ -31,7 +31,7 @@ test_that("a damaged gzip member costs that member only", {
   )
   out <- op_quiet(read_sitemap(path))
   expect_identical(out$loc, op_url(c("a", "b")))
-  said <- problems(out)
+  said <- sitemap_problems(out)
   expect_identical(said$severity, c("warning", "warning"))
   expect_identical(said$subject_ref, am_ref(path, c("c.xml.gz", "d.txt.gz")))
   expect_match(
@@ -73,8 +73,12 @@ test_that("a damaged member that is no sitemap by its name is passed over", {
   )
   out <- read_sitemap(path)
   expect_identical(out$loc, op_url("a"))
-  expect_identical(problems(out)$severity, "info")
-  expect_match(problems(out)$message, "non-sitemap .csv file", fixed = TRUE)
+  expect_identical(sitemap_problems(out)$severity, "info")
+  expect_match(
+    sitemap_problems(out)$message,
+    "non-sitemap .csv file",
+    fixed = TRUE
+  )
   expect_identical(
     nrow(am_found(path, "UNSUPPORTED_MALFORMED_GZIP")),
     0L
@@ -115,7 +119,7 @@ test_that("a member named .gz that is not compressed is read", {
   out <- read_sitemap(path)
   expect_identical(out$loc, op_url(c("a", "b")))
   expect_identical(
-    problems(out)$message,
+    sitemap_problems(out)$message,
     "Skipped c.gz: non-sitemap .gz file."
   )
 })
@@ -226,10 +230,10 @@ test_that("entries are compared and numbered within their member", {
       )
     )
   )
-  # As problems() names an entry.
+  # As sitemap_problems() names an entry.
   missing <- found[found$code == "PROTOCOL_LOC_MISSING", ]
   expect_setequal(
-    op_quiet(problems(read_sitemap(path)))$subject_ref,
+    op_quiet(sitemap_problems(read_sitemap(path)))$subject_ref,
     missing$subject_ref
   )
   expect_setequal(missing$subject_type, c("entry", "field"))

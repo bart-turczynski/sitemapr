@@ -187,7 +187,7 @@ test_that("a submitted-list validation records source failures as findings", {
     unlink(missing)
   }
 
-  out <- validate_sitemap(c(fixture("valid-minimal.xml"), missing))
+  out <- validate_sitemaps(c(fixture("valid-minimal.xml"), missing))
 
   expect_named(out, contract_cols)
   expect_identical(out$code, "FETCH_FAILED")
@@ -204,7 +204,7 @@ test_that("a missing Windows absolute path is a source failure, not an abort", {
     "\\\\fileserver\\share\\missing-sitemap.xml"
   )) {
     out <- suppressWarnings(
-      validate_sitemap(c(fixture("valid-minimal.xml"), missing))
+      validate_sitemaps(c(fixture("valid-minimal.xml"), missing))
     )
 
     expect_named(out, contract_cols)
@@ -1082,7 +1082,7 @@ test_that("the additive context column is a named-list list-column", {
   out <- validate_sitemap_ruleset(
     fixture("urlset-duplicate-loc.xml"),
     "google",
-    context = ruleset_context(submission_channel = "search_console_api")
+    ruleset_context = ruleset_context(submission_channel = "search_console_api")
   )
   expect_type(out$context, "list")
   ctx <- out$context[[1L]]

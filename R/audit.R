@@ -8,7 +8,7 @@
 #                `sources` attribute).
 #   - problems : the non-fatal parse `problems` companion table
 #                (`read_sitemap()`'s `problems` attribute).
-#   - tree     : the `sitemap_tree()` discovery/index structure.
+#   - tree     : the `discover_sitemaps()` discovery/index structure.
 #
 # The container does NOT redefine any of those shapes: component VALUES are the
 # existing tibbles/frames, and the column contract is derived from the same
@@ -144,8 +144,8 @@ audit_resolve_component <- function(value, name) {
 #' Bundles precomputed sitemapr outputs into a single validated `sitemap_audit`
 #' object with stable, named components. It performs no fetching, parsing, or
 #' validation of its own: it *assembles* shapes the package already produces
-#' (see [read_sitemap()], [validate_sitemap()], and [sitemap_tree()]) into one
-#' first-class result and validates their column contracts.
+#' (see [read_sitemap()], [validate_sitemap()], and [discover_sitemaps()]) into
+#' one first-class result and validates their column contracts.
 #'
 #' Because a [read_sitemap()] result already carries its per-source metadata and
 #' non-fatal parse problems as the `sources` and `problems` attributes, those
@@ -170,14 +170,14 @@ audit_resolve_component <- function(value, name) {
 #'   `sources` attribute of `urls` when present, otherwise the empty schema.
 #' @param problems The non-fatal parse `problems` companion table. Defaults to
 #'   the `problems` attribute of `urls` when present, else the empty schema.
-#' @param tree A [sitemap_tree()] discovery/index structure. Defaults to the
-#'   empty tree schema.
+#' @param tree A [discover_sitemaps()] discovery/index structure. Defaults to
+#'   the empty tree schema.
 #' @return A validated `sitemap_audit` object: a classed list with the
 #'   components `urls`, `findings`, `sources`, `problems`, and `tree`. Access
 #'   them with [audit_urls()], [audit_findings()], [audit_sources()],
 #'   [audit_problems()], and [audit_tree()].
-#' @seealso [read_sitemap()], [validate_sitemap()], and [sitemap_tree()] for the
-#'   component producers.
+#' @seealso [read_sitemap()], [validate_sitemap()], and [discover_sitemaps()]
+#'   for the component producers.
 #' @export
 #' @examples
 #' xml <- paste0(
@@ -237,8 +237,8 @@ sitemap_audit <- function(
 #' tidy shape the package already produces: `audit_urls()` the [read_sitemap()]
 #' row tibble, `audit_findings()` the [validate_sitemap()] findings contract,
 #' `audit_sources()` the per-source fetch-metadata records, `audit_problems()`
-#' the non-fatal parse `problems` table, and `audit_tree()` the [sitemap_tree()]
-#' discovery/index structure.
+#' the non-fatal parse `problems` table, and `audit_tree()` the
+#' [discover_sitemaps()] discovery/index structure.
 #'
 #' An audit made with engine rules ([audit_sitemap()] with `checks`) has one row
 #' per problem, and names the rules in the column `rulesets`.
@@ -312,88 +312,88 @@ audit_tree <- function(x) {
   x$tree
 }
 
-#' Access the sources and problems companions of a sitemap result
+#' The sources and the problems of a sitemap result
 #'
-#' `sources()` and `problems()` return the two companion tables the package
-#' produces alongside its tidy URL rows: the per-source fetch-metadata records
-#' and the non-fatal parse `problems` table. They dispatch on the object type,
-#' so the same call works on a [read_sitemap()] result and on a
-#' [sitemap_audit()] object:
+#' `sitemap_problems()` returns what went wrong on the way without ending the
+#' call: a sitemap of an index that could not be read, or a line of a text that
+#' is no address. `sitemap_sources()` returns one row for each sitemap that was
+#' read, with what its request gave.
 #'
-#' * On a [read_sitemap()] result, they read the `sources` / `problems`
-#'   attributes the entry point attaches to the tidy tibble, so callers need not
-#'   reach for `attr()`.
-#' * On a [sitemap_audit()] object, they return the first-class `sources` /
-#'   `problems` components, delegating to [audit_sources()] / [audit_problems()]
-#'   for identical behavior.
-#' * On a [sitemap_tree()], `problems()` returns the headers of the request
-#'   policy that were held back ([request_policy()]), or `NULL` for none.
+#' @param x The result of [read_sitemap()] or [read_sitemaps()], or an audit
+#'   ([audit_sitemap()], [sitemap_audit()]). `sitemap_problems()` also takes the
+#'   result of [discover_sitemaps()] and of [probe_url()].
+#' @return A tibble, with no rows where there is nothing to say.
 #'
-#' The default methods return the requested attribute (or `NULL` when the object
-#' carries none), so they are safe to call on any object.
+#'   `sitemap_problems()` has the text columns `severity`, `category`,
+#'   `subject_ref` (what it is about), `message`, and `reason_code` (why a
+#'   request was refused, `NA` for any other problem).
 #'
-#' @param x A [read_sitemap()] result (a tidy tibble carrying the
-#'   `sources`/`problems` attributes) or a [sitemap_audit()] object.
-#' @param ... Ignored; reserved for future methods.
-#' @return For `sources()`, the per-source fetch-metadata records; for
-#'   `problems()`, the non-fatal parse `problems` table. A [sitemap_audit()]
-#'   object always yields the documented (possibly zero-row) component; a
-#'   [read_sitemap()] result yields its attached companion table.
-#' @seealso [audit_sources()] and [audit_problems()] for the `sitemap_audit`
-#'   component accessors.
-#' @name sitemap_companions
+#'   `sitemap_sources()` has the columns `requested_url`, `final_url` (where the
+#'   redirects led), `status` (the HTTP status), `redirect_chain` (a list of the
+#'   addresses on the way), `content_type`, `charset`, `bytes`, `timing` (in
+#'   seconds), `error_class` and `format`.
+#'
+#'   Any other `x` is an error of class `sitemapr_bad_input`. The findings of a
+#'   check and the result of [audit_urls()] have neither table.
+#' @seealso [audit_sources()] and [audit_problems()], which give the same tables
+#'   of an audit.
+#' @name sitemap_problems
 #' @examples
 #' xml <- paste0(
 #'   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-#'   '<url><loc>https://example.com/</loc></url></urlset>'
+#'   '<url><loc>https://example.com/</loc></url><url/></urlset>'
 #' )
 #' path <- tempfile(fileext = ".xml")
 #' writeLines(xml, path)
 #' urls <- read_sitemap(path)
 #'
-#' sources(urls)
-#' problems(urls)
+#' sitemap_problems(urls)
+#' sitemap_sources(urls)
 #'
-#' # The same accessors work on a sitemap_audit object.
-#' audit <- sitemap_audit(urls = urls)
-#' sources(audit)
-#' problems(audit)
+#' # The same for an audit.
+#' sitemap_problems(audit_sitemap(path))
 NULL
 
-#' @rdname sitemap_companions
+#' @rdname sitemap_problems
 #' @export
-sources <- function(x, ...) {
-  UseMethod("sources")
+sitemap_problems <- function(x) {
+  if (inherits(x, c("sitemap_audit", "sitemapr_probe"))) {
+    return(as_companion(x$problems))
+  }
+  companion_table(x, "problems", empty_problems())
 }
 
-#' @rdname sitemap_companions
+#' @rdname sitemap_problems
 #' @export
-sources.default <- function(x, ...) {
-  attr(x, "sources")
+sitemap_sources <- function(x) {
+  if (inherits(x, "sitemap_audit")) {
+    return(as_companion(x$sources))
+  }
+  companion_table(x, "sources", empty_source_metadata())
 }
 
-#' @rdname sitemap_companions
-#' @export
-sources.sitemap_audit <- function(x, ...) {
-  audit_sources(x)
+# As a tibble. sitemap_audit() takes a table with other columns too, whatever
+# their names.
+as_companion <- function(table) {
+  tibble::as_tibble(table, .name_repair = "minimal")
 }
 
-#' @rdname sitemap_companions
-#' @export
-problems <- function(x, ...) {
-  UseMethod("problems")
-}
-
-#' @rdname sitemap_companions
-#' @export
-problems.default <- function(x, ...) {
-  attr(x, "problems")
-}
-
-#' @rdname sitemap_companions
-#' @export
-problems.sitemap_audit <- function(x, ...) {
-  audit_problems(x)
+# The table that a read or a tree has as the attribute `name`. `empty` has its
+# columns: other packages use the names of these attributes too, such as readr.
+companion_table <- function(x, name, empty) {
+  table <- if (is.data.frame(x)) attr(x, name, exact = TRUE)
+  if (!is.data.frame(table) || !identical(names(table), names(empty))) {
+    makers <- if (name == "problems") {
+      "read_sitemap(), audit_sitemap(), discover_sitemaps() or probe_url()"
+    } else {
+      "read_sitemap() or audit_sitemap()"
+    }
+    abort(
+      sprintf("`x` has no %s. It must be the result of %s.", name, makers),
+      class = "sitemapr_bad_input"
+    )
+  }
+  as_companion(table)
 }
 
 #' @export

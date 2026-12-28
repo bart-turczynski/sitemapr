@@ -62,7 +62,8 @@ test_that("a usual address that redirects to a declared index adds nothing", {
   expect_false(any(grepl("^INDEX_", audit_findings(audit)$code)))
   expect_identical(nrow(audit_problems(audit)), 0L)
 
-  expect_identical(suppressWarnings(sitemap_tree(walk_site)), tree)
+  same <- suppressWarnings(discover_sitemaps(walk_site))
+  expect_identical(same, tree, ignore_attr = "problems")
 })
 
 test_that("an index and its children in robots.txt are read once each", {
@@ -97,7 +98,8 @@ test_that("an index and its children in robots.txt are read once each", {
     expect_false(any(grepl("^INDEX_", audit_findings(audit)$code)))
     checks <- attr(audit_findings(audit), "source_checks")
     expect_false(anyDuplicated(checks[c("source", "code")]) > 0L)
-    expect_identical(sitemap_tree(walk_site, use_known_paths = FALSE), tree)
+    same <- discover_sitemaps(walk_site, use_known_paths = FALSE)
+    expect_identical(same, tree, ignore_attr = "problems")
   }
 })
 
@@ -194,7 +196,7 @@ test_that("a limit that leaves declared sitemaps unread says how many", {
   expect_setequal(blocked$source, walk_url(paths[3:5]))
 
   limited <- index_limits(max_total_sitemaps = 2)
-  same <- sitemap_tree(walk_site, index_limits = limited)
+  same <- discover_sitemaps(walk_site, index_limits = limited)
   expect_equal(same, tree, ignore_attr = "problems")
   expect_identical(attr(same, "problems")$message, limit$message)
 })
@@ -319,7 +321,7 @@ test_that("a robots.txt that never answers does not settle the scheme", {
   audit <- walk_audit_bare()
   expect_identical(audit_urls(audit)$loc, "http://a.test/1")
   scripted_net(walk_http_only("http://a.test/robots.txt" = net_timeout()))
-  tree <- suppressWarnings(sitemap_tree("a.test"))
+  tree <- suppressWarnings(discover_sitemaps("a.test"))
   expect_identical(tree$sitemap_url[[1L]], "http://a.test/sitemap.xml")
   expect_identical(tree$status[[1L]], "accepted")
 })
@@ -375,14 +377,14 @@ test_that("a second row of a sitemap says that it could not be read", {
     "i.xml" = walk_index("old.xml"),
     "old.xml" = net_moved(walk_url("c1.xml"))
   ))
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     walk_site,
     use_known_paths = FALSE,
     index_limits = index_limits(max_total_sitemaps = 2)
   )
   expect_false(walk_url("old.xml") %in% tree$sitemap_url)
   expect_match(
-    problems(tree)$message,
+    sitemap_problems(tree)$message,
     "1 sitemap that https://a.test/i.xml leads to",
     fixed = TRUE
   )
@@ -462,20 +464,28 @@ test_that("a tree says which limit left children out", {
     c(list("i.xml" = walk_index(names(walk_children))), walk_children)
   ))
   limits <- index_limits(max_total_sitemaps = 2)
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     walk_url("i.xml"),
     from = "sitemap",
     index_limits = limits
   )
   expect_identical(nrow(tree), 3L)
-  expect_match(problems(tree)$message, "2 sitemaps requested", fixed = TRUE)
-  tree <- sitemap_tree_from_bytes(
+  expect_match(
+    sitemap_problems(tree)$message,
+    "2 sitemaps requested",
+    fixed = TRUE
+  )
+  tree <- discover_sitemaps_from_bytes(
     index_xml(walk_url(names(walk_children))),
     walk_url("i.xml"),
     index_limits = index_limits(max_children = 1L)
   )
   expect_identical(nrow(tree), 2L)
-  expect_match(problems(tree)$message, "expanding the first 1", fixed = TRUE)
+  expect_match(
+    sitemap_problems(tree)$message,
+    "expanding the first 1",
+    fixed = TRUE
+  )
   scripted_net(do.call(
     walk_routes,
     c(
@@ -486,13 +496,18 @@ test_that("a tree says which limit left children out", {
       walk_children
     )
   ))
-  tree <- sitemap_tree(walk_site, index_limits = limits)
-  expect_match(problems(tree)$message, "2 sitemaps requested", fixed = TRUE)
+  tree <- discover_sitemaps(walk_site, index_limits = limits)
+  expect_match(
+    sitemap_problems(tree)$message,
+    "2 sitemaps requested",
+    fixed = TRUE
+  )
 })
 
 # Audit the site `routes` with robots.txt naming `declared` in this order and in
 # the other, fetching one and several at a time. Each address is asked for once,
-# and sitemap_tree() gives the same tree. Returns the audits, one per order.
+# and discover_sitemaps() gives the same tree. Returns the audits, one per
+# order.
 walk_both <- function(declared, routes, ...) {
   lapply(list(declared, rev(declared)), function(paths) {
     site <- do.call(
@@ -518,7 +533,7 @@ walk_both <- function(declared, routes, ...) {
     )
     scripted_net(site)
     tree <- suppressWarnings(
-      sitemap_tree(walk_site, use_known_paths = FALSE, ...)
+      discover_sitemaps(walk_site, use_known_paths = FALSE, ...)
     )
     expect_identical(
       as.data.frame(tree),
@@ -644,7 +659,10 @@ test_that("a document that is no sitemap is rejected wherever it is found", {
     page <- list("sitemap.xml" = body)
     # At a usual address, named in robots.txt, and below an index.
     scripted_net(do.call(walk_routes, page))
-    guessed <- suppressWarnings(sitemap_tree(walk_site, use_robots = FALSE))
+    guessed <- suppressWarnings(discover_sitemaps(
+      walk_site,
+      use_robots = FALSE
+    ))
     expect_identical(reasons(guessed), "rejected unparseable")
     named <- walk_both("sitemap.xml", page)[[1L]]
     expect_identical(reasons(audit_tree(named)), "rejected unparseable")
@@ -656,7 +674,7 @@ test_that("a document that is no sitemap is rejected wherever it is found", {
     # And by itself.
     scripted_net(do.call(walk_routes, page))
     seed <- suppressWarnings(
-      sitemap_tree(walk_url("sitemap.xml"), from = "sitemap")
+      discover_sitemaps(walk_url("sitemap.xml"), from = "sitemap")
     )
     expect_identical(seed$status, "rejected")
   }
@@ -1057,7 +1075,7 @@ test_that("the problems of a tree name the depth limit and that on URLs", {
     )
   ))
   tree <- function(...) {
-    problems(sitemap_tree(
+    sitemap_problems(discover_sitemaps(
       walk_url("i.xml"),
       from = "sitemap",
       index_limits = index_limits(...)
@@ -1096,9 +1114,13 @@ test_that("indexes that list too many together are not followed", {
     paste0(walk_url(c("i.xml", "j.xml")), "#report:traversal-budget")
   )
   scripted_net(site)
-  tree <- sitemap_tree(walk_site, use_known_paths = FALSE)
+  tree <- discover_sitemaps(walk_site, use_known_paths = FALSE)
   expect_identical(tree, audit_tree(audit), ignore_attr = TRUE)
-  expect_match(problems(tree)$message, "j.xml lists were not", all = FALSE)
+  expect_match(
+    sitemap_problems(tree)$message,
+    "j.xml lists were not",
+    all = FALSE
+  )
 })
 
 test_that("indexes that lead to each other are found in any graph", {

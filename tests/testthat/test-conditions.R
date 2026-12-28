@@ -139,7 +139,7 @@ test_that("a wrong choice is a bad input, by its whole word", {
     quote(validate_sitemap("x", mode = NA_character_)),
     quote(validate_sitemap("x", mode = c("strict", "x"))),
     quote(audit_sitemap("x", from = 1)),
-    quote(sitemap_tree("x", from = "site")),
+    quote(discover_sitemaps("x", from = "site")),
     quote(ruleset_revision("altavista")),
     quote(robots_context_preset("altavista")),
     quote(ruleset_context(submission_channel = "fax"))
@@ -157,8 +157,8 @@ test_that("a wrong choice is a bad input, by its whole word", {
   # A name that the value has counts for nothing.
   file <- op_file(urlset_xml("https://a.test/1"))
   expect_identical(
-    sitemap_tree(file, from = c(k = "sitemap")),
-    sitemap_tree(file, from = "sitemap")
+    discover_sitemaps(file, from = c(k = "sitemap")),
+    discover_sitemaps(file, from = "sitemap")
   )
 })
 
@@ -184,10 +184,10 @@ test_that("what can only be a path is never asked for on the web", {
       expect_identical(cnd$source, path)
     }
     expect_s3_class(
-      cd_raised(sitemap_tree(path, from = "sitemap")),
+      cd_raised(discover_sitemaps(path, from = "sitemap")),
       "sitemapr_local_read_error"
     )
-    expect_s3_class(cd_raised(sitemap_tree(path)), "sitemapr_bad_input")
+    expect_s3_class(cd_raised(discover_sitemaps(path)), "sitemapr_bad_input")
     probe <- probe_url(path)
     expect_identical(probe$detected_type, "fetch_error")
     expect_match(probe$problems$message, "does not exist", fixed = TRUE)
@@ -230,15 +230,15 @@ test_that("a path too long for the system is a file that is not there", {
   expect_identical(probe_url(path)$detected_type, "fetch_error")
 })
 
-test_that("sitemap_tree() reads one sitemap from a file", {
+test_that("discover_sitemaps() reads one sitemap from a file", {
   net <- scripted_net(list(
     "https://a.test/u.xml" = net_sitemap("https://a.test/1")
   ))
   index <- op_file(index_xml("https://a.test/u.xml"))
-  tree <- sitemap_tree(index, from = "sitemap")
+  tree <- discover_sitemaps(index, from = "sitemap")
   expect_identical(tree$sitemap_url, c(index, "https://a.test/u.xml"))
   expect_identical(tree$page_count, c(1L, 1L))
-  tree <- sitemap_tree(op_file("<cut"), from = "sitemap")
+  tree <- discover_sitemaps(op_file("<cut"), from = "sitemap")
   expect_identical(tree$status, "rejected")
 })
 
@@ -249,7 +249,7 @@ test_that("a folder with the name of a site does not stand for the site", {
     "https://a.test/sitemap.xml" = net_sitemap("https://a.test/1"),
     "https://a.test" = net_answer("", status = 404L)
   ))
-  tree <- sitemap_tree("a.test")
+  tree <- discover_sitemaps("a.test")
   expect_identical(sum(tree$status == "accepted"), 1L)
 })
 

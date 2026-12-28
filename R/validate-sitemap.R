@@ -316,7 +316,7 @@ index_feed_format_parts <- function(feeds, rulesets) {
     if (nrow(found) > 0L) {
       # Only Google documents that an index submits what it lists, and no feed
       # is unsupported there (ADR-009 §1). So this child has its own context.
-      context <- unclass(ruleset_context_for_child())
+      context <- unclass(ruleset_context_child())
       found$context <- rep(list(context), nrow(found))
       found
     }
@@ -802,16 +802,17 @@ findings_ruleset_spec <- function(sitemap_ruleset, context) {
 }
 
 # The one implementation behind every exported validate_sitemap*() entry point.
-# They differ ONLY in what they resolve for two arguments — the engine `ruleset`
-# spec (NULL on the baseline) and the `robots` carrier (a matcher user-agent
-# string or a `robots_context()`) — so the pipeline lives here once instead of
-# being copied per entry point.
+# They differ ONLY in what they resolve for three arguments: the engine
+# `ruleset` spec (NULL on the baseline), the `robots` carrier (a matcher
+# user-agent string or a `robots_context()`), and `plural`, NULL for a function
+# that takes several sources, and else the name of the one that does.
 #
-# `mode` / `page_mode` are checked by the callers, not here: their
-# defaults are the choice vectors themselves, which only the exported signature
-# can express.
+# `mode` is checked by the callers, not here: its default is the choice vector
+# itself, which only the exported signature can express. `pages` is what
+# page_settings() gives.
 validate_sitemap_core <- function(
   x,
+  plural,
   mode,
   user_agent,
   limits,
@@ -820,31 +821,18 @@ validate_sitemap_core <- function(
   check_robots,
   robots,
   ruleset,
-  inspect_pages,
-  page_sample,
-  page_mode,
-  page_budget,
-  page_user_agent,
+  pages,
   offline = FALSE
 ) {
   # Refuse a bad cap before any fetch, and the arguments that would otherwise be
   # looked at only when a source has been read.
-  check_switch(check_robots, "check_robots")
-  check_switch(inspect_pages, "inspect_pages")
   findings_per_code_cap()
+  user_agent <- check_user_agent_arg(user_agent, "user_agent")
   force(mode)
-  if (inspect_pages) {
-    if (identical(page_mode, "sample")) {
-      check_limit(page_sample, "page_sample")
-    }
-    page_budget <- check_limits_arg(
-      page_budget,
-      "page_budget",
-      page_inspection_budget
-    )
-    force(page_user_agent)
-  }
-  sources <- sitemap_public_source_records(x)
+  force(ruleset)
+  force(pages)
+  inspect_pages <- !is.null(pages)
+  sources <- sitemap_public_source_records(x, plural)
   offline <- check_offline(
     offline,
     sources,
@@ -886,7 +874,7 @@ validate_sitemap_core <- function(
     offline = offline
   )
   with_phase("combine", NA, {
-    views <- if (length(x) == 1L) {
+    views <- if (!is.null(plural)) {
       validate_one_source(sources[1L, , drop = FALSE], run)
     } else {
       validate_sitemap_batch(sources, run)
@@ -903,10 +891,8 @@ validate_sitemap_core <- function(
         sink = page_sink,
         mode = mode,
         ruleset = ruleset,
-        budget = page_budget,
-        sample_size = page_sample,
-        page_mode = page_mode,
-        user_agent = page_user_agent,
+        pages = pages,
+        user_agent = user_agent,
         limits = run$limits,
         policy = run$policy,
         throttle_state = run$throttle_state
@@ -915,15 +901,9 @@ validate_sitemap_core <- function(
     findings <- add_held_back_findings(findings, run, ruleset)
     findings <- findings_cap_per_code(findings, ruleset)
     findings <- add_call_evidence(findings, call_evidence(optional))
-    pages <- if (inspect_pages) {
-      sample <- if (identical(page_mode, "sample")) page_sample
-      c(list(page_mode = page_mode), page_sample = sample, page_budget)
-    } else {
-      FALSE
-    }
     run_manifest_set_settings(
       findings,
-      run_settings(run, inspect_pages = pages)
+      run_settings(run, inspect_pages = page_setting_list(pages))
     )
   })
 }
@@ -951,13 +931,16 @@ validate_sitemap_core <- function(
 #' same schema and protocol checks. An index in an archive is not read, and gets
 #' a `DECOMPRESS_NOT_SITEMAP` finding instead.
 #'
-#' When `x` contains more than one source, inputs are normalized, deduplicated,
-#' and capped using the submitted-list source-record policy. Each is checked by
-#' itself, also where one leads to another, as an index does to a sitemap that
-#' it lists. Validation reports fetch failures in the fetch layer, text
-#' decoding failures in classification, and archives with no regular files in
-#' decompression. Other sources still contribute their findings. For a single
-#' submitted source, these failures raise classed conditions.
+#' `validate_sitemap()` takes one source, and one that cannot be read stops the
+#' call with an error. `validate_sitemaps()` takes one or more, and never stops
+#' for a source. One that cannot be read has a finding that says why, and the
+#' others are checked. But an `x` that can't be an address, such as
+#' `"https://a.test:99999/"`, is an error in the call, and stops it before
+#' anything is read. A source that is given twice is checked once. Each is
+#' checked by itself, also where one leads to another, as an index does to a
+#' sitemap that it lists. To join the findings of several sources, use
+#' `validate_sitemaps()`: tables that you bind together yourself lose what each
+#' call recorded about its checks.
 #'
 #' The language and country codes of hreflang links are checked by their shape
 #' only, such as `en`, `en-GB` or `zh-Hans`. They are not looked up in a list,
@@ -991,7 +974,9 @@ validate_sitemap_core <- function(
 #'   `FALSE`.
 #' @param robots_user_agent The robots.txt group to match against when
 #'   `check_robots = TRUE`, e.g. `"*"` (the catch-all group, the default) or a
-#'   specific crawler token such as `"Googlebot"`.
+#'   specific crawler token such as `"Googlebot"`. Without `check_robots` it is
+#'   an error, as it would have no effect. So are `page_sample`, `page_mode`,
+#'   `page_limits` and `page_user_agent` without `inspect_pages`.
 #' @param inspect_pages Logical; the master opt-in for per-URL page inspection
 #'   (Layer E). When `FALSE` (the default) no page is fetched and the result is
 #'   byte-identical to a call without it: the pinned ten-column findings surface
@@ -1006,19 +991,20 @@ validate_sitemap_core <- function(
 #'   local `.tar.gz` archive lists receives all headers and credentials of
 #'   `policy`, so use them only with a file you trust (see
 #'   [request_policy()]).
-#' @param page_sample Integer sample size for `page_mode = "sample"`: how many
-#'   of the deduplicated page URLs to inspect, chosen by a deterministic stable
-#'   hash order so re-runs pick the same set. Ignored when `page_mode = "full"`.
-#' @param page_mode `"sample"` (inspect `page_sample` deduplicated URLs, the
-#'   default) or `"full"` (inspect every deduplicated URL, subject to the
-#'   budget caps).
-#' @param page_budget A page-inspection budget list: the aggregate caps (max
-#'   pages, max requests/hops, max aggregate bytes, per-page body cap, max wall
-#'   time), each caller-overridable with a safe default. Applies only when
-#'   `inspect_pages = TRUE`.
-#' @param page_user_agent The HTTP request User-Agent sent when fetching pages
-#'   (recorded for the "what did the inspector see" caveat; distinct from a
-#'   robots product token). Defaults to sitemapr's inspector UA.
+#' @param page_sample How many of the listed pages to inspect with `page_mode =
+#'   "sample"`, 50 by default. A page that is listed twice counts once. The
+#'   choice depends on the addresses alone, so the next call takes the same
+#'   ones. More than 50 raises the limits on pages and requests along with it,
+#'   unless you set `page_limits`: then the lower number counts.
+#' @param page_mode `"sample"` (the default) inspects `page_sample` pages, and
+#'   `"full"` all of them, up to the limits in `page_limits`: 50 pages, unless
+#'   you raise them.
+#' @param page_limits The limits on page inspection, as from [page_limits()].
+#'   `NULL`, the default, stands for `page_limits()`: 50 pages and 250 requests.
+#'   Where one ends the run early, an `info` finding says so.
+#' @param page_user_agent The User-Agent header for the requests of pages. It
+#'   goes before a `User-Agent` in `policy`. `NULL`, the default, sends the same
+#'   one as for the sitemaps.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
@@ -1058,6 +1044,7 @@ validate_sitemap_core <- function(
 #' # validate_sitemap("https://example.com/sitemap.xml")
 validate_sitemap <- function(
   x,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -1068,14 +1055,18 @@ validate_sitemap <- function(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent(),
+  page_limits = NULL,
+  page_user_agent = NULL,
   offline = FALSE
 ) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
+  check_dots(...)
+  check_switch(check_robots, "check_robots")
+  if (!check_robots && !identical(robots_user_agent, "*")) {
+    refuse_unused("robots_user_agent", "`check_robots = TRUE`")
+  }
   validate_sitemap_core(
     x,
+    plural = "validate_sitemaps()",
     mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
@@ -1084,11 +1075,13 @@ validate_sitemap <- function(
     check_robots = check_robots,
     robots = robots_user_agent,
     ruleset = NULL,
-    inspect_pages = inspect_pages,
-    page_sample = page_sample,
-    page_mode = check_choice(page_mode),
-    page_budget = page_budget,
-    page_user_agent = page_user_agent,
+    pages = page_settings(
+      inspect_pages,
+      page_sample,
+      check_choice(page_mode),
+      page_limits,
+      page_user_agent
+    ),
     offline = offline
   )
 }
@@ -1097,6 +1090,7 @@ validate_sitemap <- function(
 #' @export
 validate_sitemaps <- function(
   x,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -1107,28 +1101,65 @@ validate_sitemaps <- function(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent(),
+  page_limits = NULL,
+  page_user_agent = NULL,
   offline = FALSE
 ) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
-  validate_sitemap(
+  check_dots(...)
+  check_switch(check_robots, "check_robots")
+  if (!check_robots && !identical(robots_user_agent, "*")) {
+    refuse_unused("robots_user_agent", "`check_robots = TRUE`")
+  }
+  validate_sitemap_core(
     x,
-    mode = mode,
+    plural = NULL,
+    mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
     policy = policy,
     check_robots = check_robots,
-    robots_user_agent = robots_user_agent,
-    inspect_pages = inspect_pages,
-    page_sample = page_sample,
-    page_mode = page_mode,
-    page_budget = page_budget,
-    page_user_agent = page_user_agent,
+    robots = robots_user_agent,
+    ruleset = NULL,
+    pages = page_settings(
+      inspect_pages,
+      page_sample,
+      check_choice(page_mode),
+      page_limits,
+      page_user_agent
+    ),
     offline = offline
   )
+}
+
+# The context that a call under `ruleset` was given, NULL for the default. A
+# robots_context() in its place is refused, and so is one that the rules of
+# sitemaps.org have no use for.
+ruleset_context_input <- function(context, ruleset) {
+  default <- ruleset_context()
+  if (is.null(context)) {
+    return(default)
+  }
+  check_ruleset_context(context, "ruleset_context")
+  if (
+    identical(ruleset, run_manifest_baseline) && !identical(context, default)
+  ) {
+    refuse_unused("ruleset_context", "the ruleset of a search engine")
+  }
+  context
+}
+
+# The same for the robots context.
+robots_context_input <- function(context) {
+  if (is.null(context)) {
+    return(robots_context())
+  }
+  if (!inherits(context, "sitemapr_robots_context")) {
+    robots_context_reject(
+      "`robots_context` must be a `robots_context()` object or NULL."
+    )
+  }
+  context
 }
 
 check_ruleset_context <- function(context, arg) {
@@ -1150,10 +1181,8 @@ check_ruleset_context <- function(context, arg) {
 # caller unable to tell from the call which one decided the findings, which is
 # the ambiguity the context surface exists to remove.
 #
-# The conflict is detected by VALUE, not by missing(): `validate_sitemaps_*()`
-# delegates by forwarding every argument explicitly, so nothing is ever missing
-# in the inner call. NULL is no choice: resolve_robots_context() then takes the
-# own crawler of each ruleset.
+# NULL is no choice: resolve_robots_context() then takes the own crawler of each
+# ruleset.
 resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
   if (is.null(robots_context)) {
     return(robots_user_agent)
@@ -1221,13 +1250,12 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #'   [sitemap_rulesets()] (baseline `"sitemaps.org"` first, the default). The
 #'   baseline emits the schema-v1 result; an engine overlay adds the additive
 #'   columns.
-#' @param context A per-source validation context from [ruleset_context()] (the
-#'   four independent ADR-009 §1 axes). For an index it holds for the sitemaps
-#'   it lists too. Carried into the `context` list-column
-#'   of the additive result. Ignored on the baseline path (which emits no
-#'   additive columns). This is the RULESET context; the robots context is the
-#'   separate `robots_context` argument, and passing one where the other belongs
-#'   is rejected rather than silently accepted.
+#' @param ruleset_context How the sitemap was submitted, from
+#'   [ruleset_context()] (the four independent ADR-009 §1 axes). `NULL`, the
+#'   default, stands for `ruleset_context()`: not submitted. For an index it
+#'   holds for the sitemaps it lists too. An engine overlay carries it in the
+#'   list-column `context`. The baseline has no use for it, so there it is an
+#'   error.
 #' @param robots_user_agent The crawler to check robots.txt for when
 #'   `check_robots = TRUE`, by its name there, such as `"Googlebot"`, or `"*"`
 #'   for the group for all. `NULL` (the default) takes the engine's own, as
@@ -1291,7 +1319,8 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 validate_sitemap_ruleset <- function(
   x,
   sitemap_ruleset = sitemap_rulesets(),
-  context = ruleset_context(),
+  ruleset_context = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -1303,40 +1332,40 @@ validate_sitemap_ruleset <- function(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent(),
+  page_limits = NULL,
+  page_user_agent = NULL,
   offline = FALSE
 ) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
-  sitemap_ruleset <- check_choice(sitemap_ruleset, sitemap_rulesets())
-  # Guard the `context` name collision head-on. Two context objects now reach
-  # this signature, and before SITE-otfmeyqx a `robots_context()` passed as
-  # `context` was accepted in silence: `findings_ruleset_spec()` stores it and
-  # the baseline path discards it, so the call "worked" and validated under
-  # nothing the caller asked for. Mirrors the check validate_sitemap_robots()
-  # has always applied to its own context.
-  check_ruleset_context(context, "context")
+  check_dots(...)
   check_switch(check_robots, "check_robots")
+  # A robots context is the request to run the layer, as in
+  # validate_sitemap_robots(). `check_robots` stays the switch for the name of
+  # a crawler.
+  robots_on <- check_robots || !is.null(robots_context)
+  if (!robots_on && !is.null(robots_user_agent)) {
+    refuse_unused("robots_user_agent", "`check_robots = TRUE`")
+  }
+  sitemap_ruleset <- check_choice(sitemap_ruleset, sitemap_rulesets())
+  ruleset_context <- ruleset_context_input(ruleset_context, sitemap_ruleset)
   robots <- resolve_ruleset_robots_axis(robots_context, robots_user_agent)
   findings <- validate_sitemap_core(
     x,
+    plural = "validate_sitemaps_ruleset()",
     mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
     policy = policy,
-    # Supplying a robots context IS the request to run the layer, exactly as in
-    # validate_sitemap_robots(); `check_robots` stays the switch for the
-    # string-shorthand path.
-    check_robots = check_robots || !is.null(robots_context),
+    check_robots = robots_on,
     robots = robots,
-    ruleset = findings_ruleset_spec(sitemap_ruleset, context),
-    inspect_pages = inspect_pages,
-    page_sample = page_sample,
-    page_mode = check_choice(page_mode),
-    page_budget = page_budget,
-    page_user_agent = page_user_agent,
+    ruleset = findings_ruleset_spec(sitemap_ruleset, ruleset_context),
+    pages = page_settings(
+      inspect_pages,
+      page_sample,
+      check_choice(page_mode),
+      page_limits,
+      page_user_agent
+    ),
     offline = offline
   )
   if (is.null(robots_context)) {
@@ -1350,7 +1379,8 @@ validate_sitemap_ruleset <- function(
 validate_sitemaps_ruleset <- function(
   x,
   sitemap_ruleset = sitemap_rulesets(),
-  context = ruleset_context(),
+  ruleset_context = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -1362,31 +1392,46 @@ validate_sitemaps_ruleset <- function(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent(),
+  page_limits = NULL,
+  page_user_agent = NULL,
   offline = FALSE
 ) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
-  validate_sitemap_ruleset(
+  check_dots(...)
+  check_switch(check_robots, "check_robots")
+  # A robots context is the request to run the layer, as in
+  # validate_sitemap_robots(). `check_robots` stays the switch for the name of
+  # a crawler.
+  robots_on <- check_robots || !is.null(robots_context)
+  if (!robots_on && !is.null(robots_user_agent)) {
+    refuse_unused("robots_user_agent", "`check_robots = TRUE`")
+  }
+  sitemap_ruleset <- check_choice(sitemap_ruleset, sitemap_rulesets())
+  ruleset_context <- ruleset_context_input(ruleset_context, sitemap_ruleset)
+  robots <- resolve_ruleset_robots_axis(robots_context, robots_user_agent)
+  findings <- validate_sitemap_core(
     x,
-    sitemap_ruleset = sitemap_ruleset,
-    context = context,
-    mode = mode,
+    plural = NULL,
+    mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
     policy = policy,
-    check_robots = check_robots,
-    robots_user_agent = robots_user_agent,
-    robots_context = robots_context,
-    inspect_pages = inspect_pages,
-    page_sample = page_sample,
-    page_mode = page_mode,
-    page_budget = page_budget,
-    page_user_agent = page_user_agent,
+    check_robots = robots_on,
+    robots = robots,
+    ruleset = findings_ruleset_spec(sitemap_ruleset, ruleset_context),
+    pages = page_settings(
+      inspect_pages,
+      page_sample,
+      check_choice(page_mode),
+      page_limits,
+      page_user_agent
+    ),
     offline = offline
   )
+  if (is.null(robots_context)) {
+    return(findings)
+  }
+  findings_add_robots_context(findings, robots_context)
 }
 
 # Surface the call's robots context on the result: one additive list-column
@@ -1430,7 +1475,7 @@ findings_add_robots_context <- function(findings, context) {
 #' `robots_context` argument; independence means the axes are chosen separately,
 #' not that they cannot be chosen together. This entry point remains the
 #' shorthand for the robots axis alone, and is exactly
-#' `validate_sitemap_ruleset(x, "sitemaps.org", robots_context = context)`.
+#' `validate_sitemap_ruleset(x, robots_context = robots_context)`.
 #'
 #' It needs `robotstxtr` 0.4.0 or later, as `check_robots = TRUE` does.
 #'
@@ -1440,11 +1485,10 @@ findings_add_robots_context <- function(findings, context) {
 #' matcher backend does not accept — prefer [robots_context_preset()], whose
 #' tokens are known-good for their backend.
 #'
-#' @param context A robots evaluation context from [robots_context()] or
-#'   [robots_context_preset()] (the three ADR-009 §1 robots axes). Defaults to
-#'   [robots_context()], the Google-default widening `validate_sitemap()` has
-#'   always applied. Carried into the `robots_context` list-column of the
-#'   result.
+#' @param robots_context A robots evaluation context from [robots_context()] or
+#'   [robots_context_preset()] (the three ADR-009 §1 robots axes). `NULL`, the
+#'   default, stands for `robots_context()`: the group `*`, by Google's rules.
+#'   Carried into the `robots_context` list-column of the result.
 #' @inheritParams validate_sitemap
 #' @inheritSection robots_context When robots.txt gives no decision
 #' @inheritSection read_sitemap Errors
@@ -1471,7 +1515,8 @@ findings_add_robots_context <- function(findings, context) {
 #' # validate_sitemap_robots(path, robots_context_preset("yandex"))
 validate_sitemap_robots <- function(
   x,
-  context = robots_context(),
+  robots_context = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -1480,45 +1525,41 @@ validate_sitemap_robots <- function(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_limits = NULL,
+  page_user_agent = NULL
 ) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
-  if (!inherits(context, "sitemapr_robots_context")) {
-    robots_context_reject(
-      "`context` must be a `robots_context()` object."
+  check_dots(...)
+  context <- robots_context_input(robots_context)
+  findings <- validate_sitemap_core(
+    x,
+    plural = "validate_sitemaps_robots()",
+    mode = check_choice(mode),
+    user_agent = user_agent,
+    limits = limits,
+    index_limits = index_limits,
+    policy = policy,
+    # The context is the request for this check. An absent `robotstxtr` still
+    # warns and skips, as everywhere else.
+    check_robots = TRUE,
+    robots = context,
+    ruleset = NULL,
+    pages = page_settings(
+      inspect_pages,
+      page_sample,
+      check_choice(page_mode),
+      page_limits,
+      page_user_agent
     )
-  }
-  findings_add_robots_context(
-    validate_sitemap_core(
-      x,
-      mode = check_choice(mode),
-      user_agent = user_agent,
-      limits = limits,
-      index_limits = index_limits,
-      policy = policy,
-      # On by construction: supplying a robots context IS the request to run
-      # the robots layer, so there is no `check_robots` argument to contradict
-      # it. An absent `robotstxtr` still warns and skips, as everywhere else.
-      check_robots = TRUE,
-      robots = context,
-      ruleset = NULL,
-      inspect_pages = inspect_pages,
-      page_sample = page_sample,
-      page_mode = check_choice(page_mode),
-      page_budget = page_budget,
-      page_user_agent = page_user_agent
-    ),
-    context
   )
+  findings_add_robots_context(findings, context)
 }
 
 #' @rdname validate_sitemap_robots
 #' @export
 validate_sitemaps_robots <- function(
   x,
-  context = robots_context(),
+  robots_context = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -1527,23 +1568,31 @@ validate_sitemaps_robots <- function(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent()
+  page_limits = NULL,
+  page_user_agent = NULL
 ) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  page_user_agent <- check_user_agent_arg(page_user_agent, "page_user_agent")
-  validate_sitemap_robots(
+  check_dots(...)
+  context <- robots_context_input(robots_context)
+  findings <- validate_sitemap_core(
     x,
-    context = context,
-    mode = mode,
+    plural = NULL,
+    mode = check_choice(mode),
     user_agent = user_agent,
     limits = limits,
     index_limits = index_limits,
     policy = policy,
-    inspect_pages = inspect_pages,
-    page_sample = page_sample,
-    page_mode = page_mode,
-    page_budget = page_budget,
-    page_user_agent = page_user_agent
+    # The context is the request for this check. An absent `robotstxtr` still
+    # warns and skips, as everywhere else.
+    check_robots = TRUE,
+    robots = context,
+    ruleset = NULL,
+    pages = page_settings(
+      inspect_pages,
+      page_sample,
+      check_choice(page_mode),
+      page_limits,
+      page_user_agent
+    )
   )
+  findings_add_robots_context(findings, context)
 }

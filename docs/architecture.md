@@ -113,7 +113,7 @@ Each slice corresponds to a tracer-bullet issue in the issue tracker.
 | Slice | Entry → Exit | Key components |
 |---|---|---|
 | Input normalization | User call → source records | Entrypoint policy, `rurl`, provenance |
-| Discovery | Site root → accepted/rejected candidates | Guess catalog, `ssrfr`, `sitemap_tree()` |
+| Discovery | Site root → accepted/rejected candidates | Guess catalog, `ssrfr`, `discover_sitemaps()` |
 | Fetch & classification | Source record → classified byte stream | `ssrfr` (SSRF guard and transport), byte-level sniffer |
 | Decode | Byte stream → decoded document, or why it could not be read | `R/decode.R`, the one decoder for every route; XML/text/feed parsers, `xml2` |
 | Index expansion | `sitemapindex` → expanded children | Recursion, cycle detection, depth/count caps |
@@ -235,6 +235,10 @@ whole entries in it may hold any of these, whatever is in them.
 
 ## 7. Output contracts
 
+Every exported function, its arguments and the one meaning of each name are in
+[exported-surface.md](../tests/testthat/exported-surface.md), which a test
+compares with the package.
+
 ### `read_sitemap()` → tidy tibble
 
 Columns: `loc`, `lastmod` (POSIXct; the `pubDate` of an RSS item), `changefreq`, `priority`,
@@ -250,7 +254,7 @@ the raw doc. See ADR-004.
 `source_sitemap` provenance values (v1): `submitted-directly`,
 `submitted-list`, `guessed-path`, `child-of-index`, `extracted-archive`.
 
-### `sitemap_tree()` → discovery/index structure
+### `discover_sitemaps()` → discovery/index structure
 
 Columns: `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`,
 `status`, `reason`, `reason_code`, `provenance`. `reason_code` is `ssrfr`'s code
@@ -261,15 +265,15 @@ children.
 
 `provenance` column values: `guessed-path` (a `from = "root"` catalog
 candidate), `robots` (a `Sitemap:` directive from robots.txt; ADR-006), `seed`
-(a `from = "sitemap"` exact-URL root or a `sitemap_tree_from_bytes()` root), and
+(a `from = "sitemap"` exact-URL root or a `discover_sitemaps_from_bytes()` root), and
 `child-of-index` (a node reached by recursive sitemapindex expansion).
 
 Both provenance vocabularies above — `read_sitemap()`'s `source_sitemap` and
-this `sitemap_tree()` `provenance` column — are reconciled with ADR-009's
+this `discover_sitemaps()` `provenance` column — are reconciled with ADR-009's
 independent **`discovery_provenance`** axis as one explicit crosswalk (the
 mapping of record is `docs/sitemap-spec.md` §12.1):
 
-| `discovery_provenance` | `source_sitemap` (`read_sitemap()`) | `sitemap_tree()` `provenance` |
+| `discovery_provenance` | `source_sitemap` (`read_sitemap()`) | `discover_sitemaps()` `provenance` |
 |---|---|---|
 | `supplied` | `submitted-directly` / `submitted-list` | `seed` |
 | `robots_txt_reference` | — | `robots` |
@@ -282,7 +286,7 @@ The ruleset-aware `validate_sitemap()` surface now threads this axis, together
 with the structured `authority_evidence`, through the per-source validation
 context (`ruleset_context()`). The context given for an index holds for the
 sitemaps it lists, as Google documents; a child inherits nothing else.
-`ruleset_context_for_child()` builds the context of one that is checked alone, and
+`ruleset_context_child()` builds the context of one that is checked alone, and
 takes no parent context (ADR-009 §1; §12.1). A robots.txt reference used
 as cross-site *trust* (`authority_evidence = target_host_robots_reference`) is
 distinct from robots.txt *discovery* (`discovery_provenance = robots_txt_reference`

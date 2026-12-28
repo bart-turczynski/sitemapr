@@ -147,7 +147,7 @@ takes the context of its own call: that of the index, if the index was submitted
 - The context says that a robots.txt names the sitemap, not whose robots.txt it is. An index can list
   the sitemaps of several sites, each named by its own robots.txt, so one name would not do, and
   `property_scope` is already the Search Console property. So every other site is covered, and the
-  help of `robots_cross_submission()` says that the caller answers for it (#121). An optional
+  help of `ruleset_context_robots()` says that the caller answers for it (#121). An optional
   argument that names the sites can be added later without breaking a call.
 
 ### 2. Outcome fields (five independent namespaces; nullability defined)

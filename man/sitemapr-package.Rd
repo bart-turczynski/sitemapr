@@ -54,14 +54,16 @@ index_limits()
 }
 \seealso{
 Reading: \code{\link[=read_sitemap]{read_sitemap()}}.
-Discovery: \code{\link[=sitemap_tree]{sitemap_tree()}}, \code{\link[=sitemap_tree_from_bytes]{sitemap_tree_from_bytes()}}, \code{\link[=probe_url]{probe_url()}}.
-Validation: \code{\link[=validate_sitemap]{validate_sitemap()}}, \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}.
+Discovery: \code{\link[=discover_sitemaps]{discover_sitemaps()}}, \code{\link[=discover_sitemaps_from_bytes]{discover_sitemaps_from_bytes()}},
+\code{\link[=probe_url]{probe_url()}}.
+Validation: \code{\link[=validate_sitemap]{validate_sitemap()}}, \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}},
+\code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}}.
 Rulesets and per-source context: \code{\link[=sitemap_rulesets]{sitemap_rulesets()}},
-\code{\link[=ruleset_revision]{ruleset_revision()}}, \code{\link[=ruleset_context]{ruleset_context()}}, \code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}},
-\code{\link[=gsc_submission]{gsc_submission()}}, \code{\link[=robots_cross_submission]{robots_cross_submission()}}.
+\code{\link[=ruleset_revision]{ruleset_revision()}}, \code{\link[=ruleset_context]{ruleset_context()}}, \code{\link[=ruleset_context_child]{ruleset_context_child()}},
+\code{\link[=ruleset_context_gsc]{ruleset_context_gsc()}}, \code{\link[=ruleset_context_robots]{ruleset_context_robots()}}, \code{\link[=robots_context]{robots_context()}}.
 Auditing: \code{\link[=audit_sitemap]{audit_sitemap()}}, \code{\link[=sitemap_audit]{sitemap_audit()}}, \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}},
-\code{\link[=audit_unchanged]{audit_unchanged()}}, \code{\link[=audit_accessors]{audit_accessors()}}, \code{\link[=sitemap_companions]{sitemap_companions()}}.
-Limits: \code{\link[=index_limits]{index_limits()}}, \code{\link[=fetch_limits]{fetch_limits()}}.
+\code{\link[=audit_unchanged]{audit_unchanged()}}, \code{\link[=audit_accessors]{audit_accessors()}}, \code{\link[=sitemap_problems]{sitemap_problems()}}.
+Limits: \code{\link[=index_limits]{index_limits()}}, \code{\link[=fetch_limits]{fetch_limits()}}, \code{\link[=page_limits]{page_limits()}}.
 Reporting: \code{\link[=report_sitemap]{report_sitemap()}}.
 Request customization: \code{\link[=request_policy]{request_policy()}}, \code{\link[=request_auth_basic]{request_auth_basic()}},
 \code{\link[=request_auth_bearer]{request_auth_bearer()}}, \code{\link[=request_retry]{request_retry()}}, \code{\link[=request_throttle]{request_throttle()}}.

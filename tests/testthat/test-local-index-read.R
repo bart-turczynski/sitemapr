@@ -41,13 +41,13 @@ test_that("a local index is read like the same index from the web", {
   remote <- op_quiet(read_sitemap(url))
   expect_identical(asked, setdiff(server$urls, url))
   expect_equal(local, remote, ignore_attr = TRUE)
-  expect_identical(problems(local), problems(remote))
+  expect_identical(sitemap_problems(local), sitemap_problems(remote))
   # Where each one was read from.
   expect_identical(
-    sources(local)$final_url[-1L],
-    sources(remote)$final_url[-1L]
+    sitemap_sources(local)$final_url[-1L],
+    sitemap_sources(remote)$final_url[-1L]
   )
-  expect_identical(sources(local)$final_url[[1L]], file)
+  expect_identical(sitemap_sources(local)$final_url[[1L]], file)
   expect_identical(
     unique(local$source_sitemap),
     op_url(c("a.xml", "feed.xml", "b.xml"))
@@ -64,7 +64,7 @@ test_that("a local index is read like the same index from the web", {
   for (collect in c(TRUE, FALSE)) {
     audit <- op_quiet(audit_sitemap(file, collect = collect))
     expect_identical(audit_findings(audit), findings)
-    expect_identical(audit_problems(audit), problems(local))
+    expect_identical(audit_problems(audit), sitemap_problems(local))
     tree <- audit_tree(audit)
     expect_identical(tree$parent_sitemap[tree$depth == 1L], rep(file, 5L))
     same <- op_quiet(audit_tree(audit_sitemap(url)))
@@ -92,7 +92,7 @@ test_that("a loc never makes the package open a file", {
   rows <- op_quiet(read_sitemap(index))
   expect_identical(opened$paths, index)
   expect_identical(nrow(rows), 0L)
-  expect_identical(nrow(problems(rows)), 3L)
+  expect_identical(nrow(sitemap_problems(rows)), 3L)
   findings <- op_quiet(validate_sitemap(index))
   expect_identical(sum(findings$code == "PROTOCOL_URL_NOT_ABSOLUTE"), 3L)
 })
@@ -311,7 +311,7 @@ test_that("an empty local index has nothing to read, online or offline", {
   for (offline in c(TRUE, FALSE)) {
     rows <- read_sitemap(path, offline = offline)
     expect_equal(nrow(rows), 0L)
-    expect_equal(nrow(problems(rows)), 0L)
+    expect_equal(nrow(sitemap_problems(rows)), 0L)
     findings <- validate_sitemap(path, offline = offline)
     expect_false("INDEX_CHILDREN_NOT_READ" %in% findings$code)
   }

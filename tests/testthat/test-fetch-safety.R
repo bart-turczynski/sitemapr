@@ -270,10 +270,10 @@ test_that("safety_level reaches the robots.txt discovery fetch", {
     redirect = list("https://ex.com/robots.txt" = "http://ex.com/robots.txt"),
     seen = seen
   ))
-  strict <- sitemap_tree("https://ex.com", use_known_paths = FALSE)
+  strict <- discover_sitemaps("https://ex.com", use_known_paths = FALSE)
   expect_false("https://ex.com/s.xml" %in% strict$sitemap_url)
 
-  crawler <- sitemap_tree(
+  crawler <- discover_sitemaps(
     "https://ex.com",
     use_known_paths = FALSE,
     policy = request_policy(safety_level = "crawler")
@@ -633,11 +633,9 @@ test_that("a child with no loc is read as unfetchable, with no error", {
   httr2::local_mocked_responses(blank_loc_server(no_loc_child))
   r <- suppressWarnings(read_sitemap("https://ex.com/index.xml"))
   expect_true(any(attr(r, "problems")$category == "fetch"))
-  tree <- suppressWarnings(sitemap_tree(
+  tree <- suppressWarnings(discover_sitemaps(
     "https://ex.com/index.xml",
-    from = "sitemap",
-    use_robots = FALSE,
-    use_known_paths = FALSE
+    from = "sitemap"
   ))
   missing <- is.na(tree$sitemap_url) & tree$depth == 1L
   expect_identical(tree$status[missing], "rejected")
@@ -676,11 +674,9 @@ blank_loc_read <- function(entry, max_active) {
   url <- "https://ex.com/index.xml"
   httr2::local_mocked_responses(blank_loc_server(entry))
   r <- suppressWarnings(read_sitemap(url, max_active = max_active))
-  tree <- suppressWarnings(sitemap_tree(
+  tree <- suppressWarnings(discover_sitemaps(
     url,
     from = "sitemap",
-    use_robots = FALSE,
-    use_known_paths = FALSE,
     max_active = max_active
   ))
   list(loc = r$loc, problems = attr(r, "problems"), tree = tree)
@@ -725,11 +721,9 @@ test_that("a blank loc inside a nested index is reported, not aborted", {
   expect_false("fatal" %in% v$severity)
   a <- suppressWarnings(audit_sitemap(url))
   expect_identical(audit_urls(a)$loc, "https://ex.com/a")
-  tree <- suppressWarnings(sitemap_tree(
+  tree <- suppressWarnings(discover_sitemaps(
     url,
-    from = "sitemap",
-    use_robots = FALSE,
-    use_known_paths = FALSE
+    from = "sitemap"
   ))
   expect_true(any(
     tree$depth == 2L & tree$status == "rejected" & tree$reason == "unfetchable"
@@ -798,11 +792,9 @@ expect_nested_blank_clean <- function(pair) {
   ))
   a <- suppressWarnings(audit_sitemap(url))
   expect_identical(audit_urls(a)$loc, "https://ex.com/a")
-  tree <- suppressWarnings(sitemap_tree(
+  tree <- suppressWarnings(discover_sitemaps(
     url,
-    from = "sitemap",
-    use_robots = FALSE,
-    use_known_paths = FALSE
+    from = "sitemap"
   ))
   expect_equal(sort(tree$depth[which(tree$reason == "unfetchable")]), c(1, 2))
 }
@@ -1436,7 +1428,7 @@ test_that("text decode failures match direct findings once in either order", {
   final <- "https://ex.com/bad.txt"
   # Compare every column without call-level attributes such as layers_run.
   validate <- function(x) {
-    lapply(suppressWarnings(validate_sitemap(x)), identity)
+    lapply(suppressWarnings(validate_sitemaps(x)), identity)
   }
   audit <- function(x) {
     lapply(audit_findings(suppressWarnings(audit_sitemap(x))), identity)
@@ -1454,7 +1446,10 @@ test_that("text decode failures match direct findings once in either order", {
       bodies,
       redirect = list("https://ex.com/listed.txt" = final)
     ))
-    expect_error(validate(listed), class = "sitemapr_text_parse_error")
+    expect_error(
+      validate_sitemap(listed),
+      class = "sitemapr_text_parse_error"
+    )
     own <- audit(listed)
     expect_identical(own$code, "UNSUPPORTED_FORMAT")
     expect_identical(own$layer, "classification")

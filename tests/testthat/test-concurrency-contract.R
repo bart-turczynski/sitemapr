@@ -212,7 +212,7 @@ test_that("sequential fallback (max_active = 1) equals the default path", {
   expect_identical(serial$problems, reference$problems)
 })
 
-test_that("sitemap_tree paces all phases against one shared bucket", {
+test_that("discover_sitemaps paces all phases against one shared bucket", {
   # End-to-end proof of ADR-008 §6: discovery (guessed-path catalog) AND the
   # index expansion of one walk share a SINGLE per-host throttle store. All
   # requests target one host, so a shared bucket grants exactly ONE free (the

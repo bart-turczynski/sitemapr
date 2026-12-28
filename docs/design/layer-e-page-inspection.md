@@ -340,7 +340,7 @@ No policy or interpretation lives here.
 
 ### 3.1 The artifact
 
-`fetch_source()` today returns the pinned 13-column source metadata plus a body
+`fetch_source()` today returns the pinned 10-column source metadata plus a body
 attribute; it follows redirects manually (per-hop SSRF re-check) but **discards
 arbitrary response headers and per-hop status/`Location`**. Page inspection needs
 an internal artifact that captures them. Define an internal
@@ -733,7 +733,7 @@ shape (`R/validate-sitemap.R:853`):
 - `page_sample = <N>` + `page_mode = c("sample", "full")` — selection (§3.3): a
   deterministic sample of size N by default (stable hash order over deduped locs,
   so re-runs pick the same set), or `full` = all deduped locs subject to the caps.
-- `page_budget` — a list carrying the §3.3 caps (max pages, max requests, max
+- `page_limits` — a list carrying the §3.3 caps (max pages, max requests, max
   aggregate bytes, per-page body cap, max wall time), each caller-overridable with
   a safe default.
 - `page_user_agent` — the HTTP request User-Agent actually sent (§3.1), recorded
@@ -759,9 +759,9 @@ run's self-coverage is a property of the run, not of the sitemap. Shape:
 - `caps_hit` — which caps bit (max-pages / max-bytes / wall-time / …), so a
   truncated `full` run is explicitly marked partial, never silently truncated.
 
-The registry's `INSPECTION_*_CAP_HIT` rows are **not** reused here — they stay
-reserved for a later decision to surface a cap as a finding. This slice keeps caps
-in the coverage attribute only, so no legacy findings widen.
+A run that a limit ended also gives one `info` finding about the call,
+`INSPECTION_SAMPLE_CAP_HIT` or `INSPECTION_FULL_CAP_HIT`, which names the limit
+and how many of the chosen pages were read.
 
 ### 6.3 audit / streaming / report inclusion
 

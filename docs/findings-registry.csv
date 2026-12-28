@@ -95,8 +95,8 @@ ROBOTS_INDETERMINATE,info,robots,page-url,FALSE,active,done,ROBOTS_INDETERMINATE
 ROBOTS_SITEMAP_DISALLOWED,error,robots,source,FALSE,active,open,ROBOTS_SITEMAP_DISALLOWED,baseline
 ROBOTS_HEADER_HELD_BACK,info,robots,report,FALSE,active,,,baseline
 REPORT_TRUNCATED,info,report,report,FALSE,active,done,REPORT_TRUNCATED,baseline
-INSPECTION_FULL_CAP_HIT,info,report,report,FALSE,validator-only,,INSPECTION_FULL_CAP_HIT,baseline
-INSPECTION_SAMPLE_CAP_HIT,info,report,report,FALSE,validator-only,,INSPECTION_SAMPLE_CAP_HIT,baseline
+INSPECTION_FULL_CAP_HIT,info,report,report,FALSE,active,,INSPECTION_FULL_CAP_HIT,baseline
+INSPECTION_SAMPLE_CAP_HIT,info,report,report,FALSE,active,,INSPECTION_SAMPLE_CAP_HIT,baseline
 PROTOCOL_URL_DECODED_TOO_LONG,error,protocol,entry,FALSE,active,,,yandex
 PROTOCOL_TAG_DATA_LIMIT_EXCEEDED,warning,protocol,entry,FALSE,active,,,yandex
 ENGINE_UNSUPPORTED_SITEMAP_FORMAT,error,classification,source,FALSE,active,,,yandex

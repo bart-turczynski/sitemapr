@@ -72,8 +72,8 @@ probe_suggested_next <- function(detected_type, reason_code = NA_character_) {
     "sitemap" = "read_sitemap() to extract the URL rows",
     "sitemap_index" = "read_sitemap() to expand the index and extract URLs",
     "feed" = "this is a web feed, not a sitemap; no sitemap action applies",
-    "robots_txt" = "sitemap_tree(from = \"root\") to discover sitemaps",
-    "html" = "sitemap_tree(from = \"root\") to discover this site's sitemaps",
+    "robots_txt" = "discover_sitemaps(from = \"root\") to discover sitemaps",
+    "html" = "discover_sitemaps(from = \"root\") to find the site's sitemaps",
     "xml_other" = "unrecognized XML; inspect the document manually",
     "not_found" = "verify the URL is correct and the resource exists",
     "fetch_error" = "check connectivity and that the URL is reachable",
@@ -456,6 +456,7 @@ probe_check_url <- function(url) {
 #' invalid input (a non-string `url`) raises an error.
 #'
 #' @param url A single sitemap URL or local file path to inspect.
+#' @param ... Not used. All arguments after it need their name.
 #' @param limits Network limits for the fetch, as from [fetch_limits()].
 #' @param user_agent The User-Agent header for the fetch. Defaults to the
 #'   package User-Agent.
@@ -471,7 +472,7 @@ probe_check_url <- function(url) {
 #'   that the address cannot be read, and is `NA` otherwise (see
 #'   [request_policy()]).
 #' @seealso [read_sitemap()] to resolve a sitemap to its URL rows, and
-#'   [sitemap_tree()] to discover a site's sitemaps from its root.
+#'   [discover_sitemaps()] to discover a site's sitemaps from its root.
 #' @export
 #' @examples
 #' # Probe a local sitemap file: detected as a urlset, with a child count.
@@ -500,10 +501,12 @@ probe_check_url <- function(url) {
 #' # probe_url("https://example.com/sitemap.xml")
 probe_url <- function(
   url,
-  limits = fetch_limits(),
+  ...,
   user_agent = default_user_agent(),
+  limits = fetch_limits(),
   policy = request_policy()
 ) {
+  check_dots(...)
   findings_per_code_cap()
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   limits <- check_limits_arg(limits, "limits", fetch_limits)

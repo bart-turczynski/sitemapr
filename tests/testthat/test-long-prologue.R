@@ -105,7 +105,7 @@ test_that("a root the preview misses is read on every route", {
     # As an index child.
     rows <- read_sitemap(lp_root)
     expect_identical(rows$loc, lp_locs, info = name)
-    expect_identical(nrow(problems(rows)), 0L, info = name)
+    expect_identical(nrow(sitemap_problems(rows)), 0L, info = name)
     expect_length(lp_codes(validate_sitemap(lp_root)), 0L)
     # As a guessed path.
     audit <- audit_sitemap("https://ex.com", from = "root", use_robots = FALSE)
@@ -223,7 +223,11 @@ test_that("what cannot be read fails with a finding on every route", {
       "UNSUPPORTED_FORMAT",
       info = name
     )
-    expect_identical(nrow(problems(read_sitemap(lp_root))), 1L, info = name)
+    expect_identical(
+      nrow(sitemap_problems(read_sitemap(lp_root))),
+      1L,
+      info = name
+    )
     child <- validate_sitemap(lp_root)
     expect_identical(lp_codes(child), "UNSUPPORTED_FORMAT", info = name)
     expect_identical(unique(child$subject_ref), lp_child, info = name)

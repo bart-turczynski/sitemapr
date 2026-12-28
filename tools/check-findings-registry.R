@@ -232,7 +232,7 @@ if (anyDuplicated(mapped)) {
 code_pattern <- paste0(
   '"(SCHEMA_|PROTOCOL_|HREFLANG_|INDEX_|SITEMAP_INDEX|ENGINE_|',
   'UNSUPPORTED_|ENCODING_|FETCH_|DECOMPRESS_|ROBOTS_|PAGE_|REPORT_|',
-  'DISCOVERY_)[A-Z0-9_]+"'
+  'DISCOVERY_|INSPECTION_)[A-Z0-9_]+"'
 )
 src <- unlist(lapply(
   list.files("R", pattern = "[.]R$", full.names = TRUE),

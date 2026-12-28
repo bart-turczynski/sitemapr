@@ -11,10 +11,9 @@
 # see `source_metadata()` in R/fetch-config.R). It is keyed out of the "changed"
 # comparison so that two runs of the same audit do not diff on wall-clock. There
 # is no `fetched_at`/timestamp column in the current source-metadata contract;
-# `profile_id`, `bytes`, `status`, and the redirect/namespace list-columns are
-# deterministic content and ARE compared. The urls, problems and tree carry only
-# content columns and no volatile fields. Of a finding only the severity is
-# compared.
+# `bytes`, `status` and the list-column of redirects are deterministic content
+# and ARE compared. The urls, problems and tree carry only content columns and
+# no volatile fields. Of a finding only the severity is compared.
 
 # An audit does not always have all rows: the cap cuts the findings of a code,
 # and a streamed audit keeps no URLs. Then it has a record of them
@@ -930,7 +929,8 @@ audit_diff_counts <- function(x) {
 #'
 #' # An audit compared with itself has an empty diff.
 #' audit_unchanged(compare_sitemap_audits(old, old))
-compare_sitemap_audits <- function(old, new, coverage = FALSE) {
+compare_sitemap_audits <- function(old, new, ..., coverage = FALSE) {
+  check_dots(...)
   audit_diff_require_audit(old, "old")
   audit_diff_require_audit(new, "new")
   check_switch(coverage, "coverage")

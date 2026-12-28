@@ -33,7 +33,7 @@ guessed-path catalog can never discover.
 
 **`sitemapr` discovers sitemaps from the robots.txt `Sitemap:` directive.**
 
-- `sitemap_tree(x, from = "root")` fetches `<origin>/robots.txt` and adds every
+- `discover_sitemaps(x, from = "root")` fetches `<origin>/robots.txt` and adds every
   valid `Sitemap:` directive as a discovery candidate with provenance
   `"robots"`, deduplicated against the guessed-path catalog on the full-URL
   identity key (robots directives take precedence).
@@ -76,7 +76,7 @@ still stands.
 - No robots *rule* machinery enters the package.
 
 ### Negative / accepted trade-offs
-- `sitemap_tree(from = "root")` now issues one extra request (`/robots.txt`)
+- `discover_sitemaps(from = "root")` now issues one extra request (`/robots.txt`)
   per call by default. Callers who want the prior guess-only behavior set
   `use_robots = FALSE`.
 - `sitemapr` now fetches robots.txt, a small widening of scope beyond strictly

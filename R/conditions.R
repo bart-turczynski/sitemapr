@@ -78,7 +78,7 @@
 #'
 #' @name sitemapr_conditions
 #' @aliases sitemapr_error sitemapr_warning
-#' @seealso [read_sitemap()], [validate_sitemap()], [sitemap_tree()]
+#' @seealso [read_sitemap()], [validate_sitemap()], [discover_sitemaps()]
 #' @examples
 #' # A missing file is a sitemapr_source_error.
 #' result <- tryCatch(

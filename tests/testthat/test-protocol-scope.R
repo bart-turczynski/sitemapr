@@ -142,9 +142,12 @@ test_that("a robots.txt reference does not lift the folder rule", {
   expect_identical(scope(ruleset_context()), entry[2:4])
   # Another scheme is another site, with a robots.txt of its own (RFC 9309
   # section 2.3).
-  expect_identical(scope(robots_cross_submission()), entry[[2L]])
+  expect_identical(scope(ruleset_context_robots()), entry[[2L]])
   # Search Console lifts it.
-  expect_identical(scope(gsc_submission("https://example.com/")), entry[3:4])
+  expect_identical(
+    scope(ruleset_context_gsc("https://example.com/")),
+    entry[3:4]
+  )
 })
 
 test_that("yandex never suppresses a cross-site out-of-scope", {

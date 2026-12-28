@@ -35,7 +35,7 @@ en_rows <- function(path) {
 }
 # Every finding but the one that says the XSD check cannot read entities.
 en_found <- function(path, x = path) {
-  out <- validate_sitemap(x)
+  out <- validate_sitemaps(x)
   out <- out[out$layer != "schema" & startsWith(out$subject_ref, path), ]
   data.frame(
     code = out$code,
@@ -154,7 +154,7 @@ test_that("entities that multiply are refused, not expanded", {
   # Only a stop: to expand it all takes far longer, and all the memory.
   spent <- cpu_time({
     expect_error(read_sitemap(bomb), class = "sitemapr_xml_parse_error")
-    out <- validate_sitemap(c(bomb, good))
+    out <- validate_sitemaps(c(bomb, good))
   })
   expect_lt(spent, 20)
   expect_true("UNSUPPORTED_FORMAT" %in% out$code[out$subject_ref == bomb])

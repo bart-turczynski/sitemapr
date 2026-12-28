@@ -15,11 +15,11 @@ skip_if_not_installed("httr2")
 #   child           why the tree rejects it as a child of an index
 failure_row <- function(source, index = NULL) {
   good <- op_file(op_urlset("good"))
-  many <- op_quiet(read_sitemap(c(good, source)))
-  valid <- op_quiet(validate_sitemap(c(good, source)))
+  many <- op_quiet(read_sitemaps(c(good, source)))
+  valid <- op_quiet(validate_sitemaps(c(good, source)))
   audit <- op_quiet(audit_sitemap(source))
   expect_true(op_url("good") %in% many$loc)
-  about <- problems(many)
+  about <- sitemap_problems(many)
   about <- about[about$subject_ref != good, ]
   codes <- function(f) {
     failed <- f$severity %in% c("fatal", "error") & f$layer != "schema"
@@ -33,7 +33,7 @@ failure_row <- function(source, index = NULL) {
   expect_identical(codes(audit_findings(audit)), codes(mine))
   child <- "-"
   if (!is.null(index)) {
-    tree <- op_quiet(sitemap_tree(index, from = "sitemap"))
+    tree <- op_quiet(discover_sitemaps(index, from = "sitemap"))
     at <- tree$sitemap_url == source
     child <- op_joined(tree$reason[at])
     # The child after it is read all the same.
@@ -272,14 +272,14 @@ settings_calls <- function(url, local) {
     list(
       root = function(...) audit_sitemap(op_site, from = "root", ...),
       tree = function(limits = fetch_limits(), ...) {
-        sitemap_tree(op_site, net_limits = limits, ...)
+        discover_sitemaps(op_site, limits = limits, ...)
       },
       "tree of one" = function(limits = fetch_limits(), ...) {
-        sitemap_tree(url, from = "sitemap", net_limits = limits, ...)
+        discover_sitemaps(url, from = "sitemap", limits = limits, ...)
       },
       "tree of bytes" = function(limits = fetch_limits(), ...) {
         bytes <- op_index("a.xml")
-        sitemap_tree_from_bytes(bytes, url, net_limits = limits, ...)
+        discover_sitemaps_from_bytes(bytes, url, limits = limits, ...)
       }
     )
   )
@@ -341,15 +341,15 @@ test_that("bad settings of a page inspection end the call first (#104)", {
     validate_sitemap(op_url("a.xml"), inspect_pages = TRUE, ...)
   }
   class <- "sitemapr_invalid_limits"
-  for (bad in list(-1, "a", NA, NULL, Inf, 1:2)) {
+  for (bad in list(-1, 0, "a", NA, NULL, Inf, 1:2)) {
     expect_error(inspect(page_sample = bad), "`page_sample`", class = class)
   }
-  for (bad in list(5, NULL, list(), list(max_pages = 2))) {
-    expect_error(inspect(page_budget = bad), "`page_budget`", class = class)
+  for (bad in list(5, list(), list(max_pages = 2))) {
+    expect_error(inspect(page_limits = bad), "`page_limits`", class = class)
   }
   expect_identical(seen$urls, character(0))
-  # A full inspection has no sample, and a sample may be large.
-  full <- inspect(page_mode = "full", page_sample = NULL)
+  # A sample may be large.
+  full <- inspect(page_mode = "full")
   large <- inspect(page_sample = 1e10)
   expect_identical(attr(full, "page_coverage")$attempted, 1L)
   expect_identical(attr(large, "page_coverage")$attempted, 1L)
@@ -362,14 +362,14 @@ test_that("a retry or throttle that cannot run is refused (#104)", {
     quote(request_retry(backoff_min = NA_real_)),
     quote(request_retry(backoff_max = "soon")),
     quote(request_retry(backoff_max = NULL)),
+    quote(request_retry(backoff_min = -1)),
+    quote(request_retry(backoff_max = Inf)),
     quote(request_throttle(min_interval = Inf)),
     quote(request_throttle(requests = 1, window = Inf))
   )
   for (call in refused) {
     expect_error(eval(call), class = "sitemapr_invalid_request_policy")
   }
-  expect_identical(request_retry(backoff_min = -1)$backoff_min, 0)
-  expect_identical(request_retry(backoff_max = Inf)$backoff_max, Inf)
   expect_identical(request_throttle(requests = Inf, window = 1)$min_interval, 0)
 
   # What the constructors give passes unchanged.
@@ -423,7 +423,7 @@ test_that("a header that is not UTF-8 or no number fails no source", {
   expect_false("FETCH_FAILED" %in% audit_findings(audit)$code)
   expect_identical(
     audit_findings(audit)$code,
-    validate_sitemap(c(url, op_url("good.xml")))$code
+    validate_sitemaps(c(url, op_url("good.xml")))$code
   )
 
   # A wait that the server words badly is the policy's own.

@@ -135,12 +135,9 @@ add_held_back_findings <- function(findings, run, ruleset = NULL) {
   combine_findings_contracts(list(findings, held), ruleset)
 }
 
-# `tree` with the problems of its call, for problems(). A tree has no column
-# for what is not about one of its sitemaps.
+# `tree` with the problems of its call, for sitemap_problems(). A tree has no
+# column for what is not about one of its sitemaps.
 tree_with_problems <- function(tree, policy) {
-  problems <- call_problems(policy)
-  if (nrow(problems) > 0L) {
-    attr(tree, "problems") <- problems
-  }
+  attr(tree, "problems") <- call_problems(policy)
   tree
 }

@@ -302,7 +302,9 @@ robots_decide_asked <- function(urls, context) {
   at <- robots_sites(urls)
   robots_ask_sites(setdiff(at, c(NA, names(context$rules))), context)
   at[!at %in% names(context$rules)] <- NA_character_
-  groups <- split(urls, at)
+  sites <- unique(at[!is.na(at)])
+  groups <- split(urls, match(at, sites))
+  names(groups) <- sites
   contexts <- robots_contexts(context)
   left <- if (anyNA(at)) robots_decide_fetched(urls[is.na(at)], contexts)
   decide <- function(i) {

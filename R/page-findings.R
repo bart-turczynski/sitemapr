@@ -373,6 +373,33 @@ page_coverage_attr <- function(coverage) {
   )
 }
 
+# The finding of a run that a limit ended before all chosen pages were read, or
+# NULL. It is about the call, not about one of its sitemaps.
+page_limit_finding <- function(run) {
+  coverage <- run$coverage
+  if (length(coverage$caps_hit) == 0L) {
+    return(NULL)
+  }
+  sampled <- identical(coverage$mode, "sample")
+  build_findings(
+    layer = "report",
+    code = if (sampled) {
+      "INSPECTION_SAMPLE_CAP_HIT"
+    } else {
+      "INSPECTION_FULL_CAP_HIT"
+    },
+    severity = "info",
+    subject_type = "report",
+    subject_ref = protocol_ref_fragment(NA_character_, "#report:page-limits"),
+    message = sprintf(
+      "Inspected %d of %d pages: `%s` was reached.",
+      coverage$attempted,
+      coverage$selected,
+      coverage$caps_hit[[1L]]
+    )
+  )
+}
+
 # Drive one batch-wide page-inspection pass over the advertised locs a validate
 # call gathered (`sink`), fold the transport findings into the assembled base
 # result, and record the coverage in the run manifest. Called only when
@@ -384,20 +411,23 @@ page_inspection_finalize <- function(
   sink,
   mode,
   ruleset,
-  budget,
-  sample_size,
-  page_mode,
+  pages,
   user_agent,
   limits,
   policy,
   throttle_state = NULL
 ) {
+  if (!is.null(pages$user_agent)) {
+    # The one that is meant for pages goes before that of the policy.
+    user_agent <- pages$user_agent
+    policy["headers"] <- list(drop_named(policy$headers, "user-agent"))
+  }
   run <- page_inspection_run(
     locs = sink$loc,
     origins = sink$origin,
-    budget = budget,
-    sample_size = sample_size,
-    mode = page_mode,
+    budget = pages$limits,
+    sample_size = pages$sample,
+    mode = pages$mode,
     user_agent = user_agent,
     limits = limits,
     policy = policy,
@@ -424,8 +454,10 @@ page_inspection_finalize <- function(
       page_noindex_findings(run, subjects = subjects, ruleset = ruleset),
       page_sink_robots_facts(sink),
       page_noindex_engine(ruleset)
-    )
+    ),
+    page_limit_finding(run)
   )
+  parts <- parts[lengths(parts) > 0L]
   page <- run_manifest_stamp(
     assemble_findings(parts, mode, ruleset),
     run_manifest(

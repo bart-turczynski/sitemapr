@@ -434,7 +434,7 @@ test_that("one wait between requests holds for the whole call", {
   )
   expect_identical(sent(\() audit_sitemap(index, policy = slow), pages), three)
   expect_identical(
-    sent(\() sitemap_tree(index, from = "sitemap", policy = slow), pages),
+    sent(\() discover_sitemaps(index, from = "sitemap", policy = slow), pages),
     three
   )
   # From one source to the next.

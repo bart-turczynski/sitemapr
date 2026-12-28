@@ -92,9 +92,11 @@ test_that("an address that is not readable is one error everywhere", {
     },
     audit_sitemap = audit_sitemap,
     audit_root = function(x) audit_sitemap(x, from = "root"),
-    sitemap_tree = sitemap_tree,
+    discover_sitemaps = discover_sitemaps,
     probe_url = probe_url,
-    from_bytes = function(x) sitemap_tree_from_bytes("https://ok.test/", x),
+    from_bytes = function(x) {
+      discover_sitemaps_from_bytes("https://ok.test/", x)
+    },
     report_sitemap = report_sitemap,
     offline = function(x) read_sitemap(x, offline = TRUE)
   )
@@ -206,9 +208,9 @@ test_that("a file is read by a name without a mark", {
   }
   paths <- marked(list.files(dir, full.names = TRUE), "unknown")
   skip_if_not(length(paths) == 2L)
-  expect_s3_class(validate_sitemap(paths), "tbl_df")
+  expect_s3_class(validate_sitemaps(paths), "tbl_df")
   expect_identical(nrow(audit_sitemap(paths)$sources), 2L)
-  expect_s3_class(validate_sitemap_ruleset(paths, "google"), "tbl_df")
+  expect_s3_class(validate_sitemaps_ruleset(paths, "google"), "tbl_df")
   expect_identical(
     audit_sitemap(rev(paths))$findings$subject_ref,
     audit_sitemap(paths)$findings$subject_ref
@@ -237,12 +239,12 @@ test_that("settings that are not readable are refused by name", {
     "checks"
   )
   expect_unread(
-    error_of(sitemap_tree("https://site.test/", robots_txt = bad)),
+    error_of(discover_sitemaps("https://site.test/", robots_txt = bad)),
     "sitemapr_bad_input",
     "robots_txt"
   )
   expect_unread(
-    error_of(gsc_submission(paste0("https://site.test/", bad))),
+    error_of(ruleset_context_gsc(paste0("https://site.test/", bad))),
     "sitemapr_invalid_ruleset_context",
     "property_scope"
   )
@@ -352,7 +354,7 @@ test_that("the C locale still opens a file whose name is not ASCII", {
   for (mark in c("UTF-8", "unknown")) {
     path <- marked(path, mark)
     expect_identical(nrow(read_sitemap(path)), 1L)
-    expect_s3_class(validate_sitemap(c(path, path)), "tbl_df")
+    expect_s3_class(validate_sitemaps(c(path, path)), "tbl_df")
   }
 })
 

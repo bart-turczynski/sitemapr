@@ -14,14 +14,14 @@ Untrusted input:
 - **URLs taken from that content**: index child `<loc>` values, `robots.txt` `Sitemap:` lines,
   redirect targets and page URLs. Each is fetched without the caller seeing it first.
 - **The contents of local files** passed to the readers (`.xml`, `.txt`, `.gz`, `.tar.gz`), and
-  raw bytes passed to `sitemap_tree_from_bytes()`.
+  raw bytes passed to `discover_sitemaps_from_bytes()`.
 - **The URL string `x` itself**: callers may pass a URL a third party chose, so the structural SSRF
   guard runs on it as well as on every later hop. A path-like `x` (a `file://` URL, an absolute
   path, or a schemeless name that exists on disk) is read as a local file instead
   (`is_local_file_input()` in `R/input.R`), so callers must not pass an untrusted `x` that can take
   one of those forms.
 
-Entry points: `read_sitemap()`, `read_sitemaps()`, `sitemap_tree()`, `sitemap_tree_from_bytes()`,
+Entry points: `read_sitemap()`, `read_sitemaps()`, `discover_sitemaps()`, `discover_sitemaps_from_bytes()`,
 `validate_sitemap()`, `validate_sitemaps()`, `validate_sitemap_robots()`,
 `validate_sitemaps_robots()`, `validate_sitemap_ruleset()`, `validate_sitemaps_ruleset()`,
 `audit_sitemap()`, `report_sitemap()`, `probe_url()`.
@@ -87,7 +87,7 @@ report.
   `sitemapr:::parse_sitemap_text(bytes)`, `sitemapr:::gzip_decompress(bytes, max_bytes = 1e6)`,
   `sitemapr:::parse_sitemap_archive("/src/tests/testthat/fixtures/corpus/compressed/valid.tar.gz")`,
   and the public
-  `sitemap_tree_from_bytes(bytes, source_url = "https://example.com/sitemap.xml")`.
+  `discover_sitemaps_from_bytes(bytes, source_url = "https://example.com/sitemap.xml")`.
 - Fixtures: `tests/testthat/fixtures/` (`xxe-attempt.xml`, `index-cycle-ab.xml`,
   `index-over-cap.xml`, `index-deep.xml`, `html-masquerade.html`, ...) and the byte-sensitive
   corpus in `tests/testthat/fixtures/corpus/` (`compressed/`, `encoding/`, `xml/`, `text/`,

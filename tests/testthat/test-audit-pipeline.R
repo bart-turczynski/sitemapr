@@ -114,7 +114,7 @@ test_that("audit rows and findings equal read/validate on every fixture", {
       )
       expect_identical(
         audit_problems(a),
-        problems(rs),
+        sitemap_problems(rs),
         info = paste("problems:", f)
       )
     }

@@ -75,32 +75,32 @@ fake_fetch <- function(nbytes = 4L) {
 
 # ---- budget constructor ------------------------------------------------------
 
-test_that("page_inspection_budget carries the caps with safe defaults", {
-  b <- page_inspection_budget()
-  expect_identical(b$page_body_cap, page_body_cap_default())
+test_that("page_limits carries the caps with safe defaults", {
+  b <- page_limits()
+  expect_equal(b$max_page_bytes, page_body_cap_default())
   expect_gt(b$max_pages, 0)
   expect_gt(b$max_requests, 0)
   expect_gt(b$max_bytes, 0)
   expect_gt(b$max_seconds, 0)
 })
 
-test_that("page_inspection_budget caps are caller-overridable, no hard floor", {
-  b <- page_inspection_budget(
+test_that("page_limits caps are caller-overridable, no hard floor", {
+  b <- page_limits(
     max_pages = 1L,
     max_requests = 1L,
     max_bytes = 1L,
-    page_body_cap = 8L,
+    max_page_bytes = 8L,
     max_seconds = Inf
   )
   expect_identical(b$max_pages, 1L)
   expect_identical(b$max_bytes, 1L)
-  expect_identical(b$page_body_cap, 8L)
+  expect_identical(b$max_page_bytes, 8L)
   expect_identical(b$max_seconds, Inf)
 })
 
-test_that("page_inspection_budget rejects a negative cap", {
+test_that("page_limits rejects a negative cap", {
   expect_error(
-    page_inspection_budget(max_pages = -1L),
+    page_limits(max_pages = -1L),
     class = "sitemapr_invalid_limits"
   )
 })
@@ -200,7 +200,7 @@ test_that("full mode selects every deduped key, still deterministically", {
 
 test_that("the run reproduces the same sample and artifact order twice", {
   locs <- sprintf("https://example.com/p%d", 1:6)
-  budget <- page_inspection_budget(max_pages = 3L)
+  budget <- page_limits(max_pages = 3L)
   run1 <- page_inspection_run(
     locs,
     budget = budget,
@@ -223,7 +223,7 @@ test_that("max_pages cap stops the run and marks it partial", {
   locs <- sprintf("https://example.com/p%d", 1:5)
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(max_pages = 2L),
+    budget = page_limits(max_pages = 2L),
     mode = "full",
     fetch = fake_fetch()
   )
@@ -261,7 +261,7 @@ test_that("max_requests cap counts hops and stops the run", {
   locs <- sprintf("https://example.com/p%d", 1:5)
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(max_requests = 3L),
+    budget = page_limits(max_requests = 3L),
     mode = "full",
     fetch = two_hop
   )
@@ -277,7 +277,7 @@ test_that("max_bytes cap stops the run on accumulated body bytes", {
   locs <- sprintf("https://example.com/p%d", 1:5)
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(max_bytes = 15L),
+    budget = page_limits(max_bytes = 15L),
     mode = "full",
     fetch = fake_fetch(nbytes = 10L)
   )
@@ -293,7 +293,7 @@ test_that("max_seconds cap stops the run via the injected clock", {
   locs <- sprintf("https://example.com/p%d", 1:5)
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(max_seconds = 5),
+    budget = page_limits(max_seconds = 5),
     mode = "full",
     clock = pi_clock(step = 3),
     fetch = fake_fetch()
@@ -308,7 +308,7 @@ test_that("a fully-covered run is NOT marked partial (no false cap)", {
   locs <- sprintf("https://example.com/p%d", 1:3)
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(max_pages = 10L),
+    budget = page_limits(max_pages = 10L),
     mode = "full",
     fetch = fake_fetch()
   )
@@ -354,7 +354,7 @@ test_that("coverage counts eligible / deduplicated / selected / completed", {
   )
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(max_pages = 2L),
+    budget = page_limits(max_pages = 2L),
     sample_size = 2L,
     fetch = fake_fetch()
   )
@@ -388,7 +388,7 @@ test_that("partial outcomes are counted in coverage$partial", {
   locs <- sprintf("https://example.com/p%d", 1:2)
   run <- page_inspection_run(
     locs,
-    budget = page_inspection_budget(page_body_cap = 4L),
+    budget = page_limits(max_page_bytes = 4L),
     mode = "full",
     fetch = partial_fetch
   )
@@ -436,7 +436,7 @@ test_that("a page fetch recovers from known failures only", {
   fetch_one <- function(fetch) {
     page_inspection_fetch_one(
       "https://example.com/a",
-      list(page_body_cap = 100L),
+      list(max_page_bytes = 100L),
       fetch_limits(),
       "inspector/test",
       request_policy(),

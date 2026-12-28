@@ -650,7 +650,7 @@ value sets:
   from robots.txt *discovery*. This set reconciles with the existing source
   vocabularies in `architecture.md` — `source_sitemap` (`submitted-directly`,
   `submitted-list`, `guessed-path`, `child-of-index`, `extracted-archive`) and the
-  `sitemap_tree()` `provenance` column (`guessed-path`, `robots`, `seed`,
+  `discover_sitemaps()` `provenance` column (`guessed-path`, `robots`, `seed`,
   `child-of-index`): `supplied`≈`seed`/`submitted-*`, `robots_txt_reference`≈`robots`,
   `guessed_path`≈`guessed-path`, `index_child`≈`child-of-index`,
   `archive_derived`≈`extracted-archive`.

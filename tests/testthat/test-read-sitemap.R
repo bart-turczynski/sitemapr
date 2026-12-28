@@ -187,7 +187,7 @@ test_that("a submitted-list read records partial failures as problems", {
   good <- write_tempfile(urlset_xml("https://ok/1"), ".xml")
   bad <- write_tempfile("<html><body>not a sitemap</body></html>", ".html")
 
-  res <- read_sitemap(c(good, bad))
+  res <- read_sitemaps(c(good, bad))
 
   expect_identical(res$loc, "https://ok/1")
   problems <- attr(res, "problems")

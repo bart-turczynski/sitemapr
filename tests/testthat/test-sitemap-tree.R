@@ -1,5 +1,6 @@
-# Unit tests for sitemap_tree() and its row schema (R/sitemap-tree.R). Offline:
-# candidate fetches go through httr2::local_mocked_responses (CRAN-safe).
+# Unit tests for discover_sitemaps() and its row schema (R/sitemap-tree.R).
+# Offline: candidate fetches go through httr2::local_mocked_responses
+# (CRAN-safe).
 
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
@@ -70,7 +71,7 @@ test_that("empty_sitemap_tree carries the column contract and types", {
 
 test_that("each result row exposes the documented column contract", {
   httr2::local_mocked_responses(tree_mock(list()))
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   expect_named(tree, sitemap_tree_cols())
 })
 
@@ -81,7 +82,7 @@ test_that("an accepted candidate row carries status, page_count, and gzip", {
       "https://a/2"
     )
   )))
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   row <- tree[tree$sitemap_url == "https://example.com/sitemap.xml", ]
   expect_identical(row$status, "accepted")
   expect_identical(row$page_count, 2L)
@@ -100,7 +101,7 @@ test_that("a sitemapindex hit counts its child sitemaps as the page_count", {
     "https://example.com/a.xml" = tree_urlset("https://a/1"),
     "https://example.com/b.xml" = tree_urlset("https://b/1")
   )))
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   row <- tree[tree$sitemap_url == "https://example.com/sitemap_index.xml", ]
   expect_identical(row$status, "accepted")
   expect_identical(row$page_count, 2L)
@@ -115,7 +116,7 @@ test_that("an accepted index candidate is expanded into depth-1 child rows", {
     "https://example.com/a.xml" = tree_urlset("https://a/1"),
     "https://example.com/b.xml" = tree_urlset("https://b/1")
   )))
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   kids <- tree[tree$depth == 1L, ]
   expect_setequal(
     kids$sitemap_url,
@@ -130,7 +131,7 @@ test_that("an accepted index candidate is expanded into depth-1 child rows", {
 
 test_that("rejected rows carry status rejected, reason, and NA page_count", {
   httr2::local_mocked_responses(tree_mock(list())) # all 404
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   expect_true(all(tree$status == "rejected"))
   expect_true(all(tree$reason == "not-found"))
   expect_true(all(is.na(tree$page_count)))
@@ -140,7 +141,7 @@ test_that("the tree includes both accepted and rejected candidates", {
   httr2::local_mocked_responses(tree_mock(list(
     "https://example.com/sitemap.xml" = tree_urlset("https://a/1")
   )))
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   expect_true(any(tree$status == "accepted"))
   expect_true(any(tree$status == "rejected"))
   # Both an accepted and a rejected URL are present as rows.
@@ -150,7 +151,7 @@ test_that("the tree includes both accepted and rejected candidates", {
 
 test_that("all discovery rows are depth 0 with guessed-path provenance", {
   httr2::local_mocked_responses(tree_mock(list()))
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   expect_true(all(tree$depth == 0L))
   expect_true(all(is.na(tree$parent_sitemap)))
   expect_true(all(tree$provenance == "guessed-path"))
@@ -166,7 +167,7 @@ test_that("a candidate whose fetch aborts has no record and no page_count", {
     httr2::response(status_code = 404L, url = req$url)
   }
   httr2::local_mocked_responses(mock)
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   row <- tree[tree$sitemap_url == "https://example.com/sitemap.xml", ]
   expect_identical(row$status, "rejected")
   expect_identical(row$reason, "unreachable")
@@ -189,7 +190,7 @@ test_that("a page that is no sitemap is rejected as unparseable", {
     httr2::response(status_code = 404L, url = req$url)
   }
   httr2::local_mocked_responses(mock)
-  tree <- sitemap_tree("https://example.com")
+  tree <- discover_sitemaps("https://example.com")
   row <- tree[tree$sitemap_url == "https://example.com/sitemap.xml", ]
   expect_identical(row$status, "rejected")
   expect_identical(row$reason, "unparseable")
@@ -199,7 +200,7 @@ test_that("a page that is no sitemap is rejected as unparseable", {
 
 # ---- request policy propagation ----------------------------------------------
 
-test_that("sitemap_tree threads the policy through a candidate redirect hop", {
+test_that("discovery threads the policy through a candidate redirect hop", {
   candidate <- "https://example.com/sitemap.xml"
   target <- "https://example.com/final.xml"
   mock <- function(req) {
@@ -224,7 +225,7 @@ test_that("sitemap_tree threads the policy through a candidate redirect hop", {
 
   sink <- local_policy_spy()
   policy <- spy_policy()
-  sitemap_tree("https://example.com", policy = policy)
+  discover_sitemaps("https://example.com", policy = policy)
 
   # Both the guessed candidate hop and its redirect target saw the policy.
   expect_true(candidate %in% sink$urls)
@@ -241,7 +242,7 @@ test_that("an index behind a redirect that lists itself is read once (#116)", {
     "a.xml" = op_urlset("1")
   )
   seen <- op_serve(pages)
-  tree <- sitemap_tree(op_site, use_known_paths = FALSE)
+  tree <- discover_sitemaps(op_site, use_known_paths = FALSE)
   asked <- seen$urls
   expect_identical(sum(asked == final), 1L)
   expect_identical(tree$sitemap_url, c(named, final, op_url("a.xml")))
@@ -253,7 +254,7 @@ test_that("an index behind a redirect that lists itself is read once (#116)", {
   audit <- op_quiet(
     audit_sitemap(op_site, from = "root", use_known_paths = FALSE)
   )
-  expect_identical(audit_tree(audit), tree)
+  expect_identical(audit_tree(audit), tree, ignore_attr = TRUE)
   expect_identical(seen$urls, asked)
 })
 
@@ -282,11 +283,14 @@ test_that("an index that lists the address it was asked for at is no other", {
       expect_identical(tree$depth, c(0L, 1L, 1L))
       expect_identical(tree$reason[2:3], c("cycle", NA))
     }
-    root <- run(sitemap_tree, op_site, use_known_paths = FALSE)
+    root <- run(discover_sitemaps, op_site, use_known_paths = FALSE)
     expect_tree(root, chain[[1L]])
-    expect_tree(run(sitemap_tree, chain[[1L]], from = "sitemap"), chain[[3L]])
+    expect_tree(
+      run(discover_sitemaps, chain[[1L]], from = "sitemap"),
+      chain[[3L]]
+    )
     audit <- run(audit_sitemap, op_site, from = "root", use_known_paths = FALSE)
-    expect_identical(audit_tree(audit), root)
+    expect_identical(audit_tree(audit), root, ignore_attr = TRUE)
     codes <- audit_findings(run(audit_sitemap, chain[[1L]]))$code
     expect_identical(sum(codes == "INDEX_CYCLE_DETECTED"), 1L)
     expect_false("SITEMAP_INDEX_NESTED" %in% codes)

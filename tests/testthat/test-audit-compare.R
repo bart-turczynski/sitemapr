@@ -265,10 +265,9 @@ test_that("an unnamed list cell serializes positionally", {
 })
 
 test_that("a named list cell compares on names as well as values", {
-  # `sources$namespaces` is a named list; the prefix a URI is bound to is part
-  # of the content, so rebinding it under a new prefix is a change.
+  # The name that a value is bound to is part of the content.
   src <- function(ns) {
-    source_metadata(requested_url = "https://e/s.xml", namespaces = ns)
+    source_metadata(requested_url = "https://e/s.xml", redirect_chain = ns)
   }
   ns <- list(sm = "http://www.sitemaps.org/schemas/sitemap/0.9")
 

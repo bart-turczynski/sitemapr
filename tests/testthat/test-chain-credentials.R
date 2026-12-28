@@ -156,8 +156,8 @@ test_that("the entry URL's origin binds, not the index's after a redirect", {
   routes[[moved]] <- chain_index(moved, child)
   routes[[child]] <- chain_urlset(child)
   calls <- list(
-    read = read_sitemap,
-    validate = validate_sitemap,
+    read = read_sitemaps,
+    validate = validate_sitemaps,
     audit = audit_sitemap,
     stream = function(...) audit_sitemap(..., collect = FALSE)
   )
@@ -181,7 +181,7 @@ test_that("a cross-origin child is credential-free in audits and trees", {
   )
 
   seen <- chain_mock(chain_index_routes())
-  sitemap_tree(
+  discover_sitemaps(
     "https://example.com/index.xml",
     from = "sitemap",
     policy = chain_policy()
@@ -216,7 +216,7 @@ test_that("index bytes pin the source_url's origin", {
   routes <- chain_index_routes()
   index_bytes <- routes[["https://example.com/index.xml"]]$body
   seen <- chain_mock(routes)
-  sitemap_tree_from_bytes(
+  discover_sitemaps_from_bytes(
     index_bytes,
     source_url = "https://example.com/index.xml",
     policy = chain_policy()
@@ -253,7 +253,7 @@ chain_robots_routes <- function() {
 
 test_that("a robots.txt Sitemap: line on another origin gets no credentials", {
   seen <- chain_mock(chain_robots_routes())
-  sitemap_tree(
+  discover_sitemaps(
     "https://example.com",
     use_known_paths = FALSE,
     policy = chain_policy()
@@ -283,7 +283,7 @@ test_that("a discovered cross-origin index keeps children credential-free", {
     "https://other.example/c.xml"
   )
   seen <- chain_mock(routes)
-  sitemap_tree(
+  discover_sitemaps(
     "https://example.com",
     use_known_paths = FALSE,
     policy = chain_policy()

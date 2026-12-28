@@ -97,12 +97,12 @@ test_that("duplicate URLs in a vector collapse to one record", {
   expect_identical(nrow(rec), 1L)
 })
 
-test_that("submitted-list cap is enforced citing 25", {
+test_that("submitted-list cap names itself and its option", {
   urls <- sprintf("https://example.com/sitemap-%02d.xml", 1:26)
 
   expect_error(
     source_records(urls),
-    regexp = "25",
+    regexp = "sitemapr.max_sources",
     class = "sitemapr_submitted_list_cap_error"
   )
 })
@@ -221,7 +221,7 @@ test_that("a scheme with a slip in it is not read as a host", {
       info = x
     )
     expect_error(
-      sitemap_tree_from_bytes("https://site.test/1", source_url = x),
+      discover_sitemaps_from_bytes("https://site.test/1", source_url = x),
       class = "sitemapr_input_parse_error",
       info = x
     )

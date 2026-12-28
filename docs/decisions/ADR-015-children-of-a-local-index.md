@@ -26,7 +26,7 @@ each `<loc>` is a complete address of its own.
    fetched gets the usual finding. A file with a child's name next to the index
    is never used in its place, and a `<loc>` that is a path or a `file:` URL is
    refused as in an index from the web: a sitemap cannot make the package open
-   a file. The caller passes such files as sources of their own. `sources()`
+   a file. The caller passes such files as sources of their own. `sitemap_sources()`
    and `source_sitemap` name the address each child was read from.
 2. **`offline = TRUE` keeps a call to the files at hand.** The reading,
    validating, auditing and reporting functions have the argument, last, with

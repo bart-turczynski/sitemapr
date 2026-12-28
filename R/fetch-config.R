@@ -4,11 +4,16 @@
 # Raise the shared invalid-limits abort, mirroring request_policy_reject(). One
 # classed condition (`sitemapr_invalid_limits`) covers every limit constructor.
 # `allow_inf` tailors the message for the aggregate budgets that accept a
-# positive-infinite ceiling.
-limits_reject <- function(name, allow_inf) {
+# positive-infinite ceiling, and `least` for those that need at least 1.
+limits_reject <- function(name, allow_inf, least = 0) {
+  kind <- if (least > 0) {
+    sprintf("number of %s or more", number_text(least))
+  } else {
+    "non-negative number"
+  }
   suffix <- if (isTRUE(allow_inf)) " (or Inf)" else ""
   abort(
-    sprintf("`%s` must be a single non-negative number%s.", name, suffix),
+    sprintf("`%s` must be a single %s%s.", name, kind, suffix),
     class = "sitemapr_invalid_limits"
   )
 }
@@ -17,13 +22,13 @@ limits_reject <- function(name, allow_inf) {
 # non-negative number, finite unless `allow_inf` permits a positive-infinite
 # budget (the traversal-wide index budgets). Factored to one flat guarded helper
 # so each constructor's complexity stays low (mirrors request_retry_check_*).
-check_limit <- function(value, name, allow_inf = FALSE) {
+check_limit <- function(value, name, allow_inf = FALSE, least = 0) {
   if (!is.numeric(value) || length(value) != 1L) {
-    limits_reject(name, allow_inf)
+    limits_reject(name, allow_inf, least)
   }
   finite_ok <- isTRUE(allow_inf) || is.finite(value)
-  if (is.na(value) || value < 0 || !finite_ok) {
-    limits_reject(name, allow_inf)
+  if (is.na(value) || value < least || !finite_ok) {
+    limits_reject(name, allow_inf, least)
   }
   invisible(value)
 }
@@ -189,25 +194,19 @@ default_user_agent <- function() {
 
 #' Construct a one-row source-metadata record for a fetch
 #'
-#' Builds the fetch metadata record attached to each source. Every argument
-#' defaults to `NA` (or an empty list for the list-columns) so the fetch engine
-#' can construct the record incrementally as a request progresses. The
-#' downstream-populated fields (`root`, `namespaces`, `profile_id`) come from
-#' the parse/schema slices and default to empty here by design.
+#' Builds the fetch metadata record of each source. Every argument defaults to
+#' `NA` (or an empty list for the list-column).
 #'
 #' Column order and types are part of the fetch-metadata contract
-#' (`docs/findings-contract.md`, PRD §2): 13 columns, `redirect_chain` and
-#' `namespaces` are list-columns holding variable-length vectors.
+#' (`docs/findings-contract.md`, PRD §2): 10 columns, of which `redirect_chain`
+#' is a list-column of vectors of any length.
 #'
-#' @param requested_url,final_url,content_type,charset Character scalars
-#'   (default `NA`).
-#' @param error_class,format,root,profile_id Character scalars (default `NA`);
-#'   `root`, `namespaces`, and `profile_id` are populated by downstream slices.
+#' @param requested_url,final_url,content_type,charset,error_class,format
+#'   Character scalars (default `NA`).
 #' @param status,bytes Integer scalars (default `NA`).
 #' @param timing Numeric elapsed seconds (default `NA`).
-#' @param redirect_chain,namespaces List-columns of variable-length vectors
-#'   (default empty list).
-#' @return A one-row data.frame with the 13 contract columns.
+#' @param redirect_chain The addresses on the way (default empty).
+#' @return A one-row tibble with the 10 contract columns.
 #' @keywords internal
 #' @noRd
 source_metadata <- function(
@@ -220,25 +219,21 @@ source_metadata <- function(
   bytes = NA_integer_,
   timing = NA_real_,
   error_class = NA_character_,
-  format = NA_character_,
-  root = NA_character_,
-  namespaces = list(),
-  profile_id = NA_character_
+  format = NA_character_
 ) {
-  data.frame(
-    requested_url = as.character(requested_url),
-    final_url = as.character(final_url),
-    status = as.integer(status),
-    redirect_chain = I(list(redirect_chain)),
-    content_type = as.character(content_type),
-    charset = as.character(charset),
-    bytes = as.integer(bytes),
-    timing = as.numeric(timing),
-    error_class = as.character(error_class),
-    format = as.character(format),
-    root = as.character(root),
-    namespaces = I(list(namespaces)),
-    profile_id = as.character(profile_id),
-    stringsAsFactors = FALSE
+  tibble::new_tibble(
+    list(
+      requested_url = as.character(requested_url),
+      final_url = as.character(final_url),
+      status = as.integer(status),
+      redirect_chain = list(redirect_chain),
+      content_type = as.character(content_type),
+      charset = as.character(charset),
+      bytes = as.integer(bytes),
+      timing = as.numeric(timing),
+      error_class = as.character(error_class),
+      format = as.character(format)
+    ),
+    nrow = 1L
   )
 }

@@ -31,7 +31,7 @@ me_atom <- function(...) {
 me_said <- function(doc) {
   path <- op_file(doc)
   out <- op_quiet(read_sitemap(path, offline = TRUE))
-  said <- problems(out)
+  said <- sitemap_problems(out)
   probed <- op_quiet(probe_url(path))$problems
   own <- !grepl("is not read|not fetched|offline", said$message) |
     grepl("entity", said$message, fixed = TRUE)
@@ -160,12 +160,12 @@ test_that("a feed listed by an index has the same findings", {
   out <- op_quiet(read_sitemap(op_url("index.xml")))
   expect_identical(out$loc, c("https://example.com/1", NA))
   expect_setequal(
-    problems(out)$subject_ref,
+    sitemap_problems(out)$subject_ref,
     op_url("feed.xml", c("#entry:2", "#field:item"))
   )
   found <- op_quiet(validate_sitemap(op_url("index.xml")))
   found <- found[found$code == "PROTOCOL_LOC_MISSING", ]
-  expect_setequal(found$subject_ref, problems(out)$subject_ref)
+  expect_setequal(found$subject_ref, sitemap_problems(out)$subject_ref)
 })
 
 test_that("an entry of the wrong kind or in capitals is reported", {
@@ -312,7 +312,7 @@ test_that("an index entry with such an address is not fetched", {
   expect_identical(out$loc, op_url("2"))
   expect_false(op_url("a.xml") %in% seen$urls)
   expect_identical(
-    problems(out)$message,
+    sitemap_problems(out)$message,
     paste(
       "Index entry 1 has the XML entity 'dir' in its <loc>, which is not read;",
       "skipped."

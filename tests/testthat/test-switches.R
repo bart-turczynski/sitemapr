@@ -18,13 +18,13 @@ test_that("a switch that is not TRUE or FALSE stops a call before any fetch", {
       audit_sitemap(op_site, from = "root", use_robots = x)
     },
     use_robots.tree = function(x) {
-      sitemap_tree(op_site, use_robots = x, robots_txt = "Sitemap: /a.xml")
+      discover_sitemaps(op_site, use_robots = x, robots_txt = "Sitemap: /a.xml")
     },
     use_known_paths = function(x) {
       audit_sitemap(op_site, from = "root", use_known_paths = x)
     },
     use_known_paths.tree = function(x) {
-      sitemap_tree(op_site, use_known_paths = x)
+      discover_sitemaps(op_site, use_known_paths = x)
     }
   )
   switch <- sub("[.].*$", "", names(calls))

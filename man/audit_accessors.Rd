@@ -35,8 +35,8 @@ Component accessors for a \code{\link[=sitemap_audit]{sitemap_audit()}} object. 
 tidy shape the package already produces: \code{audit_urls()} the \code{\link[=read_sitemap]{read_sitemap()}}
 row tibble, \code{audit_findings()} the \code{\link[=validate_sitemap]{validate_sitemap()}} findings contract,
 \code{audit_sources()} the per-source fetch-metadata records, \code{audit_problems()}
-the non-fatal parse \code{problems} table, and \code{audit_tree()} the \code{\link[=sitemap_tree]{sitemap_tree()}}
-discovery/index structure.
+the non-fatal parse \code{problems} table, and \code{audit_tree()} the
+\code{\link[=discover_sitemaps]{discover_sitemaps()}} discovery/index structure.
 }
 \details{
 An audit made with engine rules (\code{\link[=audit_sitemap]{audit_sitemap()}} with \code{checks}) has one row

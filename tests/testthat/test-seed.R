@@ -1,6 +1,6 @@
-# Unit tests for the explicit-seed entry points (R/seed.R): sitemap_tree(from =
-# "sitemap") and sitemap_tree_from_bytes(). Offline: child fetches go through
-# httr2::local_mocked_responses (CRAN-safe).
+# Unit tests for the explicit-seed entry points (R/seed.R):
+# discover_sitemaps(from = "sitemap") and discover_sitemaps_from_bytes().
+# Offline: child fetches go through httr2::local_mocked_responses (CRAN-safe).
 
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
@@ -41,12 +41,12 @@ seed_mock <- function(body_map) {
   }
 }
 
-# ---- sitemap_tree_from_bytes(): leaf, no network -----------------------------
+# ---- discover_sitemaps_from_bytes(): leaf, no network ---
 
 test_that("bytes leaf seed parses with no network access and provenance seed", {
   # No mocked responses registered: any HTTP call would error, proving the leaf
   # path is fully offline.
-  tree <- sitemap_tree_from_bytes(
+  tree <- discover_sitemaps_from_bytes(
     seed_urlset("https://ex.com/a", "https://ex.com/b"),
     source_url = "https://ex.com/sitemap.xml"
   )
@@ -61,7 +61,7 @@ test_that("bytes leaf seed parses with no network access and provenance seed", {
 })
 
 test_that("bytes leaf seed accepts a raw vector as well as a string", {
-  tree <- sitemap_tree_from_bytes(
+  tree <- discover_sitemaps_from_bytes(
     charToRaw(seed_urlset("https://ex.com/a")),
     source_url = "https://ex.com/sitemap.xml"
   )
@@ -69,7 +69,7 @@ test_that("bytes leaf seed accepts a raw vector as well as a string", {
   expect_identical(tree$provenance, "seed")
 })
 
-# ---- sitemap_tree_from_bytes(): index expands children over the network ------
+# ---- discover_sitemaps_from_bytes(): index expands children over the network
 
 test_that("bytes index seed expands children over the network", {
   httr2::local_mocked_responses(seed_mock(list(
@@ -79,7 +79,7 @@ test_that("bytes index seed expands children over the network", {
     ),
     "https://ex.com/b.xml" = seed_urlset("https://ex.com/3")
   )))
-  tree <- sitemap_tree_from_bytes(
+  tree <- discover_sitemaps_from_bytes(
     seed_index("https://ex.com/a.xml", "https://ex.com/b.xml"),
     source_url = "https://ex.com/sitemap_index.xml"
   )
@@ -105,7 +105,7 @@ test_that("bytes index seed honors the child-count cap", {
   httr2::local_mocked_responses(seed_mock(list(
     "https://ex.com/a.xml" = seed_urlset("https://ex.com/1")
   )))
-  tree <- sitemap_tree_from_bytes(
+  tree <- discover_sitemaps_from_bytes(
     seed_index("https://ex.com/a.xml", "https://ex.com/b.xml"),
     source_url = "https://ex.com/sitemap_index.xml",
     index_limits = index_limits(max_children = 1L)
@@ -119,7 +119,7 @@ test_that("bytes index seed honors the child-count cap", {
 })
 
 test_that("unparseable bytes yield a single rejected seed row, not an error", {
-  tree <- sitemap_tree_from_bytes(
+  tree <- discover_sitemaps_from_bytes(
     "<!DOCTYPE html><html><body>not a sitemap</body></html>",
     source_url = "https://ex.com/sitemap.xml"
   )
@@ -129,13 +129,16 @@ test_that("unparseable bytes yield a single rejected seed row, not an error", {
   expect_identical(tree$provenance, "seed")
 })
 
-test_that("sitemap_tree_from_bytes validates its inputs", {
+test_that("discover_sitemaps_from_bytes validates its inputs", {
   expect_error(
-    sitemap_tree_from_bytes(42L, source_url = "https://ex.com/s.xml"),
+    discover_sitemaps_from_bytes(42L, source_url = "https://ex.com/s.xml"),
     class = "sitemapr_bad_input"
   )
   expect_error(
-    sitemap_tree_from_bytes(seed_urlset("https://ex.com/a"), source_url = NA),
+    discover_sitemaps_from_bytes(
+      seed_urlset("https://ex.com/a"),
+      source_url = NA
+    ),
     class = "sitemapr_bad_input"
   )
 })
@@ -151,12 +154,12 @@ test_that("any text can name the source of the bytes", {
     "old copy/sitemap.xml"
   )
   for (name in names) {
-    tree <- sitemap_tree_from_bytes(seed_urlset("https://ex.com/a"), name)
+    tree <- discover_sitemaps_from_bytes(seed_urlset("https://ex.com/a"), name)
     expect_identical(tree$sitemap_url, name, info = name)
   }
 })
 
-# ---- sitemap_tree(from = "sitemap"): exact-URL seed --------------------------
+# ---- discover_sitemaps(from = "sitemap"): exact-URL seed ---
 
 test_that("a text is read by its characters, however R holds it", {
   urlset <- function(encoding, end = "") {
@@ -174,13 +177,13 @@ test_that("a text is read by its characters, however R holds it", {
     latin1 <- iconv(text, "UTF-8", "latin1")
     expect_identical(Encoding(latin1), "latin1")
     for (given in list(text, latin1, paste0("\ufeff", text))) {
-      tree <- sitemap_tree_from_bytes(given, source_url = url)
+      tree <- discover_sitemaps_from_bytes(given, source_url = url)
       expect_identical(tree$status, "accepted")
       expect_identical(tree$page_count, 1L)
     }
     # The bytes of a file in Latin-1 are read as its declaration says.
     bytes <- iconv(text, "UTF-8", "latin1", toRaw = TRUE)[[1L]]
-    tree <- sitemap_tree_from_bytes(bytes, source_url = url)
+    tree <- discover_sitemaps_from_bytes(bytes, source_url = url)
     said <- if (encoding == "UTF-8") "rejected" else "accepted"
     expect_identical(tree$status, said)
   }
@@ -191,8 +194,11 @@ test_that("an address without a scheme is still known as the index's own", {
     "https://a.test/one.xml" = net_sitemap("https://a.test/1")
   ))
   bytes <- index_xml(c("https://a.test/ix.xml", "https://a.test/one.xml"))
-  tree <- sitemap_tree_from_bytes(bytes, source_url = "a.test/ix.xml")
-  full <- sitemap_tree_from_bytes(bytes, source_url = "https://a.test/ix.xml")
+  tree <- discover_sitemaps_from_bytes(bytes, source_url = "a.test/ix.xml")
+  full <- discover_sitemaps_from_bytes(
+    bytes,
+    source_url = "https://a.test/ix.xml"
+  )
   expect_identical(tree, full)
   expect_identical(tree$sitemap_url[[1L]], "https://a.test/ix.xml")
   expect_identical(tree$reason, c(NA, "cycle", NA))
@@ -221,7 +227,10 @@ test_that("from = 'sitemap' fetches one URL and expands it, no catalog", {
       body = charToRaw(body)
     )
   })
-  tree <- sitemap_tree("https://ex.com/sitemap_index.xml", from = "sitemap")
+  tree <- discover_sitemaps(
+    "https://ex.com/sitemap_index.xml",
+    from = "sitemap"
+  )
 
   expect_identical(nrow(tree), 2L)
   expect_identical(tree$provenance[tree$depth == 0L], "seed")
@@ -237,7 +246,7 @@ test_that("from = 'sitemap' fetches one URL and expands it, no catalog", {
 
 test_that("from = 'sitemap' returns a rejected seed row on a 404", {
   httr2::local_mocked_responses(seed_mock(list())) # all 404
-  tree <- sitemap_tree("https://ex.com/nope.xml", from = "sitemap")
+  tree <- discover_sitemaps("https://ex.com/nope.xml", from = "sitemap")
   expect_identical(nrow(tree), 1L)
   expect_identical(tree$status, "rejected")
   expect_identical(tree$reason, "not-found")
@@ -248,7 +257,7 @@ test_that("from = 'sitemap' returns a rejected row on transport failure", {
   httr2::local_mocked_responses(function(req) {
     op_unreachable()
   })
-  tree <- sitemap_tree("https://ex.com/sitemap.xml", from = "sitemap")
+  tree <- discover_sitemaps("https://ex.com/sitemap.xml", from = "sitemap")
   expect_identical(tree$status, "rejected")
   expect_identical(tree$reason, "unreachable")
   expect_identical(tree$provenance, "seed")
@@ -261,7 +270,7 @@ test_that("seed fetch maps SSRF blocks to a rejected seed", {
     }
   )
 
-  tree <- sitemap_tree("https://ex.com/sitemap.xml", from = "sitemap")
+  tree <- discover_sitemaps("https://ex.com/sitemap.xml", from = "sitemap")
 
   expect_identical(tree$status, "rejected")
   expect_identical(tree$reason, "blocked")
@@ -297,20 +306,20 @@ test_that("from = 'sitemap' rejects accepted bytes that fail parsing", {
 
 test_that("from = 'sitemap' rejects a non-scalar x", {
   expect_error(
-    sitemap_tree(c("a", "b"), from = "sitemap"),
+    discover_sitemaps(c("a", "b"), from = "sitemap"),
     class = "sitemapr_bad_input"
   )
 })
 
 # ---- request policy propagation ----------------------------------------------
 
-test_that("sitemap_tree_from_bytes threads the policy to index children", {
+test_that("discover_sitemaps_from_bytes threads the policy to index children", {
   httr2::local_mocked_responses(seed_mock(list(
     "https://ex.com/a.xml" = seed_urlset("https://ex.com/1")
   )))
   sink <- local_policy_spy()
   policy <- spy_policy()
-  sitemap_tree_from_bytes(
+  discover_sitemaps_from_bytes(
     seed_index("https://ex.com/a.xml"),
     source_url = "https://ex.com/sitemap_index.xml",
     policy = policy
@@ -319,7 +328,7 @@ test_that("sitemap_tree_from_bytes threads the policy to index children", {
   expect_true("https://ex.com/a.xml" %in% sink$urls)
 })
 
-test_that("sitemap_tree from = 'sitemap' threads the policy to root and kids", {
+test_that("discovery from a sitemap threads the policy to root and kids", {
   root <- "https://ex.com/sitemap_index.xml"
   child <- "https://ex.com/a.xml"
   httr2::local_mocked_responses(seed_mock(list(
@@ -328,7 +337,7 @@ test_that("sitemap_tree from = 'sitemap' threads the policy to root and kids", {
   )))
   sink <- local_policy_spy()
   policy <- spy_policy()
-  sitemap_tree(root, from = "sitemap", policy = policy)
+  discover_sitemaps(root, from = "sitemap", policy = policy)
   expect_true(root %in% sink$urls)
   expect_true(child %in% sink$urls)
 })

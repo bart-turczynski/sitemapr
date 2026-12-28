@@ -241,6 +241,8 @@ rp_audit_state <- function(a, src) {
   }
   s <- a$sources
   s$timing <- NULL
+  # Three columns that were always empty when the pins were made (#156).
+  s[c("root", "namespaces", "profile_id")] <- list(NA, "", NA)
   p <- a$problems
   p$message <- rp_first_line(p$message)
   sprintf(

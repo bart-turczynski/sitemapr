@@ -8,14 +8,14 @@
 - Extends: ADR-007 (API entry points: no new discovery export), ADR-006
   (robots-aware discovery)
 - Related: SITE-utjicjfu, SITE-zczpxmow, SITE-zaerllaz
-  (`sitemap_tree(robots_txt =)`), robotstxtr ROBO-hfbdlevd (where the work
+  (`discover_sitemaps(robots_txt =)`), robotstxtr ROBO-hfbdlevd (where the work
   started)
 
 ---
 
 ## Context
 
-`sitemap_tree(from = "root")` explains discovery as a tree of accepted and
+`discover_sitemaps(from = "root")` explains discovery as a tree of accepted and
 rejected candidates, but it returns no findings. A consumer that reads only
 findings never learns that a sitemap declared in robots.txt is a 404, an HTML
 page or a corrupt gzip stream (SITE-utjicjfu), or that a robots.txt declares a
@@ -26,11 +26,11 @@ discovery exports.
 ## Decision
 
 1. **Surface.** `audit_sitemap()` gains `from = c("sitemap", "root")`, plus
-   `use_robots`, `use_known_paths` and `robots_txt` as in `sitemap_tree()`.
+   `use_robots`, `use_known_paths` and `robots_txt` as in `discover_sitemaps()`.
    With `from = "root"`, `x` is one site root. The audit runs discovery, then
    audits each qualifying candidate through the single-pass path.
    `audit_findings()` carries the discovery findings, and `audit_tree()` holds
-   the discovery tree, equal to `sitemap_tree()` on the same site. No new export.
+   the discovery tree, equal to `discover_sitemaps()` on the same site. No new export.
    The default, `from = "sitemap"`, is unchanged.
 2. **One fetch.** A candidate discovery accepted is audited from the response
    discovery fetched; it is not requested again.
@@ -78,12 +78,12 @@ discovery exports.
 - One call now answers "what is wrong with this site's sitemaps?" from a root,
   in findings, and a draft robots.txt can be checked before deployment.
 - `audit_sitemap(from = "root")` fetches every accepted guess that qualifies,
-  plus index children, the same requests `sitemap_tree()` makes.
+  plus index children, the same requests `discover_sitemaps()` makes.
 - The registry gains one active row; `registry_revision` moves to `2026-11-15`.
   The sibling port has no counterpart yet, so its `validator_code` is blank
   (not comparable).
 - Options not taken: a new export such as `validate_robots_sitemaps()` (ADR-007
-  argues against it), and a `findings` attribute on `sitemap_tree()` (hidden
+  argues against it), and a `findings` attribute on `discover_sitemaps()` (hidden
   from a consumer that reads only findings).
 - Since #150 one call reads each sitemap once, whatever leads to it, and the
   limits of `index_limits()` hold for the whole site. The cap on candidates and

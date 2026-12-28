@@ -8,7 +8,8 @@
 validate_sitemap_ruleset(
   x,
   sitemap_ruleset = sitemap_rulesets(),
-  context = ruleset_context(),
+  ruleset_context = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -20,15 +21,16 @@ validate_sitemap_ruleset(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent(),
+  page_limits = NULL,
+  page_user_agent = NULL,
   offline = FALSE
 )
 
 validate_sitemaps_ruleset(
   x,
   sitemap_ruleset = sitemap_rulesets(),
-  context = ruleset_context(),
+  ruleset_context = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   user_agent = default_user_agent(),
   limits = fetch_limits(),
@@ -40,27 +42,29 @@ validate_sitemaps_ruleset(
   inspect_pages = FALSE,
   page_sample = 50L,
   page_mode = c("sample", "full"),
-  page_budget = page_inspection_budget(),
-  page_user_agent = default_user_agent(),
+  page_limits = NULL,
+  page_user_agent = NULL,
   offline = FALSE
 )
 }
 \arguments{
-\item{x}{One or more sitemap URLs or paths to local sitemap files (\code{.xml},
-\code{.txt}, \code{.gz}, or \code{.tar.gz}).}
+\item{x}{The URL of a sitemap or the path of a local file (\code{.xml}, \code{.txt},
+\code{.gz}, or \code{.tar.gz}). \code{read_sitemaps()} takes several, up to 25 different
+ones. \code{options(sitemapr.max_sources = )} sets another limit, or \code{Inf}.}
 
 \item{sitemap_ruleset}{The engine ruleset to validate under; one of
 \code{\link[=sitemap_rulesets]{sitemap_rulesets()}} (baseline \code{"sitemaps.org"} first, the default). The
 baseline emits the schema-v1 result; an engine overlay adds the additive
 columns.}
 
-\item{context}{A per-source validation context from \code{\link[=ruleset_context]{ruleset_context()}} (the
-four independent ADR-009 §1 axes). For an index it holds for the sitemaps
-it lists too. Carried into the \code{context} list-column
-of the additive result. Ignored on the baseline path (which emits no
-additive columns). This is the RULESET context; the robots context is the
-separate \code{robots_context} argument, and passing one where the other belongs
-is rejected rather than silently accepted.}
+\item{ruleset_context}{How the sitemap was submitted, from
+\code{\link[=ruleset_context]{ruleset_context()}} (the four independent ADR-009 §1 axes). \code{NULL}, the
+default, stands for \code{ruleset_context()}: not submitted. For an index it
+holds for the sitemaps it lists too. An engine overlay carries it in the
+list-column \code{context}. The baseline has no use for it, so there it is an
+error.}
+
+\item{...}{Not used. All arguments after it need their name.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
 strict-only findings are dropped; in \code{strict}, the documented
@@ -119,22 +123,22 @@ local \code{.tar.gz} archive lists receives all headers and credentials of
 \code{policy}, so use them only with a file you trust (see
 \code{\link[=request_policy]{request_policy()}}).}
 
-\item{page_sample}{Integer sample size for \code{page_mode = "sample"}: how many
-of the deduplicated page URLs to inspect, chosen by a deterministic stable
-hash order so re-runs pick the same set. Ignored when \code{page_mode = "full"}.}
+\item{page_sample}{How many of the listed pages to inspect with \code{page_mode = "sample"}, 50 by default. A page that is listed twice counts once. The
+choice depends on the addresses alone, so the next call takes the same
+ones. More than 50 raises the limits on pages and requests along with it,
+unless you set \code{page_limits}: then the lower number counts.}
 
-\item{page_mode}{\code{"sample"} (inspect \code{page_sample} deduplicated URLs, the
-default) or \code{"full"} (inspect every deduplicated URL, subject to the
-budget caps).}
+\item{page_mode}{\code{"sample"} (the default) inspects \code{page_sample} pages, and
+\code{"full"} all of them, up to the limits in \code{page_limits}: 50 pages, unless
+you raise them.}
 
-\item{page_budget}{A page-inspection budget list: the aggregate caps (max
-pages, max requests/hops, max aggregate bytes, per-page body cap, max wall
-time), each caller-overridable with a safe default. Applies only when
-\code{inspect_pages = TRUE}.}
+\item{page_limits}{The limits on page inspection, as from \code{\link[=page_limits]{page_limits()}}.
+\code{NULL}, the default, stands for \code{page_limits()}: 50 pages and 250 requests.
+Where one ends the run early, an \code{info} finding says so.}
 
-\item{page_user_agent}{The HTTP request User-Agent sent when fetching pages
-(recorded for the "what did the inspector see" caveat; distinct from a
-robots product token). Defaults to sitemapr's inspector UA.}
+\item{page_user_agent}{The User-Agent header for the requests of pages. It
+goes before a \code{User-Agent} in \code{policy}. \code{NULL}, the default, sends the same
+one as for the sitemaps.}
 
 \item{offline}{By default, a sitemap index in a local file has the sitemaps
 it lists fetched from the web. Set to \code{TRUE} to read local files only and

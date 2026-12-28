@@ -54,9 +54,10 @@ how many URLs are gathered (an \code{INDEX_TOTAL_URLS_EXCEEDED} event). A reques
 that fails counts too. The source itself does not count, nor do robots.txt
 and the few usual addresses of a site. The sitemaps that robots.txt names
 come before those that an index lists. At a limit, what was read so far is
-returned, and \code{\link[=problems]{problems()}} and the findings say how many known sitemaps were
-left out. The defaults, 50,000 sitemaps and 25,000,000 URLs, are finite so
-that no site can keep a call busy without end. \code{Inf} lifts a limit.
+returned, and \code{\link[=sitemap_problems]{sitemap_problems()}} and the findings say how many known
+sitemaps were left out. The defaults, 50,000 sitemaps and 25,000,000 URLs,
+are finite so that no site can keep a call busy without end. \code{Inf} lifts a
+limit.
 
 The sitemaps that an index lists are read before those of the indexes among
 them, so a limit leaves out the deepest ones first. A sitemap that was read

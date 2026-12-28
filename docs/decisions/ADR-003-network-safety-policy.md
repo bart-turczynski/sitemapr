@@ -290,7 +290,7 @@ a scheme. Credentials still cannot be named in `carry`.
 A server that misses a header can answer with an error or with other content, so
 the result says what was held back: the header's name, never its value, the
 site, and that `carry` sends it (`R/held-back.R`). It is said once per header and
-site, not per request: as a problem in what `problems()` reads, and as the
+site, not per request: as a problem in what `sitemap_problems()` reads, and as the
 finding `FETCH_HEADER_HELD_BACK`, `info` and about the run. Only a site that
 answered counts, and credentials are not mentioned, since `carry` cannot send
 them.
@@ -298,7 +298,7 @@ them.
 ### 3. Configurable limits and hard caps
 
 All limits are configurable via arguments to `read_sitemap()`,
-`sitemap_tree()`, and `validate_sitemap()`, with fallback to
+`discover_sitemaps()`, and `validate_sitemap()`, with fallback to
 `getOption("sitemapr.*")`. No limit is hardcoded in logic. The defaults match
 the §28 (PRD) values:
 
@@ -341,7 +341,7 @@ library whose callers fetch their own sitemaps (see `docs/sitemap-spec.md` §2).
 The hard stop is the **per-resource safety ceiling** (500 MB of decompressed/
 effective bytes). Exceeding it discards the body and produces a partial result:
 `validate_sitemap()` emits a `fatal` `FETCH_BODY_CEILING_EXCEEDED` finding;
-`read_sitemap()` / `sitemap_tree()` (which do not emit findings) raise a classed
+`read_sitemap()` / `discover_sitemaps()` (which do not emit findings) raise a classed
 `sitemapr_body_ceiling` condition. A wall-clock timeout (the 30 s request limit)
 remains a distinct `sitemapr_timeout` condition. The `sitemapr_truncated`
 condition tied to the old 50 MB on-wire abort is **retired**.

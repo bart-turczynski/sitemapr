@@ -18,7 +18,7 @@ test_that("Google takes the sitemaps of a submitted index as submitted", {
   index <- op_url("deep/index.xml")
   pages <- op_url("deep/child.xml#entry:", 1:2)
   scope <- function(engine, context) {
-    found <- validate_sitemap_ruleset(index, engine, context = context)
+    found <- validate_sitemap_ruleset(index, engine, ruleset_context = context)
     audit <- audit_sitemap(index, checks = engine, ruleset_context = context)
     expect_identical(audit_findings(audit, engine), found)
     # The column names the context that the rules were applied with.
@@ -30,14 +30,14 @@ test_that("Google takes the sitemaps of a submitted index as submitted", {
 
   expect_identical(scope("google", ruleset_context()), pages)
   # The folder does not count, and another site only with proof for it.
-  expect_identical(scope("google", gsc_submission(op_site)), pages[[2L]])
-  expect_identical(scope("google", gsc_submission(rs_other)), character())
+  expect_identical(scope("google", ruleset_context_gsc(op_site)), pages[[2L]])
+  expect_identical(scope("google", ruleset_context_gsc(rs_other)), character())
   # A robots.txt that names the index is proof for another site, and does not
   # lift the folder rule (#121).
-  expect_identical(scope("google", robots_cross_submission()), pages[[1L]])
+  expect_identical(scope("google", ruleset_context_robots()), pages[[1L]])
   # No other engine documents this.
-  expect_identical(scope("bing", gsc_submission(op_site)), pages)
-  expect_identical(scope("yandex", gsc_submission(op_site)), pages)
+  expect_identical(scope("bing", ruleset_context_gsc(op_site)), pages)
+  expect_identical(scope("yandex", ruleset_context_gsc(op_site)), pages)
 })
 
 test_that("a listed sitemap checked alone has the context of its own call", {
@@ -46,7 +46,7 @@ test_that("a listed sitemap checked alone has the context of its own call", {
   found <- validate_sitemap_ruleset(
     child,
     "google",
-    context = ruleset_context_for_child()
+    ruleset_context = ruleset_context_child()
   )
   expect_identical(si_scope(found), paste0(child, "#entry:", 1:2))
 })

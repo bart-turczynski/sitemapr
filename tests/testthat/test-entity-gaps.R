@@ -38,15 +38,15 @@ eg_views <- function(x) {
     )
     expect_identical(
       as.data.frame(audit_problems(audit)),
-      as.data.frame(problems(rows))
+      as.data.frame(sitemap_problems(rows))
     )
   }
   checks <- check_verdicts(findings)
   gaps <- vapply(checks$missed, function(x) eg_reason %in% x, NA)
   list(
     loc = rows$loc,
-    problems = problems(rows)$message,
-    refs = sub("^.*(/|[.]xml)", "", problems(rows)$subject_ref),
+    problems = sitemap_problems(rows)$message,
+    refs = sub("^.*(/|[.]xml)", "", sitemap_problems(rows)$subject_ref),
     codes = findings$code,
     gaps = checks$code[gaps],
     passed = checks$code[checks$verdict == "passed"]
@@ -196,7 +196,7 @@ test_that("a sitemap in an entity of an index is one nobody fetched", {
     expect_in(c("FETCH_FAILED", "PROTOCOL_URL_NOT_ABSOLUTE"), seen$gaps)
   }
   # The tree has a row for what it does not name.
-  tree <- op_quiet(sitemap_tree(op_url("i.xml"), from = "sitemap"))
+  tree <- op_quiet(discover_sitemaps(op_url("i.xml"), from = "sitemap"))
   expect_identical(tree$sitemap_url, c(op_url("i.xml"), NA, op_url("b.xml")))
   expect_identical(tree$status, c("accepted", "rejected", "accepted"))
   expect_identical(tree$reason, c(NA, "unfetchable", NA))
@@ -205,7 +205,7 @@ test_that("a sitemap in an entity of an index is one nobody fetched", {
   op_serve(list(
     "i.xml" = eg_doc("sitemapindex", eg_entity("e", whole), "&e;")
   ))
-  tree <- op_quiet(sitemap_tree(op_url("i.xml"), from = "sitemap"))
+  tree <- op_quiet(discover_sitemaps(op_url("i.xml"), from = "sitemap"))
   expect_identical(tree$status, c("accepted", "rejected"))
   expect_identical(
     audit_tree(op_quiet(audit_sitemap(op_url("i.xml"))))$reason,
@@ -316,7 +316,7 @@ test_that("many entries with an entity give a bounded report", {
   rows <- op_quiet(read_sitemap(op_file(doc)))
   expect_identical(nrow(rows), 5L)
   expect_match(
-    problems(rows)$message[[3L]],
+    sitemap_problems(rows)$message[[3L]],
     "3 more <url> entries have elements inside an XML entity."
   )
 })

@@ -46,7 +46,7 @@ test_that("a byte-order mark wins over the XML declaration", {
       about <- paste(marked, "mark,", declared, "declared")
       expect_no_warning(out <- read_sitemap(path))
       expect_identical(out$loc, de_url, info = about)
-      expect_equal(nrow(problems(out)), 0L, info = about)
+      expect_equal(nrow(sitemap_problems(out)), 0L, info = about)
     }
   }
 })
@@ -130,7 +130,7 @@ test_that("the charset of the header counts where nothing in the file does", {
   probed <- probe_url(op_url("latin.xml"))
   expect_identical(probed$detected_type, "sitemap")
   expect_identical(probed$child_count, 1L)
-  tree <- sitemap_tree(op_url("latin.xml"), from = "sitemap")
+  tree <- discover_sitemaps(op_url("latin.xml"), from = "sitemap")
   expect_identical(tree$page_count, 1L)
 })
 
