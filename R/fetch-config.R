@@ -77,9 +77,10 @@ check_limits_arg <- function(value, arg, constructor) {
 #' fetch layer only records body size and guards memory with the ceiling.
 #'
 #' @param timeout Seconds allowed for the whole redirect chain of one fetch,
-#'   every hop included, as curl's `--max-time` (ADR-013 §4); it also bounds
-#'   each connection attempt. It is rounded up to a whole number of at least 1
-#'   second. Under a [request_retry()] policy a retry starts only while at
+#'   every hop included, as curl's `--max-time`. It is rounded up to a whole
+#'   number of at least 1 second. A connection attempt to one address of a host
+#'   gets half of it, but at least 3 and at most 10 seconds, so that the next
+#'   address gets its turn when one does not answer. Under a [request_retry()] policy a retry starts only while at
 #'   least a second of it is left; a retried first hop gets only what is left,
 #'   but a retried redirect hop's attempt is bounded by ssrfr's clock for the
 #'   chain, which does not count the failed attempts or the waits.

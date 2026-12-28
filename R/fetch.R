@@ -108,7 +108,7 @@ fetch_ssrf_policy <- function(
   args <- list(
     allow_ports = 1:65535,
     max_redirects = redirects,
-    connect_timeout = total,
+    connect_timeout = fetch_connect_timeout(total),
     total_timeout = total,
     max_response_size = size,
     user_agent = user_agent,
@@ -126,6 +126,13 @@ fetch_ssrf_policy <- function(
 # whole number of seconds of at least 1 (ADR-013 §4).
 fetch_total_timeout <- function(timeout) {
   max(1, ceiling(as.numeric(timeout)))
+}
+
+# The seconds for each address of a host, of the `total` for all of them, so
+# that one that stays silent leaves time for the next (ADR-013 §4). A connection
+# that takes longer than 10 s is as good as none; ssrfr's own default is 3 s.
+fetch_connect_timeout <- function(total) {
+  min(total, max(3, min(10, ceiling(total / 2))))
 }
 
 # ---- the request plan --------------------------------------------------------
@@ -793,16 +800,23 @@ fetch_abort_failure <- function(failure, chain, limits) {
     )
   }
   if (identical(cause, "timeout")) {
+    # No address of the host answered, each in its own time.
+    silent <- identical(detail$check, "failover-exhausted")
+    after <- if (silent) chain$ssrf$connect_timeout else limits$timeout
     abort(
       sprintf(
-        "Request to %s timed out after %s s.",
+        if (silent) {
+          "Request to %s timed out: no connection within %s s."
+        } else {
+          "Request to %s timed out after %s s."
+        },
         failed_at(chain),
-        format(limits$timeout)
+        format(after)
       ),
       class = "sitemapr_timeout",
       url = failed_url(chain),
       status = NA_integer_,
-      timeout = limits$timeout,
+      timeout = after,
       cause = cause
     )
   }

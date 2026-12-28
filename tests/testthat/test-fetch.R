@@ -220,8 +220,8 @@ test_that("fetch_limits() maps onto the ssrfr policy", {
   expect_identical(policy$max_response_size, 1024)
   expect_identical(policy$user_agent, "mybot/1.0")
   expect_identical(policy$allow_ports, 1:65535)
-  # The chain timeout bounds connecting too, as httr2's request timeout did.
-  expect_identical(policy$connect_timeout, 30)
+  # One address of a host may not take all the time there is (#162).
+  expect_identical(policy$connect_timeout, 10)
   expect_false(policy$allow_downgrade)
 })
 
@@ -233,6 +233,11 @@ test_that("the chain timeout rounds 0 and fractions up to whole seconds", {
   expect_identical(fetch_total_timeout(30), 30)
   policy <- fetch_ssrf_policy(fetch_limits(timeout = 0), "mybot/1.0")
   expect_identical(policy$total_timeout, 1)
+})
+
+test_that("each address of a host gets a part of the time limit", {
+  each <- vapply(c(1, 3, 5, 6, 12, 30, 600), fetch_connect_timeout, 1)
+  expect_identical(each, c(1, 3, 3, 3, 6, 10, 10))
 })
 
 # ---- failure mapping ---------------------------------------------------------

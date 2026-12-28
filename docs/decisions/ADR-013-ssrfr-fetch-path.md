@@ -246,10 +246,12 @@ accepts 0 and fractions.
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): the connection timeout. ssrfr's `connect_timeout`
 defaults to 3 s per connection attempt (ssrfr-v1.md §5.3); sitemapr does not
-keep that default. It passes the chain's whole-second budget as both
-`connect_timeout` and `total_timeout` (`fetch_ssrf_policy()`), so one
-connection attempt is bounded only by the chain, as httr2's request timeout
-bounded it before the switch.
+keep that default. *Changed 2026-12-28 (#162):* an attempt gets half of the
+chain's budget, at least 3 s and at most 10 s, but never more than the budget
+(`fetch_connect_timeout()`). Before, it got all of it, as under httr2, so the
+second address of a host was never tried when the first stayed silent. With 10 s
+a lost packet can still be sent three times more, so a slow site is still
+reached.
 
 Closed 2026-12-02 (SITE-xxfycdgc, !130): retries under `request_retry()`. A transient
 result prepares the hop again, so ssrfr resolves and checks the name afresh,
