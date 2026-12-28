@@ -1275,7 +1275,7 @@ status to sit in:
 
 Every registry row reconciles or is documented below, except these:
 
-- **Severity levels** (`reconcile = open` on 15 rows). sitemapr defined its
+- **Severity levels** (`reconcile = open` on 16 rows). sitemapr defined its
   levels by what is lost and moved these codes (#80, #81); the sibling validator
   still has the old ones. sitemapr is the reference if that project is picked up again.
   Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
@@ -1286,7 +1286,8 @@ Every registry row reconciles or is documented below, except these:
   there `warning`: `PROTOCOL_DUPLICATE_LOC`, `PROTOCOL_URL_EQUIVALENT`.
   `PAGE_REDIRECT_CHAIN` is now an `error`, there `info`.
   `PROTOCOL_VIDEO_FIELD_INVALID` is now a `warning` for an optional field; there
-  it is always an `error`.
+  it is always an `error`. `HREFLANG_FORMAT_INVALID` is a `warning` for the
+  regions `UK`, `EU` and `UN`, which that project does not check.
 - **`PROTOCOL_IMAGE_FIELD_INVALID`, `PROTOCOL_LOC_MULTIPLE`**
   (`reconcile = open`): new in sitemapr (#78); the validator has no such code.
 

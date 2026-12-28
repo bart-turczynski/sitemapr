@@ -62,6 +62,11 @@ First development release: a deterministic toolkit for reading and validating XM
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 * In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).
 * A sitemap sent with a wrong `Content-Encoding` header is now reported as that, not as a failed connection (RFC 9110 §8.4, #143).
+* Text in front of a sitemap's markup is now refused, where each line of the file was read as a URL (#152).
+* A byte-order mark now wins over the XML declaration with every version of libxml2 (RFC 7303 §3.2, #152).
+* A `<url>` or `<sitemap>` outside its place, and a feed entry without a link, are now reported instead of lost without a word (#152).
+* A damaged gzip member no longer ends the read of a `.tar.gz` archive (#152).
+* An address of many thousands of characters no longer keeps a call busy for minutes (#151).
 
 ## Validation
 
@@ -109,6 +114,12 @@ First development release: a deterministic toolkit for reading and validating XM
 * A `SCHEMA_INVALID` finding now says what is wrong with the tag, such as its place, a missing tag or a value that is too long (#139).
 * A very long wrong value that is not ASCII no longer stops the schema check with an error (#144).
 * The schema check now works from a library whose path has a space, an accent or a `%`; each sitemap with extensions was invalid there (#157).
+* Each sitemap in a `.tar.gz` archive is now validated on its own, so two of 30,000 URLs no longer exceed the limit of one (#152).
+* Links to mobile pages, `hreflang="EN"` and `zh` beside `zh-Hans` no longer give hreflang errors or warnings (Google's hreflang documentation, #153).
+* Video addresses that cannot be used, the hreflang regions `UK`, `EU` and `UN`, and news dates without a day are now reported (#153).
+* Hreflang findings no longer depend on the locale of the session (#155).
+* `PROTOCOL_URL_OUT_OF_SCOPE` now says which part of the address differs, with advice for it (#154).
+* An index with more than 50,000 entries is now reported also when some are repeated or `index_limits()` allows more (sitemaps.org protocol, #154).
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.
 
@@ -125,10 +136,12 @@ First development release: a deterministic toolkit for reading and validating XM
 * `validate_sitemap_ruleset(x, sitemap_ruleset, robots_context =)` selects both engine-aware axes in a single call, and passing both `robots_context` and `robots_user_agent` is an error.
 * Under an engine's rules, audits and `validate_sitemap_ruleset()` now check robots.txt for its own crawler, such as Googlebot, unless you name one; the message of a blocked URL names the group used (#137).
 * A matcher backend `robotstxtr` reports as unavailable yields `ROBOTS_INDETERMINATE` for every URL rather than a guessed allow.
+* `ROBOTS_INDETERMINATE` now gives the HTTP status or the failure that left the question open (#154).
 * `robots_context()` rejects a product token its matcher backend does not accept, which needs `robotstxtr`.
 * `robots_context()`, and `robots_user_agent` when checking robots, take only `"*"` or an RFC 9309 identifier: `"Googlebot/2.1"` is an error, and `"*"` still reads the `*` group.
 * `inspect_pages` opts into budgeted, deterministically sampled page inspection of transport outcome, canonical, `noindex` signals, and hreflang reciprocity, under eleven `page`-layer codes.
 * Page inspection now reads canonical and hreflang tags whose `rel` holds several words (HTML §4.2.4, #74).
+* Under `google`, a `noindex` for `googlebot-news`, `googlebot-image` or an unknown crawler no longer counts as one for Google Search (Google's robots meta tag documentation, #154).
 * `page_mode`, `page_sample`, `page_budget`, and `page_user_agent` control page inspection, which always fetches sequentially (ADR-008).
 * Both checks default to `FALSE`, and with them off the result is identical to a call without them.
 * A run with `inspect_pages = TRUE` carries a `page_coverage` attribute reporting what was actually covered and which caps bit.
@@ -144,6 +157,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `sitemap_tree()` now reads an index that lists itself once, not twice, when its address redirects (#116).
 * A comment after an address in robots.txt is no longer read as part of the address (RFC 9309 §2.2, #150).
 * `sitemap_tree(from = "sitemap")` also reads a local file (#146).
+* `sitemap_tree_from_bytes()` now reads text that R holds as Latin-1, and adds the `https://` that `source_url` may lack (#152).
 * Root audits keep the declaring `robots.txt` in fetch failures even when an index also lists the sitemap (#31).
 * Set `coverage = TRUE` when capturing and comparing audits to distinguish confirmed absence from unobserved URLs.
 * `DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST` (info) notes a robots.txt that declares a sitemap on another host.
