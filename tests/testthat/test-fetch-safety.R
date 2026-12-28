@@ -1087,8 +1087,9 @@ test_that("a nested index gets the schema findings it gets by itself", {
     own <- suppressWarnings(validate_sitemap("https://ex.com/nested.xml"))
     own <- own[own$layer == "schema", ]
     expect_gt(nrow(own), 0L)
+    # Without the notes on the run, which had another source.
     for (f in via_root) {
-      expect_identical(f, own)
+      expect_identical(as.data.frame(as.list(f)), as.data.frame(as.list(own)))
     }
   }
 })
