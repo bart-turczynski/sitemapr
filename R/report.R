@@ -1341,11 +1341,11 @@ report_return <- function(html, output) {
 #' toggle stamps a `data-theme` attribute on the root element that wins in both
 #' directions.
 #'
-#' By default the source `x` is both read (via [read_sitemap()], for the URL
-#' rows and per-source metadata) and validated (via [validate_sitemap()], for
-#' the findings). To render results you have already computed, pass them via
-#' `audit`, or via `urls` and `findings`. Then nothing is read, and `x` is used
-#' only as the report's source label. With one of the two tables alone, the
+#' By default the source `x` is read once, as [audit_sitemap()] reads it, for
+#' both the URL rows and the findings. One that cannot be read is an error, as
+#' for [read_sitemap()]. To render results you have already computed, pass them
+#' via `audit`, or via `urls` and `findings`. Then nothing is read, and `x` is
+#' used only as the report's source label. With one of the two tables alone, the
 #' report says that what the other would tell is not known.
 #'
 #' The report never gives a zero that nothing proves. Where no check ran, it
@@ -1373,10 +1373,9 @@ report_return <- function(html, output) {
 #' @param findings Optional precomputed [validate_sitemap()] findings tibble.
 #'   Another table is an error of class `sitemapr_bad_input`.
 #' @param audit Optional [audit_sitemap()] result supplying both the URL rows
-#'   and the findings from a single pass (so a URL source is fetched once, not
-#'   twice). It fills whichever of `urls`/`findings` you leave `NULL`; an
-#'   explicit `urls` or `findings` still wins. `x` is then used only as the
-#'   source label.
+#'   and the findings. It fills whichever of `urls`/`findings` you leave
+#'   `NULL`; an explicit `urls` or `findings` still wins. `x` is then used only
+#'   as the source label.
 #' @param title The HTML document `<title>`. Defaults to a title derived from
 #'   `x`. An address in it is shown without its login.
 #' @inheritParams read_sitemap
@@ -1399,7 +1398,7 @@ report_return <- function(html, output) {
 #' out <- tempfile(fileext = ".html")
 #' report_sitemap(path, output = out)
 #'
-#' # Render directly from a sitemap URL (fetches twice: read + validate).
+#' # Render directly from a sitemap URL.
 #' # report_sitemap("https://example.com/sitemap.xml", output = "report.html")
 #'
 #' # One report for several engines.

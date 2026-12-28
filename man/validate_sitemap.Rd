@@ -150,7 +150,8 @@ an error, and a document that cannot be parsed as XML an
 \code{UNSUPPORTED_FORMAT} finding. A \code{urlset} is schema- and protocol-validated;
 a \code{sitemapindex} is schema-validated and recursively expanded (cycle-,
 depth-, and count-capped), with the traversal events surfaced as \verb{INDEX_*}
-findings.
+findings. The sitemaps that it leads to, and those in an archive, get the
+same schema and protocol checks.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
 and capped using the submitted-list source-record policy. Each is checked by

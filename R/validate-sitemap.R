@@ -941,7 +941,8 @@ validate_sitemap_core <- function(
 #' `UNSUPPORTED_FORMAT` finding. A `urlset` is schema- and protocol-validated;
 #' a `sitemapindex` is schema-validated and recursively expanded (cycle-,
 #' depth-, and count-capped), with the traversal events surfaced as `INDEX_*`
-#' findings.
+#' findings. The sitemaps that it leads to, and those in an archive, get the
+#' same schema and protocol checks.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Each is checked by

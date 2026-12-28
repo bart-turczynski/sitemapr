@@ -40,10 +40,9 @@ the mode that its findings were made in.}
 Another table is an error of class \code{sitemapr_bad_input}.}
 
 \item{audit}{Optional \code{\link[=audit_sitemap]{audit_sitemap()}} result supplying both the URL rows
-and the findings from a single pass (so a URL source is fetched once, not
-twice). It fills whichever of \code{urls}/\code{findings} you leave \code{NULL}; an
-explicit \code{urls} or \code{findings} still wins. \code{x} is then used only as the
-source label.}
+and the findings. It fills whichever of \code{urls}/\code{findings} you leave
+\code{NULL}; an explicit \code{urls} or \code{findings} still wins. \code{x} is then used only
+as the source label.}
 
 \item{title}{The HTML document \verb{<title>}. Defaults to a title derived from
 \code{x}. An address in it is shown without its login.}
@@ -125,11 +124,11 @@ palette follows the viewer's \code{prefers-color-scheme} by default; the in-page
 toggle stamps a \code{data-theme} attribute on the root element that wins in both
 directions.
 
-By default the source \code{x} is both read (via \code{\link[=read_sitemap]{read_sitemap()}}, for the URL
-rows and per-source metadata) and validated (via \code{\link[=validate_sitemap]{validate_sitemap()}}, for
-the findings). To render results you have already computed, pass them via
-\code{audit}, or via \code{urls} and \code{findings}. Then nothing is read, and \code{x} is used
-only as the report's source label. With one of the two tables alone, the
+By default the source \code{x} is read once, as \code{\link[=audit_sitemap]{audit_sitemap()}} reads it, for
+both the URL rows and the findings. One that cannot be read is an error, as
+for \code{\link[=read_sitemap]{read_sitemap()}}. To render results you have already computed, pass them
+via \code{audit}, or via \code{urls} and \code{findings}. Then nothing is read, and \code{x} is
+used only as the report's source label. With one of the two tables alone, the
 report says that what the other would tell is not known.
 
 The report never gives a zero that nothing proves. Where no check ran, it
@@ -164,7 +163,7 @@ writeLines(xml, path)
 out <- tempfile(fileext = ".html")
 report_sitemap(path, output = out)
 
-# Render directly from a sitemap URL (fetches twice: read + validate).
+# Render directly from a sitemap URL.
 # report_sitemap("https://example.com/sitemap.xml", output = "report.html")
 
 # One report for several engines.

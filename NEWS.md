@@ -117,6 +117,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Each sitemap in a `.tar.gz` archive is now validated on its own, so two of 30,000 URLs no longer exceed the limit of one (#152).
 * Links to mobile pages, `hreflang="EN"` and `zh` beside `zh-Hans` no longer give hreflang errors or warnings (Google's hreflang documentation, #153).
 * Video addresses that cannot be used, the hreflang regions `UK`, `EU` and `UN`, and news dates without a day are now reported (#153).
+* The schema check now also covers the sitemaps below an index and in a `.tar.gz` archive, which could pass unchecked (#155).
 * Hreflang findings no longer depend on the locale of the session (#155).
 * `PROTOCOL_URL_OUT_OF_SCOPE` now says which part of the address differs, with advice for it (#154).
 * An index with more than 50,000 entries is now reported also when some are repeated or `index_limits()` allows more (sitemaps.org protocol, #154).
@@ -207,6 +208,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * `report_sitemap(audit =)` now covers several engines in one report: each finding names its rules, and a table shows where the engines disagree (#84).
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
+* `compare_sitemap_audits()` no longer lists findings that only the 100-row limit moved, and compares streamed audits; see `unlisted` (#155).
+* `report_sitemap()`, and `print()` and `summary()` of an audit, give real totals or say "not known"; the report marks sitemaps that were not read (#155).
+* `report_sitemap()` reads its source once, not twice, and not at all when given `urls` or `findings`; other tables are refused (#155).
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).
 * Severity colors in the HTML report are readable in dark mode (WCAG 2.2, 1.4.3, #119).
 * The report's **Checks** table lists checks in the same order in every locale (#95).
