@@ -262,7 +262,10 @@ robots_decide <- function(urls, context) {
     all <- decisions$results
     results <- all[match(asked, all$url), , drop = FALSE]
     other <- all[match(spelled, all$url), , drop = FALSE]
-    closer <- which(robots_rule_length(other) > robots_rule_length(results))
+    # Of two rules as long, the one that allows counts.
+    more <- robots_rule_length(other) - robots_rule_length(results)
+    allows <- other$matched_rule_type == "allow"
+    closer <- which(more > 0L | (more == 0L & allows))
     results[closer, ] <- other[closer, ]
     results$url <- urls
     rownames(results) <- NULL
