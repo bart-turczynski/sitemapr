@@ -17,11 +17,11 @@ number of at least 1 second. Unpacking an answer that the server sent
 compressed counts too. Unpacking a \code{.gz} file does not: it comes after the
 fetch, but you can interrupt it. A connection attempt to one address of a
 host gets half of it, but at least 3 and at most 10 seconds, so that the
-next address gets its turn when one does not answer. Under a \code{\link[=request_retry]{request_retry()}}
-policy a retry starts only while at least a second of it is left; a retried
-first hop gets only what is left, but a retried redirect hop's attempt is
-bounded by ssrfr's clock for the chain, which does not count the failed
-attempts or the waits.}
+next address gets its turn when one does not answer. Under a
+\code{\link[=request_retry]{request_retry()}} policy a retry starts only while at least a second of it
+is left; a retried first hop gets only what is left, but a retried
+redirect hop's attempt is bounded by ssrfr's clock for the chain, which
+does not count the failed attempts or the waits.}
 
 \item{max_redirects}{Maximum number of redirects to follow (integer). The
 default of 20 is where browsers give up. Google follows 10, so a check
