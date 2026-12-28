@@ -107,6 +107,10 @@ audit_combine_trees <- function(parts) {
 #' unreachable source fails at fetch, an empty archive at decompression,
 #' and a text sitemap that cannot be decoded at classification.
 #'
+#' Several sources are audited each by itself. So the URLs of a sitemap that two
+#' of them lead to, such as an index and a sitemap that it lists, are there
+#' twice.
+#'
 #' With `from = "root"`, `x` is a site root instead, and the audit starts with
 #' the discovery [sitemap_tree()] runs: robots.txt `Sitemap:` directives (or the
 #' text you pass as `robots_txt`) and the guessed-path catalog. Each candidate
@@ -128,8 +132,7 @@ audit_combine_trees <- function(parts) {
 #'   \item a guessed path is audited only when its body is a recognized sitemap
 #'     format (gzip, a `urlset` or `sitemapindex`, a feed, or text holding a
 #'     URL). A guess that 404s, or answers with an HTML page or another XML
-#'     root, stays a row of `audit_tree()` (`rejected`, or `accepted` with no
-#'     page count) and is never a finding;
+#'     root, stays a `rejected` row of `audit_tree()` and is never a finding;
 #'   \item when no sitemap could be read because the site itself could not be
 #'     (its address was refused, it asked for a login, it timed out), one
 #'     finding with the site as its subject says why, and whether the request

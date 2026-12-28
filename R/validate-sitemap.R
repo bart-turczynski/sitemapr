@@ -950,7 +950,9 @@ validate_sitemap_core <- function(
 #' findings.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
-#' and capped using the submitted-list source-record policy. Validation
+#' and capped using the submitted-list source-record policy. Each is checked by
+#' itself, also where one leads to another, as an index does to a sitemap that it
+#' lists. Validation
 #' reports fetch failures in the fetch layer, text decoding failures in
 #' classification, and archives with no regular files in decompression.
 #' Other sources still contribute their findings. For a single submitted
@@ -1443,6 +1445,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   always applied. Carried into the `robots_context` list-column of the
 #'   result.
 #' @inheritParams validate_sitemap
+#' @inheritSection robots_context When robots.txt gives no decision
 #' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns

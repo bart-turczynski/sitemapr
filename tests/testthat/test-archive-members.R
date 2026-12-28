@@ -96,7 +96,7 @@ test_that("a member past the size limit still ends the read", {
     path <- archives[[kind]]
     expect_error(
       op_quiet(read_sitemap(path)),
-      class = "sitemapr_body_ceiling",
+      class = "sitemapr_decompression_limit",
       info = kind
     )
     audit <- op_quiet(audit_sitemap(path))

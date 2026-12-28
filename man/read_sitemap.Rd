@@ -101,7 +101,9 @@ another file is not read. \code{\link[=problems]{problems()}} records each of th
 100 such entries of a kind per sitemap and then counting the rest.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
-and capped using the submitted-list source-record policy. Per-source failures
+and capped using the submitted-list source-record policy. Each is read by
+itself, so the rows of a sitemap that two of them lead to, such as an index
+and a sitemap that it lists, are there twice. Per-source failures
 are recorded in the \code{problems} attribute and successful sources still
 contribute rows. Scalar calls keep the stricter historical behavior: an
 entry-point fetch failure or unsupported content raises a classed condition.

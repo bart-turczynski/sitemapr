@@ -133,6 +133,10 @@ audit. The finding identifies the layer that failed. For example, an
 unreachable source fails at fetch, an empty archive at decompression,
 and a text sitemap that cannot be decoded at classification.
 
+Several sources are audited each by itself. So the URLs of a sitemap that two
+of them lead to, such as an index and a sitemap that it lists, are there
+twice.
+
 With \code{from = "root"}, \code{x} is a site root instead, and the audit starts with
 the discovery \code{\link[=sitemap_tree]{sitemap_tree()}} runs: robots.txt \verb{Sitemap:} directives (or the
 text you pass as \code{robots_txt}) and the guessed-path catalog. Each candidate
@@ -154,8 +158,7 @@ declares it yields the info finding
 \item a guessed path is audited only when its body is a recognized sitemap
 format (gzip, a \code{urlset} or \code{sitemapindex}, a feed, or text holding a
 URL). A guess that 404s, or answers with an HTML page or another XML
-root, stays a row of \code{audit_tree()} (\code{rejected}, or \code{accepted} with no
-page count) and is never a finding;
+root, stays a \code{rejected} row of \code{audit_tree()} and is never a finding;
 \item when no sitemap could be read because the site itself could not be
 (its address was refused, it asked for a login, it timed out), one
 finding with the site as its subject says why, and whether the request
