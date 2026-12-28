@@ -2,6 +2,8 @@
 # not ASCII (#64, #30). Every route has to agree: a source submitted alone, an
 # index child, an archive member and a guessed path.
 
+skip_on_cran()
+
 lp_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
 lp_locs <- c("https://ex.com/a", "https://ex.com/b")
 

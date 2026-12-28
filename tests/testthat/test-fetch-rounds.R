@@ -5,6 +5,8 @@
 # time still gives every child its answer. The last tests run the real ssrfr
 # against a local server that counts its open requests.
 
+skip_on_cran()
+
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
 
@@ -918,7 +920,6 @@ fr_slow_app <- function() {
 }
 
 test_that("fetches overlap on a real server, and no more than max_active", {
-  skip_on_cran()
   skip_if_not_installed("webfakes")
   server <- webfakes::local_app_process(
     fr_slow_app(),

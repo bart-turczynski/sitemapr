@@ -24,6 +24,10 @@ variables:
   # curl still builds against the libcurl of R 4.1.3's image. So the floor
   # leg is x-floor, on .t2-job, in its place.
   FLEET_FLOOR: "false"
+  # Every job that runs the suite runs all of it. Without this, one that says
+  # nothing (the floor and the coverage) would run CRAN's short set only.
+  # t2-ascran sets it empty and unsets it (design/ci.md, "What CRAN runs").
+  NOT_CRAN: "true"
 
 # The deep-check leg at the declared R floor, `Depends: R (>= 4.1.0)`, in
 # place of the template's t2-floor (FLEET_FLOOR above): the former

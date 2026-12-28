@@ -3,6 +3,8 @@
 # no partial result comes back. test-source-failures.R has the failures that are
 # recorded.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 # The error that ends `expr`, NULL for none.

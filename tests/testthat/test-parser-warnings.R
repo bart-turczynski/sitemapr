@@ -1,6 +1,8 @@
 # The XML parser warns of an undeclared prefix, say. Every public call gives
 # such a warning once per document, however many of its steps use it (#109).
 
+skip_on_cran()
+
 # How many warnings of the undeclared prefix "nope" `expr` gives.
 pw_count <- function(expr) {
   seen <- new.env(parent = emptyenv())

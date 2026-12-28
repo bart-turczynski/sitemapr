@@ -1,3 +1,5 @@
+skip_on_cran()
+
 coverage_site <- "https://example.com/"
 coverage_index <- paste0(coverage_site, "index.xml")
 coverage_children <- paste0(coverage_site, c("a.xml", "b.xml"))

@@ -3,6 +3,8 @@
 # it, and each of R's text functions stops at it with a message of its own,
 # which quotes the text. An address may hold a login.
 
+skip_on_cran()
+
 marked <- function(text, encoding) {
   Encoding(text) <- encoding
   text

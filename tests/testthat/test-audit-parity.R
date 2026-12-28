@@ -2,6 +2,8 @@
 # to a callback leaf by leaf, an audit finds the same, and proves the same about
 # every check. So does validate_sitemap() on the same source.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 # What an audit says, apart from its rows and the time each fetch took.

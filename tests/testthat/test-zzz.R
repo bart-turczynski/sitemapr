@@ -3,6 +3,8 @@
 # long session validating many large sitemaps cannot accumulate an unbounded
 # footprint.
 
+skip_on_cran()
+
 test_that("load bounds rurl's full_parse cache to the default", {
   skip_if_not_installed("rurl")
   # .onLoad already ran when the package was loaded for the test session.

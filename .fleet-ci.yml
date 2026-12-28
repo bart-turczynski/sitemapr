@@ -71,15 +71,17 @@ locales:
   - ja_JP.SHIFT_JIS
   - en_US.ISO8859-1
 
-# The gate runs R CMD check with NOT_CRAN=true, so skip_on_cran() no longer
-# keeps these out of it. T2 runs both, as osv-audit and security-audit.
+# The gate runs R CMD check with NOT_CRAN=true, so skip_on_cran() does not
+# keep these out of it. T2 runs both, as osv-audit and security-audit.
 exclude_tests:
   - path: tests/testthat/test-osv.R
     why: queries osv.dev over the network; the osv-audit job runs it in T2
   - path: tests/testthat/test-security.R
     why: queries Sonatype Guide (the OSS Index compatibility endpoint) with credentials the gate does not have; the security-audit job runs it in T2
 
-# Every skip R CMD check's test run may report; any other fails the gate.
+# Every skip R CMD check's test run may report; any other fails the gate. Never
+# list "On CRAN": that skip leaves out many test files, and its refusal here
+# proves that the gate ran them all (design/ci.md, "What CRAN runs").
 allowed_skips: []
 
 # The top-level .md files the pkgdown site publishes; every other one (the

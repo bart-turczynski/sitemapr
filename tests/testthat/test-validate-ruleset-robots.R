@@ -12,6 +12,8 @@
 #
 # Offline against the shared `mock_robots` / `with_robots` helpers.
 
+skip_on_cran()
+
 vrr_urlset <- function(locs) {
   body <- paste0("<url><loc>", locs, "</loc></url>", collapse = "")
   xml <- paste0(

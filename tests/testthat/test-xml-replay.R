@@ -30,6 +30,8 @@
 
 # ---- helpers -----------------------------------------------------------------
 
+skip_on_cran()
+
 rp_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
 rp_ext_ns <- paste0(
   " xmlns:image=\"http://www.google.com/schemas/sitemap-image/1.1\"",

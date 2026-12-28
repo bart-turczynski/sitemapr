@@ -3,6 +3,8 @@
 # Any other site gets the headers in `carry` alone, and the result says which
 # were held back: name and site, never a value.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 hb_home <- "https://example.com/"

@@ -56,6 +56,8 @@
 # A third invariant lives in the parameterized-case layer at the bottom of this
 # file, which reaches behavior no fixture FILE can express. See its header.
 
+skip_on_cran()
+
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
 

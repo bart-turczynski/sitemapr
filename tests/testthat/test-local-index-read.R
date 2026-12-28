@@ -1,6 +1,8 @@
 # The children of an index in a local file: fetched like those of an index
 # opened by URL, or left alone offline (#69, ADR-015).
 
+skip_on_cran()
+
 li_index <- function(...) {
   locs <- gsub("&", "&amp;", c(...), fixed = TRUE)
   sprintf(

@@ -9,6 +9,8 @@
 # (R/parse-archive.R) does not verify the header checksum, so the checksum field
 # is left as the conventional spaces.
 
+skip_on_cran()
+
 tar_header <- function(name, size, typeflag = "0") {
   h <- raw(512L)
   put <- function(h, off, s) {

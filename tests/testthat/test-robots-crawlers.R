@@ -1,6 +1,8 @@
 # The crawler a robots check asks for (#137, ADR-009 section 1): each engine's
 # own in the findings of that engine, unless the caller names one.
 
+skip_on_cran()
+
 skip_if_no_robots_check()
 skip_if_not_installed("httr2")
 

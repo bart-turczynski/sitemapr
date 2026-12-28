@@ -1,6 +1,8 @@
 # compare_sitemap_audits() where an audit does not have all rows: the cap cut
 # the findings of a code, or the URLs were streamed (R/row-digests.R, #155).
 
+skip_on_cran()
+
 # An audit of a sitemap with `n` entries, of which those in `bad` have a
 # priority that is out of range.
 cut_audit <- function(bad, n = 150L, host = "https://shop.test/", ...) {

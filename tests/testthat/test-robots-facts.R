@@ -12,6 +12,8 @@
 # than abort. Everything runs offline against httr2-mocked robots.txt
 # transports.
 
+skip_on_cran()
+
 # A robots.txt transport covering the four outcomes plus the 403 case that the
 # v1 fields alone cannot distinguish from a 404.
 # httr2 serves the mocked responses (Suggests).

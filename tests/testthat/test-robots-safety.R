@@ -2,6 +2,8 @@
 # their login (seor ADR 0016 §1 to §3, #125). helper-scripted-net.R plays the
 # network for sitemapr and robotstxtr alike.
 
+skip_on_cran()
+
 rs_site <- "https://site.test"
 rs_at <- function(...) paste0(rs_site, ...)
 

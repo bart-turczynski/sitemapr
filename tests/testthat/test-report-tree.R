@@ -1,6 +1,8 @@
 # The folder tree of a report (R/report-tree.R), and its table of URLs with the
 # CSV button.
 
+skip_on_cran()
+
 tree_table <- function(locs, ...) {
   nodes <- report_tree_nodes(locs, ...)
   attr(nodes, "joined") <- NULL

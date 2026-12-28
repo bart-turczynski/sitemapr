@@ -2,6 +2,8 @@
 # entity written out (#96). An entity that refers to another one used to stop
 # the read with a C stack error.
 
+skip_on_cran()
+
 en_dtd <- function(...) {
   value <- c(...)
   paste0(

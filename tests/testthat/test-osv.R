@@ -15,8 +15,9 @@
 # audit only happens when someone runs the suite locally with network;
 # everywhere else it skips cleanly.
 
+skip_on_cran()
+
 test_that("runtime dependencies have no known OSV vulnerabilities", {
-  skip_on_cran()
   skip_if_offline()
   skip_if_not_installed("rosv")
 

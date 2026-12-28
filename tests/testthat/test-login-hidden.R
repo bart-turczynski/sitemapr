@@ -5,6 +5,8 @@
 # with a character that ends a part of an address has "hunter2" on both sides
 # of it.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 lh_url <- "https://user:hunter2@site.test/s.xml"

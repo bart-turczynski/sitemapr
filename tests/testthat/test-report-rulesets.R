@@ -1,5 +1,7 @@
 # The report of an audit that checked several rulesets (#84).
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 # `sources` share a bad date (all engines), an address that is too long for
