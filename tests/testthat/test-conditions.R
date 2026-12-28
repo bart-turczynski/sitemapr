@@ -97,15 +97,22 @@ test_that("the most specific class comes first, and each parent once", {
 })
 
 test_that("the help lists every class of a source error and of a warning", {
-  skip_if_not(file.exists("../../R/conditions.R"))
-  help <- readLines("../../R/conditions.R")
+  # From the source in a source tree, and as installed under R CMD check.
+  rd <- test_path("..", "..", "man", "sitemapr_conditions.Rd")
+  rd <- if (file.exists(rd)) {
+    tools::parse_Rd(rd)
+  } else {
+    tools::Rd_db("sitemapr")[["sitemapr_conditions.Rd"]]
+  }
+  text <- withr::local_tempfile()
+  tools::Rd2txt(rd, out = text, options = list(underline_titles = FALSE))
+  help <- readLines(text, encoding = "UTF-8")
   for (class in c(names(source_failures), "sitemapr_caller_error")) {
     expect_length(grep(paste0("-- ", class, "\\b"), help), 1L)
   }
-  source <- unlist(lapply(
-    list.files("../../R", full.names = TRUE),
-    function(file) as.list(parse(file))
-  ))
+  source <- lapply(as.list(asNamespace("sitemapr")), function(x) {
+    if (is.function(x)) body(x)
+  })
   warned <- function(x) {
     if (!is.call(x)) {
       return(character())
@@ -119,7 +126,7 @@ test_that("the help lists every class of a source error and of a warning", {
   classes <- unique(unlist(lapply(source, warned)))
   expect_gt(length(classes), 3L)
   for (class in classes) {
-    expect_length(grep(paste0("`", class, "`"), help), 1L)
+    expect_length(grep(paste0("\\b", class, "\\b"), help), 1L)
   }
 })
 
