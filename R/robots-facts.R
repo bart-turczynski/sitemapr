@@ -278,10 +278,11 @@ robots_decide <- function(urls, context) {
 plain_escape <- "%(2[DdEe]|3[0-9]|[46][1-9A-Fa-f]|[57][0-9Aa]|5[Ff]|7[Ee])"
 
 # How many bytes the rule has that decided each row, or -1 where none did. The
-# longest rule that matches counts, and the escape of a plain letter is one byte
-# (RFC 9309 section 2.2.2).
+# longest rule that matches counts, measured with plain letters as they are and
+# all others escaped (RFC 9309 section 2.2.2).
 robots_rule_length <- function(results) {
   rule <- gsub(plain_escape, "x", results$matched_rule_value)
+  rule <- gsub("[^\\x01-\\x7f]", "%xx", rule, perl = TRUE, useBytes = TRUE)
   ifelse(is.na(rule), -1L, nchar(rule, type = "bytes"))
 }
 
