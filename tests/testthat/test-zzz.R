@@ -3,6 +3,8 @@
 skip_on_cran()
 
 test_that("loading the package changes no setting of another one", {
+  # covr adds calls of its own to .onLoad().
+  skip_on_covr()
   hooks <- c(".onAttach", ".First.lib")
   expect_false(any(hooks %in% ls(sitemapr_test_ns, all.names = TRUE)))
   # .onLoad() sees to the package's own lookups (R/matching.R), and calls
