@@ -1,18 +1,23 @@
 # Test fixture provenance
 
-These fixtures live under `tests/` and are NOT installed or shipped in the
-package (`inst/`); they exist only to drive the offline test suite.
+These fixtures live under `tests/`: they are part of the package's source, are
+not installed with it, and exist only to drive the offline test suite.
 
-Unless noted otherwise below, every fixture in this directory is
-**sitemapr-authored, clean-room** content created for this project and is
-covered by the package license (MIT). The XML/text files describe synthetic
-`example.com` sitemaps; they reproduce no third-party document.
+Unless noted otherwise below, every fixture in this directory was written for
+sitemapr and is covered by the package license (MIT). The XML/text files
+describe made-up `example.com` sitemaps.
+
+## Recorded response
+
+`guide-component-report.json` was not written for sitemapr. It is a response of
+the Sonatype Guide API (<https://guide.sonatype.com>), recorded on 2026-12-01
+and trimmed to two advisories with shortened descriptions. `test-guide.R` reads
+it.
 
 ## Schema-validation fixtures (Layer C)
 
 Authored for the schema-validation slice (SITE-qcjvesdw). Each exercises a
-specific resolution/validation path against the bundled XSD
-profiles; none is copied or adapted from an upstream corpus.
+specific resolution/validation path against the bundled XSD profiles.
 
 | Fixture | Purpose |
 |---|---|
@@ -52,10 +57,10 @@ them from this side:
 79 of the 80 paths are shared and 78 of those are byte-identical. Reconciling
 the three is tracked cross-repo; until then those rows are not comparisons.
 
-Both projects are authored by the same maintainer; every corpus fixture is
-clean-room synthetic `example.com` content reproducing no third-party document,
-and is likewise covered by the package license (MIT). The `compressed/` archives
-were built from the same synthetic sources.
+Both projects are authored by the same maintainer. The corpus fixtures were
+written for sitemap-validator, or later for sitemapr, with made-up `example.com`
+content, and are likewise covered by the package license (MIT). The
+`compressed/` archives were built from the same content.
 
 `tests/testthat/test-corpus-fixtures.R` drives every corpus fixture through
 `validate_sitemap()` and pins the per-fixture finding codes (or the classed

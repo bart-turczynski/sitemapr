@@ -35,11 +35,12 @@ slices (SITE-ebsprhtb, SITE-mwoykldd), not hand-copied here.
 **License/provenance:** in six files the markup is that of the public schemas:
 elements, attributes, type names and their order (SITE-bjkuujcw). sitemaps.org
 has its protocol specification under CC BY-SA 2.5; the files of Google say
-"Copyright 2010 Google Inc. All Rights Reserved." (2011 for PageMap). `xhtml-hreflang.xsd` has no public
-original and was written for sitemapr. `inst/schemas/SOURCES.md` (per-file
-namespace, role, source, terms, sha256) and `inst/schemas/LICENSE` ship with the
-schemas. That they accept and reject the same documents as the public ones is
-checked by the dev-only `data-raw/schemas/check-parity.R` oracle and the shipping
+"Copyright 2010 Google Inc. All Rights Reserved." (2011 for PageMap).
+`xhtml-hreflang.xsd` has no public original and was written for sitemapr.
+`inst/schemas/SOURCES.md` (per-file namespace, role, source, terms, sha256) and
+`inst/schemas/LICENSE` ship with the schemas. That they accept and reject the
+same documents as the public ones is checked by the dev-only
+`data-raw/schemas/check-parity.R` oracle and the shipping
 `test-schema-conformance.R`; the corpus is shared via
 `tests/testthat/helper-schema-corpus.R`.
 
