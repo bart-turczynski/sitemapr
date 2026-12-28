@@ -1,6 +1,8 @@
 # Unit tests for the text sitemap parser (R/parse-text.R). Pure/offline: every
 # fixture is an inline string or raw vector, no network and no temp files.
 
+skip_on_cran()
+
 test_that("a text sitemap parses to the contract row tibble", {
   txt <- "https://a/\nhttps://b/\nhttps://c/"
   rows <- parse_sitemap_text(txt)

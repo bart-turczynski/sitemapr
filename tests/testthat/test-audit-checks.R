@@ -3,6 +3,8 @@
 # validate_sitemap_ruleset() returns, and the audit's own table has one row per
 # problem.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 ac_engines <- c("google", "bing", "yandex")
@@ -50,7 +52,6 @@ test_that("the view of an engine is what its validation returns", {
 })
 
 test_that("the views of every fixture are those of the validations", {
-  skip_on_cran()
   dirs <- test_path("fixtures", c("", "corpus"))
   files <- list.files(dirs, full.names = TRUE)
   files <- files[!dir.exists(files)]

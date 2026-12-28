@@ -3,6 +3,8 @@
 # validate_sitemap(), several sources and an audit record them, and an index
 # records them for its child. Any other error is a bug, and ends the call.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 # What every way in makes of `source`, one word each:

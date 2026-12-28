@@ -20,6 +20,8 @@
 #
 # When a gap closes or moves, its row goes red: re-pin it here.
 
+skip_on_cran()
+
 conf_fixture <- function(name) test_path("fixtures", name)
 
 conf_revision <- c(

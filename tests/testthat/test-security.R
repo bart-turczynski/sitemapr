@@ -48,6 +48,8 @@
 # and under it every precondition below is a hard failure with a message naming
 # what is missing (SEOR-fftbjnpl, ported from seor).
 
+skip_on_cran()
+
 test_that("hard dependencies report only allow-listed OSS Index advisories", {
   # The dedicated, credentialed audit job. A precondition it cannot meet is a
   # failure there, never a skip -- see the header.
@@ -82,7 +84,6 @@ test_that("hard dependencies report only allow-listed OSS Index advisories", {
     # reach is the same vacuous green as a credential it does not have, so let
     # the audit attempt the call and fail on the transport error.
   } else {
-    skip_on_cran()
     for (package in client) {
       skip_if_not_installed(package)
     }

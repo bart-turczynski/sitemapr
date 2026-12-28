@@ -6,6 +6,8 @@
 # engine built, so the downgrade and the private-address refusals are
 # ssrfr's. One test reaches a loopback server through the real ssrfr.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 safety_urlset <- function(...) {

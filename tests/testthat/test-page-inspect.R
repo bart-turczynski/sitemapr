@@ -5,6 +5,8 @@
 # network is never hit, so the suite is CRAN-safe. Internal functions are called
 # directly (testthat loads the package namespace), mirroring test-page-fetch.R.
 
+skip_on_cran()
+
 # A 200 response carrying a raw body; the mock keys off the request URL so a run
 # over several distinct locs can be driven by one response function.
 # httr2 serves the mocked responses (Suggests).

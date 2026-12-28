@@ -10,6 +10,8 @@
 # writes what it received into the redirect it answers with, or into the body,
 # so the test reads what crossed each hop from the client side.
 
+skip_on_cran()
+
 loopback_app <- function() {
   app <- webfakes::new_app()
   # Origin A, first hop: send the caller to origin B, saying which caller

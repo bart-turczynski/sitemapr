@@ -2,6 +2,8 @@
 # addresses, each get an error of their own (#78). SCHEMA_INVALID names neither
 # the entry nor the field.
 
+skip_on_cran()
+
 er_doc <- function(...) {
   paste0(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" ',

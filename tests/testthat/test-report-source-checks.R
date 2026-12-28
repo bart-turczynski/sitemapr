@@ -1,5 +1,7 @@
 # The checks section lists each source with its page scope and lastmod checks.
 
+skip_on_cran()
+
 sc_checks <- function(source, state = "passed", reason = NA_character_) {
   data.frame(source = source, code = "CODE", state = state, reason = reason)
 }

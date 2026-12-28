@@ -1,6 +1,8 @@
 # compare_sitemap_audits() tells a change of the site from a change of the
 # settings (#82).
 
+skip_on_cran()
+
 # A sitemap with four problems, each reported at one level in both modes.
 as_file <- function(env = parent.frame()) {
   entry <- function(loc, rest) sprintf("<url><loc>%s</loc>%s</url>", loc, rest)

@@ -1,5 +1,7 @@
 # ASCII-only case folding (SITE-rkstwdsr, fleet sweep SEOR-rxxuzhmc).
 
+skip_on_cran()
+
 test_that("only ASCII letters change case", {
   expect_identical(
     ascii_lower("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),

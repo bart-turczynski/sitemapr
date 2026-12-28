@@ -1,5 +1,7 @@
 # Entries with no usable <loc>: PROTOCOL_LOC_MISSING and its problems (#49).
 
+skip_on_cran()
+
 ml_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
 ml_doc <- function(root, ..., ns = ml_ns) {
   sprintf('<%s xmlns="%s" xmlns:x="urn:x">%s</%s>', root, ns, paste0(...), root)

@@ -63,6 +63,11 @@ or notices. Where a standard decides it, cite the clause in a few words
 bullets (CI, gates, lint, spelling, metadata, agent files) and no Internal
 section. The `news-terse` pre-push hook (`scripts/check-news.py`) enforces it.
 
+Run tests by hand with `NOT_CRAN=true`. A plain `Rscript` with `test_file()` or
+`test_dir()` doesn't set it, and then skips many files. A new test file starts
+with `skip_on_cran()` or joins the short set that CRAN runs
+(`tests/testthat/test-cran-core.R`).
+
 For the tiers, the hook and the gaps the fleet-ci migration accepted, see
 design/ci.md.
 For the hygiene hooks, the gate's checks, backups and the issue tracker, see

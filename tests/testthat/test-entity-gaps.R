@@ -1,6 +1,8 @@
 # Whole elements inside an XML entity are not read, and every check that would
 # have looked at them says so (#103).
 
+skip_on_cran()
+
 eg_reason <- "Elements inside an XML entity are not read"
 
 eg_doc <- function(root, entities, ..., ns = NULL) {

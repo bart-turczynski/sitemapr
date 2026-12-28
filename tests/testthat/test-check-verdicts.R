@@ -1,6 +1,8 @@
 # The verdict on each check (R/check-verdicts.R, #63): one test per row of the
 # ticket's table, then whole runs.
 
+skip_on_cran()
+
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
 

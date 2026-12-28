@@ -1,6 +1,8 @@
 # No message has a control character from a document (#141). The columns that
 # hold data keep it.
 
+skip_on_cran()
+
 # ESC, BEL, a C1 control (CSI) and a mark that turns the direction of text.
 mt_bad <- "\u001b\u0007\u009b\u202e"
 # The same without the characters that XML does not allow.

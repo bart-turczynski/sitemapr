@@ -1,6 +1,8 @@
 # The report, print() and summary() give no zero that nothing proves, and name
 # the sitemaps that were not read (R/run-known.R, R/report-sitemaps.R, #155).
 
+skip_on_cran()
+
 # The heading of a report as plain text.
 hero_text <- function(html) {
   hero <- sub("^.*?(<section class=\"smr-hero\">.*?</section>).*$", "\\1", html)

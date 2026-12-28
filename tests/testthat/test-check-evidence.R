@@ -1,5 +1,7 @@
 # What each stage records about each kind of input (R/check-evidence.R, #63).
 
+skip_on_cran()
+
 sitemap_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
 
 urlset_xml <- function(locs = character(), fields = "", attrs = "") {

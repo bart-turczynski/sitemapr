@@ -2,6 +2,8 @@
 # with R's own error, wherever it runs out (#133). Each test lets it run out in
 # the very step that a handler watches for every error.
 
+skip_on_cran()
+
 tl_text <- gettext("reached elapsed time limit", domain = "R")
 tl_out <- function(...) stop(tl_text, call. = FALSE)
 

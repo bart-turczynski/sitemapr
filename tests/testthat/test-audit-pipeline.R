@@ -6,6 +6,8 @@
 # local fixtures for equivalence; httr2 mocks with a fetch counter for the
 # single-fetch proof. No snapshots (none exist in this suite).
 
+skip_on_cran()
+
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
 

@@ -5,6 +5,8 @@
 # robots.txt body (or a status) keyed on the request host, exercising the four
 # fetch outcomes (rule match, allow-all body, 404 missing, 5xx failure).
 
+skip_on_cran()
+
 # httr2 serves the mocked responses (Suggests).
 skip_if_not_installed("httr2")
 

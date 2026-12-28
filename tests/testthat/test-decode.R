@@ -1,5 +1,7 @@
 # The shared decoder (R/decode.R, #66).
 
+skip_on_cran()
+
 dc_gz <- function(bytes) {
   path <- withr::local_tempfile()
   con <- gzfile(path, "wb")

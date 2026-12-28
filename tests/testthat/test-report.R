@@ -13,6 +13,8 @@
 
 # ---- return / write contract -------------------------------------------------
 
+skip_on_cran()
+
 test_that(
   paste0(
     "report_sitemap() returns a self-contained HTML string with every ",

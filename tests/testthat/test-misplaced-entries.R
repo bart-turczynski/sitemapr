@@ -2,6 +2,8 @@
 # address, and addresses with a part that is not read (#152). Each was missing
 # from the rows, or wrong in them, without a word.
 
+skip_on_cran()
+
 me_xml <- function(body, root = "urlset", ns = op_ns) {
   sprintf("<%1$s %2$s>%3$s</%1$s>", root, ns, body)
 }

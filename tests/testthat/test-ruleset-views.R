@@ -1,6 +1,8 @@
 # One run of the checks for several rulesets (#83, R/ruleset-views.R): each view
 # is what a run of its ruleset alone gives.
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 rv_flags <- function(...) {

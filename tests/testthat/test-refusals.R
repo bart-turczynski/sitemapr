@@ -2,6 +2,8 @@
 # code of ssrfr in a field of its own, and the refused host in the message. And
 # an audit from a site's root that read nothing says why.
 
+skip_on_cran()
+
 rf_site <- "https://site.test"
 rf_inside <- "http://10.20.0.7/s.xml"
 rf_unread <- "http://999.1.1.1/s.xml"

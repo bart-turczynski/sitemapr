@@ -1,6 +1,8 @@
 # How many redirects are followed, and which are an error (#81): Google follows
 # 10, sitemapr 20, and a robots.txt gets 5.
 
+skip_on_cran()
+
 # A server where `<name>-<n>` takes `n` redirects to `<name>-0`, which has
 # `body`. `loop-1` and `loop-0` redirect to each other.
 rc_serve <- function(..., env = parent.frame()) {

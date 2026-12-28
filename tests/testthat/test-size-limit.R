@@ -1,5 +1,7 @@
 # The 50 MB limit on the uncompressed size, for every kind of file (#67).
 
+skip_on_cran()
+
 size_ns <- 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
 size_urlset <- sprintf(
   "<urlset %s><url><loc>https://ex.com/a</loc></url></urlset>",

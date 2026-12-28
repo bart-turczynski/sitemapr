@@ -1,6 +1,8 @@
 # The classes and fields of errors and warnings, as ?sitemapr_conditions has
 # them (#146).
 
+skip_on_cran()
+
 skip_if_not_installed("httr2")
 
 cd_raised <- function(expr) rlang::catch_cnd(expr, "error")

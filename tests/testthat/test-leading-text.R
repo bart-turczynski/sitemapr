@@ -3,6 +3,8 @@
 # is no text sitemap, so it is refused on every route like one with a blank line
 # in front of its declaration.
 
+skip_on_cran()
+
 lt_document <- function(locs = "1") {
   paste0("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", op_urlset(locs), "\n")
 }
