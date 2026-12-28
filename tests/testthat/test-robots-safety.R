@@ -396,13 +396,19 @@ test_that("a Basic login appears in no result, warning or error", {
   net <- scripted_net(rs_guarded(
     rs_rules("Disallow: /private"),
     net_page(status = 401L),
-    "https://site.test/gone" = net_page(status = 401L)
+    "https://site.test/gone" = net_page(status = 401L),
+    "https://site.test/i.xml" = net_answer(
+      index_xml(rs_at("/gone")),
+      "application/xml"
+    )
   ))
   heard <- new.env(parent = emptyenv())
   res <- withCallingHandlers(
     list(
       rs_audit(policy = policy),
       probe_url(rs_at("/gone"), policy = policy),
+      # Only the status of a child is a warning (#146).
+      read_sitemap(rs_at("/i.xml"), policy = policy),
       tryCatch(
         read_sitemap(rs_at("/gone"), policy = policy),
         error = condition_fields

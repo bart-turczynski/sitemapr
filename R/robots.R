@@ -20,64 +20,63 @@ robots_txt_url <- function(origin) {
   file.path(origin, "robots.txt")
 }
 
-# Is `url` an absolute http(s) URL with a parseable host? A `Sitemap:` directive
-# must be an absolute URL (sitemaps.org / robots.txt spec); a relative or
-# non-http value, or one that does not parse (an invalid port), is not a usable
-# sitemap location.
-robots_is_http_url <- function(url) {
-  if (!grepl("^https?://", url, ignore.case = TRUE)) {
-    return(FALSE)
-  }
-  parsed <- parse_url_adapter(url)
-  # As create_source_records() has it: an audit reads the address again.
-  !scheme_mistyped(url) &&
-    url_parse_usable(parsed$parse_status[[1L]]) &&
-    !is.na(parsed$host[[1L]]) &&
-    nzchar(parsed$host[[1L]])
-}
-
-# Extract sitemap URLs from robots.txt text. The `Sitemap:` directive is matched
-# per line, case-insensitively and tolerant of the `site-map` misspelling. Order
-# is preserved; duplicates are removed on the full-URL identity key. A directive
-# whose value is not an absolute http(s) URL is skipped with a warning (never an
-# error), so a single malformed line cannot fail discovery.
+# The addresses of the `Sitemap:` lines in robots.txt text, in order and each
+# once, by full-URL identity. A line is matched case-insensitively, also with
+# the `site-map` misspelling, and its value ends at a `#`, which starts a
+# comment (RFC 9309 §2.2). A value that is no absolute http(s) URL with a host
+# is skipped with a warning (never an error), so a single malformed line cannot
+# fail discovery. All addresses are parsed in one call: a file can have many
+# thousands, and one call for each takes minutes (#151).
 parse_robots_sitemaps <- function(text) {
   lines <- split_lines(text)
+  cut <- sub("#.*$", "", lines, perl = TRUE)
   pat <- "(?i)^\\s*site-?map\\s*:\\s*(\\S.*?)\\s*$"
-  hits <- grepl(pat, lines, perl = TRUE)
+  hits <- grepl(pat, cut, perl = TRUE)
   if (!any(hits)) {
     return(character(0))
   }
-  vals <- sub(pat, "\\1", lines[hits], perl = TRUE)
+  vals <- sub(pat, "\\1", cut[hits], perl = TRUE)
+  first <- !duplicated(vals)
+  vals <- vals[first]
+  parsed <- parse_url_adapter(vals)
+  usable <- grepl("^https?://", vals, ignore.case = TRUE) &
+    url_parse_usable(parsed$parse_status) &
+    !is.na(parsed$host) &
+    nzchar(parsed$host) &
+    # As create_source_records() has it: an audit reads the address again.
+    !vapply(vals, scheme_mistyped, logical(1L), USE.NAMES = FALSE)
+  if (!all(usable)) {
+    # With the comment, as a "#" can be part of a password (hide_login()).
+    whole <- sub(pat, "\\1", lines[hits], perl = TRUE)[first]
+    warn_bad_directives(whole[!usable])
+  }
+  good <- vals[usable]
+  if (length(good) == 0L) {
+    return(character(0))
+  }
+  good[!duplicated(build_fetch_key(parsed[usable, , drop = FALSE]))]
+}
 
-  valid <- vapply(vals, robots_is_http_url, logical(1L), USE.NAMES = FALSE)
-  if (!all(valid)) {
-    # As text of the server's, which goes to the terminal.
-    shown <- vapply(vals[!valid], hide_login, "", USE.NAMES = FALSE)
-    from_caller(warn(
+# Name the first few of the `Sitemap:` values that cannot be used. They are text
+# of the server's, which goes to the terminal.
+warn_bad_directives <- function(vals) {
+  shown <- utils::head(vals, 5L)
+  shown <- vapply(shown, hide_login, "", USE.NAMES = FALSE)
+  more <- length(vals) - length(shown)
+  from_caller(warn(
+    paste0(
       sprintf(
         paste(
           "Skipped %d Sitemap: directive(s) in robots.txt that are not usable",
           "absolute http(s) URLs: %s"
         ),
-        sum(!valid),
+        length(vals),
         toString(shown_value(escape_controls(shown)))
       ),
-      class = "sitemapr_robots_bad_directive"
-    ))
-  }
-
-  good <- vals[valid]
-  if (length(good) == 0L) {
-    return(character(0))
-  }
-  keys <- vapply(
-    good,
-    function(u) build_fetch_key(parse_url_adapter(u)),
-    character(1L),
-    USE.NAMES = FALSE
-  )
-  good[!duplicated(keys)]
+      if (more > 0L) sprintf(" and %d more", more)
+    ),
+    class = "sitemapr_robots_bad_directive"
+  ))
 }
 
 # Check a caller-supplied robots.txt body (`sitemap_tree(robots_txt = )`): NULL

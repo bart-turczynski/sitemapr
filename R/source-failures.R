@@ -116,7 +116,8 @@ for_one_source <- function(source, expr) {
 # is no such file either (#146).
 name_source <- function(cnd, source) {
   given <- source$original_input[[1L]]
-  cnd$source <- hide_login(readable_text(given))
+  local <- isTRUE(source$is_local_file[[1L]])
+  cnd$source <- hide_login(readable_text(given), address = !local)
   guessed <- isTRUE(source$scheme_inferred[[1L]])
   if (guessed && inherits(cnd, "sitemapr_fetch_error")) {
     note <- sprintf("There is also no file of that name in '%s'.", getwd())
