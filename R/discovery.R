@@ -675,7 +675,7 @@ site_tree <- function(disc, below) {
   base <- sitemap_tree_rows(
     depth = 0L,
     parent_sitemap = NA_character_,
-    sitemap_url = disc$candidate_url,
+    sitemap_url = candidate_refs(disc),
     page_count = disc$page_count,
     gzip = disc$gzip,
     status = disc$status,
