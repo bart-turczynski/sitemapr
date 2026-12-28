@@ -175,7 +175,9 @@ page_canonical_context <- function(loc, targets, extract) {
     page_canonical_loc = loc,
     page_canonical_targets = page_shown(targets),
     page_canonical_facts = lapply(extract$facts, function(fact) {
-      fact$raw <- page_shown(fact$raw)
+      fact$raw <- page_shown_raw(fact$raw, fact$resolved)
+      # A password can have a "#".
+      fact$fragment <- page_canonical_fragment(fact$raw)
       fact$resolved <- page_shown(fact$resolved)
       fact
     })
@@ -288,7 +290,8 @@ page_canonical_relative_finding <- function(extract, loc, base) {
   if (!any(rel)) {
     return(NULL)
   }
-  raw <- page_shown(extract$facts[[which(rel)[[1L]]]]$raw)
+  first <- extract$facts[[which(rel)[[1L]]]]
+  raw <- page_shown_raw(first$raw, first$resolved)
   page_finding(
     "PAGE_CANONICAL_RELATIVE",
     page_canonical_severity("PAGE_CANONICAL_RELATIVE"),

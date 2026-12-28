@@ -31,8 +31,12 @@ page_document <- function(body, headers = list()) {
     suppressWarnings(xml2::read_html(body, encoding = encoding)),
     function(e) NULL
   )
-  if (is.null(doc) && nzchar(encoding)) {
-    doc <- catch_error(xml2::read_html(body), function(e) NULL)
+  # Nor can it use each one that the page itself names.
+  if (is.null(doc)) {
+    doc <- catch_error(
+      suppressWarnings(xml2::read_html(body, encoding = "UTF-8")),
+      function(e) NULL
+    )
   }
   doc
 }
@@ -52,7 +56,7 @@ page_encoding <- function(body, headers = list()) {
     return(page_charset(charset))
   }
   start <- page_ascii(body[seq_len(min(length(body), 1024L))])
-  if (grepl("(?i)<meta[^>]+charset", start, perl = TRUE)) {
+  if (grepl("(?i)<meta[^>]+charset\\s*=", start, perl = TRUE)) {
     return("")
   }
   # The size limit can cut the last character.
@@ -62,7 +66,8 @@ page_encoding <- function(body, headers = list()) {
   if (valid) "UTF-8" else ""
 }
 
-# The first charset that the values of a Content-Type name, or NA.
+# The first charset that the values of a Content-Type name, or NA for none and
+# for one that nobody knows.
 page_header_charset <- function(value) {
   params <- unlist(
     lapply(sub("^[^;]*", "", value), page_link_params),
@@ -70,8 +75,10 @@ page_header_charset <- function(value) {
   )
   name <- vapply(params, `[[`, "", "name")
   charset <- vapply(params, `[[`, "", "value")[name == "charset"]
-  charset <- gsub("^[\\s\"']+|[\\s\"']+$", "", charset, perl = TRUE)
-  c(charset[nzchar(charset)], NA_character_)[[1L]]
+  charset <- gsub("^[\\s\"']+|[\\s\"',].*$", "", charset, perl = TRUE)
+  charset <- c(charset[nzchar(charset)], NA_character_)[[1L]]
+  known <- catch_error(iconv("a", charset, "UTF-8"), function(e) NA_character_)
+  if (is.na(known)) NA_character_ else charset
 }
 
 # The encoding that a page means by `name`: a browser reads one that says
@@ -147,6 +154,15 @@ page_shown <- function(addresses) {
   login <- !is.na(addresses) & !grepl("^mailto:", ascii_lower(addresses))
   addresses[login] <- vapply(addresses[login], refused_source_ref, "")
   unname(addresses)
+}
+
+# One address `raw`, as the page writes it. Where `resolved` can be read, that
+# says whether there is a login: "me@2.0/x" is a path.
+page_shown_raw <- function(raw, resolved) {
+  if (is.na(resolved) || page_shown(resolved) != resolved) {
+    return(page_shown(raw))
+  }
+  raw
 }
 
 # Has the page an address there that cannot be read? An empty one is none.

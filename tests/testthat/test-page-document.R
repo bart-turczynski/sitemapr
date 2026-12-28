@@ -158,11 +158,15 @@ test_that("a canonical shows no login", {
   out <- page_canonical_findings(pd_run(pd_art("<html></html>", link = link)))
   expect_match(out$message, "ftp://redacted:@b.test/x", fixed = TRUE)
   expect_no_match(paste(unlist(out$context), collapse = " "), "secret")
+  out <- found("https://user:se#cret@b.test/x")
+  expect_no_match(paste(unlist(out$context), collapse = " "), "cret")
   # It is hidden, and not left out of the comparison.
   url <- "https://a.test/user:foo@b.test/x"
   expect_identical(pd_codes(pd_canonical(url), url = url), character(0))
   # An "@" is not always one.
   expect_match(found("/@name/x")$message[[1L]], "/@name/x", fixed = TRUE)
+  out <- found("team@2.0/x")
+  expect_match(out$message, "team@2.0/x", fixed = TRUE)
   mail <- found("mailto:me@b.test")$message[[1L]]
   expect_match(mail, "mailto:me@b.test", fixed = TRUE)
 })
@@ -270,6 +274,16 @@ test_that("a page is read in the encoding that it is served in", {
   expect_true(read(html, NULL))
   # Cut off within a character.
   expect_true(read(c(charToRaw(html), as.raw(0xc3))))
+  # A page can name an encoding that it is not in, or that nobody can use.
+  for (name in c("utf-16", "x-sjis", "utf8mb4", "\"utf-8;\"", "nonsense")) {
+    ascii <- c(meta(name), charToRaw(pd_canonical("https://a.test/q")))
+    codes <- pd_codes(ascii, url = "https://a.test/q", type = "text/html")
+    expect_identical(codes, character(0), label = name)
+  }
+  expect_true(read(html, "text/html; charset=utf-8, text/html"))
+  expect_true(read(html, "text/html; charset=nonsense"))
+  about <- "<meta name=description content='All about charset'>"
+  expect_true(read(paste0(about, html)))
   # A name that nobody knows is no reason to read nothing.
   codes <- pd_codes(html, url = url, type = "text/html; charset=nonsense")
   expect_false("PAGE_CANONICAL_MISSING" %in% codes)
