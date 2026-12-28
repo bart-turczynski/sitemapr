@@ -192,10 +192,16 @@ page_hreflang_declared_link <- function(entry) {
 page_hreflang_context <- function(loc, page_set, sitemap_set, self_ref) {
   list(
     page_hreflang_loc = loc,
-    page_hreflang_page = page_set,
-    page_hreflang_sitemap = sitemap_set,
+    page_hreflang_page = page_hreflang_shown(page_set),
+    page_hreflang_sitemap = page_hreflang_shown(sitemap_set),
     page_hreflang_self_ref = self_ref
   )
+}
+
+# A set as a finding shows it.
+page_hreflang_shown <- function(set) {
+  tag <- sub("\t.*$", "\t", set)
+  paste0(tag, page_shown(substring(set, nchar(tag) + 1L)), recycle0 = TRUE)
 }
 
 # One hreflang finding for a (artifact, advertised loc, base, declared-alt)

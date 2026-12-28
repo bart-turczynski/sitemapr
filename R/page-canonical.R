@@ -105,27 +105,14 @@ page_html_canonicals <- function(body, final_url, headers = list()) {
   list(base = page_base(doc, final_url), targets = as.character(href))
 }
 
-# One canonical that the page declares, `raw` as written. Neither address shows
-# a login, which a finding would repeat (#172).
+# One canonical that the page declares, `raw` as written.
 page_canonical_fact <- function(raw, channel, base) {
-  relative <- page_canonical_is_relative(raw)
-  fragment <- page_canonical_fragment(raw)
-  resolved <- page_resolve(raw, base)
-  if (is.na(resolved)) {
-    raw <- refused_source_ref(raw)
-  } else if (grepl("^https?://", resolved)) {
-    shown <- refused_source_ref(resolved)
-    if (!identical(shown, resolved)) {
-      raw <- refused_source_ref(raw)
-      resolved <- shown
-    }
-  }
   list(
     channel = channel,
     raw = raw,
-    relative = relative,
-    fragment = fragment,
-    resolved = resolved
+    relative = page_canonical_is_relative(raw),
+    fragment = page_canonical_fragment(raw),
+    resolved = page_resolve(raw, base)
   )
 }
 
@@ -186,8 +173,12 @@ page_canonical_unreadable <- function(extract) {
 page_canonical_context <- function(loc, targets, extract) {
   list(
     page_canonical_loc = loc,
-    page_canonical_targets = targets,
-    page_canonical_facts = extract$facts
+    page_canonical_targets = page_shown(targets),
+    page_canonical_facts = lapply(extract$facts, function(fact) {
+      fact$raw <- page_shown(fact$raw)
+      fact$resolved <- page_shown(fact$resolved)
+      fact
+    })
   )
 }
 
@@ -210,6 +201,7 @@ page_canonical_consistency_finding <- function(extract, loc, base) {
   if (length(other) == 0L) {
     return(NULL)
   }
+  shown <- page_shown(other[[1L]])
   page_finding(
     "PAGE_CANONICAL_MISMATCH",
     page_canonical_severity("PAGE_CANONICAL_MISMATCH"),
@@ -222,15 +214,16 @@ page_canonical_consistency_finding <- function(extract, loc, base) {
         "Advertised page %s prefers a different canonical: %s."
       },
       loc,
-      other[[1L]]
+      shown
     ),
-    excerpt = sprintf("canonical -> %s", other[[1L]]),
+    excerpt = sprintf("canonical -> %s", shown),
     context = page_canonical_context(loc, targets, extract)
   )
 }
 
 page_canonical_missing_finding <- function(extract, loc, base, unreadable) {
   none <- length(unreadable) == 0L
+  shown <- page_shown(unreadable)
   page_finding(
     "PAGE_CANONICAL_MISSING",
     page_canonical_severity("PAGE_CANONICAL_MISSING"),
@@ -242,13 +235,13 @@ page_canonical_missing_finding <- function(extract, loc, base, unreadable) {
       sprintf(
         "The address in the rel=canonical of page %s cannot be read: %s.",
         loc,
-        unreadable[[1L]]
+        shown[[1L]]
       )
     },
     excerpt = if (none) {
       "no rel=canonical"
     } else {
-      sprintf("canonical (unreadable) -> %s", unreadable[[1L]])
+      sprintf("canonical (unreadable) -> %s", shown[[1L]])
     },
     context = page_canonical_context(loc, character(0), extract)
   )
@@ -295,7 +288,7 @@ page_canonical_relative_finding <- function(extract, loc, base) {
   if (!any(rel)) {
     return(NULL)
   }
-  raw <- extract$facts[[which(rel)[[1L]]]]$raw
+  raw <- page_shown(extract$facts[[which(rel)[[1L]]]]$raw)
   page_finding(
     "PAGE_CANONICAL_RELATIVE",
     page_canonical_severity("PAGE_CANONICAL_RELATIVE"),

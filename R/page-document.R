@@ -47,27 +47,31 @@ page_encoding <- function(body, headers = list()) {
     return(marked)
   }
   value <- page_header_values(headers, "Content-Type")
-  # The first charset, and none in the quoted value of another parameter.
-  charset <- paste0(
-    "(?i)^[^;]*;(?:(?!\\s*charset\\s*=)(?:[^;\"]|\"[^\"]*\")*+;)*+",
-    "\\s*charset\\s*=\\s*[\"']?([^\"';\\s]+).*$"
-  )
-  value <- value[grepl(charset, value, perl = TRUE)]
-  if (length(value) > 0L) {
-    return(page_charset(sub(charset, "\\1", value[[1L]], perl = TRUE)))
+  charset <- page_header_charset(value)
+  if (!is.na(charset)) {
+    return(page_charset(charset))
   }
   start <- page_ascii(body[seq_len(min(length(body), 1024L))])
-  meta <- "(?i)<meta[^>]+charset(?:\\s*=\\s*[\"']?([^\"'>;\\s]+))?"
-  if (grepl(meta, start, perl = TRUE)) {
-    found <- regmatches(start, regexpr(meta, start, perl = TRUE))
-    known <- page_charset(sub(meta, "\\1", found, perl = TRUE))
-    return(if (known == "windows-1252") known else "")
+  if (grepl("(?i)<meta[^>]+charset", start, perl = TRUE)) {
+    return("")
   }
   # The size limit can cut the last character.
   last <- max(which(body < as.raw(0x80)), 0L)
   text <- body[seq_len(last)]
   valid <- !any(text == as.raw(0L)) && validUTF8(rawToChar(text))
   if (valid) "UTF-8" else ""
+}
+
+# The first charset that the values of a Content-Type name, or NA.
+page_header_charset <- function(value) {
+  params <- unlist(
+    lapply(sub("^[^;]*", "", value), page_link_params),
+    recursive = FALSE
+  )
+  name <- vapply(params, `[[`, "", "name")
+  charset <- vapply(params, `[[`, "", "value")[name == "charset"]
+  charset <- gsub("^[\\s\"']+|[\\s\"']+$", "", charset, perl = TRUE)
+  c(charset[nzchar(charset)], NA_character_)[[1L]]
 }
 
 # The encoding that a page means by `name`: a browser reads one that says
@@ -135,6 +139,14 @@ page_resolve <- function(raw, base) {
     return(NA_character_)
   }
   url_serialized_keep_malformed(out, raw, base)
+}
+
+# Addresses of a page as a finding shows them: without a login (#172). Only for
+# that: two addresses are compared as they are.
+page_shown <- function(addresses) {
+  login <- !is.na(addresses) & !grepl("^mailto:", ascii_lower(addresses))
+  addresses[login] <- vapply(addresses[login], refused_source_ref, "")
+  unname(addresses)
 }
 
 # Has the page an address there that cannot be read? An empty one is none.

@@ -145,7 +145,8 @@ test_that("a canonical shows no login", {
   shown <- c(
     "https://user:secret@a b/" = "https://redacted:@a b/",
     "https://user:secret@b.test/x" = "https://redacted:@b.test/x",
-    "//user:secret@b.test/x" = "https://redacted:@b.test/x"
+    "//user:secret@b.test/x" = "https://redacted:@b.test/x",
+    "ftp://user:secret@b.test/x" = "ftp://redacted:@b.test/x"
   )
   for (href in names(shown)) {
     out <- found(href)
@@ -153,10 +154,28 @@ test_that("a canonical shows no login", {
     expect_no_match(paste(format(as.list(out)), collapse = " "), "secret")
     expect_no_match(paste(unlist(out$context), collapse = " "), "secret")
   }
+  link <- "<ftp://user:secret@b.test/x>; rel=\"canonical\""
+  out <- page_canonical_findings(pd_run(pd_art("<html></html>", link = link)))
+  expect_match(out$message, "ftp://redacted:@b.test/x", fixed = TRUE)
+  expect_no_match(paste(unlist(out$context), collapse = " "), "secret")
+  # It is hidden, and not left out of the comparison.
+  url <- "https://a.test/user:foo@b.test/x"
+  expect_identical(pd_codes(pd_canonical(url), url = url), character(0))
   # An "@" is not always one.
   expect_match(found("/@name/x")$message[[1L]], "/@name/x", fixed = TRUE)
   mail <- found("mailto:me@b.test")$message[[1L]]
   expect_match(mail, "mailto:me@b.test", fixed = TRUE)
+})
+
+test_that("a hreflang mismatch shows no login", {
+  for (site in c("https://user:secret@a b/", "https://secret@b.test/")) {
+    out <- pd_hreflang(site, "https://a.test/de")
+    expect_identical(out$code, "PAGE_HREFLANG_MISMATCH")
+    sets <- unlist(out$context)
+    expect_no_match(paste(sets, collapse = " "), "secret")
+    expect_match(sets, "de\thttps://redacted:@", fixed = TRUE, all = FALSE)
+    expect_true("de\thttps://a.test/de" %in% sets)
+  }
 })
 
 test_that("a base that a page cannot have counts for nothing", {
@@ -224,17 +243,20 @@ test_that("a page is read in the encoding that it is served in", {
   expect_true(read(html, odd))
   odd <- "text/html; foo=\"a;charset=UTF-16LE\"; charset=utf-8"
   expect_true(read(html, odd))
+  odd <- "text/html; foo=\"a\\\";charset=UTF-16LE\"; charset=UTF-8"
+  expect_true(read(html, odd))
   # Latin-1 means windows-1252 on the web.
-  euro <- function(charset, start = raw(0)) {
+  euro <- function(type) {
     href <- charToRaw("<link rel=canonical href=https://a.test/")
-    body <- c(start, href, as.raw(0x80), charToRaw(">"))
-    pd_codes(body, url = "https://a.test/%E2%82%AC", type = charset)
+    body <- c(href, as.raw(0x80), charToRaw(">"))
+    pd_codes(body, url = "https://a.test/%E2%82%AC", type = type)
   }
   for (charset in c("iso-8859-1", "ISO-8859-1", "windows-1252", "us-ascii")) {
     type <- paste0("text/html; charset=", charset)
     expect_identical(euro(type), character(0), label = charset)
   }
-  expect_identical(euro("text/html", meta("iso-8859-1")), character(0))
+  comment <- charToRaw("<!-- <meta charset=iso-8859-1> -->")
+  expect_true(read(c(comment, meta("utf-8"), charToRaw(html))))
   # The header counts before the page's own word.
   expect_true(read(latin, "text/html; charset=iso-8859-1"))
   expect_true(read(c(meta("utf-8"), latin), "text/html;charset=\"ISO-8859-1\""))
