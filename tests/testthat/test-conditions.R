@@ -213,7 +213,7 @@ test_that("a name that may be a host says that there is no such file either", {
 })
 
 test_that("a path too long for the system is a file that is not there", {
-  path <- paste0("./", strrep("a", 5000L))
+  path <- file.path(".", strrep("a", 5000L))
   withr::local_options(warn = 2)
   for (read in list(read_sitemap, validate_sitemap)) {
     expect_s3_class(cd_raised(read(path)), "sitemapr_local_read_error")

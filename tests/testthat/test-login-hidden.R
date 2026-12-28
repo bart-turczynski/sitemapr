@@ -412,18 +412,18 @@ test_that("no error repeats a login given as any argument", {
     )
   }
   said <- function(fun, args) {
-    text <- character()
+    heard <- new_entries()
     withCallingHandlers(
       tryCatch(
         do.call(fun, args),
-        error = function(e) text <<- c(text, conditionMessage(e))
+        error = function(e) add_entry(heard, conditionMessage(e))
       ),
       warning = function(w) {
-        text <<- c(text, conditionMessage(w))
+        add_entry(heard, conditionMessage(w))
         invokeRestart("muffleWarning")
       }
     )
-    text
+    unlist(entry_list(heard))
   }
   shown <- character()
   for (name in getNamespaceExports("sitemapr")) {
