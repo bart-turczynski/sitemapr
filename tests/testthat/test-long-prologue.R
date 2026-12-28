@@ -232,7 +232,7 @@ test_that("a body the parser accepts but the sniffer refuses is a finding", {
   bodies <- list(charToRaw("<urlset/>"), charToRaw("<foo/>"))
   for (body in bodies) {
     expect_error(
-      refuse_format(body, "binary"),
+      refuse_format(list(bytes = body, format = "binary", gzip = FALSE)),
       class = "sitemapr_xml_parse_error"
     )
     decoded <- decode_opened(list(bytes = body, format = "binary"), NA)

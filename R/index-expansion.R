@@ -647,11 +647,7 @@ child_failure <- function(decoded) {
 # with refuse_format()'s reason.
 child_refused_format <- function(decoded) {
   tryCatch(
-    if (decoded$gzip && identical(decoded$format, "tar")) {
-      abort(tar_over_network, class = "sitemapr_xml_parse_error")
-    } else {
-      refuse_format(decoded$bytes, decoded$format)
-    },
+    refuse_format(decoded),
     sitemapr_xml_parse_error = function(e) {
       list(kind = "other-format", cause = xml_parse_detail(e))
     }

@@ -98,7 +98,7 @@ source_parts <- function(src, run) {
     } else if (decoded$format %in% xml_sitemap_formats) {
       validate_xml_parts(src, run)
     } else {
-      refuse_format(decoded$bytes, decoded$format)
+      refuse_format(decoded)
     },
     src$base,
     src$layer_sink

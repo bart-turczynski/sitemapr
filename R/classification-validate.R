@@ -215,11 +215,18 @@ xml_parts_or_format_finding <- function(expr, base, sink = NULL) {
 # XML parser's reason where it has one. It always aborts: `read_sitemap()`
 # refuses such content by its format, so a body libxml2 happens to accept is not
 # read by validation either (#64).
-refuse_format <- function(bytes, fmt) {
-  read_sitemap_xml(bytes)
+refuse_format <- function(decoded) {
+  class <- "sitemapr_xml_parse_error"
+  if (decoded$gzip && identical(decoded$format, "tar")) {
+    abort(tar_over_network, class = class)
+  }
+  read_sitemap_xml(decoded$bytes)
   abort(
-    sprintf("Unsupported sitemap content (sniffed format: %s).", fmt),
-    class = "sitemapr_xml_parse_error"
+    sprintf(
+      "Unsupported sitemap content (sniffed format: %s).",
+      decoded$format
+    ),
+    class = class
   )
 }
 
