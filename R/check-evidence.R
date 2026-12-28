@@ -1252,7 +1252,8 @@ page_missed_evidence <- function(stages, reason, declared) {
 
 page_meta_evidence <- function(art, html, cut = NULL) {
   stage <- "page-meta-robots"
-  meta <- length(page_meta_robots_facts(art$body)) > 0L
+  meta <- page_meta_robots_facts(art$body, art$terminal_headers)
+  meta <- length(meta) > 0L
   if (!meta && !html) {
     return(stage_evidence(stage, "excluded", page_evidence_other))
   }

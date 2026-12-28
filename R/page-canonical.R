@@ -79,37 +79,6 @@ page_canonical_fragment <- function(raw) {
   sub("^[^#]*#", "", raw)
 }
 
-# Does the terminal response declare an HTML content type? Read from the
-# case-insensitive Content-Type header. Only an HTML body can be `absent` of an
-# on-page canonical (a non-HTML file legitimately has none -> not_applicable, no
-# MISSING). A missing/blank Content-Type is treated as HTML (the fetch reached a
-# usable body and we parse it as markup).
-page_content_is_html <- function(art) {
-  ctype <- page_header_values(art$terminal_headers, "Content-Type")
-  if (length(ctype) == 0L) {
-    return(TRUE)
-  }
-  any(grepl("html", ascii_lower(ctype), fixed = TRUE))
-}
-
-# Resolve a raw href against the response base (final_url, or a <base href> when
-# present). Relative targets resolve to absolute; an already-absolute target is
-# returned unchanged. Returns NA for an unresolvable / empty target.
-page_canonical_resolve <- function(raw, base) {
-  raw <- trim_space(as.character(raw))
-  if (length(raw) == 0L || is.na(raw) || !nzchar(raw)) {
-    return(NA_character_)
-  }
-  out <- catch_error(
-    xml2::url_absolute(raw, base),
-    function(e) NA_character_
-  )
-  if (length(out) == 0L || is.na(out) || !nzchar(out)) {
-    return(NA_character_)
-  }
-  out
-}
-
 # Raw canonical targets declared in the `Link` response header(s): the URI of
 # every link-value whose `rel` includes the `canonical` relation type. Parsing
 # is delegated to the shared RFC 8288 parser (R/page-link-header.R), which reads
@@ -124,36 +93,16 @@ page_link_header_canonicals <- function(headers) {
 }
 
 # Raw canonical targets + the effective base declared in the HTML head:
-# every <link> href whose rel includes `canonical` (R/page-link-header.R),
-# resolved against a <base href> when the head declares one, else the response
-# final_url. Malformed / non-HTML bodies parse leniently; a parse failure yields
-# none.
-page_html_canonicals <- function(body, final_url) {
-  if (length(body) == 0L) {
-    return(list(base = final_url, targets = character(0)))
-  }
-  doc <- catch_error(xml2::read_html(body), function(e) NULL)
+# every <link> href whose rel includes `canonical` (R/page-link-header.R), to be
+# resolved against page_base(). A body without elements yields none.
+page_html_canonicals <- function(body, final_url, headers = list()) {
+  doc <- page_document(body, headers)
   if (is.null(doc)) {
     return(list(base = final_url, targets = character(0)))
   }
-  base_href <- xml2::xml_attr(
-    xml2::xml_find_first(doc, "//base[@href]"),
-    "href"
-  )
-  base <- if (!is.na(base_href) && nzchar(base_href)) {
-    page_canonical_resolve(base_href, final_url)
-  } else {
-    final_url
-  }
-  if (is.na(base)) {
-    base <- final_url
-  }
-  links <- xml2::xml_find_all(doc, "//link[@rel and @href]")
-  if (length(links) == 0L) {
-    return(list(base = base, targets = character(0)))
-  }
+  links <- page_elements(doc, "//link[@rel and @href]")
   href <- xml2::xml_attr(links[page_nodes_have_rel(links, "canonical")], "href")
-  list(base = base, targets = as.character(href))
+  list(base = page_base(doc, final_url), targets = as.character(href))
 }
 
 # Extract the canonical facts + extraction status for one artifact (§4/§5.2).
@@ -167,7 +116,7 @@ page_canonical_extract <- function(art) {
   if (!art$outcome %in% c("usable_body", "partial")) {
     return(na)
   }
-  html <- page_html_canonicals(art$body, art$final_url)
+  html <- page_html_canonicals(art$body, art$final_url, art$terminal_headers)
   http_raw <- page_link_header_canonicals(art$terminal_headers)
 
   facts <- list()
@@ -177,7 +126,7 @@ page_canonical_extract <- function(art) {
       raw = raw,
       relative = page_canonical_is_relative(raw),
       fragment = page_canonical_fragment(raw),
-      resolved = page_canonical_resolve(raw, html$base)
+      resolved = page_resolve(raw, html$base)
     )
   }
   for (raw in http_raw) {
@@ -186,16 +135,16 @@ page_canonical_extract <- function(art) {
       raw = raw,
       relative = page_canonical_is_relative(raw),
       fragment = page_canonical_fragment(raw),
-      resolved = page_canonical_resolve(raw, art$final_url)
+      resolved = page_resolve(raw, art$final_url)
     )
   }
 
   resolved <- vapply(facts, function(f) f$resolved, character(1))
-  resolved <- resolved[!is.na(resolved)]
-  if (length(resolved) > 0L) {
+  raw <- vapply(facts, function(f) f$raw, character(1))
+  if (any(!is.na(resolved) | page_unreadable(raw, resolved))) {
     return(list(status = "observed", facts = facts))
   }
-  # No usable canonical seen. A complete HTML body genuinely declares none
+  # No canonical seen. A complete HTML body genuinely declares none
   # (`absent`); a truncated body or a non-HTML file is `unknown` /
   # `not_applicable` — never manufacture an absence finding from those.
   status <- if (identical(art$outcome, "partial")) {
@@ -214,6 +163,13 @@ page_canonical_targets <- function(extract) {
   unique(resolved[!is.na(resolved)])
 }
 
+# The distinct targets as written whose address cannot be read.
+page_canonical_unreadable <- function(extract) {
+  resolved <- vapply(extract$facts, function(f) f$resolved, character(1))
+  raw <- vapply(extract$facts, function(f) f$raw, character(1))
+  unique(raw[page_unreadable(raw, resolved)])
+}
+
 # The structured per-finding context (§0.7): the loc the finding is about, the
 # resolved canonical target(s), and the raw/channel facts. Rides the engine
 # `context` list-column (merged by the assembler under a ruleset); dropped on
@@ -228,44 +184,64 @@ page_canonical_context <- function(loc, targets, extract) {
 
 # The consistency finding for one extraction, or NULL when the page's canonical
 # agrees with the loc (or is unobservable). The comparison uses the shared
-# ADR-005 canonical key (build_loc_key, fragment dropped): consistent iff the
-# page declares exactly one canonical target and its key equals the loc's.
+# ADR-005 canonical key (page_address_key(), fragment dropped): consistent iff
+# every canonical target of the page has the loc's key. A target that cannot be
+# read has none. If the page has no other, it has no canonical that works.
 page_canonical_consistency_finding <- function(extract, loc, base) {
-  if (identical(extract$status, "absent")) {
-    return(page_finding(
-      "PAGE_CANONICAL_MISSING",
-      page_canonical_severity("PAGE_CANONICAL_MISSING"),
-      base,
-      loc,
-      sprintf("Advertised page %s declares no rel=canonical.", loc),
-      excerpt = "no rel=canonical",
-      context = page_canonical_context(loc, character(0), extract)
-    ))
-  }
-  if (!identical(extract$status, "observed")) {
+  if (!extract$status %in% c("absent", "observed")) {
     return(NULL)
   }
   targets <- page_canonical_targets(extract)
-  loc_key <- build_loc_key(parse_url_adapter(loc))
-  target_keys <- build_loc_key(parse_url_adapter(targets))
-  consistent <- length(target_keys) == 1L &&
-    identical(target_keys[[1L]], loc_key[[1L]])
-  if (consistent) {
+  unreadable <- page_canonical_unreadable(extract)
+  if (length(targets) == 0L) {
+    return(page_canonical_missing_finding(extract, loc, base, unreadable))
+  }
+  same <- page_address_key(targets) == page_address_key(loc)
+  other <- c(targets[!same], unreadable)
+  if (length(other) == 0L) {
     return(NULL)
   }
-  preferred <- targets[[which(target_keys != loc_key[[1L]])[[1L]]]]
   page_finding(
     "PAGE_CANONICAL_MISMATCH",
     page_canonical_severity("PAGE_CANONICAL_MISMATCH"),
     base,
     loc,
     sprintf(
-      "Advertised page %s prefers a different canonical: %s.",
+      if (all(same)) {
+        "Advertised page %s also has a canonical that cannot be read: %s."
+      } else {
+        "Advertised page %s prefers a different canonical: %s."
+      },
       loc,
-      preferred
+      other[[1L]]
     ),
-    excerpt = sprintf("canonical -> %s", preferred),
+    excerpt = sprintf("canonical -> %s", other[[1L]]),
     context = page_canonical_context(loc, targets, extract)
+  )
+}
+
+page_canonical_missing_finding <- function(extract, loc, base, unreadable) {
+  none <- length(unreadable) == 0L
+  page_finding(
+    "PAGE_CANONICAL_MISSING",
+    page_canonical_severity("PAGE_CANONICAL_MISSING"),
+    base,
+    loc,
+    if (none) {
+      sprintf("Advertised page %s declares no rel=canonical.", loc)
+    } else {
+      sprintf(
+        "The address in the rel=canonical of page %s cannot be read: %s.",
+        loc,
+        unreadable[[1L]]
+      )
+    },
+    excerpt = if (none) {
+      "no rel=canonical"
+    } else {
+      sprintf("canonical (unreadable) -> %s", unreadable[[1L]])
+    },
+    context = page_canonical_context(loc, character(0), extract)
   )
 }
 

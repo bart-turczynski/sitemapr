@@ -353,9 +353,9 @@ test_that("a response with no Content-Type is treated as HTML", {
 
 test_that("an empty or blank canonical target does not resolve", {
   base <- "https://example.com/a"
-  expect_identical(page_canonical_resolve("", base), NA_character_)
-  expect_identical(page_canonical_resolve("   ", base), NA_character_)
-  expect_identical(page_canonical_resolve(NA_character_, base), NA_character_)
+  expect_identical(page_resolve("", base), NA_character_)
+  expect_identical(page_resolve("   ", base), NA_character_)
+  expect_identical(page_resolve(NA_character_, base), NA_character_)
 })
 
 # ---- Link header parsing -----------------------------------------------------
@@ -460,7 +460,7 @@ test_that("a <base href> sets the resolution base, with a fallback", {
   # An unresolvable <base href> falls back to the response final_url rather
   # than poisoning every relative target with NA.
   broken <- page_html_canonicals(
-    charToRaw("<html><head><base href=\"://nonsense\"></head></html>"),
+    charToRaw("<html><head><base href=\"https://a b/\"></head></html>"),
     "https://example.com/a"
   )
   expect_identical(broken$base, "https://example.com/a")

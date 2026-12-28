@@ -289,12 +289,10 @@ robots_engine_urls <- function(urls) {
   read <- !is.na(parsed$host) & nzchar(parsed$host)
   odd <- which(read & parsed$parse_status != "ok-fast" & validUTF8(urls))
   # An empty query is no part of the key, but a rule such as `/*?` matches it.
-  query <- ifelse(
-    is.na(parsed$query),
-    ifelse(grepl("^[^#]*[?]", urls), "?", ""),
-    paste0("?", parsed$query)
-  )
-  asked <- paste0(url_origin(parsed), parsed$path, query)
+  query <- parsed$query
+  query[is.na(query)] <- ""
+  mark <- ifelse(nzchar(query) | grepl("^[^#]*[?]", urls), "?", "")
+  asked <- paste0(url_origin(parsed), parsed$path, mark, query)
   urls[odd] <- asked[odd]
   urls
 }

@@ -731,9 +731,10 @@ Canonical (`rel=canonical`, read from both the HTML `<link>` element and the
 HTTP `Link` header):
 - `PAGE_CANONICAL_MISMATCH` — the page declares a canonical target that is not
   the advertised `loc` (`warning`). Comparison uses the shared ADR-005 canonical
-  key (fragment dropped), so a purely cosmetic difference does not fire.
-- `PAGE_CANONICAL_MISSING` — the page declares no `rel=canonical` at all
-  (`info`)
+  key (fragment dropped), so a purely cosmetic difference does not fire. An
+  address that cannot be read, beside one that can, counts as another target.
+- `PAGE_CANONICAL_MISSING` — the page declares no `rel=canonical` at all, or
+  none whose address can be read; the message says which (`info`)
 - `PAGE_CANONICAL_RELATIVE` — an observed canonical is written as a relative
   reference (`info`). **HTML-`<link>` channel only:** RFC 8288 §3 explicitly
   permits a relative target in the `Link` header, so flagging the header form

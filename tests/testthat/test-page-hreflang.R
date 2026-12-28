@@ -355,7 +355,7 @@ test_that("a <base href> sets the resolution base for relative alternates", {
 
 test_that("an unresolvable <base href> falls back to the final URL", {
   html <- page_hreflang_html_links(
-    charToRaw("<html><head><base href=\"://nonsense\"></head></html>"),
+    charToRaw("<html><head><base href=\"https://a b/\"></head></html>"),
     "https://example.com/a"
   )
 

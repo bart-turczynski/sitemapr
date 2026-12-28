@@ -76,15 +76,12 @@ page_directive_tokens <- function(value) {
 # Meta-robots facts from an HTML body: one record per `<meta name content>`
 # whose name is "robots" (unscoped) or an engine crawler name (scoped). A
 # malformed or non-HTML body parses leniently and yields none.
-page_meta_robots_facts <- function(body) {
-  if (length(body) == 0L) {
-    return(list())
-  }
-  doc <- catch_error(xml2::read_html(body), function(e) NULL)
+page_meta_robots_facts <- function(body, headers = list()) {
+  doc <- page_document(body, headers)
   if (is.null(doc)) {
     return(list())
   }
-  nodes <- xml2::xml_find_all(doc, "//meta[@name and @content]")
+  nodes <- page_elements(doc, "//meta[@name and @content]")
   if (length(nodes) == 0L) {
     return(list())
   }
@@ -170,7 +167,7 @@ page_noindex_extract <- function(art) {
     return(list(status = "not_applicable", facts = list()))
   }
   facts <- c(
-    page_meta_robots_facts(art$body),
+    page_meta_robots_facts(art$body, art$terminal_headers),
     page_xrobots_facts(art$terminal_headers)
   )
   status <- if (length(facts) == 0L) "absent" else "observed"
