@@ -104,9 +104,11 @@ test_that("a canonical with characters to escape is read as a browser does", {
     "/a|b" = "https://a.test/a|b",
     "/s?f[0]=1" = "https://a.test/s?f[0]=1",
     "/{x}" = "https://a.test/%7Bx%7D",
-    "/100%" = "https://a.test/100%",
-    "https://b\u00fccher.test/" = "https://xn--bcher-kva.test/"
+    "/100%" = "https://a.test/100%"
   )
+  # Not in c() above: R's parser changes a name to the locale's encoding, and
+  # the C locale has no such letter.
+  same[["https://b\u00fccher.test/"]] <- "https://xn--bcher-kva.test/"
   for (href in names(same)) {
     codes <- pd_codes(pd_canonical(href), url = same[[href]])
     codes <- setdiff(codes, "PAGE_CANONICAL_RELATIVE")
