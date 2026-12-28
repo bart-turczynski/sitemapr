@@ -101,7 +101,9 @@ strip_file_scheme <- function(x) {
 #' @keywords internal
 #' @noRd
 assert_local_readable <- function(path) {
-  problem <- if (file.access(path, mode = 4L) != 0L) {
+  # R warns about a path that is longer than the system takes.
+  readable <- suppressWarnings(file.access(path, mode = 4L)) == 0L
+  problem <- if (!readable) {
     "does not exist or is not readable"
   } else if (dir.exists(path)) {
     "is a directory, not a file"

@@ -169,7 +169,7 @@ seed_tree_from_file <- function(
   policy
 ) {
   read <- for_one_source(source, read_local_source(source, policy))
-  parsed <- parse_candidate(decode_candidate(read$bytes, read$base), read$base)
+  parsed <- parse_candidate(read$bytes, read$base)
   if (is.null(parsed)) {
     return(seed_rejected_tree(read$base, "unparseable"))
   }

@@ -38,7 +38,7 @@ test_that("one class catches every failed fetch, with its address and status", {
     list("slow", "sitemapr_timeout", "https://a.test/slow", NA_integer_),
     list("to-slow", "sitemapr_timeout", "https://a.test/slow", NA_integer_),
     list("loop", "sitemapr_redirect_limit", "https://a.test/loop", NA_integer_),
-    list("large", "sitemapr_body_ceiling", "https://a.test/large", NA_integer_),
+    list("large", "sitemapr_body_ceiling", "https://a.test/large", 200L),
     list("down", "sitemapr_ssrf_blocked", "http://a.test/plain", NA_integer_)
   )
   limits <- fetch_limits(max_bytes = 2000)
@@ -141,6 +141,9 @@ test_that("a wrong choice is a bad input, by its whole word", {
     expect_match(conditionMessage(cnd), "must be|must be one of")
   }
   expect_match(conditionMessage(cd_raised(eval(wrong[[1L]]))), "strict")
+  # What was given can be an address with a login, in the wrong place.
+  cnd <- cd_raised(validate_sitemap("x", mode = "https://me:s3cret@a.test/"))
+  expect_no_match(conditionMessage(cnd), "s3cret", fixed = TRUE)
   expect_identical(ruleset_revision(), ruleset_revision("sitemaps.org"))
 })
 
@@ -201,6 +204,15 @@ test_that("a name that may be a host says that there is no such file either", {
   expect_gt(length(net$asked()), 0L)
   cnd <- cd_raised(read_sitemap("https://s.test/s.xml"))
   expect_no_match(conditionMessage(cnd), "file")
+})
+
+test_that("a path too long for the system is a file that is not there", {
+  path <- paste0("./", strrep("a", 5000L))
+  withr::local_options(warn = 2)
+  for (read in list(read_sitemap, validate_sitemap)) {
+    expect_s3_class(cd_raised(read(path)), "sitemapr_local_read_error")
+  }
+  expect_identical(probe_url(path)$detected_type, "fetch_error")
 })
 
 test_that("sitemap_tree() reads one sitemap from a file", {

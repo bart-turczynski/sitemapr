@@ -117,7 +117,7 @@ check_switch <- function(value, arg) {
 # The choice that `value`, an argument of the function that calls this, stands
 # for: one of `choices`, or the first of them when it is all of them, as in its
 # default. As match.arg(), with an error of our class, and only for the whole
-# word.
+# word. The error does not repeat `value`, which can be an address with a login.
 check_choice <- function(value, choices = NULL) {
   arg <- rlang::caller_arg(value)
   if (is.null(choices)) {
@@ -126,11 +126,16 @@ check_choice <- function(value, choices = NULL) {
   if (identical(value, choices)) {
     return(choices[[1L]])
   }
-  catch_error(
-    rlang::arg_match0(value, choices, arg),
-    function(cnd) {
-      abort(conditionMessage(cnd), class = "sitemapr_bad_input", lines = TRUE)
-    }
+  if (rlang::is_string(value) && value %in% choices) {
+    return(value)
+  }
+  abort(
+    sprintf(
+      "`%s` must be one of %s.",
+      arg,
+      paste0("\"", choices, "\"", collapse = ", ")
+    ),
+    class = "sitemapr_bad_input"
   )
 }
 

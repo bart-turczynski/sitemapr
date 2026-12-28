@@ -458,7 +458,12 @@ fetch_chain_settle <- function(chain, result) {
   # ssrfr takes at least one byte; a smaller `max_bytes` is checked here.
   if (length(result$body) > chain$limits$max_bytes) {
     result <- catch_source_failure(
-      fetch_abort_body_ceiling(chain, chain$limits, length(result$body))
+      fetch_abort_body_ceiling(
+        chain,
+        chain$limits,
+        result$status,
+        length(result$body)
+      )
     )
   }
   fetch_chain_end(chain, result)
@@ -622,7 +627,7 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
   )
 }
 
-fetch_abort_body_ceiling <- function(chain, limits, observed) {
+fetch_abort_body_ceiling <- function(chain, limits, status, observed) {
   abort(
     sprintf(
       paste(
@@ -634,7 +639,7 @@ fetch_abort_body_ceiling <- function(chain, limits, observed) {
     ),
     class = "sitemapr_body_ceiling",
     url = failed_url(chain),
-    status = NA_integer_,
+    status = status,
     max_bytes = as.numeric(limits$max_bytes),
     bytes_read = if (is.numeric(observed)) as.numeric(observed) else NA_real_
   )
@@ -679,7 +684,12 @@ fetch_abort_failure <- function(failure, chain, limits) {
   detail <- failure$detail
   if (identical(cause, "response-too-large")) {
     if (!identical(detail$check, "header")) {
-      fetch_abort_body_ceiling(chain, limits, detail$observed_bytes)
+      fetch_abort_body_ceiling(
+        chain,
+        limits,
+        failure_status(failure),
+        detail$observed_bytes
+      )
     }
     limit <- if (is.character(detail$limit)) detail$limit else NA_character_
     abort(

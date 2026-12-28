@@ -56,6 +56,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
 * Every error that sitemapr raises has the class `sitemapr_error` and a class for its cause, listed in `?sitemapr_conditions` (#146).
+* An argument that takes one of a few words, such as `mode` or `from`, now needs the whole word: `from = "site"` is an error (#146).
 * An address without a scheme that has no such file and no such host now says both; `./`, `../` and `~` always mean a file (#146).
 * A limit set with `setTimeLimit()` now ends the call in every step of sitemapr's; some took it for a fault of the sitemap and went on (#133).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
