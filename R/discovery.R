@@ -365,7 +365,7 @@ answered_origin <- function(origin, first) {
 #'   that only answers over http is read there, as [read_sitemap()] does.
 #' @param catalog The guess catalog, as from `discovery_catalog()`.
 #' @param net_limits,index_limits As from `fetch_limits()` and `index_limits()`.
-#' @inheritParams sitemap_tree
+#' @inheritParams discover_sitemaps
 #' @param evidence Optional environment for audit coverage evidence.
 #' @param register What the call has read, as from `register_new()`.
 #' @param read A function of one candidate, a list of its columns with `rec` and

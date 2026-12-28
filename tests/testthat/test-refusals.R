@@ -59,7 +59,7 @@ test_that("one refused address has its code and host in every function", {
     row
   }
   problems_of <- function(x) {
-    row <- said(problems(x))
+    row <- said(sitemap_problems(x))
     expect_match(row$message, "host 10.20.0.7", fixed = TRUE)
   }
   problems_of(read_sitemaps(c(rf_inside, "https://ok.test/s.xml")))
@@ -89,9 +89,9 @@ test_that("one refused address has its code and host in every function", {
   )
 
   for (tree in list(
-    sitemap_tree(rf_site, use_known_paths = FALSE),
-    sitemap_tree(rf_inside, from = "sitemap"),
-    sitemap_tree(file.path(rf_site, "i.xml"), from = "sitemap")
+    discover_sitemaps(rf_site, use_known_paths = FALSE),
+    discover_sitemaps(rf_inside, from = "sitemap"),
+    discover_sitemaps(file.path(rf_site, "i.xml"), from = "sitemap")
   )) {
     expect_identical(said(tree)$reason, "blocked")
   }
@@ -205,7 +205,7 @@ test_that("the login in the caller's own address is not in a result", {
   # The advice holds for an address that a server gave too.
   expect_match(probe$suggested_next, "pass a login of your own")
   page <- net_sitemap(file.path(rf_site, "p"))$body
-  tree <- sitemap_tree_from_bytes(page, source_url = url)
+  tree <- discover_sitemaps_from_bytes(page, source_url = url)
   expect_identical(tree$sitemap_url, file.path(rf_site, "s.xml"))
   expect_no_match(shown_text(list(probe, tree)), "hunter2")
   expect_null(net$log())
@@ -262,7 +262,10 @@ test_that("a robots.txt refused in the search for sitemaps is a problem", {
     "https://site.test/sitemap.xml" = net_sitemap(file.path(rf_site, "p"))
   ))
   audit <- audit_sitemap(rf_site, from = "root")
-  for (problems in list(audit$problems, problems(sitemap_tree(rf_site)))) {
+  for (problems in list(
+    audit$problems,
+    sitemap_problems(discover_sitemaps(rf_site))
+  )) {
     row <- problems[which(problems$reason_code == "private"), ]
     expect_identical(row$subject_ref, file.path(rf_site, "robots.txt"))
     expect_match(row$message, "refused (private; host 10.20.0.7)", fixed = TRUE)
@@ -291,8 +294,8 @@ test_that("a finding has no reason code where nothing was refused", {
   row <- found(res$findings, "FETCH_FAILED")
   expect_named(row$evidence[[1L]], c("excerpt", "line", "column"))
   expect_identical(row$remediation_hint, NA_character_)
-  expect_true(all(is.na(problems(read_sitemaps(sources))$reason_code)))
-  tree <- sitemap_tree(sources[[1L]], from = "sitemap")
+  expect_true(all(is.na(sitemap_problems(read_sitemaps(sources))$reason_code)))
+  tree <- discover_sitemaps(sources[[1L]], from = "sitemap")
   expect_identical(tree$reason_code, NA_character_)
 })
 
@@ -312,7 +315,7 @@ test_that("an address that cannot be read is a failed fetch, not a refusal", {
   code <- ssrfr::ssrf_inspect_url(rf_unread, ssrfr::ssrf_policy())$code
   expect_true(code %in% fetch_unreadable_reasons)
 
-  tree <- sitemap_tree(rf_site, use_known_paths = FALSE)
+  tree <- discover_sitemaps(rf_site, use_known_paths = FALSE)
   expect_identical(tree$reason, "unreachable")
   expect_identical(tree$reason_code, code)
 

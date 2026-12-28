@@ -12,7 +12,7 @@
 # Cucumber compiles each step description to an UNESCAPED regex (anchored
 # ^...$), so any regex-special char in the wording is interpreted as regex
 # (SITE-qalrtbes). The feature wording is otherwise metachar-free, but the
-# `I call sitemap_tree(...)` steps carry literal parentheses, so they are
+# `I call discover_sitemaps(...)` steps carry literal parentheses, so they are
 # escaped as `\\(` / `\\)` in the registrations below.
 #
 # Guarded on `cucumber` being installed so the suggests-only R CMD check
@@ -71,7 +71,7 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
       httr2::response(status_code = 404L, url = req$url)
     }
     httr2::local_mocked_responses(mock)
-    context$tree <- sitemapr::sitemap_tree(root, use_robots = use_robots)
+    context$tree <- sitemapr::discover_sitemaps(root, use_robots = use_robots)
   }
 
   # Requested URLs excluding the robots.txt probe, for catalog-order

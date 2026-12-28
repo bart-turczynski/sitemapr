@@ -19,9 +19,9 @@ pw_count <- function(expr) {
 }
 
 pw_calls <- list(
-  read = read_sitemap,
-  validate = validate_sitemap,
-  engine = function(x) validate_sitemap_ruleset(x, "google"),
+  read = read_sitemaps,
+  validate = validate_sitemaps,
+  engine = function(x) validate_sitemaps_ruleset(x, "google"),
   audit = audit_sitemap,
   stream = function(x) audit_sitemap(x, collect = FALSE),
   probe = probe_url
@@ -94,7 +94,7 @@ test_that("a fetched document and an index child warn once", {
     pw_expect_once(op_url(path), one, info = path)
   }
   expect_identical(
-    pw_count(sitemap_tree(op_url("of_nested"), from = "sitemap")),
+    pw_count(discover_sitemaps(op_url("of_nested"), from = "sitemap")),
     1L
   )
 })

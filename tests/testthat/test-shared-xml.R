@@ -131,5 +131,5 @@ test_that("indexes read offline keep document checks without expansion", {
   expect_equal(nrow(audit$tree), 0L)
   # Its children were not read, and the audit says so as the read does.
   expect_identical(audit$problems$category, "index-expansion")
-  expect_identical(audit$problems, problems(rows))
+  expect_identical(audit$problems, sitemap_problems(rows))
 })

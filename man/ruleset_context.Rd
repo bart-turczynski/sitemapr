@@ -20,7 +20,7 @@ ruleset_context(
 \code{archive_derived}.}
 
 \item{property_scope}{The verified Search Console properties, one or several,
-as \code{\link[=gsc_submission]{gsc_submission()}} describes them, or \code{NA} (default).}
+as \code{\link[=ruleset_context_gsc]{ruleset_context_gsc()}} describes them, or \code{NA} (default).}
 
 \item{authority_evidence}{One of \code{absent} (default), \code{verified_property_set},
 \code{target_host_robots_reference}, \code{same_location_default}, or \code{conflicting}.}
@@ -54,9 +54,15 @@ the sitemaps it lists too, because Google takes them as submitted with it: an
 index is "a way to submit many sitemaps at once", as Google's page "Manage
 your sitemaps with sitemap index files" has it. No rule of Bing or Yandex
 depends on them. To check a listed sitemap as one that was not submitted,
-pass it alone, with \code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}}.
+pass it alone, with \code{\link[=ruleset_context_child]{ruleset_context_child()}}.
 This constructor is the pure data layer; it does not evaluate scope or
 authority.
+
+Two values change a finding today, both under \code{"google"}, as they allow URLs
+of another site than the sitemap's: \code{submission_channel = "search_console_api"}, alone or with \code{authority_evidence = "verified_property_set"}, and \code{authority_evidence = "target_host_robots_reference"}. \code{\link[=ruleset_context_gsc]{ruleset_context_gsc()}} and
+\code{\link[=ruleset_context_robots]{ruleset_context_robots()}} set them for you. A sitemap that you submit by
+hand in Search Console is the first case too. All other values are only
+recorded with the findings.
 }
 \examples{
 ruleset_context()
@@ -67,6 +73,6 @@ ruleset_context(
 )
 }
 \seealso{
-\code{\link[=ruleset_context_for_child]{ruleset_context_for_child()}} for a listed sitemap on its own, and
+\code{\link[=ruleset_context_child]{ruleset_context_child()}} for a listed sitemap on its own, and
 \code{\link[=sitemap_rulesets]{sitemap_rulesets()}} for the engine axis.
 }

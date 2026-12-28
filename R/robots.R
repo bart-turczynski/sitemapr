@@ -79,8 +79,8 @@ warn_bad_directives <- function(vals) {
   ))
 }
 
-# Check a caller-supplied robots.txt body (`sitemap_tree(robots_txt = )`): NULL
-# (fetch `<origin>/robots.txt` as usual) or a character vector with no NA,
+# Check a caller-supplied robots.txt body (`discover_sitemaps(robots_txt = )`):
+# NULL (fetch `<origin>/robots.txt` as usual) or a character vector with no NA,
 # whose elements are joined as lines. Returns the text, or NULL.
 check_robots_txt <- function(robots_txt) {
   if (is.null(robots_txt)) {
@@ -100,10 +100,20 @@ check_robots_txt <- function(robots_txt) {
   sub("^\ufeff", "", paste(robots_txt, collapse = "\n"))
 }
 
-# Check `robots_txt` and that it fits the call: it replaces robots discovery,
-# so it needs `from = "root"` and `use_robots = TRUE`. Returns the checked
-# text, or NULL. Shared by sitemap_tree() and audit_sitemap().
-check_robots_txt_call <- function(robots_txt, from, use_robots) {
+# Check the settings of a search from the root of a site, and that they fit the
+# call. `robots_txt` replaces robots discovery, so it needs `from = "root"` and
+# `use_robots = TRUE`. Returns the checked text, or NULL. Shared by
+# discover_sitemaps() and audit_sitemap().
+check_root_call <- function(robots_txt, from, use_robots, use_known_paths) {
+  check_switch(use_robots, "use_robots")
+  check_switch(use_known_paths, "use_known_paths")
+  if (!identical(from, "root")) {
+    refuse_unused_any(
+      "`from = \"root\"`",
+      use_robots = !use_robots,
+      use_known_paths = !use_known_paths
+    )
+  }
   robots_txt <- check_robots_txt(robots_txt)
   if (
     !is.null(robots_txt) && !(identical(from, "root") && isTRUE(use_robots))

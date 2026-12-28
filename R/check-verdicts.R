@@ -99,7 +99,7 @@ check_requests <- function(verdicts) {
   data.frame(
     layer = verdicts$layer[is_call][first],
     request = request[is_call][first],
-    n = as.integer(table(factor(key, unique(key))))
+    n = tabulate(match(key, unique(key)), sum(first))
   )
 }
 
@@ -156,8 +156,9 @@ check_evidence_summary <- function(part) {
     join_evidence,
     sets[unique(evidence$sources$profile[is.na(source)])]
   )
-  by_source <- split(evidence$sources$profile, source)
-  answered <- names(by_source) %in% checks$source
+  named <- unique(source[!is.na(source)])
+  by_source <- split(evidence$sources$profile, match(source, named))
+  answered <- named %in% checks$source
   by_source <- Map(c, by_source, answered)
   own <- check_stages$stage[check_stages$code %in% source_check_codes]
   each <- lapply(unique(unname(by_source)), function(x) {

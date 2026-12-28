@@ -1361,6 +1361,8 @@ report_return <- function(html, output) {
 #' @param x A single source: a sitemap URL (character) or a path to a
 #'   local sitemap file. When `audit`, `urls` or `findings` is supplied, `x` is
 #'   used only as the displayed source label, without a login it may hold.
+#'   Nothing is read then, so a setting for that, such as `mode` or `policy`, is
+#'   an error.
 #' @param output Optional path to write the HTML file to. When supplied, the
 #'   report is written there (UTF-8) and the path is returned invisibly;
 #'   otherwise the HTML is returned as an [htmltools::HTML] string.
@@ -1414,6 +1416,7 @@ report_return <- function(html, output) {
 report_sitemap <- function(
   x,
   output = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   urls = NULL,
   findings = NULL,
@@ -1425,14 +1428,15 @@ report_sitemap <- function(
   policy = request_policy(),
   offline = FALSE
 ) {
+  check_dots(...)
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   check_switch(offline, "offline")
   mode <- check_choice(mode)
   x <- report_source_input(x)
   output <- report_output_input(output)
   title <- report_title_input(title, x)
-  index_limits <- resolve_index_limits(index_limits)
   if (is.null(urls) && is.null(findings) && is.null(audit)) {
+    index_limits <- resolve_index_limits(index_limits)
     audit <- audit_or_stop(
       x,
       mode,
@@ -1441,6 +1445,16 @@ report_sitemap <- function(
       index_limits,
       policy,
       offline
+    )
+  } else {
+    refuse_unused_any(
+      "reading `x`: the report uses the results that you gave",
+      mode = !identical(mode, "strict"),
+      user_agent = !identical(user_agent, default_user_agent()),
+      limits = !identical(limits, fetch_limits()),
+      index_limits = !is.null(index_limits),
+      policy = !identical(policy, request_policy()),
+      offline = offline
     )
   }
   tables <- report_given_tables(urls, findings, audit)

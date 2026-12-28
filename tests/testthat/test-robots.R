@@ -1,5 +1,5 @@
 # Unit tests for robots.txt Sitemap: directive discovery (R/robots.R) and its
-# integration into sitemap_tree(). Offline: fetches go through
+# integration into discover_sitemaps(). Offline: fetches go through
 # httr2::local_mocked_responses (CRAN-safe).
 
 # httr2 serves the mocked responses (Suggests).
@@ -188,11 +188,11 @@ test_that("a binary robots.txt body yields no directives, not an error", {
   expect_identical(out, character(0))
 })
 
-test_that("sitemap_tree completes over an origin with a binary robots.txt", {
+test_that("discovery completes over an origin with a binary robots.txt", {
   # The public entry point is where the bare error used to surface. Discovery
   # must fall back to the guessed catalog paths rather than abort the walk.
   httr2::local_mocked_responses(binary_robots_mock)
-  expect_no_error(tree <- sitemap_tree("https://ex.com"))
+  expect_no_error(tree <- discover_sitemaps("https://ex.com"))
   expect_gt(nrow(tree), 0L)
 })
 
@@ -267,9 +267,9 @@ test_that("decode_text_or_null degrades where text_as_string aborts", {
   )
 })
 
-# ---- sitemap_tree() integration ---------------------------------------------
+# ---- discover_sitemaps() integration ---
 
-test_that("sitemap_tree surfaces a non-catalog sitemap listed in robots.txt", {
+test_that("discovery finds a non-catalog sitemap listed in robots.txt", {
   httr2::local_mocked_responses(robots_mock(list(
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/custom/deep.xml",
     "https://ex.com/custom/deep.xml" = robots_urlset(
@@ -277,7 +277,7 @@ test_that("sitemap_tree surfaces a non-catalog sitemap listed in robots.txt", {
       "https://ex.com/2"
     )
   )))
-  tree <- sitemap_tree("https://ex.com")
+  tree <- discover_sitemaps("https://ex.com")
   row <- tree[tree$sitemap_url == "https://ex.com/custom/deep.xml", ]
   expect_identical(nrow(row), 1L)
   expect_identical(row$status, "accepted")
@@ -293,7 +293,7 @@ test_that("a URL in both robots.txt and the catalog dedups to robots", {
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/sitemap.xml",
     "https://ex.com/sitemap.xml" = robots_urlset("https://ex.com/1")
   )))
-  tree <- sitemap_tree("https://ex.com")
+  tree <- discover_sitemaps("https://ex.com")
   row <- tree[tree$sitemap_url == "https://ex.com/sitemap.xml", ]
   expect_identical(nrow(row), 1L)
   expect_identical(row$provenance, "robots")
@@ -304,7 +304,7 @@ test_that("use_robots = FALSE ignores robots.txt directives", {
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/custom/deep.xml",
     "https://ex.com/custom/deep.xml" = robots_urlset("https://ex.com/1")
   )))
-  tree <- sitemap_tree("https://ex.com", use_robots = FALSE)
+  tree <- discover_sitemaps("https://ex.com", use_robots = FALSE)
   expect_false("https://ex.com/custom/deep.xml" %in% tree$sitemap_url)
   expect_true(all(tree$provenance == "guessed-path"))
 })
@@ -314,7 +314,7 @@ test_that("use_known_paths = FALSE keeps only robots rows", {
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/custom/deep.xml",
     "https://ex.com/custom/deep.xml" = robots_urlset("https://ex.com/1")
   )))
-  tree <- sitemap_tree("https://ex.com", use_known_paths = FALSE)
+  tree <- discover_sitemaps("https://ex.com", use_known_paths = FALSE)
   expect_true(all(tree$provenance == "robots"))
   expect_identical(
     tree$sitemap_url[tree$depth == 0L],
@@ -324,7 +324,7 @@ test_that("use_known_paths = FALSE keeps only robots rows", {
 
 test_that("both sources off yields an empty tree", {
   httr2::local_mocked_responses(robots_mock(list()))
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     "https://ex.com",
     use_robots = FALSE,
     use_known_paths = FALSE
@@ -347,7 +347,7 @@ test_that("a robots-listed index is expanded like any accepted index", {
       "https://ex.com/2"
     )
   )))
-  tree <- sitemap_tree("https://ex.com", use_known_paths = FALSE)
+  tree <- discover_sitemaps("https://ex.com", use_known_paths = FALSE)
   root <- tree[tree$sitemap_url == "https://ex.com/idx.xml", ]
   child <- tree[tree$sitemap_url == "https://ex.com/child.xml", ]
   expect_identical(root$provenance, "robots")
@@ -368,19 +368,19 @@ test_that("discover_robots_sitemaps threads the policy to the robots.txt hop", {
   expect_true("https://ex.com/robots.txt" %in% sink$urls)
 })
 
-test_that("sitemap_tree threads the policy to robots.txt and its candidate", {
+test_that("discovery threads the policy to robots.txt and its candidate", {
   httr2::local_mocked_responses(robots_mock(list(
     "https://ex.com/robots.txt" = "Sitemap: https://ex.com/deep.xml",
     "https://ex.com/deep.xml" = robots_urlset("https://ex.com/1")
   )))
   sink <- local_policy_spy()
   policy <- spy_policy()
-  sitemap_tree("https://ex.com", policy = policy)
+  discover_sitemaps("https://ex.com", policy = policy)
   expect_true("https://ex.com/robots.txt" %in% sink$urls)
   expect_true("https://ex.com/deep.xml" %in% sink$urls)
 })
 
-# ---- sitemap_tree(robots_txt = ): supplied robots.txt text (SITE-zaerllaz) ---
+# ---- discover_sitemaps(robots_txt = ): supplied robots.txt text ---
 
 test_that("supplied robots_txt yields one row per declared sitemap", {
   # The origin's own robots.txt is never requested: a hit on it fails the test.
@@ -405,7 +405,7 @@ test_that("supplied robots_txt yields one row per declared sitemap", {
     "Sitemap: https://ex.com/missing.xml",
     sep = "\n"
   )
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     "https://ex.com",
     robots_txt = draft,
     use_known_paths = FALSE
@@ -436,8 +436,8 @@ test_that("supplied robots_txt matches discovery from the fetched file", {
     "https://ex.com/custom/deep.xml" = robots_urlset("https://ex.com/1")
   )))
   expect_identical(
-    sitemap_tree("https://ex.com", robots_txt = body),
-    sitemap_tree("https://ex.com")
+    discover_sitemaps("https://ex.com", robots_txt = body),
+    discover_sitemaps("https://ex.com")
   )
 })
 
@@ -445,7 +445,7 @@ test_that("supplied robots_txt accepts lines and a leading BOM", {
   httr2::local_mocked_responses(robots_mock(list(
     "https://ex.com/a.xml" = robots_urlset("https://ex.com/1")
   )))
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     "https://ex.com",
     robots_txt = c("\ufeffSitemap: https://ex.com/a.xml", "User-agent: *"),
     use_known_paths = FALSE
@@ -464,7 +464,7 @@ test_that("a supplied robots-declared index is expanded", {
     "https://ex.com/idx.xml" = index,
     "https://ex.com/child.xml" = robots_urlset("https://ex.com/1")
   )))
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     "https://ex.com",
     robots_txt = "Sitemap: https://ex.com/idx.xml",
     use_known_paths = FALSE
@@ -475,7 +475,7 @@ test_that("a supplied robots-declared index is expanded", {
 
 test_that("supplied robots_txt with no directives yields an empty tree", {
   httr2::local_mocked_responses(robots_mock(list()))
-  tree <- sitemap_tree(
+  tree <- discover_sitemaps(
     "https://ex.com",
     robots_txt = "User-agent: *\nDisallow: /",
     use_known_paths = FALSE
@@ -486,15 +486,15 @@ test_that("supplied robots_txt with no directives yields an empty tree", {
 
 test_that("robots_txt rejects bad input and contradictory arguments", {
   expect_error(
-    sitemap_tree("https://ex.com", robots_txt = NA_character_),
+    discover_sitemaps("https://ex.com", robots_txt = NA_character_),
     class = "sitemapr_bad_input"
   )
   expect_error(
-    sitemap_tree("https://ex.com", robots_txt = 1),
+    discover_sitemaps("https://ex.com", robots_txt = 1),
     class = "sitemapr_bad_input"
   )
   expect_error(
-    sitemap_tree(
+    discover_sitemaps(
       "https://ex.com",
       robots_txt = "Sitemap: x",
       use_robots = FALSE
@@ -502,7 +502,7 @@ test_that("robots_txt rejects bad input and contradictory arguments", {
     class = "sitemapr_bad_input"
   )
   expect_error(
-    sitemap_tree(
+    discover_sitemaps(
       "https://ex.com/sitemap.xml",
       from = "sitemap",
       robots_txt = "Sitemap: https://ex.com/a.xml"
@@ -515,7 +515,7 @@ test_that("non-UTF-8 robots_txt aborts rather than reading empty", {
   latin1 <- "Sitemap: https://ex.com/a.xml\n# caf\xe9"
   Encoding(latin1) <- "bytes"
   expect_error(
-    sitemap_tree("https://ex.com", robots_txt = latin1),
+    discover_sitemaps("https://ex.com", robots_txt = latin1),
     class = "sitemapr_bad_input"
   )
 })

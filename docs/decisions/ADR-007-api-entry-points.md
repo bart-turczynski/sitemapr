@@ -2,6 +2,9 @@
 
 - Status: Accepted
 - Date: 2026-07-11
+- Changed on 2026-12-28 (#149): `sitemap_tree()` is now `discover_sitemaps()`.
+  That is a new name and no second function, so §1 stands. The text below keeps
+  the name of its day.
 - Deciders: Bart Turczyński
 - Supersedes (in part): the three-verb proposal in
   `docs/design/api-entry-points.md`

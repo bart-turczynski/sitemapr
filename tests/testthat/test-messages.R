@@ -57,7 +57,7 @@ test_that("a text of many controls takes linear time", {
 test_that("a session with colors changes no message", {
   path <- mt_file("<urlset><url></urlset>", ".xml")
   said <- function() {
-    problems <- attr(read_sitemap(c(path, path)), "problems")
+    problems <- attr(read_sitemaps(c(path, path)), "problems")
     callback <- function(...) rlang::abort(c("cb", i = "hint"))
     leaf <- expect_error(stream_emit_leaf(callback, NULL, NULL))
     c(problems$message, conditionMessage(leaf))

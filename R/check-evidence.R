@@ -1380,9 +1380,11 @@ option_evidence <- function(robots, pages, root, skipped = FALSE) {
         }
       )
     },
-    if (!pages) {
+    if (pages) {
+      stage_evidence("page-limits", "checked")
+    } else {
       not_asked(
-        check_stage_groups$page,
+        c(check_stage_groups$page, "page-limits"),
         "validate_sitemap(inspect_pages = TRUE)"
       )
     },

@@ -4,7 +4,7 @@
 # traversal order. Everything else is derived from that list:
 #
 #   problems   index_outcome_problems()  the code-free parse companion
-#   tree rows  index_outcome_tree()      the `sitemap_tree` rows
+#   tree rows  index_outcome_tree()      the `discover_sitemaps` rows
 #   findings   index_outcome_findings()  R/index-findings.R
 #   gaps       R/source-checks.R and R/check-evidence.R, for the run manifest
 #
@@ -19,8 +19,8 @@
 #   detail  a named list of what the kind's message, row or finding needs
 #
 # A kind says what happened and never names a finding code: the parse API knows
-# no findings (architecture.md §3). It is internal. `problems()` shows neither,
-# and the tree keeps its own `reason` values.
+# no findings (architecture.md §3). It is internal. `sitemap_problems()` shows
+# neither, and the tree keeps its own `reason` values.
 #
 # The order of the outcomes is the order of the problems and of the tree rows,
 # in sequential and concurrent mode alike (ADR-008 §0).

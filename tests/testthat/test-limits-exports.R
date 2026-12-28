@@ -1,5 +1,5 @@
-# Exported limit constructors + sources()/problems() companion accessors
-# (SITE-blevoisn).
+# Exported limit constructors + sitemap_sources()/sitemap_problems() companion
+# accessors (SITE-blevoisn).
 
 # A minimal local urlset written to a tempfile, so read_sitemap() runs offline.
 local_urlset_file <- function(env = parent.frame()) {
@@ -122,31 +122,102 @@ test_that("index_limits() rejects invalid bounds; budgets accept Inf", {
   )
 })
 
-test_that("sources()/problems() read the read_sitemap() companions", {
+test_that("sitemap_sources() and sitemap_problems() read the companions", {
   urls <- read_sitemap(local_urlset_file())
 
-  expect_identical(sources(urls), attr(urls, "sources"))
-  expect_identical(problems(urls), attr(urls, "problems"))
+  expect_identical(sitemap_sources(urls), attr(urls, "sources"))
+  expect_identical(sitemap_problems(urls), attr(urls, "problems"))
 
   # The companion shapes match the documented schemas.
-  expect_named(sources(urls), names(empty_source_metadata()))
-  expect_named(problems(urls), names(empty_problems()))
+  expect_named(sitemap_sources(urls), names(empty_source_metadata()))
+  expect_named(sitemap_problems(urls), names(empty_problems()))
 })
 
-test_that("sources()/problems() dispatch on a sitemap_audit object", {
+test_that("sitemap_sources() and sitemap_problems() take a sitemap_audit", {
   urls <- read_sitemap(local_urlset_file())
   audit <- sitemap_audit(urls = urls)
 
-  expect_identical(sources(audit), audit_sources(audit))
-  expect_identical(problems(audit), audit_problems(audit))
+  expect_identical(sitemap_sources(audit), audit_sources(audit))
+  expect_identical(sitemap_problems(audit), audit_problems(audit))
 
   # Audit-promoted companions equal the read_sitemap() attributes they came
   # from (round-trip compatibility).
-  expect_identical(sources(audit), attr(urls, "sources"))
-  expect_identical(problems(audit), attr(urls, "problems"))
+  expect_identical(sitemap_sources(audit), attr(urls, "sources"))
+  expect_identical(sitemap_problems(audit), attr(urls, "problems"))
 })
 
-test_that("sources()/problems() default methods return NULL when absent", {
-  expect_null(sources(data.frame(a = 1)))
-  expect_null(problems(data.frame(a = 1)))
+test_that("each result with sources or problems gives them as a tibble", {
+  body <- paste0(op_urlset("a"), strrep(" ", 500L))
+  pages <- list(
+    "robots.txt" = "Sitemap: https://example.com/i.xml",
+    "i.xml" = op_index("a.xml", "gone.xml"),
+    "a.xml" = body
+  )
+  op_serve(pages)
+  url <- op_url("i.xml")
+  file <- op_file(body)
+  made <- op_quiet(list(
+    read_sitemap(url),
+    read_sitemaps(c(url, op_url("a.xml"))),
+    read_sitemap(file),
+    audit_sitemap(url),
+    audit_sitemap(op_site, from = "root", use_known_paths = FALSE),
+    sitemap_audit(urls = read_sitemap(url)),
+    discover_sitemaps(op_site, use_known_paths = FALSE),
+    discover_sitemaps(url, from = "sitemap"),
+    discover_sitemaps_from_bytes(charToRaw(body), url),
+    probe_url(url),
+    probe_url(op_url("a.xml"))
+  ))
+  for (x in made) {
+    problems <- sitemap_problems(x)
+    expect_s3_class(problems, "tbl_df")
+    expect_named(problems, names(empty_problems()))
+    expect_true(all(vapply(problems, is.character, NA)))
+  }
+  expect_gt(nrow(sitemap_problems(made[[1L]])), 0L)
+  expect_identical(nrow(sitemap_problems(made[[3L]])), 0L)
+  for (x in made[1:6]) {
+    sources <- sitemap_sources(x)
+    expect_s3_class(sources, "tbl_df")
+    expect_named(sources, names(empty_source_metadata()))
+  }
+  # Nowhere is the document itself, as it can be private.
+  holds_bytes <- function(x) {
+    is.raw(x) ||
+      is.list(x) && any(vapply(x, holds_bytes, NA)) ||
+      any(vapply(attributes(x), holds_bytes, NA))
+  }
+  expect_false(any(vapply(made, holds_bytes, NA)))
+})
+
+test_that("an object without sources or problems is refused by name", {
+  pointer <- structure(data.frame(a = 1), problems = globalenv())
+  findings <- op_quiet(validate_sitemap(op_file(op_urlset("a"))))
+  urls <- audit_urls(audit_sitemap(op_file(op_urlset("a"))))
+  other <- list(data.frame(a = 1), pointer, findings, urls, "x", NULL)
+  for (x in other) {
+    expect_error(
+      sitemap_problems(x),
+      "no problems",
+      class = "sitemapr_bad_input"
+    )
+    expect_error(sitemap_sources(x), "no sources", class = "sitemapr_bad_input")
+  }
+  tree <- structure(empty_sitemap_tree(), problems = empty_problems())
+  expect_error(sitemap_sources(tree), class = "sitemapr_bad_input")
+  expect_error(sitemap_problems(tree, severty = "warning"), "unused argument")
+})
+
+test_that("the accessors give a tibble for an audit made of data frames", {
+  audit <- audit_sitemap(local_urlset_file())
+  own <- sitemap_audit(
+    sources = as.data.frame(audit$sources),
+    problems = as.data.frame(audit$problems)
+  )
+  expect_s3_class(sitemap_sources(own), "tbl_df")
+  expect_s3_class(sitemap_problems(own), "tbl_df")
+  twice <- cbind(audit$sources, audit$sources["status"])
+  own <- sitemap_audit(sources = twice)
+  expect_named(sitemap_sources(own), names(twice))
 })

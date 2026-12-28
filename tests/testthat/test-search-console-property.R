@@ -80,7 +80,7 @@ test_that("a thousand properties are parsed together", {
 
 test_that("a name that is no property is refused, with what to write", {
   refused <- function(property, message) {
-    cnd <- rlang::catch_cnd(gsc_submission(property))
+    cnd <- rlang::catch_cnd(ruleset_context_gsc(property))
     expect_s3_class(cnd, "sitemapr_invalid_ruleset_context")
     expect_match(conditionMessage(cnd), message, fixed = TRUE)
     conditionMessage(cnd)
@@ -128,7 +128,7 @@ test_that("a path with a colon and an \"@\" is no login", {
     "https://b.test/a:b@c/"
   )) {
     expect_identical(
-      gsc_submission(property)$property_scope,
+      ruleset_context_gsc(property)$property_scope,
       property
     )
   }
@@ -146,7 +146,7 @@ test_that("a check accepts what the properties cover, and no more", {
     found <- validate_protocol(
       sitemap_rows(loc = urls),
       sitemap_url = file,
-      rulesets = ruleset_specs(ruleset, gsc_submission(property))
+      rulesets = ruleset_specs(ruleset, ruleset_context_gsc(property))
     )
     found <- found[found$code == "PROTOCOL_URL_OUT_OF_SCOPE", ]
     as.integer(sub(".*#entry:", "", found$subject_ref))
@@ -164,7 +164,7 @@ test_that("a listed sitemap on another site needs a property that covers it", {
     index_child_out_of_scope(
       "https://a.test/index.xml",
       c("https://b.test/shop/s.xml", "https://b.test/s.xml"),
-      findings_ruleset_spec("google", gsc_submission(property))
+      findings_ruleset_spec("google", ruleset_context_gsc(property))
     )
   }
   expect_identical(oos("https://b.test/shop/"), c(FALSE, TRUE))
@@ -181,7 +181,7 @@ test_that("several properties are kept with the findings and the settings", {
   found <- validate_sitemap_ruleset(
     path,
     sitemap_ruleset = "google",
-    context = gsc_submission(properties)
+    ruleset_context = ruleset_context_gsc(properties)
   )
   expect_identical(found$context[[1L]]$property_scope, properties)
   expect_match(

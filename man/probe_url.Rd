@@ -6,18 +6,21 @@
 \usage{
 probe_url(
   url,
-  limits = fetch_limits(),
+  ...,
   user_agent = default_user_agent(),
+  limits = fetch_limits(),
   policy = request_policy()
 )
 }
 \arguments{
 \item{url}{A single sitemap URL or local file path to inspect.}
 
-\item{limits}{Network limits for the fetch, as from \code{\link[=fetch_limits]{fetch_limits()}}.}
+\item{...}{Not used. All arguments after it need their name.}
 
 \item{user_agent}{The User-Agent header for the fetch. Defaults to the
 package User-Agent.}
+
+\item{limits}{Network limits for the fetch, as from \code{\link[=fetch_limits]{fetch_limits()}}.}
 
 \item{policy}{A request policy applied to the fetch, as from
 \code{request_policy()}. Defaults to the no-op policy.}
@@ -87,5 +90,5 @@ probe_url(index_path)
 }
 \seealso{
 \code{\link[=read_sitemap]{read_sitemap()}} to resolve a sitemap to its URL rows, and
-\code{\link[=sitemap_tree]{sitemap_tree()}} to discover a site's sitemaps from its root.
+\code{\link[=discover_sitemaps]{discover_sitemaps()}} to discover a site's sitemaps from its root.
 }

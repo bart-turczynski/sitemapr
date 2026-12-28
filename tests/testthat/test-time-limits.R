@@ -141,7 +141,7 @@ test_that("no other function catches every error", {
   code <- lapply(functions, function(f) as.call(c(quote(f), as.list(f))))
   expect_setequal(
     names(which(vapply(code, catches_all, NA))),
-    # The last two are tested above. .onLoad() runs before any call.
-    c(".onLoad", "catch_error", "catch_source_failure", "with_phase")
+    # The last two are tested above.
+    c("catch_error", "catch_source_failure", "with_phase")
   )
 })

@@ -749,8 +749,8 @@ test_that("a cap below 1 is refused before anything is fetched (#89)", {
     function() validate_sitemaps(c(url, url)),
     function() audit_sitemap(url),
     function() audit_sitemap("https://example.com", from = "root"),
-    function() sitemap_tree("https://example.com"),
-    function() sitemap_tree_from_bytes("<urlset/>", source_url = url),
+    function() discover_sitemaps("https://example.com"),
+    function() discover_sitemaps_from_bytes("<urlset/>", source_url = url),
     function() probe_url(url)
   )
   for (cap in list(0L, 0.5, -1, NA_real_, "100", c(1L, 2L))) {

@@ -82,7 +82,7 @@ guards, a real findings contract, a tidy row model):
 | xsitemap | sitemapr equivalent |
 |---|---|
 | `xsitemapGet()` | `read_sitemap()` |
-| `xsitemapGuess()` | `sitemap_tree(from = "root")` guessed-path catalog |
+| `xsitemapGuess()` | `discover_sitemaps(from = "root")` guessed-path catalog |
 | `xsitemapGetFromRobotsTxt()` | robots.txt discovery (ADR-006) |
 | `xsitemapCheckWordpress()` | WP / Shopify catalog |
 | `xsitemapCheckHTTP()` | **not present in sitemapr** |

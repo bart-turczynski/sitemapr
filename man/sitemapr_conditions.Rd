@@ -101,5 +101,5 @@ result <- tryCatch(
 )
 }
 \seealso{
-\code{\link[=read_sitemap]{read_sitemap()}}, \code{\link[=validate_sitemap]{validate_sitemap()}}, \code{\link[=sitemap_tree]{sitemap_tree()}}
+\code{\link[=read_sitemap]{read_sitemap()}}, \code{\link[=validate_sitemap]{validate_sitemap()}}, \code{\link[=discover_sitemaps]{discover_sitemaps()}}
 }

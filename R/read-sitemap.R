@@ -156,8 +156,9 @@ unread_children_problem <- function(n, path) {
 }
 
 # Public entry-point input guard. `create_source_records()` owns URL/path
-# normalization; this helper keeps the historical public class for bad `x`.
-sitemap_public_source_records <- function(x) {
+# normalization. `plural` is the function that takes several sources, for one
+# that takes a single one, and NULL for a function that takes several itself.
+sitemap_public_source_records <- function(x, plural = NULL) {
   if (
     !is.character(x) ||
       length(x) == 0L ||
@@ -165,7 +166,21 @@ sitemap_public_source_records <- function(x) {
       !all(nzchar(x))
   ) {
     abort(
-      "`x` must be a non-empty character vector of sitemap sources.",
+      if (is.null(plural)) {
+        "`x` must be a non-empty character vector of sitemap sources."
+      } else {
+        "`x` must be one sitemap address or path, as text."
+      },
+      class = "sitemapr_bad_input"
+    )
+  }
+  if (!is.null(plural) && length(x) > 1L) {
+    abort(
+      sprintf(
+        "`x` must be one sitemap, not %d. For several, use `%s`.",
+        length(x),
+        plural
+      ),
       class = "sitemapr_bad_input"
     )
   }
@@ -223,8 +238,8 @@ combine_row_outputs <- function(outs) {
 
 #' Read a sitemap into a tidy tibble of URLs
 #'
-#' Parses one or more sitemap sources — sitemap URLs or local sitemap files —
-#' into the tidy row tibble: one row per URL with `loc`, `lastmod`,
+#' Parses a sitemap source — a sitemap URL or a local sitemap file — into the
+#' tidy row tibble: one row per URL with `loc`, `lastmod`,
 #' `changefreq`, `priority`, the `images`/`video`/`news`/`alternates` extension
 #' list-columns, and `source_sitemap` provenance. Supported formats are XML
 #' `urlset` and `sitemapindex`, RSS 2.0 and Atom 0.3/1.0 feeds, the plain-text
@@ -235,39 +250,42 @@ combine_row_outputs <- function(outs) {
 #' The result carries a `sources` attribute (the per-source fetch-metadata
 #' records) and a `problems` attribute (a tibble of non-fatal issues such as
 #' skipped archive members, unfetchable index children, entries with no usable
-#' address or with a second one that is not read, or failed members of a
-#' submitted vector). A `<lastmod>` that leaves out the month, day or time is
-#' read as the first one, so `2024` becomes 2024-01-01. In an RSS feed,
-#' `lastmod` is the `<pubDate>`, read as an RFC 822 date only. `read_sitemap()`
-#' never returns a validation findings tibble; use `validate_sitemap()` for
-#' that.
+#' address or with a second one that is not read, or a source of
+#' `read_sitemaps()` that failed). A `<lastmod>` that leaves out the month, day
+#' or time is read as the first one, so `2024` becomes 2024-01-01. In an RSS
+#' feed, `lastmod` is the `<pubDate>`, read as an RFC 822 date only.
+#' `read_sitemap()` never returns a validation findings tibble; use
+#' `validate_sitemap()` for that.
 #'
 #' For a sitemap index, `read_sitemap()` follows child sitemaps recursively,
 #' detects cycles and applies the depth and count limits in `index_limits`.
-#' Each row identifies its source sitemap, and [sources()] lists the address
-#' each one was read from. An index in a local file is followed in the same
-#' way: its `<loc>`s are addresses on the web, so its children are fetched, even
-#' when a file with the same name lies next to it. Pass such files as sources
-#' of their own to read them instead.
+#' Each row identifies its source sitemap, and [sitemap_sources()] lists the
+#' address each one was read from. An index in a local file is followed in the
+#' same way: its `<loc>`s are addresses on the web, so its children are fetched,
+#' even when a file with the same name lies next to it. Pass such files as
+#' sources of their own to read them instead.
 #'
 #' With `offline = TRUE` nothing is fetched. The children of an index are then
-#' not read, and [problems()] has a warning that says so.
+#' not read, and [sitemap_problems()] has a warning that says so.
 #'
 #' A `<url>` with an empty or missing `<loc>` stays a row without a URL, and so
 #' does a feed entry without a link. An element that looks like an entry and is
 #' none is skipped: one outside the sitemap's namespace, such as
 #' `<url xmlns="">`, a `<sitemap>` in a `<urlset>`, a `<URL>` in capitals, or an
 #' RSS `<item>` outside the `<channel>`. An address that uses an XML entity from
-#' another file is not read. [problems()] records each of these, listing up to
-#' 100 such entries of a kind per sitemap and then counting the rest.
+#' another file is not read. [sitemap_problems()] records each of these, listing
+#' up to 100 such entries of a kind per sitemap and then counting the rest.
 #'
-#' When `x` contains more than one source, inputs are normalized, deduplicated,
-#' and capped using the submitted-list source-record policy. Each is read by
-#' itself, so the rows of a sitemap that two of them lead to, such as an index
-#' and a sitemap that it lists, are there twice. Per-source failures
-#' are recorded in the `problems` attribute and successful sources still
-#' contribute rows. Scalar calls keep the stricter historical behavior: an
-#' entry-point fetch failure or unsupported content raises a classed condition.
+#' `read_sitemap()` takes one source, and one that cannot be read stops the call
+#' with an error. `read_sitemaps()` takes one or more, and never stops for a
+#' source. One that cannot be read gives no rows and one row in
+#' [sitemap_problems()], and the others are read. But an `x` that can't be an
+#' address, such as `"https://a.test:99999/"`, is an error in the call, and
+#' stops it before anything is read. A source that is given twice is read once.
+#' Each is read by itself, so the rows of a sitemap that two of them lead to,
+#' such as an index and a sitemap that it lists, are there twice. To join
+#' several sources, use `read_sitemaps()`: tables that you bind together
+#' yourself lose their problems.
 #'
 #' @section Errors:
 #' Every error has the class `sitemapr_error`, and [sitemapr_conditions] lists
@@ -283,8 +301,10 @@ combine_row_outputs <- function(outs) {
 #' and `evidence`, have the text as the document has it, so clean it before you
 #' write it to a terminal with `cat()`.
 #'
-#' @param x One or more sitemap URLs or paths to local sitemap files (`.xml`,
-#'   `.txt`, `.gz`, or `.tar.gz`).
+#' @param x The URL of a sitemap or the path of a local file (`.xml`, `.txt`,
+#'   `.gz`, or `.tar.gz`). `read_sitemaps()` takes several, up to 25 different
+#'   ones. `options(sitemapr.max_sources = )` sets another limit, or `Inf`.
+#' @param ... Not used. All arguments after it need their name.
 #' @param user_agent The User-Agent header for HTTP fetches. Defaults to the
 #'   package User-Agent.
 #' @param limits Network limits for HTTP fetches, as from `fetch_limits()`.
@@ -306,8 +326,6 @@ combine_row_outputs <- function(outs) {
 #'   local file stops the call with a `sitemapr_offline` error, and so does
 #'   another argument that needs the web, such as `inspect_pages = TRUE`.
 #' @return A tibble of URL rows with `sources` and `problems` attributes.
-#'   An entry-point fetch failure or unsupported content raises a classed error
-#'   condition.
 #' @export
 #' @examples
 #' # Read a local sitemap file into a tidy tibble of URLs.
@@ -329,12 +347,13 @@ combine_row_outputs <- function(outs) {
 #'   '</sitemapindex>'
 #' )
 #' writeLines(index, path)
-#' problems(read_sitemap(path, offline = TRUE))
+#' sitemap_problems(read_sitemap(path, offline = TRUE))
 #'
 #' # Read directly from a sitemap URL; a top-level index expands recursively.
 #' # read_sitemap("https://example.com/sitemap.xml")
 read_sitemap <- function(
   x,
+  ...,
   user_agent = default_user_agent(),
   limits = fetch_limits(),
   index_limits = NULL,
@@ -342,11 +361,62 @@ read_sitemap <- function(
   max_active = NULL,
   offline = FALSE
 ) {
+  check_dots(...)
+  read_sitemap_core(
+    x,
+    plural = "read_sitemaps()",
+    user_agent = user_agent,
+    limits = limits,
+    index_limits = index_limits,
+    policy = policy,
+    max_active = max_active,
+    offline = offline
+  )
+}
+
+#' @rdname read_sitemap
+#' @export
+read_sitemaps <- function(
+  x,
+  ...,
+  user_agent = default_user_agent(),
+  limits = fetch_limits(),
+  index_limits = NULL,
+  policy = request_policy(),
+  max_active = NULL,
+  offline = FALSE
+) {
+  check_dots(...)
+  read_sitemap_core(
+    x,
+    plural = NULL,
+    user_agent = user_agent,
+    limits = limits,
+    index_limits = index_limits,
+    policy = policy,
+    max_active = max_active,
+    offline = offline
+  )
+}
+
+# The one implementation of both. `plural` is as in
+# sitemap_public_source_records(): the function for one source stops where that
+# cannot be read, and the one for several never does (#147).
+read_sitemap_core <- function(
+  x,
+  plural,
+  user_agent,
+  limits,
+  index_limits,
+  policy,
+  max_active,
+  offline
+) {
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
   policy <- policy_set_max_active(policy, max_active)
-  sources <- sitemap_public_source_records(x)
+  sources <- sitemap_public_source_records(x, plural)
 
   run <- source_run(
     user_agent,
@@ -357,11 +427,10 @@ read_sitemap <- function(
     offline = check_offline(offline, sources)
   )
   with_phase("combine", NA, {
-    out <- if (length(x) == 1L) {
-      source <- sources[1L, , drop = FALSE]
-      for_one_source(source, read_one_source(source, run))
-    } else {
+    out <- if (is.null(plural)) {
       read_sitemap_batch(sources, run)
+    } else {
+      for_one_source(sources, read_one_source(sources, run))
     }
     result <- project_typed_rows(out$rows, out$rss)
     attr(result, "sources") <- out$sources
@@ -371,27 +440,4 @@ read_sitemap <- function(
     )
     result
   })
-}
-
-#' @rdname read_sitemap
-#' @export
-read_sitemaps <- function(
-  x,
-  user_agent = default_user_agent(),
-  limits = fetch_limits(),
-  index_limits = NULL,
-  policy = request_policy(),
-  max_active = NULL,
-  offline = FALSE
-) {
-  user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  read_sitemap(
-    x,
-    user_agent = user_agent,
-    limits = limits,
-    index_limits = index_limits,
-    policy = policy,
-    max_active = max_active,
-    offline = offline
-  )
 }

@@ -187,7 +187,7 @@ test_that("RSS dates are read as RFC 822 dates and nothing else (#93)", {
   # Each source keeps its own format in a batch.
   files <- c(sitemap, path, atom)
   batch <- c(year, want, dates)
-  expect_identical(read_sitemap(files)$lastmod, batch)
+  expect_identical(read_sitemaps(files)$lastmod, batch)
   expect_identical(audit_urls(audit_sitemap(files))$lastmod, batch)
 })
 

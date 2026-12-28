@@ -133,10 +133,11 @@ A refused request says nothing about the sitemap. It is reported as refused,
 and not as a sitemap that is missing or invalid:
 \itemize{
 \item a sitemap: the finding \code{FETCH_SSRF_BLOCKED}, and in a tree the reason
-\code{"blocked"}. Where a call reads or validates a single URL, it stops with an
-error of class \code{sitemapr_ssrf_blocked} instead;
-\item a robots.txt that is read to find sitemaps: a row of \code{\link[=problems]{problems()}}, as the
-sitemaps it names stay unknown;
+\code{"blocked"}. The functions that take a single source, such as
+\code{\link[=read_sitemap]{read_sitemap()}}, stop with an error of class \code{sitemapr_ssrf_blocked}
+instead;
+\item a robots.txt that is read to find sitemaps: a row of \code{\link[=sitemap_problems]{sitemap_problems()}},
+as the sitemaps it names stay unknown;
 \item an inspected page: the finding \code{PAGE_SSRF_BLOCKED};
 \item a robots.txt that the robots check asks for: the finding
 \code{ROBOTS_INDETERMINATE}, which says "refused".
@@ -147,9 +148,9 @@ A code says why, such as \code{"private"} or \code{"loopback"} for an internal a
 \code{"userinfo"} for a login in the URL.
 \code{ssrfr::ssrf_vocabulary("reason_codes")} lists them all. A finding has the
 code as \code{reason_code} in its \code{evidence}, and its \code{remediation_hint} says what
-you can do. \code{\link[=sitemap_tree]{sitemap_tree()}}, \code{\link[=audit_tree]{audit_tree()}} and \code{\link[=problems]{problems()}} have a column
-\code{reason_code}, \code{\link[=probe_url]{probe_url()}} a field of that name, and the error a field
-\code{reason}.
+you can do. \code{\link[=discover_sitemaps]{discover_sitemaps()}}, \code{\link[=audit_tree]{audit_tree()}} and \code{\link[=sitemap_problems]{sitemap_problems()}}
+have a column \code{reason_code}, \code{\link[=probe_url]{probe_url()}} a field of that name, and the
+error a field \code{reason}.
 
 The message also names the host that was refused, which after a redirect is
 not the one you typed, and its address, so you can see what to list in
@@ -192,12 +193,12 @@ without, even when it returns (ADR-013 §6): a login flow that bounces through
 another origin loses its auth. A \code{401} or \code{407} response at the end of such a
 chain says so in its \code{sitemapr_http_error}.
 
-The result says which headers were held back, by name and site: \code{\link[=problems]{problems()}}
-of a read, an audit or a tree, and the \code{problems} of a \code{\link[=probe_url]{probe_url()}}, have a
-row for each, and validation and audits have a \code{FETCH_HEADER_HELD_BACK}
-finding. The error or warning about the status of a request that went without
-one names it too. Credentials are held back without being listed, as \code{carry}
-cannot send them.
+The result says which headers were held back, by name and site:
+\code{\link[=sitemap_problems]{sitemap_problems()}} of a read, an audit or a tree, and the \code{problems} of a
+\code{\link[=probe_url]{probe_url()}}, have a row for each, and validation and audits have a
+\code{FETCH_HEADER_HELD_BACK} finding. The error or warning about the status of a
+request that went without one names it too. Credentials are held back without
+being listed, as \code{carry} cannot send them.
 
 \strong{The robots check asks as a crawler does}, without any of your headers and
 credentials, since a crawler has none. Its answer is the result, with one

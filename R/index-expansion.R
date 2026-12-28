@@ -9,7 +9,7 @@
 # the limits on the whole call keep that finite.
 #
 # Layering (architecture.md §3). This engine runs inside the parse API
-# (`read_sitemap()` / `sitemap_tree()`), so what happens to each child is
+# (`read_sitemap()` / `discover_sitemaps()`), so what happens to each child is
 # recorded as an outcome that names no finding (R/index-outcomes.R). The
 # `problems` and tree rows are derived from the outcomes here, and
 # `validate_sitemap()` (Layer F) derives the findings (R/index-findings.R).
@@ -40,9 +40,10 @@
 #' that fails counts too. The source itself does not count, nor do robots.txt
 #' and the few usual addresses of a site. The sitemaps that robots.txt names
 #' come before those that an index lists. At a limit, what was read so far is
-#' returned, and [problems()] and the findings say how many known sitemaps were
-#' left out. The defaults, 50,000 sitemaps and 25,000,000 URLs, are finite so
-#' that no site can keep a call busy without end. `Inf` lifts a limit.
+#' returned, and [sitemap_problems()] and the findings say how many known
+#' sitemaps were left out. The defaults, 50,000 sitemaps and 25,000,000 URLs,
+#' are finite so that no site can keep a call busy without end. `Inf` lifts a
+#' limit.
 #'
 #' The sitemaps that an index lists are read before those of the indexes among
 #' them, so a limit leaves out the deepest ones first. A sitemap that was read
@@ -1017,7 +1018,7 @@ explore_index <- function(index) {
 #   moved       the same for the addresses that led to a sitemap read elsewhere.
 #   problems    index-expansion / fetch / classification events (warnings),
 #               then the entries with no loc that none of them reports.
-#   tree        one `sitemap_tree` row per visited child node (depth >=
+#   tree        one `discover_sitemaps` row per visited child node (depth >=
 #               depth + 1).
 #   outcomes    what happened to each child, in order (R/index-outcomes.R).
 #               `problems`, `tree` and `no_loc_indexes` are derived from it, and

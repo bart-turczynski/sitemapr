@@ -26,10 +26,10 @@ For the R-package-facing changelog (rendered on the pkgdown site), see
   and field-value rules, hreflang token policy, extension field rules, text
   per-line rules, and unsupported-input/encoding diagnostics. `mode` toggles
   strict vs non-strict. RSS/Atom feeds reported as unsupported.
-- **Discovery** — `sitemap_tree()` discovers a site's sitemaps from a root URL
+- **Discovery** — `discover_sitemaps()` discovers a site's sitemaps from a root URL
   (robots.txt `Sitemap:` directives, explicit seeds, and an ordered generic/CMS
   guessed-path catalog), returning an accepted/rejected candidate tree;
-  `sitemap_tree_from_bytes()` classifies an already-fetched document.
+  `discover_sitemaps_from_bytes()` classifies an already-fetched document.
 - **Network safety** — SSRF guard blocking private, loopback, link-local, and
   cloud-metadata addresses, including NAT64 / IPv4-translated / IPv4-compatible
   IPv6 embedding decoding.

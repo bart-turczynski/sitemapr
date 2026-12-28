@@ -46,8 +46,8 @@ reference:
   - title: "Discovery"
     desc: "Discover and expand a site's sitemaps as a tree."
     contents:
-      - sitemap_tree
-      - sitemap_tree_from_bytes
+      - discover_sitemaps
+      - discover_sitemaps_from_bytes
       - probe_url
 
   - title: "Validation"
@@ -70,9 +70,9 @@ reference:
       - ruleset_revision
       - sitemap_contract
       - ruleset_context
-      - ruleset_context_for_child
-      - gsc_submission
-      - robots_cross_submission
+      - ruleset_context_child
+      - ruleset_context_gsc
+      - ruleset_context_robots
       - robots_context
       - robots_context_preset
       - robots_context_presets
@@ -87,7 +87,7 @@ reference:
       - compare_sitemap_audits
       - audit_unchanged
       - audit_accessors
-      - sitemap_companions
+      - sitemap_problems
 
   - title: "Errors"
     desc: "The classes of errors and warnings, and their fields."
@@ -96,11 +96,12 @@ reference:
 
   - title: "Limits"
     desc: >
-      Default bounds for discovery, sitemapindex expansion, and bounded HTTP
-      fetches.
+      Default bounds for sitemapindex expansion, bounded HTTP fetches and page
+      inspection.
     contents:
       - index_limits
       - fetch_limits
+      - page_limits
 
   - title: "Reporting"
     desc: "Render a self-contained HTML report for a sitemap."

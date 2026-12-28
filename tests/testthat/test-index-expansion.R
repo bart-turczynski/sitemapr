@@ -552,11 +552,11 @@ test_that("google waives the same site for a cross-site submission only", {
     spec <- findings_ruleset_spec(engine, context)
     index_child_out_of_scope(idx_deep, children, spec)
   }
-  covers <- gsc_submission("https://other.com/")
+  covers <- ruleset_context_gsc("https://other.com/")
   # The waiver holds for the property's site, and not for the directory.
   expect_identical(oos("google", covers), c(FALSE, TRUE, TRUE, TRUE))
   # A property that covers the index alone waives nothing.
-  own <- gsc_submission("https://example.com/")
+  own <- ruleset_context_gsc("https://example.com/")
   expect_identical(oos("google", own), rep(TRUE, 4L))
   # Being in the property set is no submission.
   unsent <- ruleset_context(
@@ -566,7 +566,7 @@ test_that("google waives the same site for a cross-site submission only", {
   expect_identical(oos("google", unsent), rep(TRUE, 4L))
   # A robots.txt is the other route that Google documents.
   expect_identical(
-    oos("google", robots_cross_submission()),
+    oos("google", ruleset_context_robots()),
     c(FALSE, TRUE, FALSE, TRUE)
   )
   for (engine in c("bing", "yandex")) {

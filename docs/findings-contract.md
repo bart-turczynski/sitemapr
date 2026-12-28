@@ -313,8 +313,8 @@ reads results by program:
 | Where | Field |
 |---|---|
 | `FETCH_SSRF_BLOCKED`, `PAGE_SSRF_BLOCKED`, `ROBOTS_INDETERMINATE` | `evidence$reason_code` |
-| `sitemap_tree()`, `audit_tree()` | column `reason_code`; `reason` is `blocked` |
-| `problems()` of a read, an audit or a tree | column `reason_code`; also for a robots.txt refused in the search for sitemaps |
+| `discover_sitemaps()`, `audit_tree()` | column `reason_code`; `reason` is `blocked` |
+| `sitemap_problems()` of a read, an audit or a tree | column `reason_code`; also for a robots.txt refused in the search for sitemaps |
 | `probe_url()` | field `reason_code` |
 
 The message names the refused host, which after a redirect is not the one the
@@ -707,7 +707,10 @@ interpretation rules (the `noindex` fold, hreflang reconciliation) are
 fact. A page whose relevant channel is absent, unparseable, or never fetched
 produces no row for that check rather than a speculative one; the
 `page_coverage` attribute on the findings tibble records how much of the corpus
-was actually inspected.
+was actually inspected. When a limit of `page_limits()` ends the inspection, one
+`info` finding about the call says which, and how many of the chosen pages were
+read: `INSPECTION_SAMPLE_CAP_HIT` for a sample, `INSPECTION_FULL_CAP_HIT` for
+all pages.
 
 Fetch outcome — one row per page at most, since these are terminal:
 - `PAGE_FETCH_FAILED` — the page could not be retrieved: transport failure,
@@ -836,7 +839,7 @@ section is the contract for that additive surface, and the surface **ships**:
 `validate_sitemap_ruleset()` / `validate_sitemaps_ruleset()` are the engine-aware
 entry points, `sitemap_rulesets()` enumerates the selectable values,
 `ruleset_revision()` returns a ruleset's published revision, and
-`ruleset_context()` / `ruleset_context_for_child()` build the `context` axes.
+`ruleset_context()` / `ruleset_context_child()` build the `context` axes.
 
 ### Additive output-tibble fields (schema v2, engine-aware)
 

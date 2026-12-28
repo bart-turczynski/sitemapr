@@ -102,10 +102,10 @@ test_that("default_user_agent() picks the GitLab repo, not the first URL", {
   expect_identical(ua_for(" , "), "sitemapr/0.0.0.9000")
 })
 
-test_that("source_metadata() returns the 13 contract columns in order", {
+test_that("source_metadata() returns the 10 contract columns in order", {
   meta <- source_metadata()
 
-  expect_s3_class(meta, "data.frame")
+  expect_s3_class(meta, "tbl_df")
   expect_identical(nrow(meta), 1L)
   expect_named(
     meta,
@@ -119,10 +119,7 @@ test_that("source_metadata() returns the 13 contract columns in order", {
       "bytes",
       "timing",
       "error_class",
-      "format",
-      "root",
-      "namespaces",
-      "profile_id"
+      "format"
     )
   )
 })
@@ -139,19 +136,13 @@ test_that("source_metadata() uses the contract column types", {
   expect_type(meta$timing, "double")
   expect_type(meta$error_class, "character")
   expect_type(meta$format, "character")
-  expect_type(meta$root, "character")
-  expect_type(meta$profile_id, "character")
 
   expect_type(meta$redirect_chain, "list")
-  expect_type(meta$namespaces, "list")
 })
 
-test_that("source_metadata() defaults downstream fields to NA / empty", {
+test_that("source_metadata() has no address on the way by default", {
   meta <- source_metadata()
 
-  expect_true(is.na(meta$root))
-  expect_true(is.na(meta$profile_id))
-  expect_identical(meta$namespaces[[1L]], list())
   expect_identical(meta$redirect_chain[[1L]], list())
 })
 

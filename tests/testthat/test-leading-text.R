@@ -56,7 +56,7 @@ test_that("text in front of the markup is refused in a child of an index", {
   ))
   rows <- read_sitemap(op_url("index.xml"))
   expect_identical(rows$loc, op_url("2"))
-  expect_setequal(problems(rows)$subject_ref, op_url(paths))
+  expect_setequal(sitemap_problems(rows)$subject_ref, op_url(paths))
   found <- lt_refusals(validate_sitemap(op_url("index.xml")))
   expect_setequal(found$subject_ref, op_url(paths))
 })
@@ -72,8 +72,11 @@ test_that("text in front of the markup is refused in an archive member", {
   rows <- read_sitemap(path)
   expect_identical(rows$loc, op_url("2"))
   refs <- archive_member_ref(path, ref_encode_payload(paths))
-  expect_identical(problems(rows)$subject_ref, refs)
-  expect_identical(problems(rows)$severity, rep("warning", length(refs)))
+  expect_identical(sitemap_problems(rows)$subject_ref, refs)
+  expect_identical(
+    sitemap_problems(rows)$severity,
+    rep("warning", length(refs))
+  )
   expect_setequal(lt_refusals(validate_sitemap(path))$subject_ref, refs)
 })
 

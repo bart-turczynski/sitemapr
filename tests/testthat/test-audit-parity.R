@@ -77,11 +77,8 @@ expect_parity <- function(
   }
   # One delivery per leaf that was read, in the order they were read.
   expect_identical(as.character(got$urls), op_url(leaves))
-  rows <- do.call(rbind, c(list(empty_sitemap_rows()), got$rows))
-  expect_identical(
-    as.data.frame(project_typed_rows(rows, rows$loc %in% op_url(rss))),
-    as.data.frame(audit_urls(collected))
-  )
+  rows <- do.call(rbind, c(list(audit_urls(collected)[0L, ]), got$rows))
+  expect_identical(as.data.frame(rows), as.data.frame(audit_urls(collected)))
   for (audit in list(dropped, streamed)) {
     count <- attr(audit_urls(audit), "streamed_row_count")
     expect_identical(as.integer(count), nrow(audit_urls(collected)))
@@ -97,7 +94,7 @@ expect_parity <- function(
     as.data.frame(audit_urls(collected)),
     as.data.frame(read)[names(audit_urls(collected))]
   )
-  expect_identical(facts$problems, problems(read))
+  expect_identical(facts$problems, sitemap_problems(read))
   collected
 }
 
@@ -274,9 +271,9 @@ test_that("a budget that stops the traversal leaves the same gaps", {
   expect_identical(verdict_of(audit, code), "fired")
 })
 
-test_that("a single document is delivered once, and only with rows", {
+test_that("a single document is delivered once, also without rows", {
   expect_parity(list("a.xml" = op_urlset("a1")), "a.xml", op_url("a.xml"))
-  expect_parity(list("n.xml" = op_urlset()), character(0), op_url("n.xml"))
+  expect_parity(list("n.xml" = op_urlset()), "n.xml", op_url("n.xml"))
 })
 
 test_that("a cut gzip stream has one gap, and a cut document another", {
@@ -324,7 +321,7 @@ test_that("a fetched tar.gz is refused in the same words everywhere (#101)", {
     "not over the network."
   )
   expect_error(read_sitemap(url), message, fixed = TRUE)
-  batch <- op_quiet(read_sitemap(c(url, op_url("other"))))
+  batch <- op_quiet(read_sitemaps(c(url, op_url("other"))))
   problems <- rbind(
     attr(batch, "problems")[1L, ],
     audit_problems(audit_sitemap(url))
@@ -345,7 +342,7 @@ test_that("a file compressed twice is refused everywhere (#98)", {
     )
     audit <- audit_sitemap(source)
     expect_identical(nrow(audit_urls(audit)), 0L)
-    batch <- op_quiet(read_sitemap(c(source, op_url("other"))))
+    batch <- op_quiet(read_sitemaps(c(source, op_url("other"))))
     problems <- audit_problems(audit)
     expect_identical(problems, attr(batch, "problems")[1L, ])
     expect_match(problems$message, conditionMessage(refused), fixed = TRUE)

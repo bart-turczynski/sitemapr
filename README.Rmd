@@ -126,13 +126,13 @@ findings.
 
 ### Discover a site's sitemaps
 
-`sitemap_tree()` takes a site-root URL, tries a catalog of common sitemap paths
+`discover_sitemaps()` takes a site-root URL, tries a catalog of common sitemap paths
 (generic, then WordPress/Shopify), and returns a discovery tree: one row per
 candidate, marked `accepted` or `rejected`. It needs network access, so it is
 not run here.
 
 ```{r tree, eval = FALSE}
-sitemap_tree("https://example.com")
+discover_sitemaps("https://example.com")
 ```
 
 ## Learn more

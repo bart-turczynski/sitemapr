@@ -23,8 +23,10 @@ stream_delivery <- function(on_urls) {
   delivery
 }
 
+# The callback gets the rows as audit_urls() would have them.
 deliver_rows <- function(delivery, rows, source, rss = logical(nrow(rows))) {
-  record_streamed(delivery, project_typed_rows(rows, rss))
+  rows <- project_typed_rows(rows, rss)
+  record_streamed(delivery, rows)
   if (!is.null(delivery$on_urls)) {
     stream_emit_leaf(delivery$on_urls, rows, source)
   }
@@ -106,13 +108,14 @@ audit_or_stop <- function(
 }
 
 # The rows side of an audit. A streamed one keeps none: the leaves of an index
-# were delivered as they were read, and a single document is delivered here.
+# were delivered as they were read, and a single document is delivered here,
+# also one without a row.
 audit_rows <- function(src, run) {
   out <- source_rows(src)
   if (is.null(run$delivery)) {
     return(out)
   }
-  if (is.null(src$leaves) && nrow(out$rows) > 0L) {
+  if (!is_index_source(src)) {
     deliver_rows(run$delivery, out$rows, out$sources, out$rss)
   }
   out$rows <- empty_sitemap_rows()
@@ -149,15 +152,17 @@ audit_combine_trees <- function(parts) {
 #' unreachable source fails at fetch, an empty archive at decompression,
 #' and a text sitemap that cannot be decoded at classification.
 #'
-#' Several sources are audited each by itself. So the URLs of a sitemap that two
-#' of them lead to, such as an index and a sitemap that it lists, are there
-#' twice.
+#' A source that cannot be read never stops the call, also when it is the only
+#' one. Several sources are audited each by itself. So the URLs of a sitemap
+#' that two of them lead to, such as an index and a sitemap that it lists, are
+#' there twice.
 #'
 #' With `from = "root"`, `x` is a site root instead, and the audit starts with
-#' the discovery [sitemap_tree()] runs: robots.txt `Sitemap:` directives (or the
-#' text you pass as `robots_txt`) and the guessed-path catalog. Each candidate
-#' discovery accepted is then audited from the response discovery already
-#' fetched, and the result also carries discovery's own findings (ADR-012):
+#' the discovery [discover_sitemaps()] runs: robots.txt `Sitemap:` directives
+#' (or the text you pass as `robots_txt`) and the guessed-path catalog. Each
+#' candidate discovery accepted is then audited from the response discovery
+#' already fetched, and the result also carries discovery's own findings
+#' (ADR-012):
 #'
 #' \itemize{
 #'   \item a robots-declared sitemap is always audited. One that fails to fetch
@@ -182,7 +187,7 @@ audit_combine_trees <- function(parts) {
 #' }
 #'
 #' `audit_tree()` then holds the discovery tree, with every candidate and any
-#' expanded index children, as [sitemap_tree()] would return it.
+#' expanded index children, as [discover_sitemaps()] would return it.
 #'
 #' @section Choosing what to check:
 #' The sitemap's own checks, by the rules of sitemaps.org, always run. To look
@@ -230,6 +235,9 @@ audit_combine_trees <- function(parts) {
 #' of the sitemap. The printed audit and [report_sitemap()] name the checks that
 #' did not run and how to add them.
 #'
+#' @param x The URLs of one or more sitemaps or the paths of local files, up to
+#'   25 different ones. `options(sitemapr.max_sources = )` sets another limit,
+#'   or `Inf`. With `from = "root"`, the URL of one site.
 #' @param mode `"strict"` (the default) or `"non-strict"`, passed through to the
 #'   findings projection exactly as [validate_sitemap()] uses it.
 #' @param collect When `TRUE` (the default) the tidy URL rows from every source
@@ -239,17 +247,21 @@ audit_combine_trees <- function(parts) {
 #'   retained-row memory is bounded to a single leaf rather than the whole
 #'   hierarchy. This lets a valid protocol-scale sitemap index be processed
 #'   without materializing one combined in-memory table.
-#' @param on_urls Optional streaming callback `function(rows, source)` invoked
-#'   ONCE per completed leaf sitemap with that leaf's tidy rows and its
-#'   per-source fetch-metadata record, in the order in which the sitemaps are
-#'   read. Supplying it activates streaming mode
+#' @param on_urls Optional streaming callback `function(rows, source)`, called
+#'   once for each sitemap that was read, in the order in which they are read,
+#'   also for one without URLs. The sitemaps in a `.tar.gz` archive come
+#'   together, in one call. It is not called for an index or for a sitemap that
+#'   could not be read. `rows` has the columns and the types of
+#'   [audit_urls()], and `source` is the row of [audit_sources()] about that
+#'   sitemap. Supplying it activates streaming mode
 #'   (as if `collect = FALSE`). An error thrown by the callback aborts the audit
 #'   cleanly with a classed `sitemapr_stream_callback_error` condition naming
 #'   the leaf; the accumulator is not left half-updated.
 #' @param from `"sitemap"` (the default): `x` is one or more sitemap URLs or
 #'   local files. `"root"`: `x` is a single site-root URL, discovered first.
 #' @param use_robots,use_known_paths,robots_txt With `from = "root"`, the
-#'   discovery sources, as in [sitemap_tree()]. `robots_txt` supplies the
+#'   discovery sources, as in [discover_sitemaps()]. Without it they have no
+#'   effect, so to change them is an error. `robots_txt` supplies the
 #'   robots.txt text instead of fetching it, so the findings name
 #'   `"supplied robots_txt"` as the declaring source. The `"robots"` check in
 #'   `checks` uses that text for the site too.
@@ -260,8 +272,8 @@ audit_combine_trees <- function(parts) {
 #'   `"google"`, `"bing"`, `"yandex"` and `"robots"`, or `"all"`. `NULL` (the
 #'   default) adds nothing. See the section Choosing what to check.
 #' @param ruleset_context How the sitemap was submitted, from
-#'   [ruleset_context()], for the engine rules that depend on it, as `context`
-#'   in [validate_sitemap_ruleset()]. For an index it holds for the sitemaps it
+#'   [ruleset_context()], for the engine rules that depend on it, as in
+#'   [validate_sitemap_ruleset()]. For an index it holds for the sitemaps it
 #'   lists too. It needs an engine in `checks`.
 #' @param robots_user_agent,robots_context The one crawler that the `"robots"`
 #'   check is for, as in [validate_sitemap_ruleset()]: its name in robots.txt,
@@ -329,28 +341,28 @@ audit_combine_trees <- function(parts) {
 #' # )
 audit_sitemap <- function(
   x,
+  ...,
+  from = c("sitemap", "root"),
+  checks = NULL,
   mode = c("strict", "non-strict"),
+  ruleset_context = NULL,
+  robots_user_agent = NULL,
+  robots_context = NULL,
+  use_robots = TRUE,
+  use_known_paths = TRUE,
+  robots_txt = NULL,
+  collect = TRUE,
+  on_urls = NULL,
+  coverage = FALSE,
   user_agent = default_user_agent(),
   limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  collect = TRUE,
-  on_urls = NULL,
   max_active = NULL,
-  from = c("sitemap", "root"),
-  use_robots = TRUE,
-  use_known_paths = TRUE,
-  robots_txt = NULL,
-  coverage = FALSE,
-  offline = FALSE,
-  checks = NULL,
-  ruleset_context = NULL,
-  robots_user_agent = NULL,
-  robots_context = NULL
+  offline = FALSE
 ) {
+  check_dots(...)
   check_switch(collect, "collect")
-  check_switch(use_robots, "use_robots")
-  check_switch(use_known_paths, "use_known_paths")
   check_switch(coverage, "coverage")
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
@@ -367,7 +379,7 @@ audit_sitemap <- function(
     robots_user_agent,
     robots_context
   )
-  robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
+  robots_txt <- check_root_call(robots_txt, from, use_robots, use_known_paths)
   sources <- if (identical(from, "sitemap")) sitemap_public_source_records(x)
   offline <- check_offline(
     offline,

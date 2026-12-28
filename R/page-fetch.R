@@ -17,7 +17,7 @@
 # Reuses (does NOT reimplement) the fetch chain in R/fetch.R via the
 # page_fetch_follow() capture loop: every hop goes through ssrfr (ADR-013), and
 # the 500 MB per-resource discard ceiling applies unchanged.
-# fetch_source()'s 13-column contract is FROZEN and untouched — page inspection
+# fetch_source()'s 10-column contract is FROZEN and untouched — page inspection
 # is a separate artifact, never a new source_metadata() column.
 
 # The ADR-009 §2 evidence_status enum, as reused for a page-fetch outcome. The

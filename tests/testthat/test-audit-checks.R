@@ -16,7 +16,7 @@ ac_audit <- function(x, ..., pages = rs_pages()) {
 
 ac_valid <- function(x, ruleset, ..., pages = rs_pages()) {
   op_serve(pages)
-  op_quiet(validate_sitemap_ruleset(x, ruleset, ...))
+  op_quiet(validate_sitemaps_ruleset(x, ruleset, ...))
 }
 
 # The rows of a joined table under one ruleset, for a comparison with its view.
@@ -104,7 +104,7 @@ test_that("a context and a mode reach the engine rules", {
   context <- ruleset_context(submission_channel = "search_console_api")
   audit <- ac_audit(url, checks = "google", ruleset_context = context)
   view <- audit_findings(audit, "google")
-  expect_identical(view, ac_valid(url, "google", context = context))
+  expect_identical(view, ac_valid(url, "google", ruleset_context = context))
   expect_false(identical(view, ac_valid(url, "google")))
   expect_identical(view$context[[1L]]$submission_channel, "search_console_api")
 
@@ -206,7 +206,7 @@ test_that("a feed that is also submitted keeps its own context", {
   urls <- op_url(c("deep/index.xml", "deep/feed.xml"))
   context <- ruleset_context(submission_channel = "search_console_api")
   audit <- ac_audit(urls, checks = "yandex", ruleset_context = context)
-  want <- ac_valid(urls, "yandex", context = context)
+  want <- ac_valid(urls, "yandex", ruleset_context = context)
   at <- want$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT"
   expect_identical(want$context[at], list(unclass(context)))
   expect_identical(audit_findings(audit, "yandex"), want)
@@ -247,7 +247,10 @@ test_that("a message is true for every engine its row names", {
   expect_match(scope$message[[2L]], "(same site;", fixed = TRUE)
   # Google accepts the other site with a submission that covers it, and still
   # reports the folder: two problems, and two rows.
-  for (context in list(gsc_submission(rs_other), robots_cross_submission())) {
+  for (context in list(
+    ruleset_context_gsc(rs_other),
+    ruleset_context_robots()
+  )) {
     found <- audit_findings(ac_audit(
       op_url("deep/index.xml"),
       checks = ac_engines,

@@ -65,10 +65,7 @@ report_sources_fixture <- function(requested_url, final_url, format) {
     bytes = seq_along(requested_url) * 1024,
     timing = seq_along(requested_url) / 10,
     error_class = rep(NA_character_, length(requested_url)),
-    format = format,
-    root = rep(NA_character_, length(requested_url)),
-    namespaces = rep("", length(requested_url)),
-    profile_id = rep(NA_character_, length(requested_url))
+    format = format
   )
 }
 

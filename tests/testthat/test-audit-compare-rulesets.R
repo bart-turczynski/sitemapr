@@ -115,7 +115,7 @@ test_that("a change that the audits show is found although a view caps it", {
     op_quiet(audit_sitemap(
       op_url("deep/s.xml"),
       checks = "google",
-      ruleset_context = gsc_submission(op_site)
+      ruleset_context = ruleset_context_gsc(op_site)
     ))
   }
   old <- audit(op_url("p1"))

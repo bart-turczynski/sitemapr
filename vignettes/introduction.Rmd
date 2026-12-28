@@ -102,7 +102,7 @@ Only a genuine transport, SSRF, or HTTP failure raises a classed error.
 
 ## Discovering a site's sitemaps
 
-Given a site-root URL, `sitemap_tree()` tries a catalog of common sitemap paths
+Given a site-root URL, `discover_sitemaps()` tries a catalog of common sitemap paths
 (generic guesses first, then WordPress and Shopify conventions), classifies each
 candidate as `accepted` or `rejected`, and returns a discovery tree — one row
 per evaluated candidate, plus a row per expanded index child. A guessed path
@@ -110,7 +110,7 @@ that 404s is a `rejected` row, never an error, so a single unreachable guess
 never fails the call.
 
 ```{r tree, eval = FALSE}
-tree <- sitemap_tree("https://example.com")
+tree <- discover_sitemaps("https://example.com")
 tree[, c("depth", "sitemap_url", "status", "page_count")]
 ```
 
@@ -123,7 +123,7 @@ not consulted in this version.
   documents every argument, including the `limits`, `index_limits`, and
   `user_agent` controls shared across the entry points.
 - `read_sitemap()` for extraction, `validate_sitemap()` for conformance, and
-  `sitemap_tree()` for discovery cover the full public surface.
+  `discover_sitemaps()` for discovery cover the full public surface.
 
 ## Acknowledgments
 

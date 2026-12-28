@@ -33,7 +33,7 @@ test_that("engine format checks use each parsed child once", {
       expect_true(all(fmt$ruleset == engine))
       expect_identical(
         fmt$context,
-        rep(list(unclass(ruleset_context_for_child())), 2L)
+        rep(list(unclass(ruleset_context_child())), 2L)
       )
       dialects <- vapply(fmt$evidence, `[[`, character(1L), "excerpt")
       expect_identical(dialects[fmt$subject_ref == rss], "rss2.0")
@@ -44,7 +44,7 @@ test_that("engine format checks use each parsed child once", {
   }
 
   # Submitting a child directly too must not duplicate its format finding.
-  batch <- validate_sitemap_ruleset(c(root, rss), "yandex")
+  batch <- validate_sitemaps_ruleset(c(root, rss), "yandex")
   refs <- batch$subject_ref[batch$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT"]
   expect_identical(sort(refs), sort(c(rss, atom)))
 })
@@ -80,15 +80,19 @@ test_that("a redirected gzip feed with no entries uses its final source", {
     property_scope = "https://example.com/",
     authority_evidence = "verified_property_set"
   )
-  out <- validate_sitemap_ruleset(root, "yandex", context = parent)
+  out <- validate_sitemap_ruleset(root, "yandex", ruleset_context = parent)
   fmt <- out[out$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT", ]
   expect_identical(fmt$subject_ref, final)
-  expect_identical(fmt$context, list(unclass(ruleset_context_for_child())))
+  expect_identical(fmt$context, list(unclass(ruleset_context_child())))
   expect_match(fmt$message, "atom1.0", fixed = TRUE)
 
   # A separate submission supplies evidence for the feed itself.
   for (inputs in list(c(root, final), c(final, root))) {
-    batch <- validate_sitemap_ruleset(inputs, "yandex", context = parent)
+    batch <- validate_sitemaps_ruleset(
+      inputs,
+      "yandex",
+      ruleset_context = parent
+    )
     fmt <- batch[batch$code == "ENGINE_UNSUPPORTED_SITEMAP_FORMAT", ]
     expect_identical(fmt$subject_ref, final)
     expect_identical(fmt$context, list(unclass(parent)))

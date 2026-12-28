@@ -7,6 +7,7 @@
 report_sitemap(
   x,
   output = NULL,
+  ...,
   mode = c("strict", "non-strict"),
   urls = NULL,
   findings = NULL,
@@ -22,11 +23,15 @@ report_sitemap(
 \arguments{
 \item{x}{A single source: a sitemap URL (character) or a path to a
 local sitemap file. When \code{audit}, \code{urls} or \code{findings} is supplied, \code{x} is
-used only as the displayed source label, without a login it may hold.}
+used only as the displayed source label, without a login it may hold.
+Nothing is read then, so a setting for that, such as \code{mode} or \code{policy}, is
+an error.}
 
 \item{output}{Optional path to write the HTML file to. When supplied, the
 report is written there (UTF-8) and the path is returned invisibly;
 otherwise the HTML is returned as an \link[htmltools:HTML]{htmltools::HTML} string.}
+
+\item{...}{Not used. All arguments after it need their name.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}, passed to
 \code{\link[=validate_sitemap]{validate_sitemap()}} when the report validates \code{x} itself. The report names

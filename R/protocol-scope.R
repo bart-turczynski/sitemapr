@@ -40,7 +40,7 @@ loc_authority_established <- function(ruleset) {
 # how Google and sitemaps.org let a sitemap be on another host than its pages,
 # and neither says that it lifts the directory rule on the sitemap's own site
 # (#121). The context does not say which robots.txt it is, so every other site
-# counts; robots_cross_submission() tells the caller. A same-location default
+# counts; ruleset_context_robots() tells the caller. A same-location default
 # proves nothing about another site. Returns a logical vector with one value for
 # each row of `parsed`, the pages.
 loc_authority_covers <- function(ruleset, parsed, own) {

@@ -160,9 +160,18 @@ check_property_scope <- function(property_scope) {
 #' index is "a way to submit many sitemaps at once", as Google's page "Manage
 #' your sitemaps with sitemap index files" has it. No rule of Bing or Yandex
 #' depends on them. To check a listed sitemap as one that was not submitted,
-#' pass it alone, with [ruleset_context_for_child()].
+#' pass it alone, with [ruleset_context_child()].
 #' This constructor is the pure data layer; it does not evaluate scope or
 #' authority.
+#'
+#' Two values change a finding today, both under `"google"`, as they allow URLs
+#' of another site than the sitemap's: `submission_channel =
+#' "search_console_api"`, alone or with `authority_evidence =
+#' "verified_property_set"`, and `authority_evidence =
+#' "target_host_robots_reference"`. [ruleset_context_gsc()] and
+#' [ruleset_context_robots()] set them for you. A sitemap that you submit by
+#' hand in Search Console is the first case too. All other values are only
+#' recorded with the findings.
 #'
 #' @param submission_channel One of `search_console_api`, `webmaster_tools`,
 #'   `user`, `import`, or `absent` (default). `"discovered"` is rejected.
@@ -170,13 +179,13 @@ check_property_scope <- function(property_scope) {
 #'   `robots_txt_reference`, `supplied`, `guessed_path`, `index_child`, or
 #'   `archive_derived`.
 #' @param property_scope The verified Search Console properties, one or several,
-#'   as [gsc_submission()] describes them, or `NA` (default).
+#'   as [ruleset_context_gsc()] describes them, or `NA` (default).
 #' @param authority_evidence One of `absent` (default), `verified_property_set`,
 #'   `target_host_robots_reference`, `same_location_default`, or `conflicting`.
 #' @return An object of class `sitemapr_ruleset_context`: a named list of the
 #'   four axes, the shape the findings `context` list-column carries
 #'   (`docs/findings-contract.md`).
-#' @seealso [ruleset_context_for_child()] for a listed sitemap on its own, and
+#' @seealso [ruleset_context_child()] for a listed sitemap on its own, and
 #'   [sitemap_rulesets()] for the engine axis.
 #' @export
 #' @examples
@@ -223,7 +232,7 @@ ruleset_context <- function(
 #' the sitemap's own evidence with the arguments.
 #'
 #' When you check a whole index, give the index's own context with
-#' [ruleset_context()] or [gsc_submission()]: it holds for the sitemaps the
+#' [ruleset_context()] or [ruleset_context_gsc()]: it holds for the sitemaps the
 #' index lists too. This is the pure data layer; it does **not** evaluate scope
 #' or authority.
 #'
@@ -234,15 +243,15 @@ ruleset_context <- function(
 #' @export
 #' @examples
 #' # A listed sitemap with no evidence of its own.
-#' ruleset_context_for_child()
+#' ruleset_context_child()
 #'
 #' # A child that was submitted to a verified property of its own.
-#' ruleset_context_for_child(
+#' ruleset_context_child(
 #'   submission_channel = "search_console_api",
 #'   property_scope = "https://cdn.example.com/",
 #'   authority_evidence = "verified_property_set"
 #' )
-ruleset_context_for_child <- function(
+ruleset_context_child <- function(
   submission_channel = "absent",
   discovery_provenance = "index_child",
   property_scope = NA_character_,
@@ -295,11 +304,11 @@ ruleset_context_for_child <- function(
 #' @seealso [ruleset_context()] for the general constructor and its axes.
 #' @export
 #' @examples
-#' gsc_submission("https://example.com/")
+#' ruleset_context_gsc("https://example.com/")
 #'
 #' # A sitemap with the pages of several sites.
-#' gsc_submission(c("sc-domain:example.com", "https://example.org/shop/"))
-gsc_submission <- function(property) {
+#' ruleset_context_gsc(c("sc-domain:example.com", "https://example.org/shop/"))
+ruleset_context_gsc <- function(property) {
   ruleset_context(
     submission_channel = "search_console_api",
     authority_evidence = "verified_property_set",
@@ -321,7 +330,7 @@ gsc_submission <- function(property) {
 #' Under `google` the pages of the sitemap may then be on another site than the
 #' sitemap itself. On the sitemap's own site they must still be in its folder or
 #' below it: Google waives that only for a sitemap submitted through Search
-#' Console ([gsc_submission()]). The sitemaps that an index lists may be on
+#' Console ([ruleset_context_gsc()]). The sitemaps that an index lists may be on
 #' another site too, by a path in the folder of the index or below it.
 #'
 #' **You answer for which site that is.** A `robots.txt` speaks for its own site
@@ -337,8 +346,8 @@ gsc_submission <- function(property) {
 #' @seealso [ruleset_context()] for the general constructor and its axes.
 #' @export
 #' @examples
-#' robots_cross_submission()
-robots_cross_submission <- function() {
+#' ruleset_context_robots()
+ruleset_context_robots <- function() {
   ruleset_context(
     authority_evidence = "target_host_robots_reference",
     discovery_provenance = "robots_txt_reference"

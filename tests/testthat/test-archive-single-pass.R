@@ -81,7 +81,7 @@ test_that("each entry point reads an archive in one pass", {
   read <- got$read$value
   expect_identical(read$loc, op_url(c("plain", "packed", "after", "text")))
   expect_identical(
-    as.character(problems(read)$severity),
+    as.character(sitemap_problems(read)$severity),
     c("info", "warning", "warning")
   )
   audit <- got$audit$value
@@ -89,7 +89,7 @@ test_that("each entry point reads an archive in one pass", {
     as.data.frame(audit_urls(audit)),
     as.data.frame(read)[names(audit_urls(audit))]
   )
-  expect_identical(audit_problems(audit), problems(read))
+  expect_identical(audit_problems(audit), sitemap_problems(read))
   for (one in list(audit, got$stream$value)) {
     found <- audit_findings(one)
     expect_identical(found, got$validate$value)

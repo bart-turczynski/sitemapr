@@ -34,8 +34,8 @@ test_that("submitted URLs retain the guard's userinfo refusal", {
     expect_s3_class(cnd, "sitemapr_ssrf_blocked")
     expect_identical(cnd$reason, "userinfo")
     expect_false(grepl("sample", conditionMessage(cnd), fixed = TRUE))
-    expect_identical(sitemap_tree(url, from = "sitemap")$reason, "blocked")
-    expect_identical(unique(sitemap_tree(url)$reason), "blocked")
+    expect_identical(discover_sitemaps(url, from = "sitemap")$reason, "blocked")
+    expect_identical(unique(discover_sitemaps(url)$reason), "blocked")
     probe <- probe_url(url)
     expect_identical(probe$detected_type, "fetch_error")
     expect_false(grepl("sample", probe$final_url, fixed = TRUE))
@@ -79,7 +79,7 @@ test_that("refused pages count as attempts with no HTTP hops", {
   }
   capped <- page_inspection_run(
     urls,
-    budget = page_inspection_budget(max_pages = 1L)
+    budget = page_limits(max_pages = 1L)
   )
   expect_equal(capped$coverage$attempted, 1L)
   expect_equal(capped$coverage$skipped, 1L)

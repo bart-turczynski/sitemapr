@@ -140,7 +140,11 @@ test_that("each context argument rejects the other's object", {
   # robots_context() passed as `context` was accepted in silence.
   path <- vrr_urlset("https://allow.example/ok")
   expect_error(
-    validate_sitemap_ruleset(path, "google", context = robots_context()),
+    validate_sitemap_ruleset(
+      path,
+      "google",
+      ruleset_context = robots_context()
+    ),
     class = "sitemapr_invalid_ruleset_context"
   )
   expect_error(

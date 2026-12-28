@@ -312,7 +312,7 @@ test_that("a file that cannot be read is never shown as checked", {
         body <- switch(basename(req$url), s = bytes, i.xml = index, dc_urlset)
         httr2::response(200L, url = req$url, body = body)
       })
-      for (run in list(validate_sitemap, function(x) {
+      for (run in list(validate_sitemaps, function(x) {
         audit_sitemap(x)$findings
       })) {
         # In a batch: validation of one text file that is not UTF-8 raises.

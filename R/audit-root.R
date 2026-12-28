@@ -1,7 +1,7 @@
 # audit_sitemap(from = "root"): discovery findings (ADR-012; SITE-utjicjfu,
 # SITE-zczpxmow).
 #
-# sitemap_tree(from = "root") explains discovery as a tree but returns no
+# discover_sitemaps(from = "root") explains discovery as a tree but returns no
 # findings, so a consumer that reads only findings never saw a robots-declared
 # sitemap that fails. Root mode runs the same discovery, then audits each
 # qualifying candidate through the single-pass audit path, reusing the fetch

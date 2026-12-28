@@ -101,10 +101,10 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
     context$sources <- attr(context$result, "sources")
   }
 
-  # Run sitemap_tree() on the index's site root under the mock.
+  # Run discover_sitemaps() on the index's site root under the mock.
   idx_run_tree <- function(context) {
     httr2::local_mocked_responses(idx_mock_fn(context))
-    context$tree <- suppressWarnings(sitemapr::sitemap_tree(context$root))
+    context$tree <- suppressWarnings(sitemapr::discover_sitemaps(context$root))
   }
 
   # TRUE if any index-expansion problem message matches `pattern`.
@@ -116,7 +116,7 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
   # --- given -----------------------------------------------------------------
 
   # index-simple.xml: served at /sitemap.xml so the same setup feeds both the
-  # read_sitemap (direct URL) and sitemap_tree (discovered) paths. Its two
+  # read_sitemap (direct URL) and discover_sitemaps (discovered) paths. Its two
   # children resolve to distinct leaf urlsets.
   idx_simple_setup <- function(context) {
     context$index_url <- "https://example.com/sitemap.xml"

@@ -33,7 +33,7 @@ Two possible v1 stances were considered:
 **`sitemapr` v1 will not parse robots.txt, either for discovery or for
 `Disallow` rule application.**
 
-- The v1 discovery path (`sitemap_tree()` from a site/root URL) issues
+- The v1 discovery path (`discover_sitemaps()` from a site/root URL) issues
   guesses only: generic well-known paths and CMS-specific paths in a fixed,
   data-driven catalog. It does **not** fetch or parse `robots.txt`.
 - Robots-aware discovery (`Sitemap:` directive) and robots rule application

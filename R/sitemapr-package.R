@@ -1,14 +1,16 @@
 #' @keywords internal
 #' @seealso
 #' Reading: [read_sitemap()].
-#' Discovery: [sitemap_tree()], [sitemap_tree_from_bytes()], [probe_url()].
-#' Validation: [validate_sitemap()], [validate_sitemap_ruleset()].
+#' Discovery: [discover_sitemaps()], [discover_sitemaps_from_bytes()],
+#' [probe_url()].
+#' Validation: [validate_sitemap()], [validate_sitemap_ruleset()],
+#' [validate_sitemap_robots()].
 #' Rulesets and per-source context: [sitemap_rulesets()],
-#' [ruleset_revision()], [ruleset_context()], [ruleset_context_for_child()],
-#' [gsc_submission()], [robots_cross_submission()].
+#' [ruleset_revision()], [ruleset_context()], [ruleset_context_child()],
+#' [ruleset_context_gsc()], [ruleset_context_robots()], [robots_context()].
 #' Auditing: [audit_sitemap()], [sitemap_audit()], [compare_sitemap_audits()],
-#' [audit_unchanged()], [audit_accessors()], [sitemap_companions()].
-#' Limits: [index_limits()], [fetch_limits()].
+#' [audit_unchanged()], [audit_accessors()], [sitemap_problems()].
+#' Limits: [index_limits()], [fetch_limits()], [page_limits()].
 #' Reporting: [report_sitemap()].
 #' Request customization: [request_policy()], [request_auth_basic()],
 #' [request_auth_bearer()], [request_retry()], [request_throttle()].

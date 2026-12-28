@@ -493,7 +493,7 @@ test_that("a custom user_agent overrides the default", {
 
 # ---- Metadata contract -------------------------------------------------------
 
-test_that("a successful fetch returns the 13-column metadata record", {
+test_that("a successful fetch returns the 10-column metadata record", {
   body <- charToRaw("<?xml version=\"1.0\"?><urlset></urlset>")
   httr2::local_mocked_responses(list(
     mock_ok(url = "https://example.com/sitemap.xml", body = body)
@@ -501,7 +501,7 @@ test_that("a successful fetch returns the 13-column metadata record", {
 
   meta <- fetch_source("https://example.com/sitemap.xml")
 
-  expect_identical(ncol(meta), 13L)
+  expect_identical(ncol(meta), 10L)
   expect_named(
     meta,
     c(
@@ -514,10 +514,7 @@ test_that("a successful fetch returns the 13-column metadata record", {
       "bytes",
       "timing",
       "error_class",
-      "format",
-      "root",
-      "namespaces",
-      "profile_id"
+      "format"
     )
   )
   expect_identical(meta$requested_url, "https://example.com/sitemap.xml")
@@ -528,9 +525,6 @@ test_that("a successful fetch returns the 13-column metadata record", {
   expect_identical(meta$charset, "UTF-8")
   expect_identical(meta$bytes, length(body))
   expect_true(is.na(meta$error_class))
-  # Downstream-populated fields keep their NA/empty defaults.
-  expect_true(is.na(meta$root))
-  expect_true(is.na(meta$profile_id))
 })
 
 # ---- request policy (fetch-boundary extension seam) --------------------------
@@ -1249,7 +1243,7 @@ test_that("an error whose body cannot be decoded is that error (#143)", {
     class = "sitemapr_http_warning"
   )
   expect_identical(rec$status, 404L)
-  tree <- sitemap_tree("https://example.com/s.xml", from = "sitemap")
+  tree <- discover_sitemaps("https://example.com/s.xml", from = "sitemap")
   expect_identical(tree$reason, "not-found")
   # A page is not taken for one that nobody answered for, either.
   expect_identical(page_fetch("https://example.com/")$outcome, "http_status")
@@ -1283,7 +1277,7 @@ test_that("discovery says undecodable, not unreachable (#143)", {
     }
     fake_failure("protocol-error", check = "content-coding", status = 200L)
   })
-  tree <- sitemap_tree("https://example.com/", use_known_paths = FALSE)
+  tree <- discover_sitemaps("https://example.com/", use_known_paths = FALSE)
   expect_identical(tree$reason, "undecodable")
   out <- audit_sitemap(
     "https://example.com/",
@@ -1338,7 +1332,7 @@ test_that("a malformed user_agent is refused up front, with a class", {
     )
   }
   expect_error(
-    sitemap_tree("https://example.com", user_agent = " bot"),
+    discover_sitemaps("https://example.com", user_agent = " bot"),
     class = "sitemapr_bad_input"
   )
   expect_error(
@@ -1350,7 +1344,11 @@ test_that("a malformed user_agent is refused up front, with a class", {
     class = "sitemapr_bad_input"
   )
   expect_error(
-    validate_sitemap("https://example.com/s.xml", page_user_agent = "bot "),
+    validate_sitemap(
+      "https://example.com/s.xml",
+      inspect_pages = TRUE,
+      page_user_agent = "bot "
+    ),
     class = "sitemapr_bad_input"
   )
   expect_error(

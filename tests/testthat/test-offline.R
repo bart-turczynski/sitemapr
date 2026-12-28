@@ -22,9 +22,9 @@ test_that("offline, an index is checked alone and says what was not read", {
   notice <- "Offline: the 3 sitemaps this index lists were not read."
   expect_silent(rows <- read_sitemap(index, offline = TRUE))
   expect_identical(nrow(rows), 0L)
-  expect_identical(sources(rows)$final_url, index)
-  expect_identical(problems(rows)$message, notice)
-  expect_identical(problems(rows)$severity, "warning")
+  expect_identical(sitemap_sources(rows)$final_url, index)
+  expect_identical(sitemap_problems(rows)$message, notice)
+  expect_identical(sitemap_problems(rows)$severity, "warning")
 
   findings <- validate_sitemap(index, offline = TRUE)
   expect_in(
@@ -40,7 +40,7 @@ test_that("offline, an index is checked alone and says what was not read", {
   for (collect in c(TRUE, FALSE)) {
     audit <- audit_sitemap(index, offline = TRUE, collect = collect)
     expect_identical(audit_findings(audit), findings)
-    expect_identical(audit_problems(audit), problems(rows))
+    expect_identical(audit_problems(audit), sitemap_problems(rows))
   }
 
   one <- validate_sitemap(op_file(op_index("a.xml")), offline = TRUE)
@@ -57,7 +57,7 @@ test_that("offline, an index is checked alone and says what was not read", {
     same,
     fixed = TRUE
   ))
-  one <- problems(read_sitemap(same, offline = TRUE))
+  one <- sitemap_problems(read_sitemap(same, offline = TRUE))
   expect_match(one$message, "the 1 sitemap this index lists was not read")
 })
 
@@ -113,19 +113,23 @@ test_that("a source that is not a file stops an offline call", {
   })
   # A path that does not exist reads as a host.
   others <- c("https://example.com/a.xml", "example.com", "no-such-file.xml")
-  calls <- list(
-    read_sitemap,
+  one <- list(read_sitemap, validate_sitemap, validate_sitemap_ruleset)
+  several <- list(
     read_sitemaps,
-    validate_sitemap,
     validate_sitemaps,
-    validate_sitemap_ruleset,
     validate_sitemaps_ruleset,
     audit_sitemap
+  )
+  calls <- c(
+    one,
+    lapply(several, function(call) {
+      function(x, ...) call(c(file, x), ...)
+    })
   )
   for (call in calls) {
     for (other in others) {
       cnd <- expect_error(
-        call(c(file, other), offline = TRUE),
+        call(other, offline = TRUE),
         class = "sitemapr_offline"
       )
       expect_s3_class(cnd, "sitemapr_bad_input")
@@ -225,6 +229,6 @@ test_that("offline, an index that names no sitemap leaves none unread", {
     "<sitemap><loc> </loc></sitemap></sitemapindex>"
   ))
   expect_false(of_code %in% validate_sitemap(index, offline = TRUE)$code)
-  problems <- problems(read_sitemap(index, offline = TRUE))
+  problems <- sitemap_problems(read_sitemap(index, offline = TRUE))
   expect_no_match(problems$message, "Offline")
 })

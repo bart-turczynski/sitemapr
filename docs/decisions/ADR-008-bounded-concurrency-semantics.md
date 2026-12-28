@@ -14,7 +14,7 @@
 
 ## Context
 
-`sitemap_tree()` and index expansion walk a `sitemapindex` by fetching each
+`discover_sitemaps()` and index expansion walk a `sitemapindex` by fetching each
 child sitemap, parsing it, and (for nested indexes) recursing. Today every
 child fetch is **sequential**: `expand_index_node()` loops over the deduped,
 capped child list and calls `expand_index_child()` one child at a time
@@ -173,11 +173,11 @@ fetched sequentially or concurrently.
 Today the per-host throttle state is scoped **per phase**, not per operation.
 `expand_index()` builds one `throttle_state` (via `throttle_state_new()`) and
 shares it across all children of that single call, including nested indexes —
-but `sitemap_tree()` runs **discovery** (`R/discovery.R`, `R/robots.R`) with its
+but `discover_sitemaps()` runs **discovery** (`R/discovery.R`, `R/robots.R`) with its
 own throttle state and then calls `expand_index()` **once per accepted
 top-level candidate** (`sitemap_tree_expansions()` passes no `throttle_state`,
 so each call builds a fresh one). Consequently two same-host indexes discovered
-in one `sitemap_tree()` walk, and the discovery requests that preceded them, do
+in one `discover_sitemaps()` walk, and the discovery requests that preceded them, do
 **not** pace against each other: each phase has its own host buckets.
 
 **The concurrency scheduler MUST own a single per-operation host-bucket store,
@@ -215,7 +215,7 @@ finding/tree output, so it stays within the §0 invariant.
   completed-but-not-yet-committed leaves briefly. This bounds throughput below a
   completion-order-emit design, and is the deliberate price of determinism.
 - Unifying the throttle store across phases (§6) makes discovery + expansion
-  pace against one set of host buckets, so a `sitemap_tree()` run against a
+  pace against one set of host buckets, so a `discover_sitemaps()` run against a
   single-host site is paced more strictly than today. Accepted: stricter pacing
   is the polite direction and does not change observable output.
 

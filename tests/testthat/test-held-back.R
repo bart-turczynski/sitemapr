@@ -76,7 +76,7 @@ hb_run <- function(pages, call) {
 
 # The held-back notes of a result, as "<header> <site>".
 hb_problems <- function(x) {
-  rows <- if (inherits(x, "sitemapr_probe")) x$problems else problems(x)
+  rows <- if (inherits(x, "sitemapr_probe")) x$problems else sitemap_problems(x)
   rows <- rows[grepl("was held back where", rows$message, fixed = TRUE), ]
   expect_true(all(rows$severity == "info" & rows$category == "fetch"))
   advice <- "If it is no secret, you can name it in `carry`"
@@ -109,7 +109,7 @@ test_that("a child of an online index on another site gets `carry` alone", {
     validate_sitemap,
     audit_sitemap,
     function(...) audit_sitemap(..., collect = FALSE),
-    function(...) sitemap_tree(..., from = "sitemap")
+    function(...) discover_sitemaps(..., from = "sitemap")
   )
   for (call in calls) {
     got <- hb_run(pages, function() call(root, policy = hb_policy()))$sent
@@ -136,7 +136,10 @@ test_that("each header and site is named once, however many children it has", {
     }
     expect_identical(hb_problems(run(read_sitemap)), want)
     expect_identical(hb_findings(run(validate_sitemap)), want)
-    expect_identical(hb_problems(run(sitemap_tree, from = "sitemap")), want)
+    expect_identical(
+      hb_problems(run(discover_sitemaps, from = "sitemap")),
+      want
+    )
     for (collect in c(TRUE, FALSE)) {
       audit <- run(audit_sitemap, collect = collect)
       expect_identical(hb_problems(audit), want)
@@ -188,9 +191,9 @@ test_that("nothing is said when nothing was held back", {
     expect_identical(hb_problems(audit$result), character())
     expect_identical(hb_findings(audit_findings(audit$result)), character())
     tree <- hb_run(pages, function() {
-      sitemap_tree(root, from = "sitemap", policy = policy)
+      discover_sitemaps(root, from = "sitemap", policy = policy)
     })
-    expect_null(problems(tree$result))
+    expect_identical(nrow(sitemap_problems(tree$result)), 0L)
   }
   # Nor of a site that no request reached.
   pages <- pages[c(root, paste0(hb_home, "a"))]
@@ -222,7 +225,7 @@ test_that("a redirect to another site is reported like a child there", {
   expect_identical(hb_problems(run(read_sitemap)), want)
   expect_identical(hb_findings(run(validate_sitemap)), want)
   expect_identical(hb_problems(run(probe_url)), want)
-  expect_identical(hb_problems(run(sitemap_tree, from = "sitemap")), want)
+  expect_identical(hb_problems(run(discover_sitemaps, from = "sitemap")), want)
 })
 
 test_that("a site that refuses the request is named as well", {
@@ -361,7 +364,7 @@ test_that("the bytes of a sitemap are from the site of an address", {
   bytes <- pages[[1L]]
   for (source_url in c("https://example.com/i.xml", "example.com/i.xml")) {
     got <- hb_run(pages, function() {
-      sitemap_tree_from_bytes(bytes, source_url, policy = hb_policy())
+      discover_sitemaps_from_bytes(bytes, source_url, policy = hb_policy())
     })
     expect_identical(got$sent[[paste0(hb_home, "a")]], hb_all)
     expect_identical(got$sent[[paste0(hb_away, "b")]], character())
@@ -376,7 +379,7 @@ test_that("a held-back header does not make an audit incomplete", {
   audit <- hb_run(pages, function() {
     audit_sitemap(root, policy = hb_policy(), coverage = TRUE)
   })$result
-  expect_gt(nrow(problems(audit)), 0L)
+  expect_gt(nrow(sitemap_problems(audit)), 0L)
   coverage <- compare_sitemap_audits(audit, audit, coverage = TRUE)$coverage
   expect_identical(coverage$old, "complete")
 })
@@ -402,7 +405,7 @@ test_that("a sitemap that robots.txt puts on another site gets `carry` alone", {
   names(pages) <- c(home, away)
   robots <- paste("Sitemap:", c(home, away), collapse = "\n")
   calls <- list(
-    function(...) sitemap_tree(..., use_known_paths = FALSE),
+    function(...) discover_sitemaps(..., use_known_paths = FALSE),
     function(...) audit_sitemap(..., from = "root", use_known_paths = FALSE),
     function(...) {
       audit_sitemap(

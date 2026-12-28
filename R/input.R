@@ -1,16 +1,8 @@
-#' Default limits for source-record construction
-#'
-#' Returns the configurable limits applied while building source records. The
-#' submitted-list cap bounds how many distinct sitemap URLs a single vector
-#' input may expand to (after deduplication).
-#'
-#' @param submitted_list_cap Maximum number of distinct records permitted from
-#'   a vector ("submitted-list") input. Defaults to 25.
-#' @return A named list of limits.
-#' @keywords internal
-#' @noRd
-source_limits <- function(submitted_list_cap = 25L) {
-  list(submitted_list_cap = as.integer(submitted_list_cap))
+# The number of different sources that one call takes: the option
+# `sitemapr.max_sources`, 25 by default.
+source_limits <- function(max_sources = getOption("sitemapr.max_sources", 25)) {
+  check_limit(max_sources, "sitemapr.max_sources", allow_inf = TRUE, least = 1)
+  list(max_sources = max_sources)
 }
 
 #' Does a raw input string carry an explicit URL scheme?
@@ -221,7 +213,13 @@ create_source_records <- function(
   x[address] <- trim_space(x[address])
   provenance <- if (length(x) > 1L) "submitted-list" else "submitted-directly"
 
-  records <- lapply(x, normalize_one, as = as, provenance = provenance)
+  # Without the names of `x`, which rbind() would take for its own arguments.
+  records <- lapply(
+    unname(x),
+    normalize_one,
+    as = as,
+    provenance = provenance
+  )
   out <- do.call(rbind, records)
 
   # Dedup FIRST on the full-URL identity key, THEN enforce the list cap.
@@ -230,19 +228,19 @@ create_source_records <- function(
   out <- out[!duplicated(keys), , drop = FALSE]
   rownames(out) <- NULL
 
-  over_cap <- nrow(out) > limits$submitted_list_cap
-  if (provenance == "submitted-list" && over_cap) {
+  if (provenance == "submitted-list" && nrow(out) > limits$max_sources) {
     abort(
       sprintf(
-        paste0(
-          "Submitted-list input has %d distinct sitemap URLs after ",
-          "deduplication, exceeding the submitted-list cap of %d."
+        paste(
+          "`x` has %d different sources, and one call takes %s. To raise that",
+          "limit, set `options(sitemapr.max_sources = %d)`."
         ),
         nrow(out),
-        limits$submitted_list_cap
+        number_text(limits$max_sources),
+        nrow(out)
       ),
       class = "sitemapr_submitted_list_cap_error",
-      cap = limits$submitted_list_cap,
+      cap = limits$max_sources,
       n = nrow(out)
     )
   }

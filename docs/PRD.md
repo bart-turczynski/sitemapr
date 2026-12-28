@@ -86,7 +86,7 @@ guessed sitemap paths → CMS guessed sitemap paths → dedup. There is no robot
 fetch or `Sitemap:` directive parsing in v1. The guess catalog is a fixed,
 data-driven list, not open-ended. Output distinguishes accepted vs rejected
 candidates with reasons (a 404 guess is rejected `not-found`, **not** a finding),
-exposed via a `sources` attribute and `sitemap_tree()`.
+exposed via a `sources` attribute and `discover_sitemaps()`.
 
 **Fetch & safety.**
 - Limits (§28 defaults, configurable via args/`options()`, never hardcoded):
@@ -102,10 +102,10 @@ exposed via a `sources` attribute and `sitemap_tree()`.
 - Classification is **byte-level** (§11.4): content decides format, not the
   extension or `Content-Type`.
 - Per-source **fetch metadata** (§11.1: requested/final URL, status, redirect
-  chain, content-type, charset, bytes, timing, error class, format, root,
-  namespaces, profile ID) rides on the `sources` attribute.
+  chain, content-type, charset, bytes, timing, error class, format), which
+  `sitemap_sources()` returns.
 
-**Errors — parse vs validate.** Parse APIs (`read_sitemap()`/`sitemap_tree()`)
+**Errors — parse vs validate.** Parse APIs (`read_sitemap()`/`discover_sitemaps()`)
 signal classed conditions: an entry-point fetch failure is an error; a child
 `4xx`/`5xx` is a warning, skipped, and logged in a `problems` attribute (partial
 parse still succeeds). Only `validate_sitemap()` emits findings — the parse APIs
@@ -130,7 +130,7 @@ never do.
   list-columns, and `source_sitemap` provenance (§8.3 values, restricted to v1:
   `submitted-directly`/`submitted-list`/`guessed-path`/`child-of-index`/
   `extracted-archive`).
-- `sitemap_tree()` → discovery/index structure: `depth`, `parent_sitemap`,
+- `discover_sitemaps()` → discovery/index structure: `depth`, `parent_sitemap`,
   `sitemap_url`, `page_count`, `gzip`, `status`, `reason`, and `provenance`.
   This includes accepted and rejected discovery candidates as well as expanded
   index children.
@@ -276,7 +276,7 @@ read_sitemap("https://example.com/sitemap_index.xml", discover = FALSE)
 #>       source_sitemap
 
 # Structure introspection
-sitemap_tree("example.com")
+discover_sitemaps("example.com")
 #> cols: depth, parent_sitemap, sitemap_url, page_count, gzip,
 #>       status, reason, provenance
 
@@ -347,7 +347,7 @@ CRAN-policy blocker.
    assign v1 provenance; enforce submitted-list caps/dedup.
 3. **M2 — source → parsed rows/tree.** Apply SSRF guard, bounded fetch,
    byte-level sniffing, guessed sitemap discovery, XML/text/gzip/local archive
-   parsing, safe index expansion, and `read_sitemap()` / `sitemap_tree()` output
+   parsing, safe index expansion, and `read_sitemap()` / `discover_sitemaps()` output
    with `sources` and `problems` attributes.
 4. **M3 — schema validator (Layer C).** Bundled profiles + runtime-generated
    mixed profiles; XXE-safe parse options; findings tibble. Multi-

@@ -25,36 +25,96 @@
 # is available to E.1f by calling run() once per sitemap instead. Choosing which
 # loc set to pass is E.1f's; the mechanics here are identical either way.
 
-# The aggregate page-inspection budget: the §3.3 caps, each caller-overridable
-# with a safe default and NO hard floor (ADR-003 §3). The four run-wide caps
-# accept a positive-infinite value (uncapped); `page_body_cap` is the per-page
-# truncate-and-retain bound threaded straight to page_fetch(page_body_cap = ).
-#   * max_pages    -- distinct pages fetched across the run.
-#   * max_requests -- HTTP hops performed across the run (a redirect chain of k
-#                     hops counts k, not 1), mirroring the §3.3 "max requests
-#                     (hops count)" cap.
-#   * max_bytes    -- aggregate retained body bytes across the run.
-#   * page_body_cap-- per-page body cap passed to page_fetch (default 1 MB).
-#   * max_seconds  -- max elapsed wall-clock time for the run.
-page_inspection_budget <- function(
-  max_pages = 50L,
-  max_requests = 250L,
-  max_bytes = 50L * 1024L^2,
-  page_body_cap = page_body_cap_default(),
+#' Limits of a page inspection
+#'
+#' How much `inspect_pages = TRUE` may read, for the `page_limits` argument of
+#' [validate_sitemap()] and its relatives. One set of limits holds for the whole
+#' call, whatever the number of sitemaps. The first that is reached ends the
+#' inspection, and an `info` finding then names it, with the number of pages
+#' that were read and of those that should have been.
+#'
+#' @param max_pages Pages to read, 50 by default.
+#' @param max_requests Requests to send, 250 by default. A page behind two
+#'   redirects takes three. The number is checked before each page, so the
+#'   redirects of the last one can go past it. A request that is sent again
+#'   after a failure ([request_retry()]) counts once.
+#' @param max_bytes Bytes of all pages together, 50 MB by default.
+#' @param max_page_bytes Bytes of one page, 1 MB by default. The rest of a
+#'   longer page is not looked at. The tags that are checked stand near its
+#'   start.
+#' @param max_seconds Time for the whole inspection, 300 seconds by default.
+#' @return A named list of the limits. Each is a number of 1 or more, and all
+#'   but `max_page_bytes` can be `Inf`, for no limit.
+#' @seealso [fetch_limits()], which holds for each single request, and
+#'   [index_limits()].
+#' @export
+#' @examples
+#' page_limits()
+#'
+#' # Up to 500 pages, for a site that answers quickly.
+#' page_limits(max_pages = 500, max_requests = 2500)
+page_limits <- function(
+  max_pages = 50,
+  max_requests = 250,
+  max_bytes = 50 * 1024^2,
+  max_page_bytes = 1024^2,
   max_seconds = 300
 ) {
-  check_limit(max_pages, "max_pages", allow_inf = TRUE)
-  check_limit(max_requests, "max_requests", allow_inf = TRUE)
-  check_limit(max_bytes, "max_bytes", allow_inf = TRUE)
-  check_limit(page_body_cap, "page_body_cap")
-  check_limit(max_seconds, "max_seconds", allow_inf = TRUE)
+  check_limit(max_pages, "max_pages", allow_inf = TRUE, least = 1)
+  check_limit(max_requests, "max_requests", allow_inf = TRUE, least = 1)
+  check_limit(max_bytes, "max_bytes", allow_inf = TRUE, least = 1)
+  check_limit(max_page_bytes, "max_page_bytes", least = 1)
+  check_limit(max_seconds, "max_seconds", allow_inf = TRUE, least = 1)
   list(
     max_pages = max_pages,
     max_requests = max_requests,
     max_bytes = max_bytes,
-    page_body_cap = page_body_cap,
+    max_page_bytes = max_page_bytes,
     max_seconds = max_seconds
   )
+}
+
+# The settings of the page inspection that a validate function was called with,
+# or NULL when it was not asked for: list(mode, sample, limits, user_agent). A
+# setting without the inspection is refused, but not one that is the default.
+# Without limits of the caller's, a larger sample raises them, by one page and
+# five requests each.
+page_settings <- function(inspect, sample, mode, limits, user_agent) {
+  check_switch(inspect, "inspect_pages")
+  sampled <- !(is.numeric(sample) && isTRUE(all.equal(sample, 50)))
+  if (!inspect) {
+    refuse_unused_any(
+      "`inspect_pages = TRUE`",
+      page_sample = sampled,
+      page_mode = !identical(mode, "sample"),
+      page_limits = !is.null(limits),
+      page_user_agent = !is.null(user_agent)
+    )
+    return(NULL)
+  }
+  if (sampled && !identical(mode, "sample")) {
+    refuse_unused("page_sample", "`page_mode = \"sample\"`")
+  }
+  check_limit(sample, "page_sample", least = 1)
+  if (is.null(limits)) {
+    most <- if (identical(mode, "sample")) max(50, ceiling(sample)) else 50
+    limits <- page_limits(max_pages = most, max_requests = 5 * most)
+  } else {
+    limits <- check_limits_arg(limits, "page_limits", page_limits)
+  }
+  if (!is.null(user_agent)) {
+    user_agent <- check_user_agent_arg(user_agent, "page_user_agent")
+  }
+  list(mode = mode, sample = sample, limits = limits, user_agent = user_agent)
+}
+
+# These settings for the run manifest, without the user agent (run_settings()).
+page_setting_list <- function(pages) {
+  if (is.null(pages)) {
+    return(FALSE)
+  }
+  sample <- if (identical(pages$mode, "sample")) pages$sample
+  c(list(page_mode = pages$mode), page_sample = sample, pages$limits)
 }
 
 # Dedup advertised `locs` by fetch key. A URL advertised by several sitemaps
@@ -81,7 +141,8 @@ page_inspection_dedup <- function(locs, origins = NULL) {
   urls <- unique(keys)
   # By position, so that the time grows with the number of addresses, and not
   # with its square (#148).
-  by_url <- function(x) unname(split(x, factor(keys, levels = urls)))
+  at <- match(keys, urls)
+  by_url <- function(x) unname(split(x, at))
   entries <- if (is.null(origins)) {
     Map(
       function(url, locs) list(fetch_url = url, advertised = locs),
@@ -173,7 +234,7 @@ page_inspection_fetch_one <- function(
     url,
     fetch(
       url,
-      page_body_cap = budget$page_body_cap,
+      page_body_cap = budget$max_page_bytes,
       limits = limits,
       user_agent = user_agent,
       policy = policy,
@@ -289,7 +350,7 @@ page_inspection_fetch_loop <- function(
 # @param origins Optional character vector parallel to `locs`: the entry URL
 #   of the source that advertised each, NA for a local file. NULL keeps
 #   `policy` for every page.
-# @param budget A page_inspection_budget().
+# @param budget A page_limits() list.
 # @param sample_size Default sample N (caller-overridable); ignored in `full`.
 # @param mode "sample" (default N) or "full" (all deduped locs, subject to the
 #   caps).
@@ -307,7 +368,7 @@ page_inspection_fetch_loop <- function(
 page_inspection_run <- function(
   locs,
   origins = NULL,
-  budget = page_inspection_budget(),
+  budget = page_limits(),
   sample_size = 50L,
   mode = c("sample", "full"),
   limits = fetch_limits(),

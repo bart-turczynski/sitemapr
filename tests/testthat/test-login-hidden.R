@@ -157,8 +157,10 @@ test_that("no function shows the login of the address it was given", {
   each <- list(
     read_sitemap = function(url) read_sitemap(url),
     probe_url = function(url) probe_url(url),
-    sitemap_tree = function(url) sitemap_tree(url),
-    from_bytes = function(url) sitemap_tree_from_bytes(page, source_url = url),
+    discover_sitemaps = function(url) discover_sitemaps(url),
+    from_bytes = function(url) {
+      discover_sitemaps_from_bytes(page, source_url = url)
+    },
     report_title = function(url) report_title_input(NULL, url),
     property = function(url) ruleset_context(property_scope = url)
   )
@@ -183,7 +185,7 @@ test_that("no function shows the login of the address it was given", {
     validate_sitemaps = function(url) validate_sitemaps(url),
     audit_sitemap = function(url) audit_sitemap(url),
     audit_root = function(url) audit_sitemap(url, from = "root"),
-    tree_sitemap = function(url) sitemap_tree(url, from = "sitemap"),
+    tree_sitemap = function(url) discover_sitemaps(url, from = "sitemap"),
     report = function(url) as.character(report_sitemap(url, audit = audit))
   )
   for (place in names(others)) {
@@ -210,7 +212,7 @@ test_that("a text that has to be an address shows no user name", {
     for (call in list(
       read_sitemap,
       probe_url,
-      sitemap_tree,
+      discover_sitemaps,
       function(url) ruleset_context(property_scope = url)
     )) {
       lh_expect_hidden(function() call(url), url, "no path")
@@ -282,7 +284,7 @@ test_that("no function shows a login that a server puts into an address", {
       limit = function() read_sitemap(moved, limits = none),
       probe = function() probe_url(moved),
       audit = function() audit_sitemap(moved),
-      tree = function() sitemap_tree(moved, from = "sitemap"),
+      tree = function() discover_sitemaps(moved, from = "sitemap"),
       child = function() audit_sitemap("https://site.test/i.xml")$problems,
       checks = function() {
         audit <- suppressWarnings(audit_sitemap("https://site.test/i.xml"))
@@ -356,7 +358,7 @@ test_that("a refused address is shown with a mark in place of its user name", {
   row <- found(audit_findings(audit), "FETCH_SSRF_BLOCKED")
   expect_setequal(row$subject_ref, sitemap_subject_ref(shown))
   expect_no_match(shown_text(audit), "ghp_")
-  expect_identical(sitemap_tree(url, from = "sitemap")$sitemap_url, shown)
+  expect_identical(discover_sitemaps(url, from = "sitemap")$sitemap_url, shown)
   # The key still tells the two apart.
   sources <- create_source_records(c(url, other))
   expect_identical(sources$normalized_url, c(shown, shown))

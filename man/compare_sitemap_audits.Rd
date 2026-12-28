@@ -6,7 +6,7 @@
 \alias{summary.sitemap_audit_diff}
 \title{Compare two sitemap audits}
 \usage{
-compare_sitemap_audits(old, new, coverage = FALSE)
+compare_sitemap_audits(old, new, ..., coverage = FALSE)
 
 \method{print}{sitemap_audit_diff}(x, ...)
 

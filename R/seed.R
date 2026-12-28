@@ -3,9 +3,10 @@
 # Build a discovery tree from a single explicit seed instead of the guessed-path
 # catalog: either an exact sitemap/sitemapindex URL (fetched once, no catalog)
 # or already-fetched sitemap bytes (parsed in memory). A sitemapindex seed is
-# expanded RECURSIVELY over the network with the same bounds as `sitemap_tree()`
-# and `read_sitemap()` (cycle-safe, depth- and child-count-capped). Every seed
-# root row carries provenance `"seed"`; children keep `"child-of-index"`.
+# expanded RECURSIVELY over the network with the same bounds as
+# `discover_sitemaps()` and `read_sitemap()` (cycle-safe, depth- and
+# child-count-capped). Every seed root row carries provenance `"seed"`; children
+# keep `"child-of-index"`.
 #
 # Reused internals (do NOT reimplement here):
 #   create_source_records()  R/input.R           input -> normalized record
@@ -67,7 +68,8 @@ seed_accepted_tree <- function(
 
 # A single rejected depth-0 seed row: the seed could not be fetched or parsed.
 # Keeps the tree contract (a tibble is always returned) rather than erroring on
-# a content/transport failure, mirroring `sitemap_tree()`'s candidate handling.
+# a content/transport failure, mirroring `discover_sitemaps()`'s candidate
+# handling.
 seed_rejected_tree <- function(
   root_url,
   reason,
@@ -265,14 +267,15 @@ seed_site_url <- function(source_url) {
 
 #' Discover a site's sitemaps from already-fetched bytes
 #'
-#' Builds the same discovery tree as [sitemap_tree()], but from sitemap bytes
-#' you have already fetched yourself rather than from a site root. This is the
-#' explicit-seed entry point for sources `sitemap_tree()` cannot fetch directly
-#' — for example a site behind a TLS-fingerprint bot wall, whose sitemap you
-#' retrieved through a browser or proxy. The root document is parsed in memory
-#' (no network request for it); if it is a `sitemapindex`, its child sitemaps
-#' are still fetched and expanded over the network, cycle-safe and depth- and
-#' count-capped, exactly as [sitemap_tree()] and [read_sitemap()] do.
+#' Builds the same discovery tree as [discover_sitemaps()], but from sitemap
+#' bytes you have already fetched yourself rather than from a site root. This is
+#' the explicit-seed entry point for sources `discover_sitemaps()` cannot fetch
+#' directly — for example a site behind a TLS-fingerprint bot wall, whose
+#' sitemap you retrieved through a browser or proxy. The root document is parsed
+#' in memory (no network request for it); if it is a `sitemapindex`, its child
+#' sitemaps are still fetched and expanded over the network, cycle-safe and
+#' depth- and count-capped, exactly as [discover_sitemaps()] and
+#' [read_sitemap()] do.
 #'
 #' A leaf `urlset`/text seed performs no network access at all. The root row
 #' carries `provenance = "seed"`; expansion children carry `"child-of-index"`.
@@ -287,17 +290,20 @@ seed_site_url <- function(source_url) {
 #'   without a scheme, such as `"example.com/sitemap.xml"`, gets `https://`.
 #' @param user_agent The User-Agent header for the child fetches an index seed
 #'   triggers. Defaults to the package User-Agent.
-#' @param net_limits Network limits for the child fetches, as from
+#' @param ... Not used. All arguments after it need their name.
+#' @param limits Network limits for the child fetches, as from
 #'   `fetch_limits()`.
 #' @param index_limits Sitemapindex-expansion bounds, as from `index_limits()`.
 #'   Defaults to `index_limits()`.
 #' @param policy A request policy applied to every index-child HTTP hop.
 #'   Defaults to the no-op policy.
-#' @inheritSection sitemap_tree Errors
-#' @return A tibble with the same 9-column contract as [sitemap_tree()]:
+#' @inheritSection discover_sitemaps Errors
+#' @return A tibble with the same 9-column contract as [discover_sitemaps()]:
 #'   `depth`, `parent_sitemap`, `sitemap_url`, `page_count`, `gzip`, `status`,
-#'   `reason`, `reason_code` and `provenance`, and the same [problems()].
-#' @seealso [sitemap_tree()] for discovery from a site root or an exact URL.
+#'   `reason`, `reason_code` and `provenance`, and the same
+#'   [sitemap_problems()].
+#' @seealso [discover_sitemaps()] for discovery from a site root or an exact
+#'   URL.
 #' @export
 #' @examples
 #' # Parse an already-fetched leaf sitemap with no network access.
@@ -307,20 +313,22 @@ seed_site_url <- function(source_url) {
 #'   "<url><loc>https://example.com/about</loc></url>",
 #'   "</urlset>"
 #' )
-#' sitemap_tree_from_bytes(xml, source_url = "https://example.com/sitemap.xml")
-sitemap_tree_from_bytes <- function(
+#' discover_sitemaps_from_bytes(xml, "https://example.com/sitemap.xml")
+discover_sitemaps_from_bytes <- function(
   bytes,
   source_url,
+  ...,
   user_agent = default_user_agent(),
-  net_limits = fetch_limits(),
+  limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy()
 ) {
+  check_dots(...)
   findings_per_code_cap()
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   bytes <- seed_bytes_input(bytes)
   source_url <- seed_source_url_input(source_url)
-  net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
+  net_limits <- check_limits_arg(limits, "limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- held_back_log(check_policy_arg(policy))
   policy <- request_policy_pin(policy, seed_site_url(source_url))

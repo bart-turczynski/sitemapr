@@ -604,7 +604,7 @@ test_that("supplied robots_txt findings name the supplied text", {
 
 # ---- the tree and the arguments ----------------------------------------------
 
-test_that("audit_tree() in root mode equals sitemap_tree()", {
+test_that("audit_tree() in root mode equals discover_sitemaps()", {
   index <- paste0(
     '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     "<sitemap><loc>https://ex.com/child.xml</loc></sitemap>",
@@ -621,7 +621,8 @@ test_that("audit_tree() in root mode equals sitemap_tree()", {
     seen = seen
   ))
   audit <- audit_sitemap("https://ex.com", from = "root")
-  expect_identical(audit_tree(audit), sitemap_tree("https://ex.com"))
+  tree <- discover_sitemaps("https://ex.com")
+  expect_identical(audit_tree(audit), tree, ignore_attr = TRUE)
   expect_identical(audit_urls(audit)$loc, "https://ex.com/a")
 })
 
@@ -647,7 +648,7 @@ test_that("root mode rejects bad input and contradictory arguments", {
 
 # ---- redirects, timeouts and host spellings (review of !121) ----------------
 
-test_that("a redirected declared index keeps the tree as sitemap_tree()", {
+test_that("a redirected declared index keeps the tree as discover_sitemaps()", {
   index <- paste0(
     '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     "<sitemap><loc>https://ex.com/child.xml</loc></sitemap>",
@@ -665,7 +666,11 @@ test_that("a redirected declared index keeps the tree as sitemap_tree()", {
   ))
   audit <- audit_sitemap("https://ex.com", from = "root")
   tree <- audit_tree(audit)
-  expect_identical(tree, sitemap_tree("https://ex.com"))
+  expect_identical(
+    tree,
+    discover_sitemaps("https://ex.com"),
+    ignore_attr = TRUE
+  )
   expect_identical(
     tree$parent_sitemap[tree$depth == 1L],
     "https://ex.com/s.xml"

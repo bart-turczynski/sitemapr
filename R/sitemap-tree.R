@@ -1,4 +1,4 @@
-# sitemap_tree(): the discovery/index structure (architecture.md §7).
+# discover_sitemaps(): the discovery/index structure (architecture.md §7).
 #
 # Public entry point from a site root to the discovery tree: one row per
 # evaluated guessed-path candidate, accepted or rejected, with enough columns
@@ -196,19 +196,20 @@ tree_candidate <- function(candidate, run) {
 #' result. Two input modes select what `x` is:
 #'
 #' \describe{
-#'   \item{`from = "root"` (default)}{`x` is a site-root URL. `sitemap_tree()`
-#'     reads robots.txt `Sitemap:` directives (provenance `"robots"`) and tries
-#'     the guessed-path catalog (every generic guess first, then
-#'     WordPress/Shopify), classifying each candidate. A guessed path that 404s
-#'     is a `rejected` `not-found` row, never a validation finding, and a single
-#'     unreachable guess never fails the call. Robots rules (`Disallow`/`Allow`)
-#'     are never applied — only the `Sitemap:` directive is read (ADR-006). Turn
-#'     either source off with `use_robots` / `use_known_paths`. To check the
-#'     sitemaps a robots.txt you hold declares (a draft not yet deployed, or a
-#'     body you fetched yourself), pass its text as `robots_txt`.}
+#'   \item{`from = "root"` (default)}{`x` is a site-root URL.
+#'     `discover_sitemaps()` reads robots.txt `Sitemap:` directives (provenance
+#'     `"robots"`) and tries the guessed-path catalog (every generic guess
+#'     first, then WordPress/Shopify), classifying each candidate. A guessed
+#'     path that 404s is a `rejected` `not-found` row, never a validation
+#'     finding, and a single unreachable guess never fails the call. Robots
+#'     rules (`Disallow`/`Allow`) are never applied — only the `Sitemap:`
+#'     directive is read (ADR-006). Turn either source off with `use_robots` /
+#'     `use_known_paths`. To check the sitemaps a robots.txt you hold declares
+#'     (a draft not yet deployed, or a body you fetched yourself), pass its text
+#'     as `robots_txt`.}
 #'   \item{`from = "sitemap"`}{`x` is the exact URL of a sitemap or a
-#'     sitemapindex, or a file with one. `sitemap_tree()` reads that one (no
-#'     catalog, no guessing) and, if it is a `sitemapindex`, expands it. The
+#'     sitemapindex, or a file with one. `discover_sitemaps()` reads that one
+#'     (no catalog, no guessing) and, if it is a `sitemapindex`, expands it. The
 #'     root row carries provenance `"seed"`. A URL that cannot be fetched, or a
 #'     document that cannot be read, yields a single `rejected` seed row. A file
 #'     that is missing or cannot be opened is an error.}
@@ -221,7 +222,7 @@ tree_candidate <- function(candidate, run) {
 #' the reason `"already-read"` and no page count there. A document that is no
 #' sitemap, such as an HTML page, is `rejected` as `unparseable`. To discover
 #' from sitemap bytes you already fetched yourself (no network for the root),
-#' use [sitemap_tree_from_bytes()].
+#' use [discover_sitemaps_from_bytes()].
 #'
 #' @param x A single URL (character). With `from = "root"` a site-root URL (a
 #'   bare host is accepted and normalized to `https://` via the shared
@@ -243,9 +244,8 @@ tree_candidate <- function(candidate, run) {
 #'   TRUE`. Default `NULL` fetches robots.txt.
 #' @param use_known_paths When `from = "root"`, try the guessed-path catalog
 #'   (provenance `"guessed-path"`). Default `TRUE`. Set both `use_robots` and
-#'   `use_known_paths` to `FALSE` for an empty tree.
-#' @param net_limits Network limits for the per-candidate fetches, as from
-#'   `fetch_limits()`.
+#'   `use_known_paths` to `FALSE` for an empty tree. With `from = "sitemap"`
+#'   neither has an effect, so `FALSE` is an error.
 #' @inheritParams read_sitemap
 #' @section Errors:
 #' A sitemap that cannot be fetched or read is a `rejected` row, or one without
@@ -260,46 +260,47 @@ tree_candidate <- function(candidate, run) {
 #'   `reason`, and `NA` page count unless the limit on URLs left out a sitemap
 #'   that was read. `reason_code` says why a request was refused, or that
 #'   an address cannot be read, and is `NA` otherwise (see [request_policy()]).
-#'   [problems()] of it lists the headers of `policy` that were held
+#'   [sitemap_problems()] of it lists the headers of `policy` that were held
 #'   back from a site, if any (see [request_policy()]).
-#' @seealso [sitemap_tree_from_bytes()] to discover from already-fetched bytes.
+#' @seealso [discover_sitemaps_from_bytes()] to discover from already-fetched
+#'   bytes.
 #' @export
 #' @examples
 #' # Discover a site's sitemaps from its root URL as a tree of candidates.
-#' # sitemap_tree("https://example.com")
+#' # discover_sitemaps("https://example.com")
 #'
 #' # A bare host is accepted and normalized to https://.
-#' # sitemap_tree("example.com")
+#' # discover_sitemaps("example.com")
 #'
 #' # Fetch and expand one exact sitemap URL, skipping the guessed-path catalog.
-#' # sitemap_tree("https://example.com/sitemap_index.xml", from = "sitemap")
+#' # discover_sitemaps("https://example.com/index.xml", from = "sitemap")
 #'
 #' # Check the sitemaps a draft robots.txt declares, before deploying it.
-#' # sitemap_tree(
+#' # discover_sitemaps(
 #' #   "https://example.com",
 #' #   robots_txt = "Sitemap: https://example.com/news.xml",
 #' #   use_known_paths = FALSE
 #' # )
-sitemap_tree <- function(
+discover_sitemaps <- function(
   x,
   from = c("root", "sitemap"),
+  ...,
   use_robots = TRUE,
   use_known_paths = TRUE,
+  robots_txt = NULL,
   user_agent = default_user_agent(),
-  net_limits = fetch_limits(),
+  limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  max_active = NULL,
-  robots_txt = NULL
+  max_active = NULL
 ) {
+  check_dots(...)
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   from <- check_choice(from)
-  check_switch(use_robots, "use_robots")
-  check_switch(use_known_paths, "use_known_paths")
-  robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
+  robots_txt <- check_root_call(robots_txt, from, use_robots, use_known_paths)
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
-  net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
+  net_limits <- check_limits_arg(limits, "limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)
   policy <- held_back_log(policy)

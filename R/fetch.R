@@ -1,7 +1,7 @@
 # Bounded HTTP fetch engine, every request through ssrfr (Layer A; ADR-003,
 # ADR-013).
 #
-# Internal only. `fetch_source()` fetches one source and returns its 13-column
+# Internal only. `fetch_source()` fetches one source and returns its 10-column
 # fetch-metadata record. Each hop of a redirect chain is prepared with
 # `ssrfr::ssrf_prepare_hop()` and fetched with `ssrfr::ssrf_fetch()`, which own
 # the SSRF guard (resolve once, pin the address, refuse private and metadata
@@ -1018,7 +1018,7 @@ fetch_connection_failure <- function(
 #' Fetch one source through the ssrfr guard
 #'
 #' Performs one bounded HTTP fetch for one source and returns a one-row
-#' fetch-metadata record (the 13-column contract from `source_metadata()`).
+#' fetch-metadata record (the 10-column contract from `source_metadata()`).
 #' Redirects are followed hop by hop up to `limits$max_redirects`, each hop
 #' prepared and fetched through ssrfr. A body over the per-resource safety
 #' ceiling (`limits$max_bytes`) is discarded and raises
@@ -1043,7 +1043,7 @@ fetch_connection_failure <- function(
 #'   `NULL` (the default) builds a fresh state from `policy$throttle`, so a
 #'   single fetch and its redirect hops share one set of host buckets.
 #' @return A one-row data.frame from `source_metadata()`. The raw response body
-#'   is attached as a `"body"` attribute (a raw vector; off the 13-column
+#'   is attached as a `"body"` attribute (a raw vector; off the 10-column
 #'   contract) so the parse entry point can dispatch on it without re-fetching.
 #' @keywords internal
 #' @noRd
@@ -1181,7 +1181,7 @@ abort_http_status <- function(cnd) {
 # Build the terminal one-row source_metadata() record from a chain's terminal
 # response. A non-2xx status additionally raises a `sitemapr_http_warning`
 # warning (the record still carries the status and error_class). The raw
-# `body` rides along as a "body" attribute (off the 13-column contract) so the
+# `body` rides along as a "body" attribute (off the 10-column contract) so the
 # parse entry point (R/read-sitemap.R) can dispatch without a second fetch. An
 # empty body on a 2xx response still sniffs (to "empty"); on a non-2xx it
 # stays NA.

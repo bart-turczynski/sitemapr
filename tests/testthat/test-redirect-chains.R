@@ -294,14 +294,14 @@ test_that("robots.txt keeps its limit of 5 redirects", {
     )
     pages[["r-0"]] <- robots
     server <- op_serve(c(pages, "s-0" = op_urlset("1")))
-    tree <- sitemap_tree(op_site, use_known_paths = FALSE, ...)
+    tree <- discover_sitemaps(op_site, use_known_paths = FALSE, ...)
     list(sitemaps = tree$sitemap_url, requests = length(server$urls))
   }
   expect_identical(tried(5L)$sitemaps, op_url("s-0"))
   expect_identical(tried(6L), list(sitemaps = character(0), requests = 6L))
   high <- fetch_limits(max_redirects = 30)
-  expect_identical(tried(6L, net_limits = high)$sitemaps, character(0))
+  expect_identical(tried(6L, limits = high)$sitemaps, character(0))
   # A lower limit of the caller wins here too.
   low <- fetch_limits(max_redirects = 2)
-  expect_identical(tried(3L, net_limits = low)$requests, 3L)
+  expect_identical(tried(3L, limits = low)$requests, 3L)
 })

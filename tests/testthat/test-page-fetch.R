@@ -420,14 +420,14 @@ test_that("page_fetch accepts a one-row source record", {
 
 # ---- FROZEN: fetch_source()'s existing output is unchanged -------------------
 
-test_that("page inspection does not alter fetch_source's 13-column output", {
+test_that("page inspection does not alter fetch_source's 10-column output", {
   body <- charToRaw("<?xml version=\"1.0\"?><urlset></urlset>")
   httr2::local_mocked_responses(list(
     page_mock_ok(url = "https://example.com/sitemap.xml", body = body)
   ))
   meta <- fetch_source("https://example.com/sitemap.xml")
 
-  expect_identical(ncol(meta), 13L)
+  expect_identical(ncol(meta), 10L)
   expect_named(
     meta,
     c(
@@ -440,10 +440,7 @@ test_that("page inspection does not alter fetch_source's 13-column output", {
       "bytes",
       "timing",
       "error_class",
-      "format",
-      "root",
-      "namespaces",
-      "profile_id"
+      "format"
     )
   )
   expect_identical(meta$status, 200L)

@@ -25,8 +25,8 @@ findings contract.}
 \item{problems}{The non-fatal parse \code{problems} companion table. Defaults to
 the \code{problems} attribute of \code{urls} when present, else the empty schema.}
 
-\item{tree}{A \code{\link[=sitemap_tree]{sitemap_tree()}} discovery/index structure. Defaults to the
-empty tree schema.}
+\item{tree}{A \code{\link[=discover_sitemaps]{discover_sitemaps()}} discovery/index structure. Defaults to
+the empty tree schema.}
 }
 \value{
 A validated \code{sitemap_audit} object: a classed list with the
@@ -38,8 +38,8 @@ them with \code{\link[=audit_urls]{audit_urls()}}, \code{\link[=audit_findings]{
 Bundles precomputed sitemapr outputs into a single validated \code{sitemap_audit}
 object with stable, named components. It performs no fetching, parsing, or
 validation of its own: it \emph{assembles} shapes the package already produces
-(see \code{\link[=read_sitemap]{read_sitemap()}}, \code{\link[=validate_sitemap]{validate_sitemap()}}, and \code{\link[=sitemap_tree]{sitemap_tree()}}) into one
-first-class result and validates their column contracts.
+(see \code{\link[=read_sitemap]{read_sitemap()}}, \code{\link[=validate_sitemap]{validate_sitemap()}}, and \code{\link[=discover_sitemaps]{discover_sitemaps()}}) into
+one first-class result and validates their column contracts.
 }
 \details{
 Because a \code{\link[=read_sitemap]{read_sitemap()}} result already carries its per-source metadata and
@@ -80,6 +80,6 @@ summary(audit)
 sitemap_audit()
 }
 \seealso{
-\code{\link[=read_sitemap]{read_sitemap()}}, \code{\link[=validate_sitemap]{validate_sitemap()}}, and \code{\link[=sitemap_tree]{sitemap_tree()}} for the
-component producers.
+\code{\link[=read_sitemap]{read_sitemap()}}, \code{\link[=validate_sitemap]{validate_sitemap()}}, and \code{\link[=discover_sitemaps]{discover_sitemaps()}}
+for the component producers.
 }

@@ -6,32 +6,84 @@
 \usage{
 audit_sitemap(
   x,
+  ...,
+  from = c("sitemap", "root"),
+  checks = NULL,
   mode = c("strict", "non-strict"),
+  ruleset_context = NULL,
+  robots_user_agent = NULL,
+  robots_context = NULL,
+  use_robots = TRUE,
+  use_known_paths = TRUE,
+  robots_txt = NULL,
+  collect = TRUE,
+  on_urls = NULL,
+  coverage = FALSE,
   user_agent = default_user_agent(),
   limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
-  collect = TRUE,
-  on_urls = NULL,
   max_active = NULL,
-  from = c("sitemap", "root"),
-  use_robots = TRUE,
-  use_known_paths = TRUE,
-  robots_txt = NULL,
-  coverage = FALSE,
-  offline = FALSE,
-  checks = NULL,
-  ruleset_context = NULL,
-  robots_user_agent = NULL,
-  robots_context = NULL
+  offline = FALSE
 )
 }
 \arguments{
-\item{x}{One or more sitemap URLs or paths to local sitemap files (\code{.xml},
-\code{.txt}, \code{.gz}, or \code{.tar.gz}).}
+\item{x}{The URLs of one or more sitemaps or the paths of local files, up to
+25 different ones. \code{options(sitemapr.max_sources = )} sets another limit,
+or \code{Inf}. With \code{from = "root"}, the URL of one site.}
+
+\item{...}{Not used. All arguments after it need their name.}
+
+\item{from}{\code{"sitemap"} (the default): \code{x} is one or more sitemap URLs or
+local files. \code{"root"}: \code{x} is a single site-root URL, discovered first.}
+
+\item{checks}{What to check beside the sitemap's own rules: any of
+\code{"google"}, \code{"bing"}, \code{"yandex"} and \code{"robots"}, or \code{"all"}. \code{NULL} (the
+default) adds nothing. See the section Choosing what to check.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}, passed through to the
 findings projection exactly as \code{\link[=validate_sitemap]{validate_sitemap()}} uses it.}
+
+\item{ruleset_context}{How the sitemap was submitted, from
+\code{\link[=ruleset_context]{ruleset_context()}}, for the engine rules that depend on it, as in
+\code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. For an index it holds for the sitemaps it
+lists too. It needs an engine in \code{checks}.}
+
+\item{robots_user_agent, robots_context}{The one crawler that the \code{"robots"}
+check is for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: its name in robots.txt,
+\code{"*"} for the group for all, or a \code{\link[=robots_context]{robots_context()}}. \code{NULL} (the default)
+checks for the own crawler of each engine in \code{checks}. They need \code{"robots"}
+in \code{checks}.}
+
+\item{use_robots, use_known_paths, robots_txt}{With \code{from = "root"}, the
+discovery sources, as in \code{\link[=discover_sitemaps]{discover_sitemaps()}}. Without it they have no
+effect, so to change them is an error. \code{robots_txt} supplies the
+robots.txt text instead of fetching it, so the findings name
+\code{"supplied robots_txt"} as the declaring source. The \code{"robots"} check in
+\code{checks} uses that text for the site too.}
+
+\item{collect}{When \code{TRUE} (the default) the tidy URL rows from every source
+are collected into the returned \code{urls} component, exactly as before. When
+\code{FALSE} the audit runs in STREAMING mode: each completed leaf sitemap's
+rows are handed to \code{on_urls} (if supplied) and then discarded, so peak
+retained-row memory is bounded to a single leaf rather than the whole
+hierarchy. This lets a valid protocol-scale sitemap index be processed
+without materializing one combined in-memory table.}
+
+\item{on_urls}{Optional streaming callback \verb{function(rows, source)}, called
+once for each sitemap that was read, in the order in which they are read,
+also for one without URLs. The sitemaps in a \code{.tar.gz} archive come
+together, in one call. It is not called for an index or for a sitemap that
+could not be read. \code{rows} has the columns and the types of
+\code{\link[=audit_urls]{audit_urls()}}, and \code{source} is the row of \code{\link[=audit_sources]{audit_sources()}} about that
+sitemap. Supplying it activates streaming mode
+(as if \code{collect = FALSE}). An error thrown by the callback aborts the audit
+cleanly with a classed \code{sitemapr_stream_callback_error} condition naming
+the leaf; the accumulator is not left half-updated.}
+
+\item{coverage}{Set to \code{TRUE} on both captures to retain XML location and
+discovery evidence for \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}. Defaults to \code{FALSE}.
+The optional \code{url_coverage} attribute adds no requests or component rows.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
@@ -48,38 +100,9 @@ headers, authentication, retry/backoff, and per-host throttling there. The
 requests of the robots check follow only its \code{safety_level},
 \code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
-\item{collect}{When \code{TRUE} (the default) the tidy URL rows from every source
-are collected into the returned \code{urls} component, exactly as before. When
-\code{FALSE} the audit runs in STREAMING mode: each completed leaf sitemap's
-rows are handed to \code{on_urls} (if supplied) and then discarded, so peak
-retained-row memory is bounded to a single leaf rather than the whole
-hierarchy. This lets a valid protocol-scale sitemap index be processed
-without materializing one combined in-memory table.}
-
-\item{on_urls}{Optional streaming callback \verb{function(rows, source)} invoked
-ONCE per completed leaf sitemap with that leaf's tidy rows and its
-per-source fetch-metadata record, in the order in which the sitemaps are
-read. Supplying it activates streaming mode
-(as if \code{collect = FALSE}). An error thrown by the callback aborts the audit
-cleanly with a classed \code{sitemapr_stream_callback_error} condition naming
-the leaf; the accumulator is not left half-updated.}
-
 \item{max_active}{How many of the sitemaps that an index lists may be fetched
 at once. \code{NULL}, the default, leaves it to \code{policy}, where the default is
 one at a time. See \code{\link[=request_policy]{request_policy()}}.}
-
-\item{from}{\code{"sitemap"} (the default): \code{x} is one or more sitemap URLs or
-local files. \code{"root"}: \code{x} is a single site-root URL, discovered first.}
-
-\item{use_robots, use_known_paths, robots_txt}{With \code{from = "root"}, the
-discovery sources, as in \code{\link[=sitemap_tree]{sitemap_tree()}}. \code{robots_txt} supplies the
-robots.txt text instead of fetching it, so the findings name
-\code{"supplied robots_txt"} as the declaring source. The \code{"robots"} check in
-\code{checks} uses that text for the site too.}
-
-\item{coverage}{Set to \code{TRUE} on both captures to retain XML location and
-discovery evidence for \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}}. Defaults to \code{FALSE}.
-The optional \code{url_coverage} attribute adds no requests or component rows.}
 
 \item{offline}{By default, a sitemap index in a local file has the sitemaps
 it lists fetched from the web. Set to \code{TRUE} to read local files only and
@@ -87,21 +110,6 @@ fetch nothing. What a file refers to on the web, such as the children of an
 index, is then left out and reported as not read. A source that is not a
 local file stops the call with a \code{sitemapr_offline} error, and so does
 another argument that needs the web, such as \code{inspect_pages = TRUE}.}
-
-\item{checks}{What to check beside the sitemap's own rules: any of
-\code{"google"}, \code{"bing"}, \code{"yandex"} and \code{"robots"}, or \code{"all"}. \code{NULL} (the
-default) adds nothing. See the section Choosing what to check.}
-
-\item{ruleset_context}{How the sitemap was submitted, from
-\code{\link[=ruleset_context]{ruleset_context()}}, for the engine rules that depend on it, as \code{context}
-in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}. For an index it holds for the sitemaps it
-lists too. It needs an engine in \code{checks}.}
-
-\item{robots_user_agent, robots_context}{The one crawler that the \code{"robots"}
-check is for, as in \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}: its name in robots.txt,
-\code{"*"} for the group for all, or a \code{\link[=robots_context]{robots_context()}}. \code{NULL} (the default)
-checks for the own crawler of each engine in \code{checks}. They need \code{"robots"}
-in \code{checks}.}
 }
 \value{
 A \code{\link[=sitemap_audit]{sitemap_audit()}} object: a classed list with the components
@@ -135,15 +143,17 @@ audit. The finding identifies the layer that failed. For example, an
 unreachable source fails at fetch, an empty archive at decompression,
 and a text sitemap that cannot be decoded at classification.
 
-Several sources are audited each by itself. So the URLs of a sitemap that two
-of them lead to, such as an index and a sitemap that it lists, are there
-twice.
+A source that cannot be read never stops the call, also when it is the only
+one. Several sources are audited each by itself. So the URLs of a sitemap
+that two of them lead to, such as an index and a sitemap that it lists, are
+there twice.
 
 With \code{from = "root"}, \code{x} is a site root instead, and the audit starts with
-the discovery \code{\link[=sitemap_tree]{sitemap_tree()}} runs: robots.txt \verb{Sitemap:} directives (or the
-text you pass as \code{robots_txt}) and the guessed-path catalog. Each candidate
-discovery accepted is then audited from the response discovery already
-fetched, and the result also carries discovery's own findings (ADR-012):
+the discovery \code{\link[=discover_sitemaps]{discover_sitemaps()}} runs: robots.txt \verb{Sitemap:} directives
+(or the text you pass as \code{robots_txt}) and the guessed-path catalog. Each
+candidate discovery accepted is then audited from the response discovery
+already fetched, and the result also carries discovery's own findings
+(ADR-012):
 
 \itemize{
 \item a robots-declared sitemap is always audited. One that fails to fetch
@@ -168,7 +178,7 @@ had your login. A site that answers and has no sitemap gets no finding.
 }
 
 \code{audit_tree()} then holds the discovery tree, with every candidate and any
-expanded index children, as \code{\link[=sitemap_tree]{sitemap_tree()}} would return it.
+expanded index children, as \code{\link[=discover_sitemaps]{discover_sitemaps()}} would return it.
 }
 \section{Choosing what to check}{
 

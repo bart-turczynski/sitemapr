@@ -31,10 +31,11 @@
 #' and not as a sitemap that is missing or invalid:
 #'
 #' * a sitemap: the finding `FETCH_SSRF_BLOCKED`, and in a tree the reason
-#'   `"blocked"`. Where a call reads or validates a single URL, it stops with an
-#'   error of class `sitemapr_ssrf_blocked` instead;
-#' * a robots.txt that is read to find sitemaps: a row of [problems()], as the
-#'   sitemaps it names stay unknown;
+#'   `"blocked"`. The functions that take a single source, such as
+#'   [read_sitemap()], stop with an error of class `sitemapr_ssrf_blocked`
+#'   instead;
+#' * a robots.txt that is read to find sitemaps: a row of [sitemap_problems()],
+#'   as the sitemaps it names stay unknown;
 #' * an inspected page: the finding `PAGE_SSRF_BLOCKED`;
 #' * a robots.txt that the robots check asks for: the finding
 #'   `ROBOTS_INDETERMINATE`, which says "refused".
@@ -44,9 +45,9 @@
 #' `"userinfo"` for a login in the URL.
 #' `ssrfr::ssrf_vocabulary("reason_codes")` lists them all. A finding has the
 #' code as `reason_code` in its `evidence`, and its `remediation_hint` says what
-#' you can do. [sitemap_tree()], [audit_tree()] and [problems()] have a column
-#' `reason_code`, [probe_url()] a field of that name, and the error a field
-#' `reason`.
+#' you can do. [discover_sitemaps()], [audit_tree()] and [sitemap_problems()]
+#' have a column `reason_code`, [probe_url()] a field of that name, and the
+#' error a field `reason`.
 #'
 #' The message also names the host that was refused, which after a redirect is
 #' not the one you typed, and its address, so you can see what to list in
@@ -86,12 +87,12 @@
 #' another origin loses its auth. A `401` or `407` response at the end of such a
 #' chain says so in its `sitemapr_http_error`.
 #'
-#' The result says which headers were held back, by name and site: [problems()]
-#' of a read, an audit or a tree, and the `problems` of a [probe_url()], have a
-#' row for each, and validation and audits have a `FETCH_HEADER_HELD_BACK`
-#' finding. The error or warning about the status of a request that went without
-#' one names it too. Credentials are held back without being listed, as `carry`
-#' cannot send them.
+#' The result says which headers were held back, by name and site:
+#' [sitemap_problems()] of a read, an audit or a tree, and the `problems` of a
+#' [probe_url()], have a row for each, and validation and audits have a
+#' `FETCH_HEADER_HELD_BACK` finding. The error or warning about the status of a
+#' request that went without one names it too. Credentials are held back without
+#' being listed, as `carry` cannot send them.
 #'
 #' **The robots check asks as a crawler does**, without any of your headers and
 #' credentials, since a crawler has none. Its answer is the result, with one
@@ -631,12 +632,17 @@ request_retry <- function(
   if (!rlang::is_bool(retry_on_failure)) {
     request_policy_reject("`retry_on_failure` must be TRUE or FALSE.")
   }
+  backoff_min <- request_retry_check_backoff(backoff_min, "backoff_min")
+  backoff_max <- request_retry_check_backoff(backoff_max, "backoff_max")
+  if (backoff_min > backoff_max) {
+    request_policy_reject("`backoff_min` must not be above `backoff_max`.")
+  }
   structure(
     list(
       max_tries = as.integer(max_tries)[[1L]],
       statuses = as.integer(statuses),
-      backoff_min = request_retry_check_backoff(backoff_min, "backoff_min"),
-      backoff_max = request_retry_check_backoff(backoff_max, "backoff_max"),
+      backoff_min = backoff_min,
+      backoff_max = backoff_max,
       retry_on_failure = retry_on_failure
     ),
     class = "sitemapr_request_retry"
@@ -655,18 +661,31 @@ request_retry_check_tries <- function(max_tries) {
   invisible(max_tries)
 }
 
-# Seconds of at least 0. `backoff_max` may be Inf.
+# Seconds: one finite number of 0 or more.
 request_retry_check_backoff <- function(value, name) {
-  value <- suppressWarnings(as.numeric(value))
-  if (length(value) == 0L || is.na(value[[1L]])) {
-    request_policy_reject(sprintf("`%s` must be a number of seconds.", name))
+  ok <- is.numeric(value) &&
+    is.null(dim(value)) &&
+    !is.object(value) &&
+    length(value) == 1L &&
+    isTRUE(is.finite(value) && value >= 0)
+  if (!ok) {
+    request_policy_reject(sprintf(
+      "`%s` must be a single finite number of seconds, 0 or more.",
+      name
+    ))
   }
-  max(0, value[[1L]])
+  as.numeric(value)
 }
 
 request_retry_check_statuses <- function(statuses) {
-  if (!is.numeric(statuses) || length(statuses) == 0L) {
-    request_policy_reject("`statuses` must be a non-empty integer status set.")
+  ok <- is.numeric(statuses) &&
+    !is.object(statuses) &&
+    length(statuses) > 0L &&
+    isTRUE(all(statuses %in% 100:599))
+  if (!ok) {
+    request_policy_reject(
+      "`statuses` must be HTTP status codes: whole numbers from 100 to 599."
+    )
   }
   invisible(statuses)
 }
