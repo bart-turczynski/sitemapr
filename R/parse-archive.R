@@ -57,9 +57,12 @@ archive_limits <- function(
   )
 ) {
   list(
-    max_archive_bytes = as.numeric(max_archive_bytes),
-    max_file_count = as.integer(max_file_count),
-    max_decompressed_bytes = as.numeric(max_decompressed_bytes)
+    max_archive_bytes = option_limit(max_archive_bytes, "archive.max_bytes"),
+    max_file_count = option_count(max_file_count, "archive.max_files"),
+    max_decompressed_bytes = option_limit(
+      max_decompressed_bytes,
+      "archive.max_decompressed"
+    )
   )
 }
 
@@ -548,9 +551,12 @@ archive_check_size <- function(opened, limits) {
   if (opened$stored > limits$max_archive_bytes) {
     abort(
       sprintf(
-        "Archive size %.0f bytes exceeds the limit of %.0f bytes.",
-        opened$stored,
-        limits$max_archive_bytes
+        paste(
+          "The archive has %s bytes, more than the limit of %s. To read it,",
+          "raise the option sitemapr.archive.max_bytes."
+        ),
+        limit_text(opened$stored),
+        limit_text(limits$max_archive_bytes)
       ),
       class = "sitemapr_archive_limit",
       limit = "archive_bytes"
@@ -564,7 +570,13 @@ archive_check_size <- function(opened, limits) {
 
 archive_abort_decompressed <- function(limit) {
   abort(
-    sprintf("Decompressed size exceeds the limit of %.0f bytes.", limit),
+    sprintf(
+      paste(
+        "The archive has more than %s bytes when unpacked, which is the limit.",
+        "To read it, raise the option sitemapr.archive.max_decompressed."
+      ),
+      limit_text(limit)
+    ),
     class = "sitemapr_archive_limit",
     limit = "decompressed_bytes"
   )
@@ -815,8 +827,11 @@ archive_check_file_count <- function(file_count, limits) {
   }
   abort(
     sprintf(
-      "Archive member count exceeds the limit of %d files.",
-      limits$max_file_count
+      paste(
+        "The archive has more files than the limit of %s. To read more, raise",
+        "the option sitemapr.archive.max_files."
+      ),
+      limit_text(limits$max_file_count)
     ),
     class = "sitemapr_archive_limit",
     limit = "file_count"

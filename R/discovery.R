@@ -347,8 +347,9 @@ answered_origin <- function(origin, first) {
 #' an answer whose body cannot be decoded becomes `undecodable`; a timeout,
 #' another transport failure or an address that cannot be read becomes
 #' `unreachable`). `http_status` is the status that the server sent, also for a
-#' body that is over the limit or cannot be decoded. A missing guess is a rejected
-#' candidate, never a finding, and one unreachable guess never fails discovery.
+#' body that is over the limit or cannot be decoded. A missing guess is a
+#' rejected candidate, never a finding, and one unreachable guess never fails
+#' discovery.
 #'
 #' One that leads to a document that the call has read is `accepted` as
 #' `already-read`, or `rejected` as that was, and not fetched again. Those that
@@ -721,7 +722,7 @@ left_out_messages <- function(disc, limits) {
       "%s, as the limit was reached (%s = %s). To read more, raise it with %s.",
       what,
       names[[reason]],
-      format(limits[[names[[reason]]]]),
+      limit_text(limits[[names[[reason]]]]),
       "index_limits()"
     )
   }

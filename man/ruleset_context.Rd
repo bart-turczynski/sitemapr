@@ -2,7 +2,7 @@
 % Please edit documentation in R/ruleset-context.R
 \name{ruleset_context}
 \alias{ruleset_context}
-\title{Construct a per-source validation context (ADR-009 §1, §12.1)}
+\title{How a sitemap was submitted, for the rules of an engine}
 \usage{
 ruleset_context(
   submission_channel = "absent",
@@ -27,14 +27,11 @@ as \code{\link[=ruleset_context_gsc]{ruleset_context_gsc()}} describes them, or 
 }
 \value{
 An object of class \code{sitemapr_ruleset_context}: a named list of the
-four axes, the shape the findings \code{context} list-column carries
-(\code{docs/findings-contract.md}).
+four axes, as the list-column \code{context} of the findings holds it.
 }
 \description{
-Bundles the four \strong{independent} per-source context axes into a validated
-object. There is deliberately no single \code{profile} scalar (ADR-009 §1);
-\code{profile} stays reserved for the XSD schema-profile sense. Each axis carries
-its own exact, extensible value set (\code{sitemapr} owns them):
+Bundles four \strong{independent} facts about a sitemap into a validated object.
+Each has its own set of values:
 }
 \details{
 \itemize{
@@ -55,8 +52,6 @@ index is "a way to submit many sitemaps at once", as Google's page "Manage
 your sitemaps with sitemap index files" has it. No rule of Bing or Yandex
 depends on them. To check a listed sitemap as one that was not submitted,
 pass it alone, with \code{\link[=ruleset_context_child]{ruleset_context_child()}}.
-This constructor is the pure data layer; it does not evaluate scope or
-authority.
 
 Two values change a finding today, both under \code{"google"}, as they allow URLs
 of another site than the sitemap's: \code{submission_channel = "search_console_api"}, alone or with \code{authority_evidence = "verified_property_set"}, and \code{authority_evidence = "target_host_robots_reference"}. \code{\link[=ruleset_context_gsc]{ruleset_context_gsc()}} and

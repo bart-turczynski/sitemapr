@@ -21,7 +21,8 @@ transient set \verb{429, 500, 502, 503, 504}.}
 \item{backoff_min, backoff_max}{Lower/upper bounds (seconds) for the
 exponential backoff between attempts. The delay for attempt \code{i} is
 \code{backoff_min * 2^(i - 1)}, clamped to \code{backoff_max}. A \code{Retry-After} header
-is honored but likewise bounded by \code{backoff_max}, so no unbounded sleep.}
+in seconds goes before that, but is likewise bounded by \code{backoff_max}. One
+with a date is ignored.}
 
 \item{retry_on_failure}{When \code{TRUE}, transient transport errors are also
 retried. Defaults to \code{FALSE} (status-driven retry only).}

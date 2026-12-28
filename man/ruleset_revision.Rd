@@ -14,10 +14,9 @@ Defaults to the baseline \code{"sitemaps.org"}.}
 A length-1 character revision string.
 }
 \description{
-Returns the published revision string for a ruleset (ADR-009 §1/§7) so
-cross-repo consumers can pin a compatible version. The revisions live in one
-documented constant map (a single source of truth); a ruleset's revision
-advances only when that ruleset's own rules change.
+Returns the revision of a ruleset, a date, so that you can tell whether two
+results were made by the same rules. It changes only when that ruleset's own
+rules do.
 }
 \examples{
 ruleset_revision()

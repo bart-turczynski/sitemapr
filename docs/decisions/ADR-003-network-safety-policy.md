@@ -306,7 +306,6 @@ the §28 (PRD) values:
 |---|---|---|
 | Request timeout | 30 s | Per request, not per session |
 | Max redirects | 20 | Per URL, applied before SSRF recheck; 5 at most for a robots.txt |
-| Max discovery candidates | 25 | Guessed-path discovery only |
 | Max index children | 50 000 | Per `sitemapindex` file |
 | Sitemap uncompressed size | 50 MB | **Protocol conformance, not a fetch abort.** Measured on uncompressed bytes. Exceeding it is a non-fatal Layer D finding (`PROTOCOL_SIZE_EXCEEDED`); the body is still read so other findings surface. |
 | Per-resource safety ceiling | 500 MB | Hard cap on **decompressed/effective** bytes per fetched resource. Exceeding it discards the body and yields a partial result (`FETCH_BODY_CEILING_EXCEEDED`, `fatal`). The memory backstop that replaces the old on-wire abort. |

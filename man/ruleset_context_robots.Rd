@@ -2,7 +2,7 @@
 % Please edit documentation in R/ruleset-context.R
 \name{ruleset_context_robots}
 \alias{ruleset_context_robots}
-\title{Cross-host robots.txt submission context preset (ADR-009 spec 12.1)}
+\title{Context for a sitemap that another site's robots.txt names}
 \usage{
 ruleset_context_robots()
 }

@@ -103,10 +103,11 @@ provenance.
 
 ### Validate against the schema and protocol
 
-`validate_sitemap()` returns a stable findings tibble — one row per
-issue, with a `code`, `severity`, and the `layer` (schema, protocol,
-classification, or index) that produced it. The same source and mode
-always yield a row-for-row identical result.
+`validate_sitemap()` returns a stable findings tibble: a row for each
+problem, with a `code`, a `severity`, and the `layer` that produced it,
+such as `schema`, `protocol` or `fetch`. Of a code with more than 100
+findings, one row counts the rest. The same source and mode always yield
+a row-for-row identical result.
 
 ``` r
 invalid <- '<?xml version="1.0" encoding="UTF-8"?>
@@ -134,13 +135,33 @@ strict-only findings.
 
 ### Discover a site’s sitemaps
 
-`discover_sitemaps()` takes a site-root URL, tries a catalog of common
-sitemap paths (generic, then WordPress/Shopify), and returns a discovery
-tree: one row per candidate, marked `accepted` or `rejected`. It needs
-network access, so it is not run here.
+`discover_sitemaps()` takes a site-root URL, reads the `Sitemap:` lines
+of its robots.txt, tries some common sitemap paths (generic, then
+WordPress/Shopify), and returns a discovery tree: one row per candidate,
+marked `accepted` or `rejected`. It needs network access, so it is not
+run here.
 
 ``` r
 discover_sitemaps("https://example.com")
+```
+
+### Audit in one pass, and make a report
+
+`audit_sitemap()` reads a source once and returns its URLs and its
+findings together. It can add the rules of Google, Bing and Yandex, and
+a robots.txt check. `report_sitemap()` makes an HTML report of it.
+
+``` r
+audit <- audit_sitemap(path, checks = c("google", "yandex"))
+audit_findings(audit)[, c("code", "severity", "rulesets")]
+#> # A tibble: 5 × 3
+#>   code                           severity rulesets                    
+#>   <chr>                          <chr>    <chr>                       
+#> 1 SCHEMA_INVALID                 warning  yandex                      
+#> 2 SCHEMA_INVALID                 info     sitemaps.org, google        
+#> 3 PROTOCOL_URL_NOT_ABSOLUTE      error    sitemaps.org, google, yandex
+#> 4 PROTOCOL_PRIORITY_OUT_OF_RANGE warning  yandex                      
+#> 5 PROTOCOL_PRIORITY_OUT_OF_RANGE info     sitemaps.org, google
 ```
 
 ## Learn more

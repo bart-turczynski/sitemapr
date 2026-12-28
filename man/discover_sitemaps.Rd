@@ -91,7 +91,7 @@ first, then WordPress/Shopify), classifying each candidate. A guessed
 path that 404s is a \code{rejected} \code{not-found} row, never a validation
 finding, and a single unreachable guess never fails the call. Robots
 rules (\code{Disallow}/\code{Allow}) are never applied — only the \verb{Sitemap:}
-directive is read (ADR-006). Turn either source off with \code{use_robots} /
+directive is read. Turn either source off with \code{use_robots} /
 \code{use_known_paths}. To check the sitemaps a robots.txt you hold declares
 (a draft not yet deployed, or a body you fetched yourself), pass its text
 as \code{robots_txt}.}
@@ -122,21 +122,34 @@ in the package: it ends the call, and no tree is returned.
 }
 
 \examples{
-# Discover a site's sitemaps from its root URL as a tree of candidates.
-# discover_sitemaps("https://example.com")
+# The tree of one sitemap, here a file.
+xml <- paste0(
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  '<url><loc>https://example.com/</loc></url>',
+  '</urlset>'
+)
+path <- tempfile(fileext = ".xml")
+writeLines(xml, path)
+tree <- discover_sitemaps(path, from = "sitemap")
+tree[c("depth", "page_count", "status", "provenance")]
 
-# A bare host is accepted and normalized to https://.
-# discover_sitemaps("example.com")
+if (interactive()) {
+  # Discover a site's sitemaps from its root URL as a tree of candidates.
+  discover_sitemaps("https://example.com")
 
-# Fetch and expand one exact sitemap URL, skipping the guessed-path catalog.
-# discover_sitemaps("https://example.com/index.xml", from = "sitemap")
+  # A bare host is accepted and normalized to https://.
+  discover_sitemaps("example.com")
 
-# Check the sitemaps a draft robots.txt declares, before deploying it.
-# discover_sitemaps(
-#   "https://example.com",
-#   robots_txt = "Sitemap: https://example.com/news.xml",
-#   use_known_paths = FALSE
-# )
+  # Fetch and expand one exact sitemap URL, skipping the guessed paths.
+  discover_sitemaps("https://example.com/index.xml", from = "sitemap")
+
+  # Check the sitemaps a draft robots.txt declares, before deploying it.
+  discover_sitemaps(
+    "https://example.com",
+    robots_txt = "Sitemap: https://example.com/news.xml",
+    use_known_paths = FALSE
+  )
+}
 }
 \seealso{
 \code{\link[=discover_sitemaps_from_bytes]{discover_sitemaps_from_bytes()}} to discover from already-fetched

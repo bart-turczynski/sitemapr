@@ -2,7 +2,7 @@
 % Please edit documentation in R/ruleset-context.R
 \name{ruleset_context_gsc}
 \alias{ruleset_context_gsc}
-\title{Search Console submission context preset (ADR-009 spec 12.1)}
+\title{Context for a sitemap submitted in Google Search Console}
 \usage{
 ruleset_context_gsc(property)
 }

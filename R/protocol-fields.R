@@ -235,10 +235,10 @@ validate_tag_data_limits <- function(rows, base, ruleset = NULL) {
       over,
       vals[over],
       sprintf(
-        "Data limit exceeded in tag <%s>: %d raw bytes (limit %d).",
+        "Data limit exceeded in tag <%s>: %d raw bytes (at most %d).",
         tag,
         bytes[over],
-        limits[[tag]]
+        allowed
       )
     )
   }))

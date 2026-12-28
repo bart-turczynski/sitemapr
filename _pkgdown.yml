@@ -97,11 +97,12 @@ reference:
   - title: "Limits"
     desc: >
       Default bounds for sitemapindex expansion, bounded HTTP fetches and page
-      inspection.
+      inspection, and the options that set limits.
     contents:
       - index_limits
       - fetch_limits
       - page_limits
+      - sitemapr-options
 
   - title: "Reporting"
     desc: "Render a self-contained HTML report for a sitemap."

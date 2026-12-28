@@ -1242,16 +1242,16 @@ Two asymmetries are known and deliberate:
 
 ### Row status semantics (`status` column)
 
-Two values occur in the registry today, across 99 rows:
+Two values occur in the registry today:
 
-- `active` — emitted by the sitemapr pipeline today (**83 codes**). Some fire
+- `active` — emitted by the sitemapr pipeline today. Some fire
   only under an opt-in: the four `ROBOTS_*` codes need
   `check_robots = TRUE`, the eleven `PAGE_*` codes need `inspect_pages = TRUE`,
   the three `ruleset = yandex` codes need that overlay selected, and the one
   `ruleset = overlay` code needs *any* engine overlay selected. "Active"
   means an emitter exists and is reachable, not that a default call produces it.
 - `validator-only` — exists in `sitemap-validator` with no sitemapr equivalent
-  yet (**16 codes**); carried so the contract is complete and to guide future
+  yet; carried so the contract is complete and to guide future
   adoption. One was retired on purpose: `PROTOCOL_LASTMOD_LOOKS_GENERATED`.
 
 `status` has **two consumers**, which is why a row's value is load-bearing
@@ -1288,7 +1288,7 @@ status to sit in:
 
 Every registry row reconciles or is documented below, except these:
 
-- **Severity levels** (`reconcile = open` on 16 rows). sitemapr defined its
+- **Severity levels** (`reconcile = open`). sitemapr defined its
   levels by what is lost and moved these codes (#80, #81); the sibling validator
   still has the old ones. sitemapr is the reference if that project is picked up again.
   Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
@@ -1372,8 +1372,8 @@ Every registry row reconciles or is documented below, except these:
   (it already works this way). Both sitemapr encoding-conflict codes therefore
   reconcile to `PROTO_ENCODING_CONFLICT` (sitemapr finer on the conflict-type
   axis). The `PROTO_BOM_DETECTED` / `PROTO_ENCODING_NOT_UTF8` extras are separate,
-  already-clean concepts (carried as the `ENCODING_BOM_DETECTED` /
-  `ENCODING_NOT_UTF8` validator-only rows) and need no reconciliation.
+  already-clean concepts (the active codes `ENCODING_BOM_DETECTED` and
+  `ENCODING_NOT_UTF8`) and need no reconciliation.
 - **`FETCH_BODY_CEILING_EXCEEDED`** ↔ validator `DECOMPRESS_TOO_LARGE` (was:
   mis-paired to validator `FETCH_BODY_TOO_LARGE`). **Resolved → sitemapr name
   wins, `fatal`.** sitemapr's ceiling guards *decompressed/effective* bytes — a

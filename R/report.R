@@ -1336,7 +1336,8 @@ report_return <- function(html, output) {
 #'
 #' The output is entirely self-contained: all CSS, JavaScript (search, sort,
 #' CSV export, tree toggle, and a light/dark theme toggle), and data are
-#' inlined, so the file references no external hosts and works offline. The
+#' inlined, so the file loads nothing from the web and works offline. It links
+#' to the addresses that it lists. The
 #' palette follows the viewer's `prefers-color-scheme` by default; the in-page
 #' toggle stamps a `data-theme` attribute on the root element that wins in both
 #' directions.
@@ -1401,18 +1402,23 @@ report_return <- function(html, output) {
 #' report_sitemap(path, output = out)
 #'
 #' # Render directly from a sitemap URL.
-#' # report_sitemap("https://example.com/sitemap.xml", output = "report.html")
+#' if (interactive()) {
+#'   report_sitemap("https://example.com/sitemap.xml", output = out)
+#' }
 #'
 #' # One report for several engines.
 #' audit <- audit_sitemap(path, checks = c("google", "bing", "yandex"))
 #' report_sitemap(path, audit = audit, output = out)
 #'
-#' # Reuse results you have already computed to avoid re-fetching.
-#' # u <- read_sitemap("https://example.com/sitemap.xml")
-#' # f <- validate_sitemap("https://example.com/sitemap.xml")
-#' # report_sitemap(
-#' #   "example.com", urls = u, findings = f, output = "report.html"
-#' # )
+#' # Results that you have already, so that nothing is read again.
+#' urls <- read_sitemap(path)
+#' findings <- validate_sitemap(path)
+#' report_sitemap(
+#'   "example.com",
+#'   urls = urls,
+#'   findings = findings,
+#'   output = out
+#' )
 report_sitemap <- function(
   x,
   output = NULL,

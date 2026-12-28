@@ -2,7 +2,7 @@
 % Please edit documentation in R/robots-context.R
 \name{robots_context}
 \alias{robots_context}
-\title{Construct a robots evaluation context (ADR-009 §1, sitemap-spec §13.0)}
+\title{Which crawler and which rules the robots.txt check is for}
 \usage{
 robots_context(
   product_token = "*",
@@ -15,7 +15,7 @@ robots_context(
 default, the catch-all group) or an RFC 9309 identifier.}
 
 \item{policy_ruleset}{The robots status-policy ruleset; defaults to
-\code{"google"}, the historical behavior of \code{validate_sitemap()}.}
+\code{"google"}, as in \code{\link[=validate_sitemap]{validate_sitemap()}}.}
 
 \item{matcher_backend}{The robots matcher backend; defaults to \code{"google"}.}
 }
@@ -27,9 +27,8 @@ three axes.
 Bundles the three \strong{independent} robots axes one allow/disallow evaluation
 runs under. It is the carrier \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}} accepts, and it is
 deliberately separate from \code{\link[=ruleset_context]{ruleset_context()}}: a Bing \emph{sitemap} ruleset can
-go with a Yandex \emph{robots} context (ADR-009 §1). Only where you name no
-crawler do the rules of an engine check for its own
-(\code{\link[=robots_context_preset]{robots_context_preset()}}).
+go with a Yandex \emph{robots} context. Only where you name no crawler do the
+rules of an engine check for its own (\code{\link[=robots_context_preset]{robots_context_preset()}}).
 }
 \details{
 \itemize{

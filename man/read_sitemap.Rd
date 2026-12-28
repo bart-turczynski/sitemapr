@@ -155,5 +155,7 @@ writeLines(index, path)
 sitemap_problems(read_sitemap(path, offline = TRUE))
 
 # Read directly from a sitemap URL; a top-level index expands recursively.
-# read_sitemap("https://example.com/sitemap.xml")
+if (interactive()) {
+  read_sitemap("https://example.com/sitemap.xml")
+}
 }

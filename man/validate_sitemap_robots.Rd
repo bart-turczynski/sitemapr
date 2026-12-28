@@ -3,7 +3,7 @@
 \name{validate_sitemap_robots}
 \alias{validate_sitemap_robots}
 \alias{validate_sitemaps_robots}
-\title{Validate a sitemap under an explicit robots context (sitemap-spec §13.0)}
+\title{Validate a sitemap and check robots.txt for one crawler}
 \usage{
 validate_sitemap_robots(
   x,
@@ -43,15 +43,15 @@ validate_sitemaps_robots(
 ones. \code{options(sitemapr.max_sources = )} sets another limit, or \code{Inf}.}
 
 \item{robots_context}{A robots evaluation context from \code{\link[=robots_context]{robots_context()}} or
-\code{\link[=robots_context_preset]{robots_context_preset()}} (the three ADR-009 §1 robots axes). \code{NULL}, the
-default, stands for \code{robots_context()}: the group \code{*}, by Google's rules.
+\code{\link[=robots_context_preset]{robots_context_preset()}}. \code{NULL}, the default, stands for
+\code{robots_context()}: the group \code{*}, by Google's rules.
 Carried into the \code{robots_context} list-column of the result.}
 
 \item{...}{Not used. All arguments after it need their name.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
-strict-only findings are dropped; in \code{strict}, the documented
-info-to-warning codes are elevated.}
+strict-only findings are dropped; in \code{strict},
+\code{ENCODING_BOM_DECLARATION_CONFLICT} is a warning instead of \code{info}.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
@@ -68,16 +68,15 @@ headers, authentication, retry/backoff, and per-host throttling there. The
 requests of the robots check follow only its \code{safety_level},
 \code{fetch_allow_ranges} and \code{User-Agent}. Defaults to the no-op policy.}
 
-\item{inspect_pages}{Logical; the master opt-in for per-URL page inspection
-(Layer E). When \code{FALSE} (the default) no page is fetched and the result is
-byte-identical to a call without it: the pinned ten-column findings surface
-and no \code{page_coverage} attribute. When \code{TRUE}, a budgeted, deduplicated,
-deterministically-sampled set of the advertised page URLs is fetched and
-each fetch's transport outcome maps to at most one \code{page}-layer finding
+\item{inspect_pages}{Whether to fetch and check the pages that the sitemap
+lists. When \code{FALSE} (the default) no page is fetched. When \code{TRUE}, some of
+them are, or all, up to \code{page_limits}, and always the same ones for the
+same sitemap. The answer gives at most one finding for each
 (\code{PAGE_STATUS_ERROR}, \code{PAGE_STATUS_REDIRECT}, \code{PAGE_REDIRECT_CHAIN},
-\code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}); the run's coverage rides the
-\code{page_coverage} attribute (see Value). Network expansion is never
-implicit. Page inspection is batch-wide: one budget over the union of the
+\code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}), and the page itself is checked
+for its canonical address, a \code{noindex} and its hreflang links. The
+attribute \code{page_coverage} says how many pages were inspected (see Value).
+Page inspection is batch-wide: one budget over the union of the
 call's deduped page URLs. Every site whose pages a local sitemap or a
 local \code{.tar.gz} archive lists receives all headers and credentials of
 \code{policy}, so use them only with a file you trust (see
@@ -124,15 +123,9 @@ count only in part: sitemapr takes 404 and 410 alone as "allowed", as "When
 robots.txt gives no decision" explains. Under the default
 \code{robots_context()} the result is exactly \code{validate_sitemap(check_robots = TRUE)}, plus the added column.
 
-The robots axes are independent of the \code{sitemap_ruleset} axis (ADR-009 §1):
-this entry point selects an engine's \strong{robots} semantics and does not
-select a sitemap ruleset. It returns the baseline schema-v1 result, so the
-additive per-engine ruleset columns of \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} are not
-present. To select both axes, call \code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}} with its
-\code{robots_context} argument; independence means the axes are chosen separately,
-not that they cannot be chosen together. This entry point remains the
-shorthand for the robots axis alone, and is exactly
-\code{validate_sitemap_ruleset(x, robots_context = robots_context)}.
+The sitemap itself is checked by the rules of sitemaps.org. To choose those
+of an engine as well, use the \code{robots_context} argument of
+\code{\link[=validate_sitemap_ruleset]{validate_sitemap_ruleset()}}.
 
 It needs \code{robotstxtr} 0.4.0 or later, as \code{check_robots = TRUE} does.
 
@@ -179,9 +172,10 @@ xml <- paste0(
 path <- tempfile(fileext = ".xml")
 writeLines(xml, path)
 
-# A local file advertises a remote URL, so this reaches the network only
-# when `robotstxtr` is installed; without it the layer warns and skips.
-# validate_sitemap_robots(path, robots_context_preset("yandex"))
+# This asks for the robots.txt of the site that the file lists.
+if (interactive()) {
+  validate_sitemap_robots(path, robots_context_preset("yandex"))
+}
 }
 \seealso{
 \code{\link[=robots_context]{robots_context()}} and \code{\link[=robots_context_preset]{robots_context_preset()}} for the carrier,

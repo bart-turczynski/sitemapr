@@ -63,7 +63,7 @@ robots.txt text instead of fetching it, so the findings name
 \code{checks} uses that text for the site too.}
 
 \item{collect}{When \code{TRUE} (the default) the tidy URL rows from every source
-are collected into the returned \code{urls} component, exactly as before. When
+are collected into the returned \code{urls} component. When
 \code{FALSE} the audit runs in STREAMING mode: each completed leaf sitemap's
 rows are handed to \code{on_urls} (if supplied) and then discarded, so peak
 retained-row memory is bounded to a single leaf rather than the whole
@@ -152,8 +152,7 @@ With \code{from = "root"}, \code{x} is a site root instead, and the audit starts
 the discovery \code{\link[=discover_sitemaps]{discover_sitemaps()}} runs: robots.txt \verb{Sitemap:} directives
 (or the text you pass as \code{robots_txt}) and the guessed-path catalog. Each
 candidate discovery accepted is then audited from the response discovery
-already fetched, and the result also carries discovery's own findings
-(ADR-012):
+already fetched, and the result also carries discovery's own findings:
 
 \itemize{
 \item a robots-declared sitemap is always audited. One that fails to fetch
@@ -228,6 +227,15 @@ of the sitemap. The printed audit and \code{\link[=report_sitemap]{report_sitema
 did not run and how to add them.
 }
 
+\section{Finding codes}{
+
+\code{read.csv(system.file("findings-registry.csv", package = "sitemapr"))} lists
+all codes with their severity, layer and subject. A code whose \code{ruleset} is
+\code{baseline} can come up under all rules, any other only under those of an
+engine. sitemapr gives the codes whose \code{status} is \code{active}. The others are
+kept for a related program.
+}
+
 \section{Errors}{
 
 Every error has the class \code{sitemapr_error}, and \link{sitemapr_conditions} lists
@@ -278,16 +286,18 @@ streamed <- audit_sitemap(
 seen
 attr(audit_urls(streamed), "streamed_row_count")
 
-# Audit a site from its root: discovery, then every declared sitemap.
-# audit_findings(audit_sitemap("https://example.com", from = "root"))
+if (interactive()) {
+  # Audit a site from its root: discovery, then every declared sitemap.
+  audit_findings(audit_sitemap("https://example.com", from = "root"))
 
-# Check what a draft robots.txt declares before deploying it.
-# audit_sitemap(
-#   "https://example.com",
-#   from = "root",
-#   robots_txt = "Sitemap: https://example.com/news.xml",
-#   use_known_paths = FALSE
-# )
+  # Check what a draft robots.txt declares before deploying it.
+  audit_sitemap(
+    "https://example.com",
+    from = "root",
+    robots_txt = "Sitemap: https://example.com/news.xml",
+    use_known_paths = FALSE
+  )
+}
 }
 \seealso{
 \code{\link[=read_sitemap]{read_sitemap()}} and \code{\link[=validate_sitemap]{validate_sitemap()}} for the equivalent

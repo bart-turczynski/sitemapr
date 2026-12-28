@@ -203,7 +203,7 @@ tree_candidate <- function(candidate, run) {
 #'     path that 404s is a `rejected` `not-found` row, never a validation
 #'     finding, and a single unreachable guess never fails the call. Robots
 #'     rules (`Disallow`/`Allow`) are never applied — only the `Sitemap:`
-#'     directive is read (ADR-006). Turn either source off with `use_robots` /
+#'     directive is read. Turn either source off with `use_robots` /
 #'     `use_known_paths`. To check the sitemaps a robots.txt you hold declares
 #'     (a draft not yet deployed, or a body you fetched yourself), pass its text
 #'     as `robots_txt`.}
@@ -266,21 +266,34 @@ tree_candidate <- function(candidate, run) {
 #'   bytes.
 #' @export
 #' @examples
-#' # Discover a site's sitemaps from its root URL as a tree of candidates.
-#' # discover_sitemaps("https://example.com")
+#' # The tree of one sitemap, here a file.
+#' xml <- paste0(
+#'   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+#'   '<url><loc>https://example.com/</loc></url>',
+#'   '</urlset>'
+#' )
+#' path <- tempfile(fileext = ".xml")
+#' writeLines(xml, path)
+#' tree <- discover_sitemaps(path, from = "sitemap")
+#' tree[c("depth", "page_count", "status", "provenance")]
 #'
-#' # A bare host is accepted and normalized to https://.
-#' # discover_sitemaps("example.com")
+#' if (interactive()) {
+#'   # Discover a site's sitemaps from its root URL as a tree of candidates.
+#'   discover_sitemaps("https://example.com")
 #'
-#' # Fetch and expand one exact sitemap URL, skipping the guessed-path catalog.
-#' # discover_sitemaps("https://example.com/index.xml", from = "sitemap")
+#'   # A bare host is accepted and normalized to https://.
+#'   discover_sitemaps("example.com")
 #'
-#' # Check the sitemaps a draft robots.txt declares, before deploying it.
-#' # discover_sitemaps(
-#' #   "https://example.com",
-#' #   robots_txt = "Sitemap: https://example.com/news.xml",
-#' #   use_known_paths = FALSE
-#' # )
+#'   # Fetch and expand one exact sitemap URL, skipping the guessed paths.
+#'   discover_sitemaps("https://example.com/index.xml", from = "sitemap")
+#'
+#'   # Check the sitemaps a draft robots.txt declares, before deploying it.
+#'   discover_sitemaps(
+#'     "https://example.com",
+#'     robots_txt = "Sitemap: https://example.com/news.xml",
+#'     use_known_paths = FALSE
+#'   )
+#' }
 discover_sitemaps <- function(
   x,
   from = c("root", "sitemap"),
@@ -299,7 +312,7 @@ discover_sitemaps <- function(
   from <- check_choice(from)
   robots_txt <- check_root_call(robots_txt, from, use_robots, use_known_paths)
   # Refuse a bad cap before any fetch.
-  findings_per_code_cap()
+  check_options()
   net_limits <- check_limits_arg(limits, "limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)

@@ -346,14 +346,14 @@ index_outcome_messages <- list(
         "(max_total_sitemaps = %s). %s"
       ),
       as.integer(detail$fetched),
-      format(detail$max_total_sitemaps),
+      limit_text(detail$max_total_sitemaps),
       sitemaps_left_text(url, detail$left)
     )
   },
   "urls-left" = function(url, outcome, detail) {
     sprintf(
       "The limit on URLs was reached (max_total_urls = %s). %s",
-      format(detail$max_total_urls),
+      limit_text(detail$max_total_urls),
       sitemaps_left_text(url, detail$left)
     )
   },
@@ -366,7 +366,7 @@ index_outcome_messages <- list(
       ),
       detail$left,
       url,
-      format(detail$most_listed, scientific = FALSE)
+      limit_text(detail$most_listed)
     )
   },
   "url-budget" = function(url, outcome, detail) {
@@ -378,7 +378,7 @@ index_outcome_messages <- list(
       as.integer(detail$gathered),
       detail$page_count,
       url,
-      format(detail$max_total_urls)
+      limit_text(detail$max_total_urls)
     )
   },
   "missing-loc" = function(url, outcome, detail) {

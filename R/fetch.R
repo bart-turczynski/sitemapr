@@ -519,8 +519,8 @@ fetch_chain_retry <- function(chain, result) {
 }
 
 # The status of the answer that a fetch ended with in the condition `cnd`: one
-# whose body is over the limit or cannot be decoded has it. NA for any other, and
-# for an error of a local file, which has no such field.
+# whose body is over the limit or cannot be decoded has it. NA for any other,
+# and for an error of a local file, which has no such field.
 fetch_condition_status <- function(cnd) {
   if (is.null(cnd$status)) NA_integer_ else as.integer(cnd$status)
 }

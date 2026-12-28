@@ -24,7 +24,7 @@
 #' Default limits for sitemapindex expansion
 #'
 #' Returns the configurable bounds the index-expansion engine applies while
-#' recursively expanding a `sitemapindex`. Both are safety bounds, not protocol
+#' recursively expanding a `sitemapindex`. All are safety bounds, not protocol
 #' rules: they keep a hostile or accidentally huge index tree from triggering an
 #' unbounded burst of requests or unbounded recursion.
 #'
@@ -183,7 +183,7 @@ index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
     subject_type = "index-child",
     subject_ref = index_child_subject_ref(base, hits, urls),
     message = sprintf(
-      "Child sitemap %s is outside the index's child scope (%s; spec 12.2b).",
+      "Child sitemap %s is outside the index's child scope (%s).",
       urls,
       scope
     ),

@@ -2,7 +2,7 @@
 % Please edit documentation in R/ruleset-context.R
 \name{ruleset_context_child}
 \alias{ruleset_context_child}
-\title{Context for a sitemap that an index lists, checked alone (ADR-009 §1, §12.1)}
+\title{Context for a sitemap that an index lists, checked alone}
 \usage{
 ruleset_context_child(
   submission_channel = "absent",
@@ -41,8 +41,7 @@ the sitemap's own evidence with the arguments.
 \details{
 When you check a whole index, give the index's own context with
 \code{\link[=ruleset_context]{ruleset_context()}} or \code{\link[=ruleset_context_gsc]{ruleset_context_gsc()}}: it holds for the sitemaps the
-index lists too. This is the pure data layer; it does \strong{not} evaluate scope
-or authority.
+index lists too.
 }
 \examples{
 # A listed sitemap with no evidence of its own.

@@ -311,7 +311,8 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
   - `<news:title>` (headline only).
 - A missing or blank required child is `PROTOCOL_NEWS_FIELD_INVALID`.
 - **Recency window: articles from the last 2 days only** — older entries should
-  be dropped. (Time-relative; surface as `info`/`warning`, not a hard error.)
+  be dropped. sitemapr has no finding for them: it would depend on the day of
+  the check.
 - **Accept-but-ignore** deprecated elements (`news:access`, `news:genres`,
   `news:keywords`, `news:stock_tickers`) rather than reject.
 
@@ -339,7 +340,8 @@ Schema layer allows the element + attribute presence + the token *family* via a
 custom pattern; the **semantic** layer enforces the rest (SPEC §17.5):
 
 - Element `xhtml:link`; `rel="alternate"`, `hreflang`, `href` all present;
-  `href` absolute in strict (relative → `warning`, continue, in non-strict), with
+  `href` absolute (relative → `HREFLANG_HREF_RELATIVE`, a `warning` in strict
+  mode and nothing in non-strict), with
   `http`/`https` and a host ("fully-qualified, including the transport method").
   A link with `media` and no `hreflang` names the page for small screens and is
   no hreflang link.
@@ -541,7 +543,7 @@ note in the contract's subject-type discussion (`subject_type = "document"`).
 | a | Ceiling on decompressed vs on-wire bytes (§2 Axis 1) | **decompressed/effective bytes**; 50 MB protocol limit also measured uncompressed |
 | b | Archive decompressed cap vs 500 MB resource ceiling (§2 Axis 1) | **keep archives at 200 MB** (tighter); same configurable knob family; asymmetry intentional |
 | c | Hreflang finding-code set (§5.4) | **8-code canonical set**; `HREFLANG_SCHEMA_INVALID` dropped in favor of generic `SCHEMA_INVALID` |
-| d | Aggregate traversal budget (§2 Axis 3) | **documented only** for v1; scaffold in the traversal segment |
+| d | Aggregate traversal budget (§2 Axis 3) | **enforced**, 50,000 sitemaps and 25,000,000 URLs by default |
 | e | CMS discovery catalog beyond WP + Shopify (§9) | **WP + Shopify only** for v1; rest tracked as open upstream (SPEC §31.3) |
 
 These are reflected in **ADR-003** (Axis 1 replaces the single "Max on-wire body
@@ -648,12 +650,12 @@ value sets:
   `robots_txt_reference` | `supplied` | `guessed_path` | `index_child` |
   `archive_derived`. A robots.txt reference *used as cross-site trust* is distinct
   from robots.txt *discovery*. This set reconciles with the existing source
-  vocabularies in `architecture.md` — `source_sitemap` (`submitted-directly`,
-  `submitted-list`, `guessed-path`, `child-of-index`, `extracted-archive`) and the
+  vocabularies in `architecture.md` — the provenance of a source record
+  (`submitted-directly`, `submitted-list`) and the
   `discover_sitemaps()` `provenance` column (`guessed-path`, `robots`, `seed`,
   `child-of-index`): `supplied`≈`seed`/`submitted-*`, `robots_txt_reference`≈`robots`,
-  `guessed_path`≈`guessed-path`, `index_child`≈`child-of-index`,
-  `archive_derived`≈`extracted-archive`.
+  `guessed_path`≈`guessed-path`, `index_child`≈`child-of-index`. A sitemap in an
+  archive (`archive_derived`) has neither.
 - **`property_scope`** — the verified Search Console properties a submission is
   bound to, one or several; it does not by itself grant authority beyond them.
   Each is written as Search Console names it, and any other text is refused
@@ -674,7 +676,8 @@ value sets:
 **Per-source invariant (ADR-009 §1): a sitemap-index child inherits nothing
 implicitly.** Explicit rules:
 
-- *Scope* — a child's own `<loc>` host+path establishes its scope (§12.2); it is
+- *Scope* — a child's own `<loc>` establishes its scope, by scheme, host, port
+  and path (§12.2); it is
   not inherited from the parent index.
 - *Authority* — a child's authority is established **only by that child's own
   evidence**: its own verified property (`verified_property_set`), its own

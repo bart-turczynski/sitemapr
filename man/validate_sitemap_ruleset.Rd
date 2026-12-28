@@ -3,7 +3,7 @@
 \name{validate_sitemap_ruleset}
 \alias{validate_sitemap_ruleset}
 \alias{validate_sitemaps_ruleset}
-\title{Validate a sitemap under an engine-aware ruleset (ADR-009)}
+\title{Validate a sitemap by the rules of a search engine}
 \usage{
 validate_sitemap_ruleset(
   x,
@@ -53,22 +53,19 @@ validate_sitemaps_ruleset(
 ones. \code{options(sitemapr.max_sources = )} sets another limit, or \code{Inf}.}
 
 \item{sitemap_ruleset}{The engine ruleset to validate under; one of
-\code{\link[=sitemap_rulesets]{sitemap_rulesets()}} (baseline \code{"sitemaps.org"} first, the default). The
-baseline emits the schema-v1 result; an engine overlay adds the additive
-columns.}
+\code{\link[=sitemap_rulesets]{sitemap_rulesets()}}. The default is \code{"sitemaps.org"}.}
 
 \item{ruleset_context}{How the sitemap was submitted, from
-\code{\link[=ruleset_context]{ruleset_context()}} (the four independent ADR-009 §1 axes). \code{NULL}, the
-default, stands for \code{ruleset_context()}: not submitted. For an index it
-holds for the sitemaps it lists too. An engine overlay carries it in the
-list-column \code{context}. The baseline has no use for it, so there it is an
-error.}
+\code{\link[=ruleset_context]{ruleset_context()}}. \code{NULL}, the default, stands for \code{ruleset_context()}:
+not submitted. For an index it holds for the sitemaps it lists too. The
+list-column \code{context} of the result has it. The sitemaps.org rules have no
+use for it, so there it is an error.}
 
 \item{...}{Not used. All arguments after it need their name.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
-strict-only findings are dropped; in \code{strict}, the documented
-info-to-warning codes are elevated.}
+strict-only findings are dropped; in \code{strict},
+\code{ENCODING_BOM_DECLARATION_CONFLICT} is a warning instead of \code{info}.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
@@ -101,23 +98,18 @@ group that blocks it.}
 \item{robots_context}{A robots evaluation context from \code{\link[=robots_context]{robots_context()}} or
 \code{\link[=robots_context_preset]{robots_context_preset()}}, or \code{NULL} (the default) to leave the choice to
 \code{check_robots} and \code{robots_user_agent}. Supplying one runs the robots layer
-by construction — as in \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}}, the context IS the
-request, so \code{check_robots} need not also be set — and appends the
-\code{robots_context} list-column. It cannot be combined with
-\code{robots_user_agent}: that argument is the string shorthand for the same
-axis, and honoring both would make it ambiguous which one decided the
-findings.}
+without \code{check_robots = TRUE}, and adds the list-column \code{robots_context}.
+It cannot be combined with \code{robots_user_agent}, which names a crawler too.}
 
-\item{inspect_pages}{Logical; the master opt-in for per-URL page inspection
-(Layer E). When \code{FALSE} (the default) no page is fetched and the result is
-byte-identical to a call without it: the pinned ten-column findings surface
-and no \code{page_coverage} attribute. When \code{TRUE}, a budgeted, deduplicated,
-deterministically-sampled set of the advertised page URLs is fetched and
-each fetch's transport outcome maps to at most one \code{page}-layer finding
+\item{inspect_pages}{Whether to fetch and check the pages that the sitemap
+lists. When \code{FALSE} (the default) no page is fetched. When \code{TRUE}, some of
+them are, or all, up to \code{page_limits}, and always the same ones for the
+same sitemap. The answer gives at most one finding for each
 (\code{PAGE_STATUS_ERROR}, \code{PAGE_STATUS_REDIRECT}, \code{PAGE_REDIRECT_CHAIN},
-\code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}); the run's coverage rides the
-\code{page_coverage} attribute (see Value). Network expansion is never
-implicit. Page inspection is batch-wide: one budget over the union of the
+\code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}), and the page itself is checked
+for its canonical address, a \code{noindex} and its hreflang links. The
+attribute \code{page_coverage} says how many pages were inspected (see Value).
+Page inspection is batch-wide: one budget over the union of the
 call's deduped page URLs. Every site whose pages a local sitemap or a
 local \code{.tar.gz} archive lists receives all headers and credentials of
 \code{policy}, so use them only with a file you trust (see
@@ -148,65 +140,43 @@ local file stops the call with a \code{sitemapr_offline} error, and so does
 another argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
-The findings tibble of \code{\link[=validate_sitemap]{validate_sitemap()}}. Under the baseline
-\code{sitemap_ruleset} it is exactly the pinned ten columns; under an engine
-overlay it additionally carries \code{ruleset} (character), \code{ruleset_revision}
-(character), \code{context} (a list-column of the context object as a named
-list), and \code{provenance} (character, per finding), appended in that order
-after the ten pinned columns. The same source, mode, ruleset, and context
-yield a row-for-row identical tibble across calls. An engine overlay also
-stamps a \code{ruleset_run} attribute (\code{attr(x, "ruleset_run")}) naming the
-selected ruleset, to tell an engine-gated check that ran and passed from
-one this call could never reach — the \code{ruleset} column answers that per
-row, and a clean run has no rows. Like \code{layers_run} it is a read-only view
-and not part of the row contract; the baseline path stamps nothing.
-Supplying \code{robots_context} appends one further list-column,
-\code{robots_context}, last — after the additive ruleset columns when both axes
-are selected. Because each axis governs its own columns, a baseline call
-carrying a robots context returns exactly \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}}'s
-result for the same context.
+The findings tibble of \code{\link[=validate_sitemap]{validate_sitemap()}}. Under an engine it has
+four more columns: \code{ruleset}, the engine; \code{ruleset_revision}, see
+\code{\link[=ruleset_revision]{ruleset_revision()}}; \code{context}, a list-column with the \code{ruleset_context}
+as a named list; and \code{provenance}, see above. The attribute \code{ruleset_run}
+(\code{attr(x, "ruleset_run")}) names the engine too, also where there is no
+finding. With \code{robots_context}, the list-column of that name comes last.
 }
 \description{
-The versioned, engine-aware entry point parallel to \code{\link[=validate_sitemap]{validate_sitemap()}}. It
-runs the identical validation pipeline (the XSD schema, protocol/semantic,
-byte-level classification, and bounded index-expansion layers), then, when an
-engine overlay is selected, augments the findings tibble with the additive
-schema-v2 columns (\code{docs/decisions/ADR-009-per-engine-validation-profiles.md}
-§5/§6, \code{docs/findings-contract.md} "Per-engine ruleset extension").
+Checks a sitemap as \code{\link[=validate_sitemap]{validate_sitemap()}} does, by the rules of Google, Bing
+or Yandex. An engine takes over the rules of sitemaps.org, adds some of its
+own, and judges some faults otherwise. With \code{sitemap_ruleset = "sitemaps.org"}, the default, the result is that of \code{\link[=validate_sitemap]{validate_sitemap()}}.
 }
 \details{
-Backwards compatibility is preserved by construction (ADR-009 §5): a baseline
-call (\code{sitemap_ruleset = "sitemaps.org"}, the default) returns exactly the
-pinned ten-column schema-v1 result, byte-identical to \code{\link[=validate_sitemap]{validate_sitemap()}}.
-The four additive columns appear \strong{only} for an explicit engine overlay
-(\code{"google"} / \code{"bing"} / \code{"yandex"}); there is deliberately no \verb{profile=}
-argument on \code{\link[=validate_sitemap]{validate_sitemap()}} and no silent default switch to an engine.
+Under an engine the result has four more columns, and one of them,
+\code{provenance}, says what a finding rests on: \code{"inherited_protocol"} on a rule
+of sitemaps.org, \code{"documented"} on the engine's own documentation,
+\code{"advisory"} on advice of the engine that is no rule, and
+\code{"application_choice"} on a choice of sitemapr's where the engine says
+nothing.
 
-This slice fixes the engine-aware carrier and the additive schema; no
-per-engine evaluators exist yet, so every finding produced under an overlay
-is a reused baseline code and carries \code{provenance = "inherited_protocol"} (an
-ADR-009 §0 executable class). Later slices override the provenance per code.
+With \code{inspect_pages = TRUE} the pages are judged by the same rules.
 
-Per-URL page inspection (\code{inspect_pages = TRUE}) works exactly as in
-\code{\link[=validate_sitemap]{validate_sitemap()}}, except the transport / canonical / hreflang page
-findings are assembled under the selected \code{sitemap_ruleset} too: under an
-engine overlay they carry the same additive schema-v2 columns as the base
-findings, so the per-engine provenance / context (ADR-009 §5.2/§5.3) engages
-over the page layer rather than emitting as generic baseline diagnostics. As
-in \code{\link[=validate_sitemap]{validate_sitemap()}}, \code{inspect_pages = FALSE} is byte-identical to a call
-without the argument.
-
-This is the engine-aware entry point, and it carries \strong{both} engine-aware
-axes: pass \verb{robots_context =} to select an engine's robots semantics in the
-same call (SITE-otfmeyqx). The two axes stay independent as ADR-009 §1
-requires, so a Bing sitemap ruleset with a Yandex robots context is a legal
-and honored pair, and a combined call runs the pipeline once rather than
-fetching everything twice. Where you name no crawler, \code{check_robots = TRUE}
-checks for the engine's own. Each axis governs its own columns: the additive
-ruleset columns appear only under an engine overlay, and \code{robots_context}
-appears only when an explicit robots context is supplied. Use
-\code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}} when you want the robots axis alone.
+The robots.txt check is a choice of its own. With \code{check_robots = TRUE} it is
+for the engine's own crawler, unless you name one, and with \code{robots_context}
+for any crawler by any engine's rules, such as those of Yandex in a check
+by the rules of Bing. Use \code{\link[=validate_sitemap_robots]{validate_sitemap_robots()}} for the robots.txt
+check with the sitemaps.org rules.
 }
+\section{Finding codes}{
+
+\code{read.csv(system.file("findings-registry.csv", package = "sitemapr"))} lists
+all codes with their severity, layer and subject. A code whose \code{ruleset} is
+\code{baseline} can come up under all rules, any other only under those of an
+engine. sitemapr gives the codes whose \code{status} is \code{active}. The others are
+kept for a related program.
+}
+
 \section{Errors}{
 
 Every error has the class \code{sitemapr_error}, and \link{sitemapr_conditions} lists
@@ -234,16 +204,20 @@ xml <- paste0(
 path <- tempfile(fileext = ".xml")
 writeLines(xml, path)
 
-# Baseline: identical to validate_sitemap().
+# The rules of sitemaps.org, as in validate_sitemap().
 validate_sitemap_ruleset(path, "sitemaps.org")
 
-# Engine overlay: adds the additive schema-v2 columns.
+# Those of Google, with their columns.
 validate_sitemap_ruleset(path, "google")
 
-# Both engine-aware axes in one call, independently chosen.
-# validate_sitemap_ruleset(
-#   path, "bing", robots_context = robots_context_preset("yandex")
-# )
+if (interactive()) {
+  # The rules of Bing, with robots.txt read as Yandex reads it.
+  validate_sitemap_ruleset(
+    path,
+    "bing",
+    robots_context = robots_context_preset("yandex")
+  )
+}
 }
 \seealso{
 \code{\link[=validate_sitemap]{validate_sitemap()}} for the baseline entry point,

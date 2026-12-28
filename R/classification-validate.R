@@ -310,7 +310,7 @@ validate_engine_format <- function(variant, base, ruleset) {
     sprintf(
       paste0(
         "Sitemap format '%s' is parsed by sitemapr but not accepted by the ",
-        "%s ruleset (spec 12.3)."
+        "%s ruleset."
       ),
       variant,
       ruleset$ruleset

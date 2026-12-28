@@ -10,10 +10,8 @@ robots_context_presets()
 A character vector of the supported preset names.
 }
 \description{
-The engine presets of the naming bridge between the sitemap-ruleset and
-robots-policy value sets (\code{docs/sitemap-spec.md} §13.0). \code{"google"} is
-deliberately first so it is the default choice, matching the axis defaults
-of \code{\link[=robots_context]{robots_context()}}.
+The names of the engines that have a preset. \code{"google"} is first, as it is
+the default.
 }
 \examples{
 robots_context_presets()

@@ -80,7 +80,7 @@ audit_or_stop <- function(
   policy,
   offline
 ) {
-  findings_per_code_cap()
+  check_options()
   sources <- sitemap_public_source_records(x)
   run <- source_run(
     user_agent,
@@ -161,8 +161,7 @@ audit_combine_trees <- function(parts) {
 #' the discovery [discover_sitemaps()] runs: robots.txt `Sitemap:` directives
 #' (or the text you pass as `robots_txt`) and the guessed-path catalog. Each
 #' candidate discovery accepted is then audited from the response discovery
-#' already fetched, and the result also carries discovery's own findings
-#' (ADR-012):
+#' already fetched, and the result also carries discovery's own findings:
 #'
 #' \itemize{
 #'   \item a robots-declared sitemap is always audited. One that fails to fetch
@@ -241,7 +240,7 @@ audit_combine_trees <- function(parts) {
 #' @param mode `"strict"` (the default) or `"non-strict"`, passed through to the
 #'   findings projection exactly as [validate_sitemap()] uses it.
 #' @param collect When `TRUE` (the default) the tidy URL rows from every source
-#'   are collected into the returned `urls` component, exactly as before. When
+#'   are collected into the returned `urls` component. When
 #'   `FALSE` the audit runs in STREAMING mode: each completed leaf sitemap's
 #'   rows are handed to `on_urls` (if supplied) and then discarded, so peak
 #'   retained-row memory is bounded to a single leaf rather than the whole
@@ -281,6 +280,7 @@ audit_combine_trees <- function(parts) {
 #'   checks for the own crawler of each engine in `checks`. They need `"robots"`
 #'   in `checks`.
 #' @inheritParams read_sitemap
+#' @inheritSection validate_sitemap Finding codes
 #' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return A [sitemap_audit()] object: a classed list with the components
@@ -329,16 +329,18 @@ audit_combine_trees <- function(parts) {
 #' seen
 #' attr(audit_urls(streamed), "streamed_row_count")
 #'
-#' # Audit a site from its root: discovery, then every declared sitemap.
-#' # audit_findings(audit_sitemap("https://example.com", from = "root"))
+#' if (interactive()) {
+#'   # Audit a site from its root: discovery, then every declared sitemap.
+#'   audit_findings(audit_sitemap("https://example.com", from = "root"))
 #'
-#' # Check what a draft robots.txt declares before deploying it.
-#' # audit_sitemap(
-#' #   "https://example.com",
-#' #   from = "root",
-#' #   robots_txt = "Sitemap: https://example.com/news.xml",
-#' #   use_known_paths = FALSE
-#' # )
+#'   # Check what a draft robots.txt declares before deploying it.
+#'   audit_sitemap(
+#'     "https://example.com",
+#'     from = "root",
+#'     robots_txt = "Sitemap: https://example.com/news.xml",
+#'     use_known_paths = FALSE
+#'   )
+#' }
 audit_sitemap <- function(
   x,
   ...,
@@ -365,7 +367,7 @@ audit_sitemap <- function(
   check_switch(collect, "collect")
   check_switch(coverage, "coverage")
   # Refuse a bad cap before any fetch.
-  findings_per_code_cap()
+  check_options()
   evidence <- if (coverage) {
     list2env(list(documents = list()), parent = emptyenv())
   }

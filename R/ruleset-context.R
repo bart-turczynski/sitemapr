@@ -16,11 +16,9 @@ ruleset_context_reject <- function(message) {
 
 #' Supported `sitemap_ruleset` values
 #'
-#' The engine axis of the ADR-009 validation context: the sitemaps.org baseline
-#' plus the opt-in `google`, `bing`, and `yandex` overlays (sitemap-spec §12.0).
-#' `sitemapr` owns this value set and it is extensible; this accessor is the one
-#' canonical source vector every ruleset-aware surface validates against. The
-#' baseline `"sitemaps.org"` is deliberately first so it is the default choice.
+#' The rules that a sitemap can be checked by: those of sitemaps.org, which are
+#' the default and come first, and those of Google, Bing and Yandex, which add
+#' to them. A later version of sitemapr can have more.
 #'
 #' @return A character vector of the supported ruleset names, baseline first.
 #' @seealso [ruleset_revision()] for the published revision of a ruleset and
@@ -67,10 +65,9 @@ ruleset_revisions <- function() {
 
 #' Published revision of a `sitemap_ruleset`
 #'
-#' Returns the published revision string for a ruleset (ADR-009 §1/§7) so
-#' cross-repo consumers can pin a compatible version. The revisions live in one
-#' documented constant map (a single source of truth); a ruleset's revision
-#' advances only when that ruleset's own rules change.
+#' Returns the revision of a ruleset, a date, so that you can tell whether two
+#' results were made by the same rules. It changes only when that ruleset's own
+#' rules do.
 #'
 #' @param ruleset A single `sitemap_ruleset` name; see [sitemap_rulesets()].
 #'   Defaults to the baseline `"sitemaps.org"`.
@@ -138,12 +135,10 @@ check_property_scope <- function(property_scope) {
   property_scope
 }
 
-#' Construct a per-source validation context (ADR-009 §1, §12.1)
+#' How a sitemap was submitted, for the rules of an engine
 #'
-#' Bundles the four **independent** per-source context axes into a validated
-#' object. There is deliberately no single `profile` scalar (ADR-009 §1);
-#' `profile` stays reserved for the XSD schema-profile sense. Each axis carries
-#' its own exact, extensible value set (`sitemapr` owns them):
+#' Bundles four **independent** facts about a sitemap into a validated object.
+#' Each has its own set of values:
 #'
 #' - `submission_channel` — how the artifact was submitted. `"discovered"` is
 #'   **not** a submission value and is rejected; a child that inherits no
@@ -161,8 +156,6 @@ check_property_scope <- function(property_scope) {
 #' your sitemaps with sitemap index files" has it. No rule of Bing or Yandex
 #' depends on them. To check a listed sitemap as one that was not submitted,
 #' pass it alone, with [ruleset_context_child()].
-#' This constructor is the pure data layer; it does not evaluate scope or
-#' authority.
 #'
 #' Two values change a finding today, both under `"google"`, as they allow URLs
 #' of another site than the sitemap's: `submission_channel =
@@ -183,8 +176,7 @@ check_property_scope <- function(property_scope) {
 #' @param authority_evidence One of `absent` (default), `verified_property_set`,
 #'   `target_host_robots_reference`, `same_location_default`, or `conflicting`.
 #' @return An object of class `sitemapr_ruleset_context`: a named list of the
-#'   four axes, the shape the findings `context` list-column carries
-#'   (`docs/findings-contract.md`).
+#'   four axes, as the list-column `context` of the findings holds it.
 #' @seealso [ruleset_context_child()] for a listed sitemap on its own, and
 #'   [sitemap_rulesets()] for the engine axis.
 #' @export
@@ -221,7 +213,7 @@ ruleset_context <- function(
   )
 }
 
-#' Context for a sitemap that an index lists, checked alone (ADR-009 §1, §12.1)
+#' Context for a sitemap that an index lists, checked alone
 #'
 #' For a sitemap that you found in an index and pass by itself, when neither the
 #' sitemap nor that index was submitted. This helper takes **no parent
@@ -233,8 +225,7 @@ ruleset_context <- function(
 #'
 #' When you check a whole index, give the index's own context with
 #' [ruleset_context()] or [ruleset_context_gsc()]: it holds for the sitemaps the
-#' index lists too. This is the pure data layer; it does **not** evaluate scope
-#' or authority.
+#' index lists too.
 #'
 #' @inheritParams ruleset_context
 #' @return An object of class `sitemapr_ruleset_context` built solely from the
@@ -265,7 +256,7 @@ ruleset_context_child <- function(
   )
 }
 
-#' Search Console submission context preset (ADR-009 spec 12.1)
+#' Context for a sitemap submitted in Google Search Console
 #'
 #' A construction-time preset for a Google Search Console submission. It bundles
 #' the three per-source axes a GSC submission implies into one coherent context
@@ -316,7 +307,7 @@ ruleset_context_gsc <- function(property) {
   )
 }
 
-#' Cross-host robots.txt submission context preset (ADR-009 spec 12.1)
+#' Context for a sitemap that another site's robots.txt names
 #'
 #' A construction-time preset for a sitemap found via, and trusted via, a target
 #' host's `robots.txt`. It bundles both senses into one coherent context: the
