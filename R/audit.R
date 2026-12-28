@@ -159,6 +159,8 @@ audit_resolve_component <- function(value, name) {
 #' and count the findings that the limit per code left out of the table. A zero
 #' that nothing proves is not known, `NA` in `summary()`: that of findings when
 #' no check is on record, and that of URLs when no sitemap was read, or not all.
+#' Only the checks of the same run prove it, so `urls` without the `findings` of
+#' its run give no zero.
 #'
 #' @param urls A [read_sitemap()] tidy row tibble (optionally carrying the
 #'   `sources`/`problems` attributes). Defaults to the empty row schema.
@@ -398,7 +400,7 @@ problems.sitemap_audit <- function(x, ...) {
 print.sitemap_audit <- function(x, ...) {
   unread <- sitemaps_unread(x$findings, x$sources, x$problems)
   cat("<sitemap_audit>\n")
-  cat(sprintf("  urls:     %s\n", audit_urls_text(x, unread)))
+  cat(sprintf("  urls:     %s\n", audit_urls_text(x)))
   cat(sprintf("  findings: %s\n", audit_findings_text(x$findings)))
   cat(sprintf("  sources:  %d\n", nrow(x$sources)))
   if (nrow(unread) > 0L) {
@@ -414,8 +416,8 @@ print.sitemap_audit <- function(x, ...) {
   invisible(x)
 }
 
-audit_urls_text <- function(x, unread) {
-  n <- urls_known_total(x$urls, x$sources, x$findings, unread)
+audit_urls_text <- function(x) {
+  n <- urls_known_total(x$urls, x$findings)
   if (is.na(n)) {
     return("not known")
   }
@@ -469,14 +471,8 @@ audit_print_checks <- function(findings) {
 
 #' @export
 summary.sitemap_audit <- function(object, ...) {
-  unread <- sitemaps_unread(object$findings, object$sources, object$problems)
   list(
-    n_urls = urls_known_total(
-      object$urls,
-      object$sources,
-      object$findings,
-      unread
-    ),
+    n_urls = urls_known_total(object$urls, object$findings),
     findings = findings_known_counts(object$findings),
     n_sources = nrow(object$sources),
     n_problems = nrow(object$problems),

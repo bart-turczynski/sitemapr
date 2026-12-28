@@ -399,12 +399,104 @@ test_that("cells read a field at a time have the text of each alone", {
     list(list(a = 1), list(b = 1)),
     list(list(1, 2), list(3)),
     list(c(a = "x"), c(a = "y")),
+    list(list(a = c(b = "x")), list(a = c(c = "x"))),
+    list(list("a\"b" = "\\"), list("a\"b" = "\"")),
     lapply(c("en", "de"), function(x) structure(list(a = 1), lang = x))
   )
   for (cells in lists) {
     expect_identical(audit_diff_serialize_cells(cells), one(cells))
   }
-  expect_identical(one(same)[[3L]], "{excerpt=\u00e9,line=100000,column=<NA>}")
+  expect_identical(
+    one(same)[[3L]],
+    "{\"excerpt\"=\"\u00e9\",\"line\"=100000,\"column\"=<NA>}"
+  )
+})
+
+test_that("only cells that say the same have the same text", {
+  link <- function(...) structure(list(), ...)
+  cells <- list(
+    list(link(href = "/b,title=b", title = "c")),
+    list(link(href = "/b", title = "b,title=c")),
+    list(link(href = "/b\"", title = "c")),
+    list(link(href = "/b\\\"", title = "c")),
+    list(link(href = "/b")),
+    link(href = "/b"),
+    list(list(href = "/b")),
+    list("a", "b"),
+    list("a,b"),
+    list("a;b"),
+    list(c("a", "b")),
+    list("a\",\"b"),
+    list(a = "b"),
+    list("a=b"),
+    list(c(a = "b")),
+    list(list("a"), "b"),
+    list(list("a", "b")),
+    list(1),
+    list("1"),
+    list(TRUE),
+    list("TRUE"),
+    list(NA),
+    list("<NA>"),
+    list("NA"),
+    list(""),
+    list(character(0L)),
+    list(list())
+  )
+  one <- vapply(cells, audit_diff_serialize_value, "")
+  expect_identical(anyDuplicated(one), 0L)
+  rows <- tibble::tibble(cell = c(cells, list(list())))
+  expect_identical(anyDuplicated(audit_diff_row_keys(rows, "cell")), 0L)
+})
+
+test_that("the order of attributes in an XML element is no change", {
+  audit <- function(attributes, collect) {
+    op_serve(list(
+      "s.xml" = sprintf(
+        paste0(
+          "<urlset %s xmlns:x=\"http://www.w3.org/1999/xhtml\"><url>",
+          "<loc>%sa</loc><x:link rel=\"alternate\" %s/></url></urlset>"
+        ),
+        op_ns,
+        op_site,
+        attributes
+      )
+    ))
+    op_quiet(audit_sitemap(op_url("s.xml"), collect = collect))
+  }
+  one <- "hreflang=\"en\" href=\"https://a.test/b,hreflang=de\""
+  for (collect in c(TRUE, FALSE)) {
+    before <- audit(one, collect)
+    after <- audit(
+      "href=\"https://a.test/b,hreflang=de\" hreflang=\"en\"",
+      TRUE
+    )
+    diff <- compare_sitemap_audits(before, after)
+    expect_identical(change_counts(diff, "urls"), counts_of())
+    other <- audit(
+      "hreflang=\"de,href=https://a.test/b\" href=\"en\"",
+      collect
+    )
+    diff <- compare_sitemap_audits(before, other)
+    changed <- if (collect) {
+      counts_of(changed = 1L)
+    } else {
+      counts_of(unlisted = 1L)
+    }
+    expect_identical(change_counts(diff, "urls"), changed)
+  }
+})
+
+test_that("text that is not valid in its encoding is escaped by its bytes", {
+  bad <- "\"\xff"
+  text <- audit_diff_serialize_value(list(bad))
+  expect_identical(
+    charToRaw(text),
+    c(charToRaw("{\"\\\""), as.raw(0xff), charToRaw("\"}"))
+  )
+  accent <- audit_diff_serialize_value(list("\"\u00e9"))
+  expect_identical(accent, "{\"\\\"\u00e9\"}")
+  expect_identical(Encoding(accent), "UTF-8")
 })
 
 test_that("a digest is the same on every machine and in every session", {

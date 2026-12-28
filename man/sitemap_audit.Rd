@@ -54,6 +54,8 @@ valid empty audit and any subset of components yields a valid partial audit.
 and count the findings that the limit per code left out of the table. A zero
 that nothing proves is not known, \code{NA} in \code{summary()}: that of findings when
 no check is on record, and that of URLs when no sitemap was read, or not all.
+Only the checks of the same run prove it, so \code{urls} without the \code{findings} of
+its run give no zero.
 }
 \examples{
 xml <- paste0(

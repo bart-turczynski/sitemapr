@@ -50,52 +50,75 @@ audit_diff_specs <- function() {
   )
 }
 
-# Serialize one cell value (atomic scalar, atomic vector, or nested list) to a
-# stable string, so list-columns (images/evidence/redirect_chain/...) compare
-# structurally and reproducibly. Element order is preserved (producers emit it
-# deterministically); names are kept for record-style list cells, and so are the
-# attributes of an XML element, such as the `hreflang` of a link.
+# The value of a cell of a list column as text, so that such columns (images,
+# evidence, redirect_chain and so on) can be compared. Two values share a text
+# only where they say the same: text is in quotes, which are escaped inside it,
+# a vector is in brackets and a list in braces, each value after its name. The
+# order of the values counts, as parsing always gives the same one. The
+# attributes of an XML element, such as the `hreflang` of a link, follow a list
+# after "@", sorted, as their order means nothing (XML 1.0 section 3.1).
 audit_diff_serialize_value <- function(x) {
-  if (is.list(x)) {
-    has <- attributes(x)
-    has <- has[!names(has) %in% c("names", "class", "row.names")]
-    if (length(has) > 0L) {
-      attributes(x) <- list(names = names(x))
-      return(paste0(
-        audit_diff_serialize_value(x),
-        "@",
-        audit_diff_serialize_value(has)
-      ))
-    }
-    if (length(x) == 0L) {
-      return("{}")
-    }
-    nms <- names(x)
-    parts <- vapply(
-      seq_along(x),
-      function(i) {
-        v <- audit_diff_serialize_value(x[[i]])
-        if (!is.null(nms) && nzchar(nms[[i]])) paste0(nms[[i]], "=", v) else v
-      },
-      character(1L)
-    )
-    return(paste0("{", paste(parts, collapse = ","), "}"))
+  if (!is.list(x) && length(x) == 1L && is.null(names(x))) {
+    return(audit_diff_quoted(x))
   }
-  if (length(x) == 0L) {
-    return("")
+  values <- if (is.list(x)) {
+    vapply(seq_along(x), function(i) audit_diff_serialize_value(x[[i]]), "")
+  } else {
+    audit_diff_quoted(x)
   }
-  if (length(x) > 1L) {
-    return(paste(
-      vapply(x, audit_diff_serialize_value, character(1L)),
-      collapse = ";"
-    ))
+  named <- if (is.null(names(x))) logical(length(x)) else nzchar(names(x))
+  values[named] <- paste0(
+    audit_diff_quoted(names(x)[named]),
+    "=",
+    values[named]
+  )
+  values <- paste(values, collapse = ",")
+  if (!is.list(x)) {
+    return(paste0("[", values, "]"))
   }
-  audit_diff_cells(x)
+  has <- audit_diff_attributes(x)
+  paste0(
+    "{",
+    values,
+    "}",
+    if (length(has) > 0L) paste0("@", audit_diff_serialize_value(has))
+  )
 }
 
-# audit_diff_serialize_value() of each cell of a list column, none of which is
-# empty. The evidence of findings has the same few fields in every cell, and
-# there can be 50,000, so those are read a field at a time.
+# The attributes of an XML element, in a fixed order.
+audit_diff_attributes <- function(x) {
+  has <- attributes(x)
+  has <- has[!names(has) %in% c("names", "class", "row.names")]
+  if (length(has) > 1L) has[byte_order(names(has))] else has
+}
+
+# audit_diff_cells() for values inside a cell: text in quotes, so that it equals
+# no number, no missing value and nothing made of several values.
+audit_diff_quoted <- function(x) {
+  out <- audit_diff_cells(x)
+  text <- !is.numeric(x) & !is.logical(x) & !is.na(x)
+  out[text] <- paste0("\"", audit_diff_escape(out[text]), "\"")
+  out
+}
+
+# `\` and `"` with a `\` before them. By bytes, as text that is not valid in its
+# encoding can be in a sitemap; the mark that this puts on it is taken off.
+audit_diff_escape <- function(x) {
+  for (mark in c("\\", "\"")) {
+    at <- grepl(mark, x, fixed = TRUE, useBytes = TRUE)
+    if (any(at)) {
+      escaped <- paste0("\\", mark)
+      out <- gsub(mark, escaped, x[at], fixed = TRUE, useBytes = TRUE)
+      Encoding(out) <- Encoding(x[at])
+      x[at] <- out
+    }
+  }
+  x
+}
+
+# audit_diff_serialize_value() of each cell of a list column. The evidence of
+# findings has the same few fields in every cell, and there can be 50,000, so
+# those are read a field at a time.
 audit_diff_serialize_cells <- function(cells) {
   fields <- names(cells[[1L]])
   records <- all(nzchar(fields)) &&
@@ -109,13 +132,16 @@ audit_diff_serialize_cells <- function(cells) {
     values <- lapply(cells, `[[`, i)
     # Values of one type, or unlist() would change some.
     type <- unique(vapply(values, typeof, ""))
-    plain <- length(type) == 1L && type != "list" && all(lengths(values) == 1L)
+    plain <- length(type) == 1L &&
+      type != "list" &&
+      all(lengths(values) == 1L) &&
+      all(lengths(lapply(values, attributes)) == 0L)
     text <- if (plain) {
-      audit_diff_cells(unlist(values))
+      audit_diff_quoted(unlist(values))
     } else {
       vapply(values, audit_diff_serialize_value, "")
     }
-    paste0(fields[[i]], "=", text)
+    paste0(audit_diff_quoted(fields[[i]]), "=", text)
   })
   paste0("{", do.call(paste, c(parts, sep = ",")), "}")
 }
@@ -153,6 +179,11 @@ audit_diff_row_keys <- function(df, cols) {
       # Most cells of most sitemaps have nothing.
       text <- character(n)
       full <- lengths(col) > 0L
+      full[!full] <- vapply(
+        col[!full],
+        function(x) length(audit_diff_attributes(x)) > 0L,
+        NA
+      )
       if (any(full)) {
         text[full] <- audit_diff_serialize_cells(col[full])
       }

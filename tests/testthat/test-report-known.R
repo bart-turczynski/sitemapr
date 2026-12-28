@@ -138,6 +138,29 @@ test_that("a compressed index read offline has no number of URLs", {
   expect_identical(summary(sitemap_audit(urls = read))$n_urls, NA_integer_)
 })
 
+test_that("a table of URLs alone proves no zero", {
+  # A limit left out the only sitemap, which only the checks tell.
+  op_serve(list(
+    "index.xml" = op_index("a.xml"),
+    "a.xml" = op_urlset("1", "2")
+  ))
+  read <- op_quiet(read_sitemap(
+    op_url("index.xml"),
+    index_limits = index_limits(max_total_urls = 1L)
+  ))
+  expect_identical(nrow(read), 0L)
+  audit <- sitemap_audit(urls = read)
+  expect_identical(summary(audit)$n_urls, NA_integer_)
+  html <- render_string("x", audit = audit)
+  expect_match(hero_text(html), "URLs not known", fixed = TRUE)
+
+  path <- op_file(sprintf("<urlset %s></urlset>", op_ns))
+  read <- read_sitemap(path)
+  expect_identical(summary(sitemap_audit(urls = read))$n_urls, NA_integer_)
+  both <- sitemap_audit(urls = read, findings = validate_sitemap(path))
+  expect_identical(summary(both)$n_urls, 0L)
+})
+
 test_that("findings alone prove no zero where URLs were counted", {
   only <- function(...) {
     summary(sitemap_audit(findings = validate_sitemap(op_file(...))))$n_urls

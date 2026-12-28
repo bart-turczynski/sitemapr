@@ -250,7 +250,7 @@ report_no_urls_section <- function(n, given) {
       "addresses."
     )
   } else if (given) {
-    "Not known: no sitemap was read, or not all of them."
+    "Not known: no check shows that every sitemap was read."
   } else {
     "Not known: the report was made from findings alone."
   }
@@ -1114,7 +1114,7 @@ report_facts <- function(urls, findings) {
     n_urls = if (is.null(urls)) {
       NA_integer_
     } else {
-      urls_known_total(urls, sources, findings, unread)
+      urls_known_total(urls, findings)
     },
     sitemaps = report_count_parts(
       report_source_counts(urls, sources, findings, unread)

@@ -23,27 +23,18 @@ urls_total <- function(urls) {
   if (n <= .Machine$integer.max) as.integer(n) else n
 }
 
-# The same, or NA for a zero that nothing proves: no sitemap was read, or not
-# all of one, or of what an index lists. `unread` is sitemaps_unread().
-urls_known_total <- function(urls, sources, findings, unread) {
+# The same, or NA for a zero that nothing proves. Only the evidence of the run
+# proves one, not a table on its own: read_sitemap() may have left out what a
+# limit cut off. sitemap_audit() trusts that its tables are of one run.
+urls_known_total <- function(urls, findings) {
   n <- urls_total(urls)
-  if (n > 0L || urls_none_proven(sources, findings, unread)) n else NA_integer_
+  if (n > 0L || urls_none_proven(findings)) n else NA_integer_
 }
 
-urls_none_proven <- function(sources, findings, unread) {
-  evidence <- findings_first_evidence(findings)
-  if (is.null(evidence)) {
-    # An index alone may list sitemaps that nobody read, and a compressed file
-    # may be one.
-    format <- report_source_formats(sources)
-    return(
-      nrow(unread) == 0L &&
-        !any(format %in% c("gzip", "tar")) &&
-        !all(format == "xml-sitemapindex")
-    )
-  }
+urls_none_proven <- function(findings) {
   # The stage that counts the entries misses whatever was not read. Where it ran
   # there were some, so this table is not the one that they were in.
+  evidence <- findings_first_evidence(findings)
   states <- unlist(lapply(evidence$profiles, function(set) {
     set <- expand_stopped(set)
     set$state[set$stage == "url-count"]
