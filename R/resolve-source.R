@@ -26,6 +26,8 @@
 #   base       what rows, problems and findings call it: that URL, or the path
 #   meta       its row of the `sources` table
 #   decoded    the document (R/decode.R), or
+#   checked    for an index whose children are read, the findings that need its
+#              bytes and its XML tree, which are let go of before that
 #   archive    what came out of a local `.tar.gz` (extract_archive())
 #   ex         what expand_index() returned, for an index unless offline
 #   leaves     what a streamed audit made of its leaves (leaf_consumer())
@@ -200,7 +202,8 @@ obtain_source <- function(source, run, rec = NULL) {
     policy = policy,
     final_url = rec$final_url,
     base = rec$final_url,
-    meta = rec,
+    # Without the body, which would stay for as long as the source.
+    meta = drop_body(rec),
     bytes = attr(rec, "body")
   )
 }
@@ -300,13 +303,41 @@ decode_source <- function(src, run) {
 # Offline they stay unread. A streamed audit takes each child's rows as they
 # land (leaf_consumer()).
 expand_source <- function(src, run) {
-  if (!is.null(src$failure)) {
-    return(src)
-  }
-  with_phase("expand", src$base, expand_document(src, run))
+  src <- expand_sources(list(src), run)[[1L]]
+  if (inherits(src, "condition")) stop(src) else src
 }
 
-expand_document <- function(src, run) {
+# Several open sources at once: the candidates of a site, whose indexes can lead
+# to the same sitemaps. Returns each one expanded, or the condition of one that
+# failed.
+expand_sources <- function(srcs, run) {
+  srcs <- lapply(srcs, function(src) {
+    # An index of a site had its begin, or all of it, in open_candidate().
+    if (!is.null(c(src$failure, src$begun, src$ex))) {
+      return(src)
+    }
+    catch_source_failure(
+      with_phase("expand", src$base, begin_source(src, run))
+    )
+  })
+  begun <- which(!vapply(srcs, function(src) is.null(src$begun), NA))
+  done <- finish_expansions(lapply(srcs[begun], `[[`, "begun"))
+  for (k in seq_along(begun)) {
+    at <- begun[[k]]
+    if (inherits(done[[k]], "condition")) {
+      srcs[[at]] <- done[[k]]
+    } else {
+      srcs[[at]]$begun <- NULL
+      srcs[[at]]$ex <- done[[k]]
+    }
+  }
+  srcs
+}
+
+# What comes before its children are read. An index has its expansion then, as
+# `begun` (begin_expansion()). One that cannot wait in the queue has the result,
+# `ex`, already.
+begin_source <- function(src, run) {
   decoded <- src$decoded
   index <- identical(decoded$kind, "sitemapindex")
   page_sink_set_origin(run$checks$page_sink, page_origin(src, index))
@@ -316,10 +347,17 @@ expand_document <- function(src, run) {
   if (!index || run$offline) {
     return(src)
   }
+  if (!is.null(run$checks)) {
+    src$checked <- list(
+      encoding = encoding_findings(decoded, src$meta, src$base),
+      schema = validate_schema(decoded$doc, src$base)
+    )
+    src$decoded <- decoded <- decode_release(decoded)
+  }
   if (!is.null(run$delivery)) {
     src$leaves <- leaf_consumer(run)
   }
-  src$ex <- expand_index(
+  begun <- begin_expansion(
     src$base,
     followed_children(decoded),
     depth = 0L,
@@ -332,8 +370,14 @@ expand_document <- function(src, run) {
     evidence = run$evidence,
     checks = !is.null(run$checks),
     from_file = src$is_local,
-    redirects = unlist(src$meta$redirect_chain)
+    redirects = unlist(src$meta$redirect_chain),
+    register = if (is.null(run$register)) register_new() else run$register
   )
+  if (begun$queued) {
+    src$begun <- begun
+  } else {
+    src$ex <- index_expansion_result(begun, entry_list(begun$outcomes))
+  }
   src
 }
 
@@ -356,9 +400,20 @@ resolve_source <- function(source, run) {
 # source too, like one that fails before it. `src` is an open one, if there is
 # one already.
 resolve_or_fail <- function(source, run, src = open_source(source, run)) {
-  expanded <- catch_source_failure(expand_source(src, run))
-  if (inherits(expanded, "condition")) {
-    return(failed_source(source, expanded, src$meta))
-  }
-  expanded
+  expand_or_fail(list(source), list(src), run)[[1L]]
+}
+
+# The same for several open sources (expand_sources()).
+expand_or_fail <- function(sources, srcs, run) {
+  Map(
+    function(expanded, source, src) {
+      if (inherits(expanded, "condition")) {
+        return(failed_source(source, expanded, src$meta))
+      }
+      expanded
+    },
+    expand_sources(srcs, run),
+    sources,
+    srcs
+  )
 }

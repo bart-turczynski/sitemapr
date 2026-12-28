@@ -53,7 +53,11 @@ checked_findings <- function(src, run) {
   # whatever it holds (§0.6).
   # An archive has no document here: its encoding is a property of each member,
   # reported by `archive_member_encoding_findings()`.
-  encoding <- encoding_findings(src$decoded, src$meta, src$base)
+  encoding <- if (is.null(src$checked)) {
+    encoding_findings(src$decoded, src$meta, src$base)
+  } else {
+    src$checked$encoding
+  }
   parts[[length(parts) + 1L]] <- encoding
   parts[[length(parts) + 1L]] <- redirect_chain_findings(src$meta)
   parts <- append_robots_sitemap_part(
@@ -184,7 +188,11 @@ validate_xml_document <- function(xml, src, rulesets) {
   }
 
   layer_sink_record(src$layer_sink, "schema")
-  schema <- validate_schema(xml$doc, src$base)
+  schema <- if (is.null(src$checked)) {
+    validate_schema(xml$doc, src$base)
+  } else {
+    src$checked$schema
+  }
   entries <- NROW(xml$rows) + NROW(xml$children) + NROW(xml$missing_locs)
   record_evidence(
     src$layer_sink,
@@ -269,7 +277,7 @@ validate_index_parts <- function(src, run) {
       index_outcome_findings(ex$outcomes, src$base),
       index_missing_loc_findings(ex$missing_locs),
       bind_findings(ex$findings),
-      redirect_chain_findings(ex$sources),
+      redirect_chain_findings(rbind(ex$sources, ex$moved)),
       index_child_size_findings(ex$outcomes)
     )
   )
@@ -336,9 +344,7 @@ index_rows_parts <- function(src, run) {
   unlist(parts, recursive = FALSE)
 }
 
-# The findings on the rows of one index child, a leaf of expand_index(). Two
-# children can redirect to one URL, and each visit is a document of its own
-# (#105).
+# The findings on the rows of one index child, a leaf of expand_index().
 index_leaf_parts <- function(rows, leaf, checks, layer_sink) {
   if (nrow(rows) == 0L) {
     return(list())

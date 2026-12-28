@@ -101,16 +101,28 @@ test_that("every candidate row carries guessed-path provenance", {
   expect_true(all(res$provenance == "guessed-path"))
 })
 
-test_that("the records attribute is parallel; accepted records carry a body", {
+test_that("each candidate is handed on with its body, and kept without", {
   log_env <- new.env()
   httr2::local_mocked_responses(
     mock_server(list("https://example.com/sitemap.xml" = 200L), log_env)
   )
-  res <- discover_candidates("https://example.com")
+  log_env$got <- list()
+  res <- discover_candidates("https://example.com", read = function(one) {
+    body <- if (!is.null(one$rec)) attr(one$rec, "body")
+    # One candidate is read before the next one is asked for.
+    asked <- utils::tail(log_env$urls, 1L)
+    log_env$got <- c(log_env$got, list(list(one$candidate_url, asked, body)))
+    if (one$status == "accepted") list(page_count = 7L)
+  })
+  got <- log_env$got
+  expect_identical(vapply(got, `[[`, "", 1L), res$candidate_url)
+  expect_identical(vapply(got, `[[`, "", 2L), res$candidate_url)
+  hit <- which(res$candidate_url == "https://example.com/sitemap.xml")
+  expect_gt(length(got[[hit]][[3L]]), 0L)
+  expect_identical(which(res$page_count == 7L), hit)
   records <- attr(res, "records")
   expect_length(records, nrow(res))
-  acc_idx <- which(res$candidate_url == "https://example.com/sitemap.xml")
-  expect_false(is.null(attr(records[[acc_idx]], "body")))
+  expect_true(all(vapply(records, function(x) is.null(attr(x, "body")), NA)))
 })
 
 test_that("robots.txt is requested during discovery by default", {
@@ -159,59 +171,6 @@ test_that("classify_candidate marks a statusless errored record unreachable", {
   expect_identical(out$status, "rejected")
   expect_identical(out$reason, "unreachable")
   expect_true(is.na(out$http_status))
-})
-
-test_that("discover_candidates caps candidates before fetch", {
-  log_env <- new.env()
-  httr2::local_mocked_responses(mock_server(list(), log_env))
-
-  res <- discover_candidates(
-    "https://example.com",
-    limits = discovery_limits(max_candidates = 2L),
-    use_robots = FALSE
-  )
-
-  expect_identical(nrow(res), 2L)
-  expect_length(log_env$urls, 2L)
-  expect_identical(
-    res$candidate_url,
-    c(
-      "https://example.com/sitemap.xml",
-      "https://example.com/sitemap_index.xml"
-    )
-  )
-})
-
-test_that("discover_candidates caps the combined robots and catalog set", {
-  log_env <- new.env()
-  sitemap_directive <- "Sitemap: https://example.com/from-robots.xml"
-  httr2::local_mocked_responses(
-    mock_server(
-      status_map = list("https://example.com/robots.txt" = 200L),
-      log_env = log_env,
-      body_map = list(
-        "https://example.com/robots.txt" = sitemap_directive
-      )
-    )
-  )
-
-  res <- discover_candidates(
-    "https://example.com",
-    limits = discovery_limits(max_candidates = 2L)
-  )
-
-  expect_identical(nrow(res), 2L)
-  expect_identical(res$provenance, c("robots", "guessed-path"))
-  expect_identical(
-    res$candidate_url,
-    c(
-      "https://example.com/from-robots.xml",
-      "https://example.com/sitemap.xml"
-    )
-  )
-  expect_true("https://example.com/robots.txt" %in% log_env$urls)
-  expect_true("https://example.com/from-robots.xml" %in% log_env$urls)
-  expect_false("https://example.com/sitemap_index.xml" %in% log_env$urls)
 })
 
 # ---- request order through sitemap_tree() (from discovery.feature) ---------

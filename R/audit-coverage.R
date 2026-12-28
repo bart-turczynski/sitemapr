@@ -47,10 +47,14 @@ audit_chain_known <- function(chain, requested, final) {
 
 # Whether a source could not be read. Each failure is `fatal` but one: too many
 # redirects. That code also tells of a sitemap that was reached, which then has
-# a fetch record.
-audit_source_failed <- function(findings, sources) {
+# a fetch record, or a row of the tree that says that it was read already.
+audit_source_failed <- function(findings, sources, tree) {
+  reached <- c(
+    sources$requested_url,
+    tree$sitemap_url[which(tree$reason == "already-read")]
+  )
   unreached <- findings$code == "FETCH_REDIRECT_LIMIT" &
-    !findings$subject_ref %in% sources$requested_url
+    !findings$subject_ref %in% reached
   any(findings$severity == "fatal" | unreached, na.rm = TRUE)
 }
 
@@ -85,21 +89,30 @@ audit_hit_limit <- function(x) {
     "INDEX_DEPTH_EXCEEDED"
   )
   any(x$findings$code %in% limits) ||
-    any(x$tree$reason %in% c("url-budget", "depth-exceeded"))
+    any(
+      x$tree$reason %in% c("sitemap-budget", "url-budget", "depth-exceeded")
+    )
 }
 
 audit_lost_source <- function(x) {
   s <- x$sources
   any(x$tree$status == "rejected", na.rm = TRUE) ||
     !all(is.na(s$error_class)) ||
-    audit_source_failed(x$findings, s) ||
+    audit_source_failed(x$findings, s, x$tree) ||
     any(s$status < 200L | s$status >= 300L, na.rm = TRUE)
 }
 
 audit_repeats_source <- function(x) {
   anyDuplicated(x$sources$requested_url) ||
     anyDuplicated(x$sources$final_url) ||
-    anyDuplicated(x$tree$sitemap_url)
+    anyDuplicated(first_visits(x$tree)$sitemap_url)
+}
+
+# The tree without the rows of sitemaps that were read already. Whether one of
+# them has the address of the first visit depends on which came first, and none
+# has a page count.
+first_visits <- function(tree) {
+  tree[is.na(tree$reason) | tree$reason != "already-read", ]
 }
 
 # An `info` problem is a note on the requests (R/held-back.R).
@@ -202,7 +215,8 @@ audit_tree_read <- function(s, tree) {
   nrow(tree) > 0L &&
     isTRUE(all(s$status == 200L)) &&
     isTRUE(all(tree$status == "accepted")) &&
-    !anyNA(c(tree$page_count, tree$provenance)) &&
+    !anyNA(tree$provenance) &&
+    !anyNA(first_visits(tree)$page_count) &&
     all(s$format %in% c("xml-sitemapindex", "xml-urlset"))
 }
 
@@ -223,7 +237,8 @@ audit_documents_known <- function(docs, s) {
 audit_tree_joins <- function(x, index, leaves) {
   tree <- x$tree
   child <- tree$depth == 1L
-  all(tree$depth %in% 0:1) &&
+  nrow(first_visits(tree)) == nrow(tree) &&
+    all(tree$depth %in% 0:1) &&
     audit_children_join(tree, child, index, leaves) &&
     audit_roots_join(tree, !child) &&
     all(tree$sitemap_url %in% x$sources$final_url) &&

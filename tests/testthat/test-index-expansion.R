@@ -392,7 +392,7 @@ test_that("max_total_sitemaps stops at the exact total with a partial result", {
   # The partial-result problem is exposed for later finding mapping.
   expect_true(any(
     res$problems$category == "index-expansion" &
-      grepl("Aggregate sitemap budget", res$problems$message, fixed = TRUE)
+      grepl("2 sitemaps requested", res$problems$message, fixed = TRUE)
   ))
 })
 
@@ -425,7 +425,7 @@ test_that("max_total_urls stops at the exact total, leaving rows consistent", {
   ))
   expect_true(any(
     res$problems$category == "index-expansion" &
-      grepl("Aggregate URL budget", res$problems$message, fixed = TRUE)
+      grepl("The limit on URLs was reached", res$problems$message, fixed = TRUE)
   ))
 })
 
@@ -716,9 +716,11 @@ test_that("a child that fails to parse is one outcome, with its cause", {
 # A stand-in accumulator carrying only the fields the pre-fetch scheduler reads.
 ix_prefetch_acc <- function(visited = character(0), total = 0L) {
   acc <- new.env(parent = emptyenv())
-  acc$visited <- new.env(parent = emptyenv())
-  visit(visited, acc)
-  acc$total_sitemaps <- total
+  acc$register <- register_new()
+  for (key in visited) {
+    assign(env_name(key), list(to = key), envir = acc$register$steps)
+  }
+  acc$register$total_sitemaps <- total
   acc$max_active <- 1L
   acc$fetch_cache <- new.env(parent = emptyenv())
   acc$throttle_state <- NULL

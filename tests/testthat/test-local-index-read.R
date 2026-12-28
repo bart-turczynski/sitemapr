@@ -50,7 +50,7 @@ test_that("a local index is read like the same index from the web", {
   expect_identical(sources(local)$final_url[[1L]], file)
   expect_identical(
     unique(local$source_sitemap),
-    op_url(c("a.xml", "b.xml", "feed.xml"))
+    op_url(c("a.xml", "feed.xml", "b.xml"))
   )
 
   findings <- op_quiet(validate_sitemap(file))
@@ -252,7 +252,8 @@ test_that("a redirect that comes back does not get the credentials back", {
 
 test_that("fetching ahead does not change who gets the credentials", {
   # The file lists `b.xml`, and so does the online index before it, there after
-  # a sitemap that cannot be fetched, which takes nothing from the limit below.
+  # a sitemap that cannot be fetched. What the file lists comes first. Only that
+  # request has the login, and the site answers each in its own way.
   index <- li_at(li_home, "index.xml")
   both <- li_at(li_away, "b.xml")
   file <- op_file(li_list("sitemap", index, both))
@@ -273,10 +274,8 @@ test_that("fetching ahead does not change who gets the credentials", {
     limits <- index_limits(...)
     op_quiet(read_sitemap(file, policy = policy, index_limits = limits))$loc
   }
-  expect_identical(read(1L), li_at(li_away, "public"))
+  expect_identical(read(1L), li_at(li_away, c("login", "public")))
   expect_identical(read(2L), read(1L))
-  # With one sitemap left to read, the index has only the first of its own
-  # fetched ahead, and finds `b.xml` as it was fetched for the file.
   expect_identical(
     read(2L, max_total_sitemaps = 2),
     read(1L, max_total_sitemaps = 2)

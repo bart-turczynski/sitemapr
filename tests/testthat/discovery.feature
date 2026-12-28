@@ -29,11 +29,6 @@ Feature: Discovery of sitemap candidates from a site root
     And the reason is "not-found"
     And validate_sitemap produces no finding for missing guesses
 
-  Scenario: Max candidate cap is enforced
-    Given a guess catalog with more entries than the configured candidate cap
-    When discovery runs with a cap of 5
-    Then at most 5 candidates are evaluated
-
   Scenario: sitemap_tree includes both accepted and rejected candidates
     Given a fixture where one guess resolves and one returns 404
     When I call sitemap_tree("https://example.com")

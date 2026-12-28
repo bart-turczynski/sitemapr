@@ -14,11 +14,9 @@ local_urlset_file <- function(env = parent.frame()) {
   path
 }
 
-test_that("the three limit constructors are exported (usable without :::)", {
+test_that("the limit constructors are exported (usable without :::)", {
   exports <- getNamespaceExports("sitemapr")
-  expect_true(all(
-    c("fetch_limits", "index_limits", "discovery_limits") %in% exports
-  ))
+  expect_true(all(c("fetch_limits", "index_limits") %in% exports))
 })
 
 test_that("fetch_limits() preserves its list shape and coerced types", {
@@ -57,15 +55,6 @@ test_that("index_limits() keeps its list shape, finite budgets, types", {
   expect_type(lim$max_total_sitemaps, "double")
 })
 
-test_that("discovery_limits() preserves its list shape and coerced type", {
-  withr::local_options(list(sitemapr.max_candidates = NULL))
-
-  lim <- discovery_limits()
-
-  expect_named(lim, "max_candidates")
-  expect_identical(lim$max_candidates, 50L)
-})
-
 test_that("fetch_limits() rejects invalid limits with a classed condition", {
   expect_error(
     fetch_limits(timeout = -1),
@@ -97,8 +86,7 @@ test_that("a limit beyond the integers is kept or refused (#104)", {
   refused <- list(
     quote(fetch_limits(max_redirects = 2^31)),
     quote(index_limits(max_depth = 2^31)),
-    quote(index_limits(max_children = 2^31)),
-    quote(discovery_limits(max_candidates = 2^31))
+    quote(index_limits(max_children = 2^31))
   )
   for (call in refused) {
     expect_error(eval(call), "below 2^31", fixed = TRUE)
@@ -130,17 +118,6 @@ test_that("index_limits() rejects invalid bounds; budgets accept Inf", {
   expect_no_error(index_limits(max_total_sitemaps = Inf, max_total_urls = Inf))
   expect_error(
     index_limits(max_total_urls = -5),
-    class = "sitemapr_invalid_limits"
-  )
-})
-
-test_that("discovery_limits() rejects invalid candidate caps", {
-  expect_error(
-    discovery_limits(max_candidates = -1),
-    class = "sitemapr_invalid_limits"
-  )
-  expect_error(
-    discovery_limits(max_candidates = c(1L, 2L)),
     class = "sitemapr_invalid_limits"
   )
 })

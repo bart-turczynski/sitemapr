@@ -241,7 +241,8 @@ audit_combine_trees <- function(parts) {
 #'   without materializing one combined in-memory table.
 #' @param on_urls Optional streaming callback `function(rows, source)` invoked
 #'   ONCE per completed leaf sitemap with that leaf's tidy rows and its
-#'   per-source fetch-metadata record. Supplying it activates streaming mode
+#'   per-source fetch-metadata record, in the order in which the sitemaps are
+#'   read. Supplying it activates streaming mode
 #'   (as if `collect = FALSE`). An error thrown by the callback aborts the audit
 #'   cleanly with a classed `sitemapr_stream_callback_error` condition naming
 #'   the leaf; the accumulator is not left half-updated.
@@ -415,8 +416,7 @@ audit_sitemap <- function(
       start <- list(
         use_robots = use_robots,
         use_known_paths = use_known_paths,
-        robots_txt = robots_txt_setting(use_robots, robots_txt),
-        max_candidates = discovery_limits()$max_candidates
+        robots_txt = robots_txt_setting(use_robots, robots_txt)
       )
       from <- sprintf("root (%s)", setting_text(start))
     }

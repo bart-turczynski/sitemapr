@@ -662,13 +662,21 @@ Emitted under `layer = "classification"`.
 ### Index expansion codes (`INDEX_*`)
 - `SITEMAP_INDEX_NESTED` — a `sitemapindex` appears as a child of another
   `sitemapindex` (`error`: Google says nested indexes "aren't supported").
-  sitemapr still expands it
+  sitemapr still expands it. As with every finding on what an index leads to, it
+  names the submitted index and the child, not the index in between. So a child
+  that two indexes below one submitted index list gives one finding, and an
+  entry that closes a loop gives `INDEX_CYCLE_DETECTED` in its place
 - `INDEX_CYCLE_DETECTED` — a child URL creates a cycle (self-ref, A→B→A, etc.;
-  `warning`: the looped index was already read)
+  `warning`: the looped index was already read). The child it names is the
+  listed address that leads back, itself or over a redirect, to an index read
+  earlier. A sitemap that a second index lists, or that a redirect leads to
+  again, is no cycle and no finding
 - `INDEX_DEPTH_EXCEEDED` — recursion depth exceeded the configured limit (3)
 - `INDEX_CHILD_COUNT_EXCEEDED` — child count cap reached, or an index has more
   entries than the 50,000 that the protocol allows, repeated ones included
-- `INDEX_TOTAL_SITEMAPS_EXCEEDED` — traversal-wide sitemap budget reached
+- `INDEX_TOTAL_SITEMAPS_EXCEEDED` — traversal-wide sitemap budget reached. It
+  counts requests, answered or not, and those robots.txt names from a site root.
+  Also where the indexes list more than ten times as many entries together
   (`subject_type = "report"`; report-scoped truncation, not a child error)
 - `INDEX_TOTAL_URLS_EXCEEDED` — traversal-wide URL budget reached
   (`subject_type = "report"`)

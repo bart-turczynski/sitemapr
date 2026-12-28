@@ -39,6 +39,9 @@ scripted_net <- function(routes, env = parent.frame()) {
       if (inherits(route, "condition")) {
         stop(route)
       }
+      if (inherits(route, "ssrfr_failure")) {
+        return(route)
+      }
       route$url <- req$url
       do.call(httr2::response, route)
     },

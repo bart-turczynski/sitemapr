@@ -496,37 +496,26 @@ test_that("an address nobody read is a gap for the checks of addresses", {
   expect_identical(got$missed[["FETCH_FAILED"]], "PROTOCOL_LOC_MULTIPLE")
 })
 
-test_that("two children behind one URL keep their own compression", {
+test_that("two children keep their own compression", {
   plain <- cv_urlset(cv_url("https://e.com/a"))
+  path <- withr::local_tempfile()
+  con <- gzfile(path, "wb")
+  writeBin(charToRaw(plain), con)
+  close(con)
+  gzip <- readBin(path, "raw", file.size(path))
   index <- "https://e.com/index.xml"
   kids <- paste0("https://e.com/", c("a.xml", "b.xml"))
-  gzip <- function(text) {
-    path <- withr::local_tempfile()
-    con <- gzfile(path, "wb")
-    writeBin(charToRaw(text), con)
-    close(con)
-    readBin(path, "raw", file.size(path))
-  }
   verdict <- function(first, second) {
-    seen <- new.env()
-    seen$n <- 0L
+    bodies <- list(charToRaw(cv_index(cv_child(kids))), first, second)
+    names(bodies) <- c(index, kids)
     httr2::local_mocked_responses(function(req) {
-      if (req$url %in% kids) {
-        to <- list(Location = "https://e.com/s.xml")
-        return(httr2::response(301L, url = req$url, headers = to))
-      }
-      body <- charToRaw(cv_index(cv_child(kids)))
-      if (req$url != index) {
-        seen$n <- seen$n + 1L
-        body <- if (seen$n == 1L) first else second
-      }
-      httr2::response(200L, url = req$url, body = body)
+      httr2::response(200L, url = req$url, body = bodies[[req$url]])
     })
     verdicts <- check_verdicts(suppressWarnings(validate_sitemap(index)))
     verdicts$verdict[verdicts$code == "UNSUPPORTED_MALFORMED_GZIP"]
   }
-  expect_identical(verdict(charToRaw(plain), gzip(plain)), "passed")
-  expect_identical(verdict(gzip(plain), charToRaw(plain)), "passed")
+  expect_identical(verdict(charToRaw(plain), gzip), "passed")
+  expect_identical(verdict(gzip, charToRaw(plain)), "passed")
 })
 
 test_that("a nested index was held to the same limits", {

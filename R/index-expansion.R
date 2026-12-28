@@ -2,10 +2,11 @@
 # docs/findings-contract.md INDEX_* codes).
 #
 # A top-level `sitemapindex` is expanded by fetching each child sitemap, parsing
-# it, and attributing its rows to the child URL. Expansion is RECURSIVE but
-# strictly bounded: a maximum depth, a per-index child-count cap, and cycle
-# detection on the full-URL identity key together guarantee the traversal
-# terminates and never materializes an unbounded global tree.
+# it, and attributing its rows to the child URL. The indexes among them wait in
+# one queue, first in, first out (explore_indexes()). So the first way that
+# leads to a sitemap is a shortest one, and none is read or looked through twice
+# (R/site-register.R). A maximum depth, a cap on the children of an index and
+# the limits on the whole call keep that finite.
 #
 # Layering (architecture.md §3). This engine runs inside the parse API
 # (`read_sitemap()` / `sitemap_tree()`), so what happens to each child is
@@ -32,16 +33,22 @@
 #' `max_depth` is not descended (an `INDEX_DEPTH_EXCEEDED` event).
 #' `max_children` caps how many child entries one index contributes after dedup;
 #' entries beyond the cap are dropped (an `INDEX_CHILD_COUNT_EXCEEDED` event).
-#' `max_total_sitemaps` and `max_total_urls` are TRAVERSAL-WIDE aggregate
-#' budgets spanning the whole recursive expansion: the first caps how many child
-#' sitemaps are fetched in total (an `INDEX_TOTAL_SITEMAPS_EXCEEDED` event), the
-#' second caps how many URL rows are gathered in total (an
-#' `INDEX_TOTAL_URLS_EXCEEDED` event). Both are FINITE by default — 50 000 child
-#' sitemaps and 25 000 000 URL rows, the ceilings a traversal of protocol-legal
-#' sitemaps cannot exceed in practice — so an embedding caller is never exposed
-#' to an unbounded traversal over a pathological index graph. Pass `Inf`
-#' explicitly to opt back out. When a budget is reached the traversal stops and
-#' returns the accumulated PARTIAL result.
+#' `max_total_sitemaps` and `max_total_urls` hold for all that a source leads
+#' to, and with `from = "root"` for the whole site: the first is how many
+#' sitemaps are requested (an `INDEX_TOTAL_SITEMAPS_EXCEEDED` event), the second
+#' how many URLs are gathered (an `INDEX_TOTAL_URLS_EXCEEDED` event). A request
+#' that fails counts too. The source itself does not count, nor do robots.txt
+#' and the few usual addresses of a site. The sitemaps that robots.txt names
+#' come before those that an index lists. At a limit, what was read so far is
+#' returned, and [problems()] and the findings say how many known sitemaps were
+#' left out. The defaults, 50,000 sitemaps and 25,000,000 URLs, are finite so
+#' that no site can keep a call busy without end. `Inf` lifts a limit.
+#'
+#' The sitemaps that an index lists are read before those of the indexes among
+#' them, so a limit leaves out the deepest ones first. A sitemap that was read
+#' already does not count again. An index is not followed where it would bring
+#' what all indexes list together above the highest of ten times
+#' `max_total_sitemaps`, `max_children` and 500,000.
 #'
 #' @param max_depth Maximum recursion depth below the root index (integer).
 #'   Resolves from the argument, then `getOption("sitemapr.max_index_depth")`,
@@ -50,18 +57,18 @@
 #'   index (integer). Resolves from the argument, then
 #'   `getOption("sitemapr.max_index_children")`, then the default of 50 000 (the
 #'   sitemap-protocol per-index entry limit).
-#' @param max_total_sitemaps Maximum number of child sitemaps fetched across the
-#'   entire traversal (numeric). Resolves from the argument, then
+#' @param max_total_sitemaps Maximum number of sitemaps requested in total
+#'   (numeric). Resolves from the argument, then
 #'   `getOption("sitemapr.max_total_sitemaps")`, then the default of 50 000 (the
 #'   sitemap-protocol per-index entry limit, reused as the traversal-wide
 #'   ceiling). Kept numeric so `Inf` is representable.
-#' @param max_total_urls Maximum number of URL rows gathered across the entire
-#'   traversal (numeric). Resolves from the argument, then
+#' @param max_total_urls Maximum number of URL rows gathered in total
+#'   (numeric). Resolves from the argument, then
 #'   `getOption("sitemapr.max_total_urls")`, then the default of 25 000 000.
 #'   Kept numeric so `Inf` is representable.
 #' @return A named list of limits with coerced types.
-#' @seealso [fetch_limits()] and [discovery_limits()] for the other bound
-#'   constructors, and [read_sitemap()] which accepts `index_limits`.
+#' @seealso [fetch_limits()] for the limits of one request, and [read_sitemap()]
+#'   which accepts `index_limits`.
 #' @export
 #' @examples
 #' index_limits()
@@ -101,12 +108,6 @@ index_loc_key <- function(urls) {
   hosted <- !is.na(parsed$host) & nzchar(parsed$host)
   keys[hosted] <- build_fetch_key(parsed[hosted, , drop = FALSE])
   keys
-}
-
-# The keys of the addresses of a root index.
-root_index_keys <- function(urls) {
-  keys <- index_loc_key(unique(urls))
-  keys[!is.na(keys)]
 }
 
 # (b) sitemap-index -> child scope predicate (sitemap-spec §12.2b): which
@@ -190,35 +191,9 @@ index_child_scope_findings <- function(index_url, child_locs, base, ruleset) {
 }
 
 # The traversal's shared state is one environment, `acc`: the policies every
-# fetch uses, the running counts, the visited keys, and the lists that
-# expand_index() returns. Each event is recorded once, as an outcome
-# (record_outcome(), R/index-outcomes.R).
-
-# Traversal-wide aggregate-budget gate, evaluated at the top of every child
-# loop (so it spans nested recursion via the shared accumulator). Returns TRUE
-# once a budget stops the traversal, recording a single outcome the first time.
-# The sitemap-count budget is enforced here (before fetching one more child);
-# the URL-row budget is enforced in `add_leaf_index_child()`, which knows a
-# leaf's row count and sets `acc$stopped` for this gate to honor.
-index_budget_stop <- function(parent_url, child_depth, acc) {
-  if (isTRUE(acc$stopped)) {
-    acc$children_left <- acc$stop_code
-    return(TRUE)
-  }
-  if (acc$total_sitemaps < acc$limits$max_total_sitemaps) {
-    return(FALSE)
-  }
-  record_outcome(
-    acc,
-    "sitemap-budget",
-    index_child(NA_character_, parent_url, child_depth),
-    fetched = acc$total_sitemaps,
-    max_total_sitemaps = acc$limits$max_total_sitemaps
-  )
-  acc$stopped <- TRUE
-  acc$stop_code <- "INDEX_TOTAL_SITEMAPS_EXCEEDED"
-  TRUE
-}
+# fetch uses, the register of what the call has read (R/site-register.R), and
+# the lists that expand_index() returns. Each event is recorded once, as an
+# outcome (record_outcome(), R/index-outcomes.R).
 
 # The different sitemaps among `locs`, in order: list(locs, keys), the keys by
 # their full-URL identity.
@@ -274,52 +249,6 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   list(locs = locs, keys = keys)
 }
 
-# The addresses read so far, by index_loc_key(), are the names of an
-# environment: an index can list 50,000 children, and searching a vector for
-# each of them takes the square of that (#117).
-visit <- function(keys, acc) {
-  for (name in env_name(keys[!is.na(keys)])) {
-    assign(name, TRUE, envir = acc$visited)
-  }
-}
-
-# Which of `keys` were visited. NA, the key of a loc without a host, never is.
-is_visited <- function(keys, acc) {
-  known <- !is.na(keys)
-  known[known] <- vapply(
-    env_name(keys[known]),
-    exists,
-    logical(1L),
-    envir = acc$visited,
-    inherits = FALSE,
-    USE.NAMES = FALSE
-  )
-  known
-}
-
-# Pre-fetch reject gates for one child, evaluated in order. Returns TRUE, with
-# the outcome recorded, when the child must not be fetched. Cycle detection runs
-# first and before any fetch, so a self-reference or A -> B -> A loop never
-# recurses.
-index_child_rejected <- function(child, key, acc) {
-  if (is_visited(key, acc)) {
-    # It may have been fetched ahead, and is never read again.
-    drop_waiting(child$listed, acc)
-    record_outcome(acc, "cycle", child)
-    return(TRUE)
-  }
-  if (child$depth > acc$limits$max_depth) {
-    record_outcome(
-      acc,
-      "depth-exceeded",
-      child,
-      max_depth = acc$limits$max_depth
-    )
-    return(TRUE)
-  }
-  FALSE
-}
-
 # An entry with an empty or missing loc. The schema check of the index that it
 # is in reports it.
 index_missing_loc_child <- function(parent_url, child_depth, acc) {
@@ -342,12 +271,14 @@ note_missing_locs <- function(acc, url, entries) {
 # ---- children fetched ahead of their turn (ADR-008) --------------------------
 #
 # Concurrency is a matter of WHEN a child is fetched, and never of the output
-# (ADR-008 §0). The loop of expand_index_node() deals with one child after the
+# (ADR-008 §0). The loop of explore_children() deals with one child after the
 # other, and is the only authority for counting, budgets, findings and order.
 # With `max_active` above 1 it has the next children fetched side by side
 # (R/fetch-rounds.R), and takes each finished chain when it is that child's
 # turn. A child that it never comes to, after a limit stopped it or because an
-# earlier one redirects there, leaves nothing behind (§5).
+# earlier one redirects there, leaves nothing behind (§5). An index among them
+# waits in the queue, so none of its children can take the slot of another that
+# was fetched ahead.
 
 # How many children are fetched ahead, as a multiple of `max_active`. More keep
 # the connections busier while a slow child holds one, and more sitemaps wait in
@@ -357,8 +288,7 @@ children_ahead <- 4L
 # Fetch the children from position `i` on that are due next into
 # `acc$fetch_cache`, and return the last position that is covered: the last of
 # all when each child is fetched at its turn, and the last one fetched when the
-# sitemap budget has no slots for the rest. A child that gives no answer takes
-# no slot, so more may be read than there are slots now.
+# sitemap budget has no slots for the rest.
 fetch_ahead <- function(i, locs, keys, child_depth, home, acc) {
   if (acc$max_active <= 1L) {
     return(length(locs))
@@ -416,10 +346,10 @@ waiting_child <- function(child_url, policy, acc) {
 }
 
 # The URL whose origin got the caller's headers and credentials when `child_url`
-# was asked for (child_home()), or NULL when the caller added none, and the
-# request is the same whoever lists the child.
+# was asked for (child_home()), or NULL when no site gets more than another, and
+# the request is the same whoever lists the child.
 answer_home <- function(policy, child_url) {
-  if (is.null(policy$headers) && is.null(policy$auth)) {
+  if (!policy_has_own(policy)) {
     return(NULL)
   }
   child_home(policy$origin_url, child_url)
@@ -468,12 +398,11 @@ env_name <- function(urls) {
 }
 
 # Fetch ahead those of an index's next children, `locs`, that will be read as
-# far as one can tell: not the ones that were visited or lie too deep, and no
+# far as one can tell: not the ones that are known or lie too deep, and no
 # more than the sitemap budget has slots left (§3). A child that an outer index
 # fetched ahead keeps its answer, and takes one of the slots. What a child holds
-# is not known before it is parsed, so the loop can still stop at a limit or
-# find that a nested index used up the slots. Returns how many of `locs` that
-# covers.
+# is not known before it is parsed, so the loop can still stop at the limit on
+# URLs. Returns how many of `locs` that covers.
 prefetch_index_children <- function(
   locs,
   keys,
@@ -488,8 +417,11 @@ prefetch_index_children <- function(
     return(length(locs))
   }
   # A blank or NA loc has no URL to fetch; the commit loop reports it.
-  readable <- !is.na(locs) & nzchar(trim_space(locs)) & !is_visited(keys, acc)
-  slots <- max(0, ceiling(limits$max_total_sitemaps - acc$total_sitemaps))
+  readable <- !is.na(locs) &
+    nzchar(trim_space(locs)) &
+    !register_knows(acc$register, keys)
+  asked <- acc$register$total_sitemaps
+  slots <- max(0, ceiling(limits$max_total_sitemaps - asked))
   due <- which(readable)
   covered <- if (length(due) > slots) c(0L, due)[[slots + 1]] else length(locs)
   dispatch <- locs[due[due <= covered]]
@@ -533,11 +465,9 @@ drop_body <- function(rec) {
 
 # Fetch one child sitemap and keep its source metadata. Returns its fetch
 # record, or NULL when it gave no document, with that outcome recorded. The
-# caller records the requested URL as visited when it has a host. Record the
-# final URL too, for later cycle checks.
+# record of one that led to a known document says so (led_to_known()).
 fetch_index_child <- function(child, acc) {
-  policy <- acc$policy
-  policy$origin_url <- child$home
+  policy <- child_policy(child, acc)
   crec <- child_fetch_cached(
     child$listed,
     acc$user_agent,
@@ -545,42 +475,104 @@ fetch_index_child <- function(child, acc) {
     policy,
     acc
   )
-  if (inherits(crec, "condition")) {
-    if (!is_source_failure(crec)) {
-      stop(crec)
-    }
-    code <- fetch_reason_code(crec)
-    undecoded <- inherits(crec, "sitemapr_content_coding")
-    record_outcome(
-      acc,
-      fetch_failure_kind(crec),
-      child,
-      # As for an HTTP error: the address that sent the answer.
-      if (undecoded) crec$url else NA_character_,
-      reason_code = if (!is.na(code)) code,
-      refusal = if (!is.na(code)) fetch_refusal_text(crec),
-      undecoded = if (undecoded) undecoded_text(crec$status),
-      max_redirects = crec$max_redirects,
-      chain = crec$redirect_chain
-    )
-    return(NULL)
+  if (!inherits(crec, "condition")) {
+    # Without its body: the records are kept until the whole index is read.
+    kept <- if (led_to_known(crec)) acc$moved else acc$sources
+    add_entry(kept, drop_body(crec))
+  } else if (!is_source_failure(crec)) {
+    stop(crec)
   }
-  # Without its body: the records are kept until the whole index is read.
-  add_entry(acc$sources, drop_body(crec))
-  acc$total_sitemaps <- acc$total_sitemaps + 1L
-  visit(index_loc_key(crec$final_url), acc)
+  failed <- fetch_outcome(crec)
+  if (is.null(failed)) {
+    return(crec)
+  }
+  record_failure(acc, child, failed_way(crec, child$listed), failed)
+  NULL
+}
 
-  if (!is.na(crec$error_class)) {
-    record_outcome(
-      acc,
-      "http-error",
-      child,
-      crec$final_url,
-      http_status = crec$status
+# The request policy for `child`, whose `home` gets the caller's own headers.
+child_policy <- function(child, acc) {
+  policy <- acc$policy
+  policy$origin_url <- child$home
+  policy
+}
+
+# The addresses that led to the document of a fetch record, with its own last.
+# This and failed_way() give the chain as it was fetched, with nothing added or
+# left out: the register works out from it what each request carried and how
+# many redirects there were (way_keys()). For a bare host that answers over http
+# alone, it starts at the http address.
+fetch_way <- function(rec) {
+  as.character(unlist(rec$redirect_chain))
+}
+
+# The addresses that the fetch of `url` showed to give nothing. `rec` is its
+# record or its condition. Those are the whole chain, if its last address would
+# fail alike for whoever comes to it. A timeout, the redirect limit and a
+# refused redirect come from the way there, and then it is only the start. The
+# time limit is one for the whole chain. A request that was refused before it
+# began has no chain, only `url`.
+failed_way <- function(rec, url) {
+  if (!inherits(rec, "condition")) {
+    return(fetch_way(rec))
+  }
+  way <- if (is.null(rec$way)) url else rec$way
+  last <- c(
+    "sitemapr_transport_error",
+    "sitemapr_content_coding",
+    too_large_failures
+  )
+  if (inherits(rec, "sitemapr_timeout") || !inherits(rec, last)) {
+    return(way[[1L]])
+  }
+  way
+}
+
+# Why a fetch gave no document, as list(kind, final, detail) of an outcome, NULL
+# where it gave one. `rec` is a fetch record or the condition of a fetch.
+fetch_outcome <- function(rec) {
+  if (inherits(rec, "condition")) {
+    code <- fetch_reason_code(rec)
+    undecoded <- inherits(rec, "sitemapr_content_coding")
+    detail <- list(
+      reason_code = if (!is.na(code)) code,
+      refusal = if (!is.na(code)) fetch_refusal_text(rec),
+      undecoded = if (undecoded) undecoded_text(rec$status),
+      max_redirects = rec$max_redirects,
+      chain = rec$redirect_chain
     )
+    # As for an HTTP error: the address that sent the answer.
+    final <- if (undecoded) rec$url else NA_character_
+    return(list(kind = fetch_failure_kind(rec), final = final, detail = detail))
+  }
+  if (is.na(rec$error_class)) {
     return(NULL)
   }
-  crec
+  detail <- list(http_status = rec$status)
+  list(kind = "http-error", final = rec$final_url, detail = detail)
+}
+
+# Record that `child` gave nothing, for the reason `failed`, as fetch_outcome()
+# has it, and keep it for whoever comes to one of the addresses `way` later.
+record_failure <- function(acc, child, way, failed) {
+  record_as(acc, child, failed)
+  register_read(acc, child, way, doc_new("failed", outcome = failed))
+}
+
+# Put into the register what became of the document `child` led to by `way`.
+register_read <- function(acc, child, way, doc) {
+  register_doc(acc$register, way, doc, child_policy(child, acc))
+}
+
+# Record for `child` what happened to a document, as list(kind, final, detail).
+record_as <- function(acc, child, outcome) {
+  rlang::inject(record_outcome(
+    acc,
+    outcome$kind,
+    child,
+    outcome$final,
+    !!!outcome$detail
+  ))
 }
 
 # Why a fetched child is not a sitemap: the outcome's `kind`, and its `cause`,
@@ -664,7 +656,11 @@ child_schema_findings <- function(decoded, base) {
   }
 }
 
+# A nested index gets its outcome now, and its children wait until those of the
+# indexes before it were read.
 add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
+  name <- register_read(acc, child, fetch_way(crec), doc_new("index"))
+  child$link <- c(child$index, register_number(acc$register, name))
   record_outcome(
     acc,
     "nested",
@@ -677,8 +673,50 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
     schema = child$schema
   )
   note_missing_locs(acc, crec$final_url, decoded$missing_locs)
-  children <- followed_children(decoded)
-  expand_index_node(crec$final_url, children, child$depth, acc, child$home)
+  queue_index(
+    acc,
+    crec$final_url,
+    name,
+    followed_children(decoded),
+    child$depth + 1L,
+    child$home
+  )
+}
+
+# Put an index at the end of the queue: `url`, its name in the register, and the
+# `children` it lists, which are at `child_depth`. `home` is as in child_home().
+# Returns whether it is there: not one that would make the queue too long
+# (register_take_listed()).
+queue_index <- function(acc, url, name, children, child_depth, home) {
+  listed <- listed_children(url, children, child_depth, acc)
+  n <- length(listed$locs)
+  if (!register_take_listed(acc$register, n, acc$limits)) {
+    record_outcome(
+      acc,
+      "listing-budget",
+      index_child(NA_character_, url, child_depth),
+      left = n,
+      most_listed = most_listed(acc$limits)
+    )
+    return(FALSE)
+  }
+  policy <- acc$policy
+  policy["origin_url"] <- list(home)
+  index <- list(
+    acc = acc,
+    url = url,
+    number = register_number(acc$register, name),
+    depth = child_depth,
+    home = home,
+    locs = listed$locs,
+    keys = listed_keys(listed$keys, listed$locs, policy)
+  )
+  add_entry(acc$register$queue, index)
+  TRUE
+}
+
+is_missing_loc <- function(locs) {
+  is.na(locs) | !nzchar(trim_space(locs))
 }
 
 # A "row sink" consumes one completed leaf sitemap: it receives that leaf's tidy
@@ -745,27 +783,25 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   # Stop before emitting rows that would breach the aggregate URL budget: the
   # leaf is left out whole (never partially), so the partial result stays
   # internally consistent, and the leaf is recorded as a rejected tree node.
-  if (acc$total_urls + n > acc$limits$max_total_urls) {
-    record_outcome(
-      acc,
-      "url-budget",
-      child,
-      crec$final_url,
+  if (!register_take_rows(acc$register, n, acc$limits)) {
+    detail <- list(
       page_count = n,
       gzip = gzip,
       cut = isTRUE(crec$status == 206L),
       schema = child$schema,
-      gathered = acc$total_urls,
+      gathered = acc$register$total_urls,
       max_total_urls = acc$limits$max_total_urls
     )
-    acc$stopped <- TRUE
-    acc$stop_code <- "INDEX_TOTAL_URLS_EXCEEDED"
-    return(invisible(NULL))
+    failed <- list(
+      kind = "url-budget",
+      final = crec$final_url,
+      detail = detail
+    )
+    return(record_failure(acc, child, fetch_way(crec), failed))
   }
   note_missing_locs(acc, crec$final_url, decoded$missing_locs)
   # Hand the leaf to the row sink (default: retain in `acc`; streaming: consume
-  # and drop). Sink failures propagate BEFORE the budget and outcome updates
-  # below, so the accumulator is never left half-updated for this leaf.
+  # and drop). A failure there ends the call, before the outcome is recorded.
   leaf <- list(
     url = stream_leaf_ref(crec),
     n = n,
@@ -774,7 +810,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
     unread = unread_parts(decoded$missing_locs)
   )
   acc$sink(decoded$rows, crec, leaf)
-  acc$total_urls <- acc$total_urls + n
+  register_read(acc, child, fetch_way(crec), doc_new("leaf"))
   record_outcome(
     acc,
     "accepted",
@@ -790,11 +826,25 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
   )
 }
 
-# Fetch, decode and expand one child that passed the gates.
-expand_index_child <- function(child, acc) {
-  crec <- fetch_index_child(child, acc)
-  if (is.null(crec)) {
-    return(invisible(NULL))
+# Fetch and decode one child that no one read before. `step` leads to its
+# document where the call has it already and made nothing of it
+# (register_unused()).
+expand_index_child <- function(child, acc, step = NULL) {
+  if (is.null(step)) {
+    crec <- fetch_index_child(child, acc)
+    if (is.null(crec)) {
+      return(invisible(NULL))
+    }
+    if (led_to_known(crec)) {
+      step <- register_led(acc$register, crec, child_policy(child, acc))
+    }
+  }
+  if (!is.null(step)) {
+    crec <- register_unused(acc$register, step)
+    if (is.null(crec)) {
+      return(meet_again(child, step, acc))
+    }
+    add_entry(acc$sources, drop_body(crec))
   }
   read <- decode_index_child(crec, acc)
   if (NROW(read$findings) > 0L) {
@@ -803,25 +853,56 @@ expand_index_child <- function(child, acc) {
   child$schema <- read$schema
   gzip <- identical(as.character(crec$format), "gzip")
   if (!is.null(read$failure)) {
-    record_outcome(
-      acc,
-      read$failure$kind,
-      child,
-      crec$final_url,
-      cause = read$failure$cause,
-      compressed = gzip
-    )
-    return(invisible(NULL))
+    failed <- unread_outcome(read$failure, crec$final_url, gzip)
+    way <- failed_way(crec, child$listed)
+    return(record_failure(acc, child, way, failed))
   }
   add <- add_leaf_index_child
   if (identical(read$decoded$kind, "sitemapindex")) {
     add <- add_nested_index_child
     crec <- drop_body(crec)
   }
-  # Released before the rows are handed on and before its own children are read.
+  # Released before the rows are handed on, or the children wait in the queue.
   read <- decode_release(read$decoded)
   add(child, crec, read, gzip, acc)
-  invisible(NULL)
+}
+
+# The outcome of a document that was fetched and is no sitemap. `failure` is a
+# child_failure().
+unread_outcome <- function(failure, final_url, gzip) {
+  detail <- list(cause = failure$cause, compressed = gzip)
+  list(kind = failure$kind, final = final_url, detail = detail)
+}
+
+# `child` leads to a document that the call has read, by the step `step`. It
+# gets an outcome, but no request.
+meet_again <- function(child, step, acc) {
+  doc <- acc$register$docs[[step$to]]
+  if (identical(doc$kind, "index")) {
+    child$link <- c(child$index, doc$number)
+  }
+  record_as(acc, child, known_outcome(doc))
+}
+
+# What an index that lists a known document says of it. A failure is told as it
+# was at first, and what else was read has its rows where it was read. Whether
+# an index leads back to the one that lists it shows in the end (name_cycles()).
+known_outcome <- function(doc) {
+  if (identical(doc$kind, "failed")) {
+    outcome <- doc$outcome
+    outcome$detail$known <- TRUE
+    return(outcome)
+  }
+  if (identical(doc$kind, "index")) {
+    # Each index that lists another one breaks the protocol.
+    detail <- list(known = TRUE)
+    return(list(
+      kind = "nested-elsewhere",
+      final = NA_character_,
+      detail = detail
+    ))
+  }
+  list(kind = "repeat", final = NA_character_)
 }
 
 # The URL whose origin gets the policy's credentials when the child listed at
@@ -834,69 +915,106 @@ child_home <- function(home, loc) {
   if (is.null(home)) loc else home
 }
 
-# Expand one already-parsed sitemapindex node's children into the accumulator,
-# recursing into nested indexes. `parent_url` is the index that listed these
-# children; `parent_depth` is that index's depth (its children land at
-# `parent_depth + 1`). `home` is as in child_home().
-expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
-  child_depth <- parent_depth + 1L
-  listed <- children$loc
+# What an index has to read: list(locs, keys) (dedup_and_cap_children()). What
+# the entries of an XML entity and the limits on one index left out is recorded.
+listed_children <- function(parent_url, children, child_depth, acc) {
+  locs <- children$loc
   if (any(children[["hidden"]])) {
     # Once for all of them, as for entries without a loc.
     child <- index_child(NA_character_, parent_url, child_depth)
     record_outcome(acc, "hidden-loc", child)
-    listed <- listed[!children$hidden]
+    locs <- locs[!children$hidden]
   }
-  capped <- dedup_and_cap_children(listed, parent_url, child_depth, acc)
-  locs <- capped$locs
-  keys <- capped$keys
+  dedup_and_cap_children(locs, parent_url, child_depth, acc)
+}
 
+# Deal with what the indexes in the queue list, one index after the other. Each
+# index that this leads to goes to the end, so the depth of what is dealt with
+# never decreases: a sitemap is first met on a shortest way to it.
+#
+# A source that fails (catch_source_failure()) fails for its own root only.
+explore_indexes <- function(queue) {
+  at <- 0L
+  while (at < queue$n) {
+    at <- at + 1L
+    index <- queue[[as.character(at)]]
+    rm(list = as.character(at), envir = queue)
+    if (is.null(index$acc$failed)) {
+      index$acc$failed <- catch_source_failure(
+        with_phase("expand", index$acc$root_url, {
+          explore_index(index)
+          NULL
+        })
+      )
+    }
+  }
+}
+
+# Read the children of one `index` of the queue into its accumulator. One that
+# is known, or that no limit has room for, gets no request, and the loop goes
+# on.
+explore_index <- function(index) {
+  acc <- index$acc
+  locs <- index$locs
+  keys <- index$keys
+  register <- acc$register
+  too_deep <- index$depth > acc$limits$max_depth
+  # A blank or NA loc is a missing one (SITE-brphivwe). It never reaches the
+  # fetch-cache lookup, which cannot take an empty name.
+  missing <- is_missing_loc(locs)
   covered <- 0L
   for (i in seq_along(locs)) {
-    if (index_budget_stop(parent_url, child_depth, acc)) {
-      break
-    }
-    if (i > covered) {
-      covered <- fetch_ahead(i, locs, keys, child_depth, home, acc)
-    }
-    # A blank or NA loc is a missing one (SITE-brphivwe). It is reported before
-    # the cycle and depth gates, and never reaches the fetch-cache lookup, which
-    # cannot take an empty name.
-    if (is.na(locs[[i]]) || !nzchar(trim_space(locs[[i]]))) {
-      index_missing_loc_child(parent_url, child_depth, acc)
+    if (missing[[i]]) {
+      index_missing_loc_child(index$url, index$depth, acc)
       next
     }
     child <- index_child(
       locs[[i]],
-      parent_url,
-      child_depth,
-      child_home(home, locs[[i]])
+      index$url,
+      index$depth,
+      child_home(index$home, locs[[i]]),
+      index$number
     )
-    if (index_child_rejected(child, keys[[i]], acc)) {
-      next
+    step <- register_step(register, keys[[i]])
+    unused <- !is.null(step) && register_has_unused(register, step)
+    if (!is.null(step) && !unused) {
+      # It may have been fetched ahead.
+      drop_waiting(child$listed, acc)
+      meet_again(child, step, acc)
+    } else if (too_deep) {
+      limit <- acc$limits$max_depth
+      record_outcome(acc, "depth-exceeded", child, max_depth = limit)
+    } else if (unused && !register$urls_full) {
+      # It is here already, so it takes no slot.
+      expand_index_child(child, acc, step)
+    } else if (register_has_slot(register, acc$limits)) {
+      if (i > covered) {
+        covered <- fetch_ahead(i, locs, keys, index$depth, index$home, acc)
+      }
+      register_take_slot(register)
+      expand_index_child(child, acc)
+    } else {
+      # By its name: two indexes can list the same one.
+      name <- if (is.na(keys[[i]])) locs[[i]] else keys[[i]]
+      assign(env_name(name), TRUE, envir = acc$left)
     }
-    visit(keys[[i]], acc)
-    expand_index_child(child, acc)
   }
-
-  invisible(NULL)
 }
 
-# Recursively expand a root sitemapindex's children into a bounded result.
+# Expand a root sitemapindex's children, and theirs, into a bounded result.
 #
 # `root_url` is the index being expanded (already fetched and parsed by the
 # caller); `root_children` is its `parse_sitemapindex()` child table. The root
-# sits at `depth` (0 from `read_sitemap()`; the discovery candidate's depth from
-# `sitemap_tree()`), so its children land at `depth + 1`. The root's own
-# identity key seeds the visited set, so a child pointing back at the root is a
-# cycle. So do the addresses in `redirects`, the chain of its fetch, which all
-# lead to it (#116).
+# sits at `depth`, so its children land at `depth + 1`. `redirects` is the chain
+# of its fetch, whose addresses all lead to it (#116). `register` is what the
+# call has read so far (R/site-register.R).
 #
-# Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
-# feeds, leaves, missing_locs, findings, no_loc_indexes)`:
+# Returns `list(rows, sources, moved, problems, tree, outcomes, limits, feeds,
+# leaves, missing_locs, findings, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
+#   moved       the same for the addresses that led to a sitemap read elsewhere.
 #   problems    index-expansion / fetch / classification events (warnings),
 #               then the entries with no loc that none of them reports.
 #   tree        one `sitemap_tree` row per visited child node (depth >=
@@ -905,13 +1023,11 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 #               `problems`, `tree` and `no_loc_indexes` are derived from it, and
 #               so are the findings (index_outcome_findings()).
 #   limits      the limits the expansion ran under.
-#   children_left the code of the limit that stopped it before it came to every
-#                 child, NULL if none did.
 #   feeds       final URL and parsed dialect of each recognized feed child.
 #   leaves      which leaf each part of `rows` is from, in order: its final
 #               `url`, its `n` rows, its feed `variant`, NULL unless it is one,
 #               its `home` (child_home()) and what its rows may have that was
-#               not read (`unread`, unread_parts()). Two leaves can share a URL.
+#               not read (`unread`, unread_parts()).
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
 #   findings    the findings on the bytes and the schema of each child that has
@@ -920,7 +1036,16 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 #
 # `from_file` says that the root is a file, so what it lists gets all of
 # `policy` (child_home()). A caller that forgets it sends no credentials.
-expand_index <- function(
+expand_index <- function(...) {
+  ex <- finish_expansions(list(begin_expansion(...)))[[1L]]
+  if (inherits(ex, "condition")) stop(ex) else ex
+}
+
+# The expansion of one root, as an environment: its settings, the register of
+# the call, and the lists that index_expansion_result() makes the result from.
+# The root is in the queue then, if `queued`. The arguments are those of
+# expand_index().
+begin_expansion <- function(
   root_url,
   root_children,
   depth = 0L,
@@ -934,7 +1059,8 @@ expand_index <- function(
   max_active = policy_max_active(policy),
   evidence = NULL,
   checks = FALSE,
-  from_file = FALSE
+  from_file = FALSE,
+  register = register_new()
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
   policy <- request_policy_pin(policy, root_url)
@@ -942,31 +1068,26 @@ expand_index <- function(
   acc$user_agent <- user_agent
   acc$limits <- limits
   acc$net_limits <- net_limits
-  acc$policy <- policy
+  acc$policy <- register_policy(policy, register)
+  acc$register <- register
   acc$evidence <- evidence
   acc$checks <- checks
   acc$findings <- list()
   acc$rows <- new_entries()
   acc$leaves <- new_entries()
   acc$sources <- new_entries()
+  acc$moved <- new_entries()
   acc$outcomes <- new_entries()
   acc$feeds <- list()
   acc$missing_locs <- list()
+  acc$root_url <- root_url
   acc$root_depth <- depth
-  # The path of a file can look like an address (`example.com/sitemap.xml`), but
-  # the copy on the web is another document (ADR-015).
-  acc$visited <- new.env(parent = emptyenv())
-  if (!from_file) {
-    visit(root_index_keys(c(root_url, redirects)), acc)
-  }
-  # Traversal-wide aggregate-budget accounting (spans the whole recursion).
-  acc$total_sitemaps <- 0L
-  acc$total_urls <- 0L
-  acc$stopped <- FALSE
+  # The known sitemaps that a limit left unread, by their names.
+  acc$left <- new.env(parent = emptyenv())
   # How many fetches may run at once, 1 by default (ADR-008), and the children
   # that were fetched ahead of their turn: none with 1.
   acc$max_active <- min(max_active, max_active_limit)
-  acc$fetch_cache <- new.env(parent = emptyenv())
+  acc$fetch_cache <- register$waiting
   # One per-host throttle state shared by every child fetch across the whole
   # recursion (rides on `acc`, so the recursive helpers need no new parameter).
   # A NULL policy throttle yields a NULL state -> no pacing (byte-identical).
@@ -979,14 +1100,151 @@ expand_index <- function(
   # collector, keeping the default return byte-identical to the historical one.
   acc$sink <- if (is.null(sink)) default_row_sink(acc) else sink
 
+  # The path of a file can look like an address (`example.com/sitemap.xml`), but
+  # the copy on the web is another document (ADR-015).
+  name <- NA_character_
+  if (!from_file) {
+    # An address can be in it twice (way_keys()).
+    way <- redirects
+    if (!identical(way[length(way)], root_url)) {
+      way <- c(way, root_url)
+    }
+    name <- register_doc(register, way, doc_new("index"), policy)
+  }
   home <- if (!from_file) policy$origin_url
-  expand_index_node(root_url, root_children, depth, acc, home)
-  index_expansion_result(acc)
+  acc$queued <- queue_index(
+    acc,
+    root_url,
+    name,
+    root_children,
+    depth + 1L,
+    home
+  )
+  acc
 }
 
-# What expand_index() returns, from the finished traversal.
-index_expansion_result <- function(acc) {
-  outcomes <- entry_list(acc$outcomes)
+# Read all that the expansions `begun` lead to, which share one register, and
+# return the result of each, or the condition that ended it.
+finish_expansions <- function(begun) {
+  if (length(begun) == 0L) {
+    return(list())
+  }
+  explore_indexes(begun[[1L]]$register$queue)
+  for (acc in begun) {
+    if (length(acc$left) > 0L) {
+      index <- index_child(NA_character_, acc$root_url, acc$root_depth + 1L)
+      record_children_left(acc, index)
+    }
+  }
+  outcomes <- name_cycles(lapply(begun, function(acc) entry_list(acc$outcomes)))
+  Map(
+    function(acc, outcomes) {
+      if (is.null(acc$failed)) {
+        index_expansion_result(acc, outcomes)
+      } else {
+        acc$failed
+      }
+    },
+    begun,
+    outcomes
+  )
+}
+
+# Record once, for the index `index`, that a limit left out sitemaps that are
+# known, and how many.
+record_children_left <- function(acc, index) {
+  limit <- acc$register$stopped
+  kind <- if (identical(limit, "url-budget")) "urls-left" else limit
+  record_outcome(
+    acc,
+    kind,
+    index,
+    left = length(acc$left),
+    fetched = acc$register$total_sitemaps,
+    max_total_sitemaps = acc$limits$max_total_sitemaps,
+    max_total_urls = acc$limits$max_total_urls
+  )
+}
+
+# The outcomes of several roots, a list for each, with a "cycle" for each link
+# of a loop that leads back to an index with a lower number, or to itself. Every
+# loop has such a link, and a first visit never is one, as it gives the index
+# its number.
+name_cycles <- function(outcomes) {
+  all <- unlist(outcomes, recursive = FALSE)
+  linked <- which(vapply(all, function(x) !is.null(x$link), NA))
+  from <- vapply(all[linked], function(x) x$link[[1L]], 0)
+  to <- vapply(all[linked], function(x) x$link[[2L]], 0)
+  # Nothing leads to an index in a file, which has no number.
+  back <- !is.na(from) & to <= from
+  if (any(back)) {
+    for (i in linked[back & in_loop(from, to)]) {
+      all[[i]]$kind <- "cycle"
+    }
+  }
+  unname(split(all, rep(factor(seq_along(outcomes)), lengths(outcomes))))
+}
+
+# Which of the links `from` -> `to` are part of a loop.
+in_loop <- function(from, to) {
+  nodes <- unique(c(from, to))
+  from <- match(from, nodes)
+  to <- match(to, nodes)
+  group <- loop_groups(split(to, factor(from, seq_along(nodes))))
+  group[from] == group[to]
+}
+
+# One number for all nodes that lead to each other. `leads` has the nodes that
+# each node leads to. This is Tarjan's algorithm for strongly connected
+# components, without recursion: an adversary can chain 50,000 indexes.
+loop_groups <- function(leads) {
+  n <- length(leads)
+  number <- low <- group <- turn <- way <- open <- integer(n)
+  met <- deep <- waiting <- 0L
+  for (start in seq_len(n)) {
+    if (number[[start]] == 0L) {
+      deep <- 1L
+      way[[1L]] <- start
+    }
+    while (deep > 0L) {
+      node <- way[[deep]]
+      if (number[[node]] == 0L) {
+        met <- met + 1L
+        number[[node]] <- low[[node]] <- met
+        waiting <- waiting + 1L
+        open[[waiting]] <- node
+      }
+      if (turn[[node]] < length(leads[[node]])) {
+        turn[[node]] <- turn[[node]] + 1L
+        to <- leads[[node]][[turn[[node]]]]
+        if (number[[to]] == 0L) {
+          deep <- deep + 1L
+          way[[deep]] <- to
+        } else if (group[[to]] == 0L) {
+          low[[node]] <- min(low[[node]], number[[to]])
+        }
+        next
+      }
+      deep <- deep - 1L
+      if (deep > 0L) {
+        above <- way[[deep]]
+        low[[above]] <- min(low[[above]], low[[node]])
+      }
+      if (low[[node]] == number[[node]]) {
+        repeat {
+          member <- open[[waiting]]
+          waiting <- waiting - 1L
+          group[[member]] <- node
+          if (member == node) break
+        }
+      }
+    }
+  }
+  group
+}
+
+# What expand_index() returns, from the finished expansion.
+index_expansion_result <- function(acc, outcomes) {
   no_loc_indexes <- outcome_field(
     outcomes_of_kind(outcomes, "missing-loc"),
     "parent"
@@ -1003,17 +1261,28 @@ index_expansion_result <- function(acc) {
   list(
     rows = rows,
     sources = do.call(rbind, entry_list(acc$sources)),
+    moved = do.call(rbind, entry_list(acc$moved)),
     problems = combine_problems(
       c(list(index_outcome_problems(outcomes)), no_loc)
     ),
     tree = index_outcome_tree(outcomes),
     outcomes = outcomes,
     limits = acc$limits,
-    children_left = acc$children_left,
     feeds = acc$feeds,
     leaves = entry_list(acc$leaves),
     missing_locs = acc$missing_locs,
     findings = acc$findings,
     no_loc_indexes = no_loc_indexes
   )
+}
+
+# Note what the limits left out of the expansion `ex`, for the problems of its
+# tree (call_problems()): only some of that has a row there.
+log_left_children <- function(policy, ex) {
+  no_row <- is.na(outcome_kind_rows(ex$outcomes)$status)
+  kinds <- outcome_field(ex$outcomes, "kind")
+  left <- no_row | kinds %in% c("depth-exceeded", "url-budget")
+  if (any(left)) {
+    note_call_problem(policy, index_outcome_problems(ex$outcomes[left]))
+  }
 }

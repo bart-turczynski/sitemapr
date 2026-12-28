@@ -10,7 +10,6 @@ sitemap_tree(
   use_robots = TRUE,
   use_known_paths = TRUE,
   user_agent = default_user_agent(),
-  limits = discovery_limits(),
   net_limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
@@ -40,9 +39,6 @@ never applied — only the \verb{Sitemap:} directive is read.}
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
 
-\item{limits}{Discovery limits (the candidate cap), as from
-\code{discovery_limits()}. Used only when \code{from = "root"}.}
-
 \item{net_limits}{Network limits for the per-candidate fetches, as from
 \code{fetch_limits()}.}
 
@@ -71,8 +67,9 @@ Combine with \code{use_known_paths = FALSE} for one row per declared sitemap
 A tibble with one row per evaluated sitemap (and per expanded index
 child) and columns \code{depth}, \code{parent_sitemap}, \code{sitemap_url}, \code{page_count},
 \code{gzip}, \code{status}, \code{reason}, \code{reason_code}, and \code{provenance}. Accepted rows
-carry a \code{page_count}/\code{gzip}; rejected rows carry their rejection \code{reason}
-and \code{NA} page count. \code{reason_code} says why a request was refused, or that
+carry a \code{page_count}/\code{gzip}; rejected rows carry their rejection
+\code{reason}, and \code{NA} page count unless the limit on URLs left out a sitemap
+that was read. \code{reason_code} says why a request was refused, or that
 an address cannot be read, and is \code{NA} otherwise (see \code{\link[=request_policy]{request_policy()}}).
 \code{\link[=problems]{problems()}} of it lists the headers of \code{policy} that were held
 back from a site, if any (see \code{\link[=request_policy]{request_policy()}}).
@@ -102,12 +99,14 @@ document that cannot be read, yields a single \code{rejected} seed row. A file
 that is missing or cannot be opened is an error.}
 }
 
-In both modes each accepted candidate's page count and gzip flag come from
-the body fetched during discovery, so no source is requested twice, and an
-accepted \code{sitemapindex} is expanded recursively (cycle-safe, depth- and
-count-capped), contributing deeper rows parented to the index with provenance
-\code{"child-of-index"}. To discover from sitemap bytes you already fetched
-yourself (no network for the root), use \code{\link[=sitemap_tree_from_bytes]{sitemap_tree_from_bytes()}}.
+In both modes an accepted \code{sitemapindex} is expanded recursively, within
+\code{index_limits}, and adds deeper rows with the index as their parent and the
+provenance \code{"child-of-index"}. Each sitemap is read once. One that is
+reached again, over a redirect, a second index or robots.txt, has a row with
+the reason \code{"already-read"} and no page count there. A document that is no
+sitemap, such as an HTML page, is \code{rejected} as \code{unparseable}. To discover
+from sitemap bytes you already fetched yourself (no network for the root),
+use \code{\link[=sitemap_tree_from_bytes]{sitemap_tree_from_bytes()}}.
 }
 \section{Errors}{
 

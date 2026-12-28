@@ -54,17 +54,20 @@ late or turn them down. \code{throttle} still spaces the requests to one host,
 so with it a value above 1 helps only when the sitemaps are on several
 hosts.
 
-Sitemaps are fetched ahead of their turn, up to four times \code{max_active} for
-each level of nested indexes, and are kept in memory until then. When a
-limit in \code{\link[=index_limits]{index_limits()}} stops the reading, some have been fetched for
-nothing. Each fetch needs about four open files, so a high value can reach
-the limit of the R process (\code{ulimit -n}).}
+Sitemaps are fetched ahead of their turn, up to four times \code{max_active},
+and are kept in memory until then. When a limit in \code{\link[=index_limits]{index_limits()}} stops
+the reading, some have been fetched for nothing, and a sitemap that another
+one redirects to can be requested twice. Each fetch needs about four open
+files, so a high value can reach the limit of the R process (\code{ulimit -n}).}
 
 \item{carry}{Names of fields in \code{headers} that carry no credential, which
 other origins may get too: after a redirect, as a sitemap that an index or
 a robots.txt lists, or as an inspected page. Every other header is held
 back there. \code{Authorization}, \code{Proxy-Authorization} and \code{Cookie} can never
-be named, nor can \code{User-Agent}, which every request sends anyway.}
+be named, nor can \code{User-Agent}, which every request sends anyway. A server
+can answer a request without such a header in another way. So a sitemap of
+your site that another site leads to as well is read twice, once with and
+once without it.}
 
 \item{safety_level}{A single string: what a fetch may do on the network.
 \code{"strict"}, the default, refuses an \code{https} to \code{http} redirect and every
@@ -221,9 +224,9 @@ These are the sitemaps that a local sitemap index lists, and with
 archive lists. Use a policy with credentials or secret headers only with a
 file you trust. Each address in the file is then the site you named for what
 it leads to: its redirects, and the sitemaps and pages that an online index
-there lists, follow the rule above (ADR-003 §2). A sitemap that the file
-lists and that an address before it led to is not read again with your
-credentials.
+there lists, follow the rule above (ADR-003 §2). A sitemap that several of
+these addresses lead to is read once for each site that you are taken to have
+named, as each of these requests can carry something else.
 }
 
 \section{Printing a policy}{

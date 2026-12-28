@@ -174,9 +174,7 @@ test_that("a candidate whose fetch aborts has no record and no page_count", {
   expect_true(is.na(row$gzip))
 })
 
-test_that("an accepted candidate with an unparseable body skips page_count", {
-  # A 200 HTML masquerade is accepted by discovery (2xx) but fails the parser;
-  # the assembler swallows the parse error and leaves page_count NA.
+test_that("a page that is no sitemap is rejected as unparseable", {
   mock <- function(req) {
     if (grepl("/sitemap\\.xml$", req$url)) {
       return(httr2::response(
@@ -193,7 +191,8 @@ test_that("an accepted candidate with an unparseable body skips page_count", {
   httr2::local_mocked_responses(mock)
   tree <- sitemap_tree("https://example.com")
   row <- tree[tree$sitemap_url == "https://example.com/sitemap.xml", ]
-  expect_identical(row$status, "accepted")
+  expect_identical(row$status, "rejected")
+  expect_identical(row$reason, "unparseable")
   expect_true(is.na(row$page_count))
   expect_false(row$gzip)
 })

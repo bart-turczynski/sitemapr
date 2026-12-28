@@ -272,7 +272,7 @@ archive_rows_parts <- function(members, rows, src, rulesets) {
   if (!is.null(sink) && anyDuplicated(refs)) {
     recorded <- entry_list(sink$checks)
     observed <- vapply(recorded, function(x) x$source[[1L]], "")
-    combine_redirect_checks(sink, observed, refs)
+    combine_member_checks(sink, observed, refs)
   }
   unlist(parts, recursive = FALSE)
 }

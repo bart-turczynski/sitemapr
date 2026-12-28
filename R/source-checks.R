@@ -92,10 +92,10 @@ record_blocked_checks <- function(sink, source, reason) {
   }
 }
 
-# Children that redirect to one URL are checked visit by visit. They share one
-# set of outcomes at that URL: a check that fired for a visit fired, and one
-# that applied to a visit applied.
-combine_redirect_checks <- function(sink, observed, leaves) {
+# Files of one name in an archive are checked one by one. They share one set of
+# outcomes: a check that fired for one of them fired, and one that applied to
+# one of them applied.
+combine_member_checks <- function(sink, observed, leaves) {
   recorded <- entry_list(sink$checks)
   repeated <- unique(leaves[duplicated(leaves)])
   for (url in repeated) {
@@ -122,17 +122,16 @@ combine_redirect_checks <- function(sink, observed, leaves) {
 # transport failures with no fetch metadata. Retain rejected visits even if
 # another visit to the same URL succeeded.
 record_index_checks <- function(sink, ex, base) {
-  tree <- ex$tree
+  # One that was read elsewhere has its checks there.
+  outcomes <- index_tree_outcomes(ex$outcomes)
+  own <- is.na(ex$tree$reason) | ex$tree$reason != "already-read"
+  tree <- ex$tree[own, ]
   recorded <- entry_list(sink$checks)
   observed <- vapply(recorded, function(x) x$source[1L], character(1))
   # By visit, for a child and a nested index can have one final URL.
-  kinds <- outcome_field(index_tree_outcomes(ex$outcomes), "kind")
+  kinds <- outcome_field(outcomes[own], "kind")
   nested <- kinds == "nested"
   accepted <- tree$status == "accepted"
-  leaves <- tree$sitemap_url[accepted & !nested]
-  if (anyDuplicated(leaves)) {
-    combine_redirect_checks(sink, observed, leaves)
-  }
   missing <- !accepted | nested | !tree$sitemap_url %in% observed
   for (i in which(missing)) {
     url <- tree$sitemap_url[i]

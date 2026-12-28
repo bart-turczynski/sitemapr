@@ -184,13 +184,24 @@ drop_named <- function(x, drop) {
 # TRUE when two URLs share an origin (`url_origin()`), which decides whether
 # credentials travel. A URL without a scheme or host shares none but its own.
 fetch_same_origin <- function(url, origin_url) {
-  if (identical(url, origin_url)) {
-    return(TRUE)
-  }
-  parsed <- parse_url_adapter(c(url, origin_url))
-  origin <- ascii_lower(url_origin(parsed))
-  !anyNA(c(parsed$scheme, parsed$host)) &&
-    identical(origin[[1L]], origin[[2L]])
+  identical(url, origin_url) || at_origin(url, origin_url)
+}
+
+# The same for each of `urls`, which can be 50,000.
+at_origin <- function(urls, origin_url) {
+  site <- site_text(c(origin_url, urls))
+  site[-1L] == site[[1L]]
+}
+
+# The origin of each of `urls` as text to compare, and the URL itself where it
+# has no scheme or host.
+site_text <- function(urls) {
+  parsed <- parse_url_adapter(urls)
+  site <- ascii_lower(url_origin(parsed))
+  none <- is.na(site) | is.na(parsed$scheme) | is.na(parsed$host)
+  site[none] <- as.character(urls[none])
+  site[is.na(site)] <- ""
+  site
 }
 
 # The User-Agent a fetch sends: a `User-Agent` in the policy's headers wins
@@ -363,6 +374,7 @@ fetch_is_downgrade <- function(from_url, to_url) {
 #                 for the throttle or for another chain
 #   attempt, wait how often the hop was tried, and the seconds until it may be
 #                 tried again
+#   before        `sites` and `sent` as they were at each redirect
 #   prepared      what preparing the next hop gave; `from` is the hop before it
 #   done          NULL, then the last response or the condition that ended it
 fetch_chain_start <- function(
@@ -386,6 +398,7 @@ fetch_chain_start <- function(
     withheld = character(),
     sites = character(),
     sent = list(),
+    before = list(),
     used = 0,
     attempt = 1L,
     wait = 0,
@@ -504,15 +517,89 @@ fetch_answered <- function(result) {
     is_undecoded(result)
 }
 
-# Go on to `next_url`, or end the chain at the redirect limit.
+# Go on to `next_url`, or end the chain: at the redirect limit, or at an address
+# that the call has read.
 fetch_chain_follow <- function(chain, next_url) {
   if (length(chain$chain) >= chain$limits$max_redirects) {
     over <- catch_source_failure(fetch_chain_over_budget(chain, next_url))
     return(fetch_chain_end(chain, over))
   }
+  chain$before <- c(chain$before, list(chain[c("sites", "sent")]))
+  way <- c(chain$chain, chain$current, next_url)
+  rest <- known_rest(chain$policy, way)
+  if (!is.null(rest) && redirect_allowed(chain, next_url)) {
+    return(fetch_chain_known(chain, next_url, rest))
+  }
   chain$chain <- c(chain$chain, chain$current)
   chain$current <- next_url
   chain$from <- chain$prepared
+  chain
+}
+
+# The addresses that follow the last one of `way` to a document that the call
+# has read, none where that is the document's own, or NULL for an address that
+# it does not know. The policy's internal field `known` tells, a function that
+# looks in the call's register (R/site-register.R). A known address is not asked
+# for again. `way` starts at the first address of the chain, which decides what
+# goes along with the request.
+known_rest <- function(policy, way) {
+  if (!is.null(policy$known)) policy$known(way, policy)
+}
+
+# Whether ssrfr would follow the redirect to `next_url`. The rules hold for a
+# known address too, and only a step down to http depends on where it is from.
+redirect_allowed <- function(chain, next_url) {
+  if (!fetch_is_downgrade(chain$current, next_url)) {
+    return(TRUE)
+  }
+  hop <- fetch_prepare_hop(
+    chain$prepared$state$location,
+    chain$ssrf,
+    from = chain$prepared
+  )
+  inherits(hop, "ssrfr_binding")
+}
+
+# The chain ended by its redirect to the known address `next_url`, without a
+# request for it or for the `rest`. They count towards the redirect limit as if
+# there had been.
+fetch_chain_known <- function(chain, next_url, rest) {
+  all <- c(chain$chain, chain$current, next_url, rest)
+  most <- chain$limits$max_redirects
+  if (length(all) - 1L > most) {
+    over <- catch_source_failure(
+      fetch_abort_redirect_limit(
+        chain$url,
+        chain$limits,
+        all[seq_len(most + 2)]
+      )
+    )
+    return(fetch_chain_end(chain, over))
+  }
+  chain$chain <- all[-length(all)]
+  chain$current <- all[[length(all)]]
+  fetch_chain_end(chain, structure(list(), class = "sitemapr_known_target"))
+}
+
+# `chain`, fetched ahead of its turn, as it would have ended now: at its first
+# redirect to an address that is known by now. What later hops sent is no part
+# of the result then.
+fetch_chain_cut <- function(chain) {
+  led_to <- c(chain$chain, chain$current)[-1L]
+  if (inherits(chain$done, "condition") && fetch_policy_refusal(chain$done)) {
+    led_to <- led_to[-length(led_to)]
+  }
+  for (at in seq_along(led_to)) {
+    way <- c(chain$url, led_to[seq_len(at)])
+    rest <- known_rest(chain$policy, way)
+    if (!is.null(rest)) {
+      chain[c("sites", "sent")] <- chain$before[[at]]
+      chain$hops <- chain$hops[seq_len(at)]
+      chain$current <- chain$chain[[at]]
+      chain$chain <- chain$chain[seq_len(at - 1L)]
+      return(fetch_chain_known(chain, led_to[[at]], rest))
+    }
+  }
   chain
 }
 
@@ -777,12 +864,18 @@ fetch_chain <- function(
 # (the last hop's URL), `redirect_chain` (every URL before it), `hops`,
 # `elapsed`, whether a login of its plan was `dropped` on the way, and
 # `held_back`. A refusal or failure is raised as its classed condition, with the
-# `hops` that were answered before it. Either way the call's log gets the sites
-# whose headers were held back.
+# `hops` that were answered before it and the addresses it went to as `way`.
+# Either way the call's log gets the sites whose headers were held back.
 fetch_chain_outcome <- function(chain) {
   log_chain_headers(chain$policy, chain$home, chain$sites, chain$sent)
   if (inherits(chain$done, "condition")) {
     chain$done$hops <- chain$hops
+    chain$done$way <- vapply(
+      c(chain$chain, chain$current),
+      refused_source_ref,
+      "",
+      USE.NAMES = FALSE
+    )
     stop(chain$done)
   }
   list(
@@ -879,11 +972,19 @@ fetch_source_input <- function(url, scheme_inferred) {
   list(url = url_str, scheme_inferred = scheme_inferred)
 }
 
+# Whether the first address of a fetch that ended with the condition `cnd` gave
+# an answer: a redirect, or one that could not be used.
+failure_answered <- function(cnd) {
+  unusable <- c("sitemapr_header_ceiling", "sitemapr_content_coding")
+  length(cnd$hops) > 0L || inherits(cnd, unusable)
+}
+
 # A connection-level failure of an inferred-https URL, or its redirect down to
 # http, starts a new chain on http. Its origin stays the https URL, so the
-# cleartext retry carries no credentials. A header ceiling and a content coding
-# are re-raised: a response arrived. Any other failure, and any failure of an
-# explicit https URL, is re-raised.
+# cleartext retry carries no credentials. Where a response arrived, the site
+# answers over https, and the failure is re-raised: for a header ceiling, a
+# content coding, and a redirect to an address that fails. So is any other
+# failure, and any failure of an explicit https URL.
 fetch_connection_failure <- function(
   cnd,
   url_str,
@@ -895,9 +996,13 @@ fetch_connection_failure <- function(
 ) {
   inferred <- isTRUE(scheme_inferred) &&
     startsWith(ascii_lower(url_str), "https://")
-  answered <- c("sitemapr_header_ceiling", "sitemapr_content_coding")
-  if (inferred && !inherits(cnd, answered)) {
+  down <- inherits(cnd, "sitemapr_scheme_downgrade")
+  if (inferred && (down || !failure_answered(cnd))) {
     http_url <- sub("^https://", "http://", url_str, ignore.case = TRUE)
+    rest <- known_rest(policy, http_url)
+    if (!is.null(rest) && length(rest) <= limits$max_redirects) {
+      return(known_target_record(url_str, c(http_url, rest)))
+    }
     return(fetch_follow(
       url = http_url,
       limits = limits,
@@ -1080,8 +1185,15 @@ abort_http_status <- function(cnd) {
 # parse entry point (R/read-sitemap.R) can dispatch without a second fetch. An
 # empty body on a 2xx response still sniffs (to "empty"); on a non-2xx it
 # stays NA.
+#
+# A chain that ended at a known address has a record without an answer, whose
+# `final_url` is the document's (led_to_known()).
 fetch_terminal_record <- function(out, url) {
   resp <- out$response
+  if (inherits(resp, "sitemapr_known_target")) {
+    chain <- c(out$redirect_chain, out$final_url)
+    return(known_target_record(url, chain, out$elapsed))
+  }
   status <- as.integer(resp$status)
   final_url <- out$final_url
   body <- resp$body
@@ -1118,6 +1230,23 @@ fetch_terminal_record <- function(out, url) {
   rec
 }
 
+# The record of a fetch of `url` that ended at a known address. `chain` is the
+# way there, with the address of the document last.
+known_target_record <- function(url, chain, took = 0) {
+  rec <- source_metadata(
+    requested_url = url,
+    final_url = chain[[length(chain)]],
+    redirect_chain = chain,
+    timing = took
+  )
+  attr(rec, "known") <- TRUE
+  rec
+}
+
+led_to_known <- function(rec) {
+  isTRUE(attr(rec, "known"))
+}
+
 # ---- one index child ---------------------------------------------------------
 
 # One index child's fetch: a one-row source_metadata() record, or the
@@ -1152,6 +1281,7 @@ fetch_child_source <- function(
           throttle_state = throttle_state
         )
       } else {
+        chain <- fetch_chain_cut(chain)
         fetch_terminal_record(fetch_chain_outcome(chain), url)
       }
     ),

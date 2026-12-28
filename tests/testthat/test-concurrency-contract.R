@@ -251,7 +251,6 @@ test_that("sitemap_tree paces all phases against one shared bucket", {
     use_robots = FALSE,
     use_known_paths = TRUE,
     user_agent = default_user_agent(),
-    limits = discovery_limits(),
     net_limits = fetch_limits(),
     index_limits = index_limits(),
     policy = request_policy(),
