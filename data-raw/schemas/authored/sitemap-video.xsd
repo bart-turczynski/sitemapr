@@ -1,24 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemapr-authored, clean-room schema for the Google video sitemap extension
-  (namespace http://www.google.com/schemas/sitemap-video/1.1). NOT a copy of
-  Google's reference XSD.
+  Schema for the Google video sitemap extension 1.1.
 
-  Models the extension's documented element set: a <video:video> wrapper with its
-  required thumbnail/title/description, the player_loc / content_loc pair, and the
-  full list of optional descriptors (duration, dates, rating, tags, pricing,
-  country/platform restrictions, tvshow block, ids, ...). All element and
-  attribute names, child order, optionality, the enumerations, the lexical
-  patterns, and the numeric bounds (duration <= 28800s, rating 0..5, title <= 100,
-  description <= 2048, category <= 256, up to 32 tags) are the extension's public
-  functional facts and are preserved exactly so this profile accepts/rejects the
-  same documents as the reference. Only the documentation prose is original.
+  The rules follow the public schema of Google, so that sitemapr checks the
+  same things:
+    https://www.google.com/schemas/sitemap-video/1.1/sitemap-video.xsd
+  That file says: "Copyright 2010 Google Inc. All Rights Reserved."
+  The documentation in this file was written for sitemapr.
 
-  Note: the protocol's "at least one of player_loc / content_loc" rule cannot be
-  expressed in XSD 1.0 and is enforced in the protocol-validation layer, matching
-  the reference schema (both make each individually optional here).
+  XSD 1.0 cannot express that a video needs a player_loc or a content_loc, so
+  each is optional here, and sitemapr checks that rule itself.
 
-  Provenance and terms: see inst/schemas/SOURCES.md.
+  Sources and terms: see inst/schemas/SOURCES.md.
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             targetNamespace="http://www.google.com/schemas/sitemap-video/1.1"

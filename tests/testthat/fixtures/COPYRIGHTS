@@ -11,7 +11,7 @@ covered by the package license (MIT). The XML/text files describe synthetic
 ## Schema-validation fixtures (Layer C)
 
 Authored for the schema-validation slice (SITE-qcjvesdw). Each exercises a
-specific resolution/validation path against the bundled clean-room XSD
+specific resolution/validation path against the bundled XSD
 profiles; none is copied or adapted from an upstream corpus.
 
 | Fixture | Purpose |

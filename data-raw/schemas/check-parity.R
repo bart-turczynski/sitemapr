@@ -1,17 +1,16 @@
 #!/usr/bin/env Rscript
-# Dev-only clean-room parity oracle. NOT run in CI; NOT shipped (data-raw/ is
+# Dev-only parity oracle. NOT run in CI; NOT shipped (data-raw/ is
 # .Rbuildignore'd). Uses the network.
 #
 # Downloads the canonical upstream XSDs (sitemaps.org, Google) to a tempdir and
-# confirms that the clean-room schemas bundled in inst/schemas/ accept and
-# reject the same corpus of documents. This is how we keep "behaviorally
-# equivalent to upstream" honest without redistributing the upstream files
-# (Google: All Rights Reserved; sitemaps.org: CC BY-SA 2.5).
+# confirms that the schemas bundled in inst/schemas/ accept and reject the same
+# corpus of documents. The rules of six of them follow those public files; see
+# inst/schemas/SOURCES.md for each source and its terms.
 #
 # Run from the package root:
 #     Rscript data-raw/schemas/check-parity.R
 #
-# Exit status is non-zero if any case diverges between authored and upstream, or
+# Exit status is non-zero if any case diverges between bundled and upstream, or
 # fails its expected verdict.
 
 suppressPackageStartupMessages(library(xml2))
@@ -77,7 +76,7 @@ for (file in names(corpus)) {
     if (!(vu == exp && va == exp && vu == va)) {
       fail <- fail + 1L
       cat(sprintf(
-        "[FAIL] %s expected=%s upstream=%s authored=%s\n      %s\n",
+        "[FAIL] %s expected=%s upstream=%s bundled=%s\n      %s\n",
         file,
         exp,
         vu,

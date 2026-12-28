@@ -1,18 +1,19 @@
-The XML Schema (XSD) files in this directory are clean-room
-sitemapr-authored and are covered by the sitemapr package license (MIT;
-see the package LICENSE file).
+The rules follow the public schemas of sitemaps.org and Google, so that
+sitemapr checks the same things. The documentation in these files was written
+for sitemapr.
 
-They implement the element models of public specifications:
-  * sitemap.xsd, siteindex.xsd      — Sitemap Protocol 0.9 (sitemaps.org)
-  * sitemap-image.xsd               — Google image sitemap extension 1.1
-  * sitemap-video.xsd               — Google video sitemap extension 1.1
-  * sitemap-news.xsd                — Google news sitemap extension 0.9
-  * sitemap-pagemap.xsd             — Google PageMap sitemap extension 1.0
-  * xhtml-hreflang.xsd              — minimal xhtml:link for hreflang alternates
+Rules of sitemaps.org (its protocol specification is under the Creative Commons
+Attribution-ShareAlike License 2.5, https://www.sitemaps.org/terms.html):
+  * sitemap.xsd, siteindex.xsd
 
-Element names, types, cardinalities, enumerations, and patterns are the
-functional facts of those protocols, preserved for validation parity; the
-schema text (documentation and structure) is original to this package. No
-third-party schema files are copied or redistributed, so no third-party
-copyright or license (Google 'All Rights Reserved'; sitemaps.org CC BY-SA)
-attaches to this package. See SOURCES.md for per-file provenance.
+Rules of Google (the public files say "Copyright 2010 Google Inc. All Rights
+Reserved.", and that for PageMap 2011):
+  * sitemap-image.xsd, sitemap-video.xsd, sitemap-news.xsd
+  * sitemap-pagemap.xsd
+
+No public original, written for sitemapr:
+  * xhtml-hreflang.xsd
+
+The license of sitemapr (MIT, see the package's LICENSE file) is for what was
+written for sitemapr: the documentation in the first six files, and
+xhtml-hreflang.xsd. SOURCES.md has the address of each public schema.

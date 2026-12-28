@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemapr-authored, clean-room schema for the Sitemap Protocol 0.9
-  <sitemapindex> document. NOT a copy of the sitemaps.org reference XSD.
+  Schema for the <sitemapindex> document of the Sitemap Protocol 0.9.
 
-  Expresses the public Sitemap Protocol 0.9 index model: a sitemapindex of
-  <sitemap> entries, each with a required <loc> and an optional <lastmod>.
-  Element names, containment, order, optionality, and the loc length bounds are
-  the protocol's functional facts; the prose and structure here are original.
+  The rules follow the public schema of sitemaps.org, so that sitemapr checks the
+  same things:
+    https://www.sitemaps.org/schemas/sitemap/0.9/siteindex.xsd
+  sitemaps.org has its protocol specification under the Creative Commons
+  Attribution-ShareAlike License 2.5.
+  The documentation in this file was written for sitemapr.
 
-  Extension elements in other namespaces are admitted via a lax wildcard so an
-  annotated index still validates against this profile.
+  Elements of other namespaces are allowed where their own schema is loaded with
+  this one (processContents="strict").
 
-  Provenance and terms: see inst/schemas/SOURCES.md.
+  Sources and terms: see inst/schemas/SOURCES.md.
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             targetNamespace="http://www.sitemaps.org/schemas/sitemap/0.9"

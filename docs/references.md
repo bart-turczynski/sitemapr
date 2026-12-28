@@ -67,7 +67,5 @@ last read on **2026-12-24**. The quote behind each rule is in §12.9.
 | `sitemap-validator` SPEC.md | GitHub `bart-turczynski/sitemap-validator` `SPEC.md` (33 sections) | The TypeScript reference engine's full spec. `sitemapr` ports its **domain logic** (validation layers, classification, schema/mixed-profile model, hreflang rules, protocol checks, index expansion, findings model, operational limits). Web-service sections (jobs, storage, reports, submission API, robots HTTP service, rate-limiting) are **out of scope** for the library. |
 | `sitemap-validator` ROADMAP.md | GitHub `bart-turczynski/sitemap-validator` `ROADMAP.md` | Story-level build order; confirms WordPress + Shopify as the only settled CMS discovery catalogs; names finding-code conventions |
 
-Provenance note: everything copied into `inst/` (XSD schemas, fixtures) inherits
-its license from sitemaps.org / the `sitemap-validator` repo and needs an
-`inst/schemas/LICENSE` (or `inst/COPYRIGHTS`) before CRAN submission — see
-`docs/PRD.md` §6.
+Provenance note: `inst/schemas/SOURCES.md` and `inst/schemas/LICENSE` name the
+source and the terms of each bundled schema.

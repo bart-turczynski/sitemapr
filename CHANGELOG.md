@@ -19,7 +19,7 @@ For the R-package-facing changelog (rendered on the pkgdown site), see
   parsing.
 - **Validation** — `validate_sitemap()` returns a stable, reproducible findings
   tibble (`code`, `severity`, `layer`). Layer C schema validation against
-  bundled clean-room XSD profiles (core plus image, video, news, pagemap,
+  bundled XSD profiles (core plus image, video, news, pagemap,
   xhtml-hreflang) with on-demand synthesized wrapper XSDs for arbitrary
   namespace combinations. Layer D protocol validation: `<loc>` URL rules and IRI
   identity, `<loc>` equivalence and RFC-3986/3987 encoding conformance, count
