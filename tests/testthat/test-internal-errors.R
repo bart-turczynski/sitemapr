@@ -85,7 +85,7 @@ test_that("a fault in any phase ends the calls that reach it", {
   expect_fault("fetch_follow", "fetch", index, all, index)
   expect_fault("fetch_follow", "fetch", op_url("b.xml"), all, index, at = 3L)
   expect_fault("decode_xml", "decode", a, all[c(1L, 3L, 5L)], index, at = 2L)
-  expect_fault("expand_index_node", "expand", index, all, index)
+  expect_fault("explore_index", "expand", index, all, index)
   expect_fault("index_row_output", "rows", index, c(reads, audits), index)
   expect_fault(
     "validate_index_locs",
@@ -131,7 +131,7 @@ test_that("a fault ends a sitemap tree, whatever it started from (#108)", {
   expect_fault("fetch_follow", "fetch", a, seed, index, at = 2L)
   expect_fault("fetch_follow", "fetch", a, bytes, index)
   expect_fault(
-    "expand_index_node",
+    "explore_index",
     "expand",
     index,
     c(seed, declared, bytes),
@@ -162,7 +162,8 @@ test_that("a candidate that is no sitemap is still a row of the tree", {
   ))
   tree <- sitemap_tree(op_site)
   read <- match(op_url(c("cut.xml", "page", "sitemap.xml")), tree$sitemap_url)
-  expect_identical(tree$status[read], rep("accepted", 3L))
+  expect_identical(tree$status[read], rep("rejected", 3L))
+  expect_identical(tree$reason[read], rep("unparseable", 3L))
   expect_identical(tree$page_count[read], rep(NA_integer_, 3L))
   for (path in c("cut.xml", "page", "sitemap.xml")) {
     seed <- sitemap_tree(op_url(path), from = "sitemap")

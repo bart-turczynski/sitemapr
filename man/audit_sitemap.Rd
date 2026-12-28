@@ -58,7 +58,8 @@ without materializing one combined in-memory table.}
 
 \item{on_urls}{Optional streaming callback \verb{function(rows, source)} invoked
 ONCE per completed leaf sitemap with that leaf's tidy rows and its
-per-source fetch-metadata record. Supplying it activates streaming mode
+per-source fetch-metadata record, in the order in which the sitemaps are
+read. Supplying it activates streaming mode
 (as if \code{collect = FALSE}). An error thrown by the callback aborts the audit
 cleanly with a classed \code{sitemapr_stream_callback_error} condition naming
 the leaf; the accumulator is not left half-updated.}

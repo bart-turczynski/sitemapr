@@ -313,21 +313,21 @@ test_that("coverage follows the parser's supported core namespaces", {
   }
 })
 
-test_that("root discovery at its candidate ceiling cannot prove absence", {
-  withr::local_options(sitemapr.max_candidates = 1L)
+test_that("root discovery that a limit cut short cannot prove absence", {
   capture <- function(a) {
     coverage_capture(
       a = a,
       root = coverage_site,
       from = "root",
       use_known_paths = FALSE,
-      robots_txt = paste("Sitemap:", coverage_children, collapse = "\n")
+      robots_txt = paste("Sitemap:", coverage_children, collapse = "\n"),
+      index_limits = index_limits(max_total_sitemaps = 1)
     )
   }
   old <- capture("one")
   new <- capture("two")
-  expect_equal(nrow(new$tree), 1L)
-  expect_unobserved(old, new, "incomplete")
+  expect_identical(new$tree$status, c("accepted", "rejected"))
+  expect_unobserved(old, new, "truncated")
 })
 
 test_that("missing chains and inconsistent redirect endpoints are ambiguous", {

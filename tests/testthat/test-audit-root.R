@@ -378,7 +378,8 @@ test_that("a soft-404 HTML or plain-text guess is a tree row, not a finding", {
   expect_identical(nrow(audit_findings(audit)), 0L)
   tree <- audit_tree(audit)
   row <- tree[tree$sitemap_url == "https://ex.com/sitemap.xml", ]
-  expect_identical(row$status, "accepted")
+  expect_identical(row$status, "rejected")
+  expect_identical(row$reason, "unparseable")
   expect_identical(row$provenance, "guessed-path")
 })
 

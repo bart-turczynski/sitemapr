@@ -85,8 +85,14 @@ discovery exports.
 - Options not taken: a new export such as `validate_robots_sitemaps()` (ADR-007
   argues against it), and a `findings` attribute on `sitemap_tree()` (hidden
   from a consumer that reads only findings).
-- Known limits, left for later: root mode takes no `discovery_limits()` (the
-  default candidate cap applies); index children do not share discovery's
+- Since #150 one call reads each sitemap once, whatever leads to it, and the
+  limits of `index_limits()` hold for the whole site. The cap on candidates and
+  `discovery_limits()` are gone: it cut the sitemaps that robots.txt names
+  without a word, and the usual addresses are ten. All candidates are read
+  first, and then what the indexes among them list. So a child of an index that
+  robots.txt names too is read by itself, with all checks, whichever comes
+  first (`R/site-register.R`).
+- Known limits, left for later: index children do not share discovery's
   per-host throttle bucket (ADR-008 §6); and a robots.txt that fails to fetch
   is no finding (`DISCOVERY_ROBOTS_FAILED` stays validator-only). Since #68 an
   accepted body is parsed once, for the tree's page count and for the audit.

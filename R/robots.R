@@ -147,7 +147,10 @@ robots_no_text <- function(rec) {
 # `robots_txt`, already checked by check_robots_txt(), replaces the fetch. A
 # fetched file's URLs carry the file's final URL as `attr(, "robots_url")`. What
 # became of the file goes on the environment `evidence`: `robots`, a word
-# (discovery_evidence()), and `robots_read`, the answer (R/robots-login.R).
+# (discovery_evidence()), `robots_read`, the answer (R/robots-login.R),
+# `answered`, whether there was one, and `origin`, where the site answered.
+# `scheme_inferred` is whether the caller named a bare host, which may answer
+# over http alone.
 discover_robots_sitemaps <- function(
   origin,
   user_agent = default_user_agent(),
@@ -155,11 +158,9 @@ discover_robots_sitemaps <- function(
   policy = request_policy(),
   throttle_state = NULL,
   robots_txt = NULL,
-  evidence = NULL
+  evidence = new.env(parent = emptyenv()),
+  scheme_inferred = FALSE
 ) {
-  if (is.null(evidence)) {
-    evidence <- new.env(parent = emptyenv())
-  }
   note <- function(outcome) evidence$robots <- outcome
   # Supplied text stands in for the fetched file: no request is made, and the
   # declared URLs then go through the same candidate fetch as discovery's.
@@ -173,7 +174,8 @@ discover_robots_sitemaps <- function(
     user_agent = user_agent,
     limits = net_limits,
     policy = policy,
-    throttle_state = throttle_state
+    throttle_state = throttle_state,
+    scheme_inferred = scheme_inferred
   )
   answered <- function(text = NULL) {
     evidence$robots_read <- discovery_robots_read(
@@ -184,6 +186,9 @@ discover_robots_sitemaps <- function(
       text
     )
   }
+  first <- first_answered(rec)
+  evidence$origin <- answered_origin(origin, first)
+  evidence$answered <- !is.null(first)
   if (inherits(rec, "condition") || !is.na(rec$error_class)) {
     answered()
     note(robots_no_text(rec))

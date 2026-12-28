@@ -76,7 +76,7 @@ test_that("a child that two indexes list is fetched once", {
       one <- read(source, 1L, policy)
       expect_identical(
         one$rows$loc,
-        paste0(ic_site, c("c.xml", "b.xml", "d.xml"), "/visit1")
+        paste0(ic_site, c("b.xml", "c.xml", "d.xml"), "/visit1")
       )
       for (max_active in c(2L, 8L)) {
         expect_identical(read(source, max_active, policy), one)

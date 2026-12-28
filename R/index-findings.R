@@ -29,6 +29,13 @@ outcome_rule <- function(kind, code, severity = NA_character_, about = NA) {
 index_outcome_rules <- rbind(
   outcome_rule("accepted", NA_character_),
   outcome_rule("nested", "SITEMAP_INDEX_NESTED", "error", "index-child"),
+  outcome_rule(
+    "nested-elsewhere",
+    "SITEMAP_INDEX_NESTED",
+    "error",
+    "index-child"
+  ),
+  outcome_rule("repeat", NA_character_),
   outcome_rule("cycle", "INDEX_CYCLE_DETECTED", "warning", "index-child"),
   outcome_rule(
     "depth-exceeded",
@@ -50,6 +57,13 @@ index_outcome_rules <- rbind(
   ),
   outcome_rule(
     "sitemap-budget",
+    "INDEX_TOTAL_SITEMAPS_EXCEEDED",
+    "info",
+    "report"
+  ),
+  outcome_rule("urls-left", "INDEX_TOTAL_URLS_EXCEEDED", "info", "report"),
+  outcome_rule(
+    "listing-budget",
     "INDEX_TOTAL_SITEMAPS_EXCEEDED",
     "info",
     "report"
@@ -86,15 +100,21 @@ index_outcome_rules <- rbind(
 )
 
 # The codes of the two traversal budgets.
-index_budget_codes <- index_outcome_rules$code[
+index_budget_codes <- unique(index_outcome_rules$code[
   which(index_outcome_rules$about == "report")
-]
+])
 
 # The codes of the limits that cut an expansion short, budgets first.
 index_truncation_codes <- function(outcomes) {
-  limits <- c("sitemap-budget", "url-budget", "child-cap")
+  limits <- c(
+    "sitemap-budget",
+    "listing-budget",
+    "url-budget",
+    "urls-left",
+    "child-cap"
+  )
   hit <- limits[limits %in% outcome_field(outcomes, "kind")]
-  index_outcome_rules$code[match(hit, index_outcome_rules$kind)]
+  unique(index_outcome_rules$code[match(hit, index_outcome_rules$kind)])
 }
 
 # The findings of an expansion of the index `base`, in the order of its
@@ -102,9 +122,14 @@ index_truncation_codes <- function(outcomes) {
 index_outcome_findings <- function(outcomes, base) {
   at <- match(outcome_field(outcomes, "kind"), index_outcome_rules$kind)
   coded <- which(!is.na(index_outcome_rules$code[at]))
-  bind_findings(lapply(coded, function(i) {
+  parts <- lapply(coded, function(i) {
     index_outcome_finding(outcomes[[i]], index_outcome_rules[at[[i]], ], base)
-  }))
+  })
+  findings <- bind_findings(parts)
+  # Several entries that lead to one known document need one finding.
+  known <- !is.na(outcome_detail(outcomes[coded], "known"))
+  again <- rep(known, vapply(parts, NROW, 0L)) & duplicated(findings)
+  findings[!again, ]
 }
 
 # The notice of an offline call: what the index lists was not read (ADR-015 §3).
@@ -140,13 +165,14 @@ offline_child_cap_findings <- function(decoded, base, limits) {
   index_outcome_findings(outcomes, base)
 }
 
-# The size limit, for every sitemap and index below `base` that was read. Two
-# entries that lead to one document give one finding.
+# The size limit, for every sitemap and index below `base` that was read. The
+# same finding is given once. A site can answer one address in two ways, though,
+# with the caller's own headers and without them.
 index_child_size_findings <- function(outcomes) {
   read <- outcomes_of_kind(outcomes, c("accepted", "nested"))
   url <- outcome_url(read)
   size <- as.numeric(outcome_detail(read, "size"))
-  once <- !duplicated(url)
+  once <- !duplicated(data.frame(url, size))
   validate_doc_size(size[once], url[once])
 }
 

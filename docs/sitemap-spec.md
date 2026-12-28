@@ -144,15 +144,14 @@ hand when the budget ran out. That child travels as `evidence`.
 | Bound | Value | Kind |
 |---|---|---|
 | Sitemap-index recursion depth | 3 | hard — `INDEX_DEPTH_EXCEEDED` |
-| Discovery candidates evaluated | 25 | hard — candidate rejected |
 | Submitted-list input size | 10 | hard — input-layer cap |
-| Aggregate traversal budget (child sitemaps / total URLs) | `Inf` (opt-in) | soft — `INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED` |
+| Aggregate traversal budget (sitemaps requested / total URLs) | 50,000 / 25,000,000 | soft — `INDEX_TOTAL_SITEMAPS_EXCEEDED` / `INDEX_TOTAL_URLS_EXCEEDED` |
 
 > The aggregate budget is **enforced** (`max_total_sitemaps` /
-> `max_total_urls`, both defaulting to `Inf`, so it is opt-in): the sitemap
-> count is checked before fetching one more child, and the URL budget leaves a
-> breaching leaf out **whole** rather than partially, keeping the partial result
-> internally consistent. The 2.5 B/2.5 T corpus figure is recorded as the known
+> `max_total_urls`) over the whole call, from a site root over all that discovery
+> finds: the sitemap count is checked before one more is requested, whether it
+> will answer or not, and the URL budget leaves a breaching leaf out **whole**
+> rather than partially, keeping the partial result internally consistent. The 2.5 B/2.5 T corpus figure is recorded as the known
 > upper bound that will eventually force URL storage to spill to disk rather
 > than stay in memory (a later-segment concern).
 
@@ -457,8 +456,13 @@ For `<sitemapindex>` (SPEC §20): validate the index, extract child `<loc>`s,
 dedupe children, **detect cycles**, record depth, enforce depth + count caps,
 preserve parent→child provenance.
 
-- **Cycle detection** catches self-reference, repeated child in one index, and
-  cross-index loops (A→B→A) → `INDEX_CYCLE_DETECTED`.
+- **Cycle detection** catches self-reference and cross-index loops (A→B→A), also
+  through a redirect → `INDEX_CYCLE_DETECTED`. Only an index that leads back to
+  the one that lists it is a cycle.
+- **A sitemap that is listed twice** below one index, under one address or under
+  another that redirects to it, is read once. Nothing is lost, so that is no
+  finding: the second row of the tree has the reason `already-read`. One address
+  twice in the same index is merged without a word.
 - **Index nesting** (`sitemapindex` child of a `sitemapindex`) is **forbidden by
   sitemaps.org**, and Google says it doesn't support it. On encountering it: emit
   `SITEMAP_INDEX_NESTED` (`error`) on the child, **still expand** it and enforce
@@ -476,7 +480,12 @@ robots.txt `Sitemap:` directives → generic guessed paths → CMS-oriented gues
 default `use_robots = TRUE`); the guessed-path catalog is also enabled by default
 (`use_known_paths = TRUE`). robots *rule application* (`Disallow`/`Allow`)
 remains out of scope (ADR-002). Directives take precedence over catalog guesses
-on dedupe. A caller-supplied `robots_txt` text replaces the robots.txt fetch;
+on dedupe. A directive's value ends at a `#`, which starts a comment (RFC 9309
+§2.2). A robots.txt can name any number of sitemaps (Google: "no limit"), so
+the aggregate budget (§8) is what bounds them. A sitemap that discovery meets
+twice, through a redirect or as the child of an index, is read once
+(`R/site-register.R`). A caller-supplied `robots_txt` text replaces the
+robots.txt fetch;
 its directives are then fetched and classified like a fetched file's.
 `audit_sitemap(from = "root")` turns discovery into findings (ADR-012): a
 declared sitemap that fails is a finding, and a guessed path is audited only

@@ -158,6 +158,22 @@ fr_sent <- function(requests) {
   sub("^\\S+ ?", "", requests)
 }
 fr_all_headers <- "authorization x-key x-trace"
+# The requests in `many` besides those in `one`, which are all there.
+fr_more <- function(many, one) {
+  for (request in one) {
+    at <- match(request, many)
+    expect_false(is.na(at))
+    many <- many[-at]
+  }
+  many
+}
+# A redirect to a sitemap that was read is not followed. A chain that is fetched
+# ahead of its turn follows it, where that sitemap is due in the same block.
+fr_followed <- paste0(
+  fr_a,
+  c("1.xml ", "p.xml ", "q.xml "),
+  c(fr_all_headers, "x-trace", "x-trace")
+)
 
 test_that("the output and the requests are the same at every max_active", {
   local_mocked_bindings(retry_sleep = function(seconds) NULL)
@@ -178,7 +194,13 @@ test_that("the output and the requests are the same at every max_active", {
   )
   for (run in many) {
     permute_completion_order(run[[2L]])
-    expect_identical(fr_everything(paste0(fr_a, "index.xml"), run[[1L]]), one)
+    got <- fr_everything(paste0(fr_a, "index.xml"), run[[1L]])
+    for (call in c("read", "check")) {
+      more <- fr_more(got[[call]]$requests, one[[call]]$requests)
+      expect_in(more, fr_followed)
+      got[[call]]$requests <- one[[call]]$requests
+    }
+    expect_identical(got, one)
   }
 })
 
@@ -191,17 +213,14 @@ test_that("a list in a file reads the same at every max_active", {
   expect_identical(output(many), output(one))
 
   # The file's own entry for each of these two gets all the headers. An index on
-  # another site lists it too, comes first, and its answer counts, which it gets
-  # without them. The one for the file's entry was fetched ahead in vain.
+  # another site lists it too, after a chain without them, and that request can
+  # have another answer.
   twice <- c(paste0(fr_a, "n5.xml"), paste0(fr_b, "1.xml"))
   for (call in c("read", "check")) {
     asked <- one[[call]]$requests
-    expect_identical(sum(paste(twice, "x-trace") %in% asked), 2L)
-    expect_false(any(paste(twice, fr_all_headers) %in% asked))
-    expect_identical(
-      many[[call]]$requests,
-      sort(c(asked, paste(twice, fr_all_headers)))
-    )
+    expect_identical(sum(paste(twice, fr_all_headers) %in% asked), 2L)
+    expect_identical(sum(asked %in% paste(twice, "x-trace")), 2L)
+    expect_in(fr_more(many[[call]]$requests, asked), fr_followed)
   }
 })
 
@@ -308,7 +327,7 @@ test_that("an answer that is never used is let go when its child is met", {
 })
 
 test_that("children without an answer don't end the fetching side by side", {
-  # They take none of the four slots, so the later ones are read too.
+  # Each takes a slot of the limit, and no more are asked for than there are.
   urls <- sprintf("%sc%d.xml", fr_a, 1:12)
   pages <- c(
     rep(list(function(visit) op_unreachable()), 9L),
@@ -323,12 +342,12 @@ test_that("children without an answer don't end the fetching side by side", {
   got <- expand_index(
     paste0(fr_a, "index.xml"),
     tibble::tibble(loc = urls),
-    limits = index_limits(max_total_sitemaps = 4L),
-    policy = request_policy(max_active = 8L)
+    limits = index_limits(max_total_sitemaps = 11L),
+    policy = request_policy(max_active = 2L)
   )
-  expect_identical(nrow(got$rows), 3L)
-  expect_identical(log$rounds, c(4L, 4L, 4L))
-  expect_identical(log$urls, urls)
+  expect_identical(nrow(got$rows), 2L)
+  expect_identical(log$rounds, c(8L, 3L))
+  expect_identical(log$urls, urls[1:11])
 })
 
 # ---- the clock ---------------------------------------------------------------

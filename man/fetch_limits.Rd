@@ -49,6 +49,6 @@ fetch_limits()
 fetch_limits(timeout = 10, max_redirects = 3, max_bytes = 1024^2)
 }
 \seealso{
-\code{\link[=index_limits]{index_limits()}} and \code{\link[=discovery_limits]{discovery_limits()}} for the other bound
-constructors, and \code{\link[=read_sitemap]{read_sitemap()}} which accepts \code{limits}.
+\code{\link[=index_limits]{index_limits()}} for the limits of a sitemap index, and
+\code{\link[=read_sitemap]{read_sitemap()}} which accepts \code{limits}.
 }

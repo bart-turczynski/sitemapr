@@ -13,6 +13,7 @@
 #   discover_candidates()  R/discovery.R        candidate fetch + classification
 #   decode_document()      R/decode.R           body bytes -> decoded document
 #   parse_dispatch()       R/decode.R           its content, or an error
+#   open_candidate()       R/discovery.R        the document of a candidate
 #   expand_index()         R/index-expansion.R  recursive bounded expansion
 
 # The tree row-schema column contract, in documented order.
@@ -107,68 +108,11 @@ reparent_tree <- function(tree, final_url, candidate_url) {
   tree
 }
 
-sitemap_tree_expansions <- function(
-  disc,
-  records,
-  user_agent,
-  net_limits,
-  index_limits,
-  policy,
-  throttle_state = NULL
-) {
-  n <- nrow(disc)
-  page_count <- rep(NA_integer_, n)
-  gzip <- rep(NA, n)
-  expansion_parts <- list()
-
-  for (i in seq_len(n)) {
-    rec <- records[[i]]
-    if (is.null(rec)) {
-      next
-    }
-    gzip[i] <- identical(as.character(rec$format), "gzip")
-    if (!identical(disc$status[[i]], "accepted")) {
-      next
-    }
-
-    candidate_url <- disc$candidate_url[[i]]
-    parsed <- parse_candidate(attr(rec, "body"), candidate_url, rec)
-    if (is.null(parsed)) {
-      next
-    }
-    page_count[i] <- count_pages(parsed)
-
-    if (identical(parsed$kind, "sitemapindex")) {
-      final_url <- rec$final_url[[1L]]
-      ex <- with_phase(
-        "expand",
-        candidate_url,
-        expand_index(
-          final_url,
-          followed_children(parsed),
-          depth = 0L,
-          user_agent = user_agent,
-          limits = index_limits,
-          net_limits = net_limits,
-          policy = policy,
-          throttle_state = throttle_state,
-          redirects = unlist(rec$redirect_chain)
-        )
-      )
-      part <- reparent_tree(ex$tree, final_url, candidate_url)
-      expansion_parts[[length(expansion_parts) + 1L]] <- part
-    }
-  }
-
-  list(page_count = page_count, gzip = gzip, expansion_parts = expansion_parts)
-}
-
 sitemap_tree_from_root <- function(
   x,
   use_robots,
   use_known_paths,
   user_agent,
-  limits,
   net_limits,
   index_limits,
   policy,
@@ -187,49 +131,62 @@ sitemap_tree_from_root <- function(
   # expansion of what it finds.
   site <- create_source_records(x, as = "site")
   policy <- request_policy_pin(policy, site)
+  run <- source_run(user_agent, net_limits, index_limits, policy, rows = TRUE)
+  # Not a log and a clock of its own.
+  run$policy <- policy
+  run$throttle_state <- throttle_state
+  run$register <- register_new()
   disc <- with_phase(
     "discover",
     site$normalized_url[[1L]],
     discover_candidates(
       x,
-      limits = limits,
       user_agent = user_agent,
       net_limits = net_limits,
+      index_limits = index_limits,
       policy = policy,
       use_known_paths = use_known_paths,
       use_robots = use_robots,
       throttle_state = throttle_state,
-      robots_txt = robots_txt
+      robots_txt = robots_txt,
+      register = run$register,
+      read = function(candidate) tree_candidate(candidate, run)
     )
   )
-  records <- attr(disc, "records")
-  expanded <- sitemap_tree_expansions(
+  log_left_out(policy, disc, index_limits)
+  read <- with_phase(
+    "expand",
+    site$normalized_url[[1L]],
+    expand_held(attr(disc, "read"), run)
+  )
+  site_tree(
     disc,
-    records,
-    user_agent,
-    net_limits,
-    index_limits,
-    policy,
-    throttle_state
+    lapply(read, function(opened) {
+      ex <- opened$src$ex
+      if (is.null(ex)) {
+        return(NULL)
+      }
+      log_left_children(policy, ex)
+      reparent_tree(ex$tree, opened$at[[1L]], opened$at[[2L]])
+    })
   )
+}
 
-  base <- sitemap_tree_rows(
-    depth = 0L,
-    parent_sitemap = NA_character_,
-    sitemap_url = disc$candidate_url,
-    page_count = expanded$page_count,
-    gzip = expanded$gzip,
-    status = disc$status,
-    reason = disc$reason,
-    reason_code = disc$reason_code,
-    provenance = disc$provenance
-  )
-
-  if (length(expanded$expansion_parts) > 0L) {
-    do.call(rbind, c(list(base), expanded$expansion_parts))
-  } else {
-    base
+# What a tree needs of one candidate (discover_candidates()): its row, and the
+# source of an index.
+tree_candidate <- function(candidate, run) {
+  if (is.null(candidate$rec)) {
+    return(list())
   }
+  if (!identical(candidate$status, "accepted")) {
+    return(list(gzip = identical(as.character(candidate$rec$format), "gzip")))
+  }
+  opened <- open_candidate(candidate, run)
+  opened$at <- c(candidate$final_url, candidate$candidate_url)
+  if (!isTRUE(opened$held)) {
+    opened$src <- list(ex = opened$src$ex)
+  }
+  opened
 }
 
 #' Discover a site's sitemaps as a tree
@@ -257,12 +214,14 @@ sitemap_tree_from_root <- function(
 #'     that is missing or cannot be opened is an error.}
 #' }
 #'
-#' In both modes each accepted candidate's page count and gzip flag come from
-#' the body fetched during discovery, so no source is requested twice, and an
-#' accepted `sitemapindex` is expanded recursively (cycle-safe, depth- and
-#' count-capped), contributing deeper rows parented to the index with provenance
-#' `"child-of-index"`. To discover from sitemap bytes you already fetched
-#' yourself (no network for the root), use [sitemap_tree_from_bytes()].
+#' In both modes an accepted `sitemapindex` is expanded recursively, within
+#' `index_limits`, and adds deeper rows with the index as their parent and the
+#' provenance `"child-of-index"`. Each sitemap is read once. One that is
+#' reached again, over a redirect, a second index or robots.txt, has a row with
+#' the reason `"already-read"` and no page count there. A document that is no
+#' sitemap, such as an HTML page, is `rejected` as `unparseable`. To discover
+#' from sitemap bytes you already fetched yourself (no network for the root),
+#' use [sitemap_tree_from_bytes()].
 #'
 #' @param x A single URL (character). With `from = "root"` a site-root URL (a
 #'   bare host is accepted and normalized to `https://` via the shared
@@ -285,8 +244,6 @@ sitemap_tree_from_root <- function(
 #' @param use_known_paths When `from = "root"`, try the guessed-path catalog
 #'   (provenance `"guessed-path"`). Default `TRUE`. Set both `use_robots` and
 #'   `use_known_paths` to `FALSE` for an empty tree.
-#' @param limits Discovery limits (the candidate cap), as from
-#'   `discovery_limits()`. Used only when `from = "root"`.
 #' @param net_limits Network limits for the per-candidate fetches, as from
 #'   `fetch_limits()`.
 #' @inheritParams read_sitemap
@@ -299,8 +256,9 @@ sitemap_tree_from_root <- function(
 #' @return A tibble with one row per evaluated sitemap (and per expanded index
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
 #'   `gzip`, `status`, `reason`, `reason_code`, and `provenance`. Accepted rows
-#'   carry a `page_count`/`gzip`; rejected rows carry their rejection `reason`
-#'   and `NA` page count. `reason_code` says why a request was refused, or that
+#'   carry a `page_count`/`gzip`; rejected rows carry their rejection
+#'   `reason`, and `NA` page count unless the limit on URLs left out a sitemap
+#'   that was read. `reason_code` says why a request was refused, or that
 #'   an address cannot be read, and is `NA` otherwise (see [request_policy()]).
 #'   [problems()] of it lists the headers of `policy` that were held
 #'   back from a site, if any (see [request_policy()]).
@@ -328,7 +286,6 @@ sitemap_tree <- function(
   use_robots = TRUE,
   use_known_paths = TRUE,
   user_agent = default_user_agent(),
-  limits = discovery_limits(),
   net_limits = fetch_limits(),
   index_limits = NULL,
   policy = request_policy(),
@@ -342,7 +299,6 @@ sitemap_tree <- function(
   robots_txt <- check_robots_txt_call(robots_txt, from, use_robots)
   # Refuse a bad cap before any fetch.
   findings_per_code_cap()
-  limits <- check_limits_arg(limits, "limits", discovery_limits)
   net_limits <- check_limits_arg(net_limits, "net_limits", fetch_limits)
   index_limits <- resolve_index_limits(index_limits)
   policy <- policy_set_max_active(check_policy_arg(policy), max_active)
@@ -364,7 +320,6 @@ sitemap_tree <- function(
         use_robots,
         use_known_paths,
         user_agent,
-        limits,
         net_limits,
         index_limits,
         policy,

@@ -21,14 +21,14 @@ index (integer). Resolves from the argument, then
 \code{getOption("sitemapr.max_index_children")}, then the default of 50 000 (the
 sitemap-protocol per-index entry limit).}
 
-\item{max_total_sitemaps}{Maximum number of child sitemaps fetched across the
-entire traversal (numeric). Resolves from the argument, then
+\item{max_total_sitemaps}{Maximum number of sitemaps requested in total
+(numeric). Resolves from the argument, then
 \code{getOption("sitemapr.max_total_sitemaps")}, then the default of 50 000 (the
 sitemap-protocol per-index entry limit, reused as the traversal-wide
 ceiling). Kept numeric so \code{Inf} is representable.}
 
-\item{max_total_urls}{Maximum number of URL rows gathered across the entire
-traversal (numeric). Resolves from the argument, then
+\item{max_total_urls}{Maximum number of URL rows gathered in total
+(numeric). Resolves from the argument, then
 \code{getOption("sitemapr.max_total_urls")}, then the default of 25 000 000.
 Kept numeric so \code{Inf} is representable.}
 }
@@ -47,16 +47,22 @@ its children are depth 1, and an index whose children would land beyond
 \code{max_depth} is not descended (an \code{INDEX_DEPTH_EXCEEDED} event).
 \code{max_children} caps how many child entries one index contributes after dedup;
 entries beyond the cap are dropped (an \code{INDEX_CHILD_COUNT_EXCEEDED} event).
-\code{max_total_sitemaps} and \code{max_total_urls} are TRAVERSAL-WIDE aggregate
-budgets spanning the whole recursive expansion: the first caps how many child
-sitemaps are fetched in total (an \code{INDEX_TOTAL_SITEMAPS_EXCEEDED} event), the
-second caps how many URL rows are gathered in total (an
-\code{INDEX_TOTAL_URLS_EXCEEDED} event). Both are FINITE by default — 50 000 child
-sitemaps and 25 000 000 URL rows, the ceilings a traversal of protocol-legal
-sitemaps cannot exceed in practice — so an embedding caller is never exposed
-to an unbounded traversal over a pathological index graph. Pass \code{Inf}
-explicitly to opt back out. When a budget is reached the traversal stops and
-returns the accumulated PARTIAL result.
+\code{max_total_sitemaps} and \code{max_total_urls} hold for all that a source leads
+to, and with \code{from = "root"} for the whole site: the first is how many
+sitemaps are requested (an \code{INDEX_TOTAL_SITEMAPS_EXCEEDED} event), the second
+how many URLs are gathered (an \code{INDEX_TOTAL_URLS_EXCEEDED} event). A request
+that fails counts too. The source itself does not count, nor do robots.txt
+and the few usual addresses of a site. The sitemaps that robots.txt names
+come before those that an index lists. At a limit, what was read so far is
+returned, and \code{\link[=problems]{problems()}} and the findings say how many known sitemaps were
+left out. The defaults, 50,000 sitemaps and 25,000,000 URLs, are finite so
+that no site can keep a call busy without end. \code{Inf} lifts a limit.
+
+The sitemaps that an index lists are read before those of the indexes among
+them, so a limit leaves out the deepest ones first. A sitemap that was read
+already does not count again. An index is not followed where it would bring
+what all indexes list together above the highest of ten times
+\code{max_total_sitemaps}, \code{max_children} and 500,000.
 }
 \examples{
 index_limits()
@@ -64,6 +70,6 @@ index_limits(max_depth = 2, max_children = 1000)
 index_limits(max_total_sitemaps = 500, max_total_urls = 1e6)
 }
 \seealso{
-\code{\link[=fetch_limits]{fetch_limits()}} and \code{\link[=discovery_limits]{discovery_limits()}} for the other bound
-constructors, and \code{\link[=read_sitemap]{read_sitemap()}} which accepts \code{index_limits}.
+\code{\link[=fetch_limits]{fetch_limits()}} for the limits of one request, and \code{\link[=read_sitemap]{read_sitemap()}}
+which accepts \code{index_limits}.
 }

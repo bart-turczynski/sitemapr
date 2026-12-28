@@ -45,8 +45,8 @@ Suggests:
     webfakes,
     withr
 Remotes:
-    gitlab::bart-turczynski/robotstxtr@5dfa153ffc5a0044bf77326b3a76f37b988224fc,
-    gitlab::bart-turczynski/ssrfr@e79526a6bcab8811138e592c1ad4780acd552b27
+    gitlab::bart-turczynski/robotstxtr@18b0071e1313c0becccf37f2d4e912a3e3db3936,
+    gitlab::bart-turczynski/ssrfr@73f73673413314b8a020e5c4930549a7e3bf6341
 Config/testthat/edition: 3
 Config/testthat/parallel: true
 VignetteBuilder: knitr

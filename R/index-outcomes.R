@@ -14,6 +14,8 @@
 #   final   the URL it was read from, after redirects (NA if it never answered)
 #   parent  the index that lists it
 #   depth   its depth in the tree
+#   link    for a child that is an index, the number of the index that lists it
+#           and its own (register_number(), name_cycles()), else NULL
 #   detail  a named list of what the kind's message, row or finding needs
 #
 # A kind says what happened and never names a finding code: the parse API knows
@@ -36,6 +38,16 @@ index_outcome_kinds <- rbind(
   outcome_kind("accepted", NA_character_, "accepted"),
   # Another index, read and expanded.
   outcome_kind("nested", "index-expansion", "accepted"),
+  # The same, but read in another place: an index before this one lists it, or
+  # it is a candidate of the site.
+  outcome_kind(
+    "nested-elsewhere",
+    "index-expansion",
+    "accepted",
+    "already-read"
+  ),
+  # Read before in the same call, with its rows there. Nothing is wrong with it.
+  outcome_kind("repeat", NA_character_, "accepted", "already-read"),
   # Not followed.
   outcome_kind("cycle", "index-expansion", "rejected", "cycle"),
   outcome_kind(
@@ -48,7 +60,11 @@ index_outcome_kinds <- rbind(
   outcome_kind("child-cap", "index-expansion", NA_character_),
   # An index with more entries than the protocol allows, read in full.
   outcome_kind("too-many-entries", NA_character_, NA_character_),
+  # What a limit on the whole call left unread below an index, once.
   outcome_kind("sitemap-budget", "index-expansion", NA_character_),
+  outcome_kind("urls-left", "index-expansion", NA_character_),
+  # An index whose children were not looked at, as the indexes list too many.
+  outcome_kind("listing-budget", "index-expansion", NA_character_),
   # A leaf left out whole, as its rows would pass the URL budget.
   outcome_kind("url-budget", "index-expansion", "rejected", "url-budget"),
   # An entry without a usable <loc>.
@@ -109,15 +125,29 @@ record_outcome <- function(acc, kind, child, final = NA_character_, ...) {
       final = final,
       parent = child$parent,
       depth = child$depth,
+      link = child$link,
       detail = list(...)
     )
   )
 }
 
 # `home` is the URL whose origin gets the policy's credentials (child_home()):
-# "" is no URL's.
-index_child <- function(listed, parent, depth, home = "") {
-  list(listed = listed, parent = parent, depth = depth, home = home)
+# "" is no URL's. `index` is the number of the parent
+# (register_number()).
+index_child <- function(
+  listed,
+  parent,
+  depth,
+  home = "",
+  index = NA_real_
+) {
+  list(
+    listed = listed,
+    parent = parent,
+    depth = depth,
+    home = home,
+    index = index
+  )
 }
 
 outcomes_of_kind <- function(outcomes, kinds) {
@@ -188,19 +218,31 @@ index_outcome_problems <- function(outcomes) {
     return(empty_problems())
   }
   outcomes <- outcomes[shown]
-  parse_problems(
+  rows <- parse_problems(
     severity = "warning",
     category = category[shown],
     subject_ref = vapply(outcomes, index_outcome_subject, character(1L)),
     message = vapply(outcomes, index_outcome_message, character(1L)),
     reason_code = outcome_detail(outcomes, "reason_code")
   )
+  # Of a failure that several entries lead to, one problem is enough.
+  again <- !is.na(outcome_detail(outcomes, "known")) & duplicated(rows)
+  rows[!again, ]
 }
+
+# The kinds that name no child, only an index that a limit cut short.
+index_limit_kinds <- c(
+  "child-cap",
+  "too-many-entries",
+  "sitemap-budget",
+  "urls-left",
+  "listing-budget"
+)
 
 # The URL a problem is about. A limit concerns the index it stopped. A URL that
 # was refused, not followed or not readable is shown without credentials.
 index_outcome_subject <- function(outcome) {
-  if (outcome$kind %in% c("child-cap", "too-many-entries", "sitemap-budget")) {
+  if (outcome$kind %in% index_limit_kinds) {
     return(outcome$parent)
   }
   if (outcome$kind %in% c("cycle", "depth-exceeded", "refused")) {
@@ -215,6 +257,19 @@ index_outcome_message <- function(outcome) {
     write <- index_outcome_messages[["unparseable"]]
   }
   write(index_outcome_subject(outcome), outcome, outcome$detail)
+}
+
+# How many sitemaps a limit left out. Some that they would have led to may not
+# be known.
+sitemaps_left_text <- function(url, left) {
+  sprintf(
+    "%d %s that %s leads to %s left out. To read more, raise it with %s.",
+    left,
+    if (left == 1L) "sitemap" else "sitemaps",
+    url,
+    if (left == 1L) "was" else "were",
+    "index_limits()"
+  )
 }
 
 message_not_fetched <- function(url, outcome, detail) {
@@ -240,6 +295,12 @@ message_not_fetched <- function(url, outcome, detail) {
 # fetched child of a kind that is not here has the message of "unparseable".
 index_outcome_messages <- list(
   "nested" = function(url, outcome, detail) {
+    sprintf(
+      "Nested sitemap index at %s; read here, but not allowed by the protocol.",
+      url
+    )
+  },
+  "nested-elsewhere" = function(url, outcome, detail) {
     sprintf(
       "Nested sitemap index at %s; read here, but not allowed by the protocol.",
       url
@@ -277,22 +338,41 @@ index_outcome_messages <- list(
   },
   "sitemap-budget" = function(url, outcome, detail) {
     sprintf(
-      paste0(
-        "Aggregate sitemap budget reached: %d child sitemaps fetched ",
-        "(max_total_sitemaps = %s); traversal stopped, partial result."
+      paste(
+        "The limit on sitemaps was reached: %d sitemaps requested",
+        "(max_total_sitemaps = %s). %s"
       ),
-      detail$fetched,
-      format(detail$max_total_sitemaps)
+      as.integer(detail$fetched),
+      format(detail$max_total_sitemaps),
+      sitemaps_left_text(url, detail$left)
+    )
+  },
+  "urls-left" = function(url, outcome, detail) {
+    sprintf(
+      "The limit on URLs was reached (max_total_urls = %s). %s",
+      format(detail$max_total_urls),
+      sitemaps_left_text(url, detail$left)
+    )
+  },
+  "listing-budget" = function(url, outcome, detail) {
+    sprintf(
+      paste(
+        "The %d sitemaps that %s lists were not looked at, as the indexes list",
+        "more than %s together. To read more, raise max_total_sitemaps with",
+        "index_limits()."
+      ),
+      detail$left,
+      url,
+      format(detail$most_listed, scientific = FALSE)
     )
   },
   "url-budget" = function(url, outcome, detail) {
     sprintf(
       paste0(
-        "Aggregate URL budget reached: %d URL rows gathered, %d more from ",
-        "%s would breach max_total_urls = %s; traversal stopped, partial ",
-        "result."
+        "The limit on URLs was reached: %d URLs gathered, and the %d of %s ",
+        "would go over max_total_urls = %s. It was left out."
       ),
-      detail$gathered,
+      as.integer(detail$gathered),
       detail$page_count,
       url,
       format(detail$max_total_urls)

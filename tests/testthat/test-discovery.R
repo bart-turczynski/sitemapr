@@ -42,25 +42,6 @@ test_that("the dedup count is the catalog minus the one URL collision", {
   expect_identical(nrow(cand), cat_rows - 1L)
 })
 
-test_that("the candidate cap truncates after deduplication", {
-  cand <- discovery_candidates(
-    "https://example.com",
-    limits = discovery_limits(max_candidates = 5L)
-  )
-  expect_identical(nrow(cand), 5L)
-  # The retained candidates are the first five in catalog order.
-  expect_identical(
-    cand$candidate_url,
-    c(
-      "https://example.com/sitemap.xml",
-      "https://example.com/sitemap_index.xml",
-      "https://example.com/sitemap-index.xml",
-      "https://example.com/sitemap.xml.gz",
-      "https://example.com/sitemap.txt"
-    )
-  )
-})
-
 test_that("a bare-host root is normalized to an https origin", {
   cand <- discovery_candidates("example.com")
   expect_true("https://example.com/sitemap.xml" %in% cand$candidate_url)
@@ -87,10 +68,34 @@ test_that("empty or non-scalar root input is rejected", {
   )
 })
 
-test_that("discovery_limits resolves the cap from the option then default", {
-  expect_identical(discovery_limits()$max_candidates, 50L)
-  withr::with_options(
-    list(sitemapr.max_candidates = 7L),
-    expect_identical(discovery_limits()$max_candidates, 7L)
+test_that("a robots.txt with many lines is parsed in a few calls (#151)", {
+  log <- new.env()
+  log$calls <- 0L
+  parse <- parse_url_adapter
+  local_mocked_bindings(parse_url_adapter = function(...) {
+    log$calls <- log$calls + 1L
+    parse(...)
+  })
+  urls <- sprintf("https://a.test/%d.xml", 1:500)
+  text <- paste("Sitemap:", rep(urls, 2L), collapse = "\n")
+  expect_identical(parse_robots_sitemaps(text), urls)
+  one <- log$calls
+  expect_identical(
+    nrow(robots_candidates("https://a.test", robots_txt = text)),
+    500L
   )
+  expect_lte(log$calls, one + 3L)
+  expect_lte(one, 3L)
+})
+
+test_that("many unusable Sitemap: lines give a short warning (#151)", {
+  text <- paste("Sitemap:", sprintf("/%d.xml", 1:2000), collapse = "\n")
+  warned <- expect_warning(
+    parse_robots_sitemaps(text),
+    class = "sitemapr_robots_bad_directive"
+  )
+  shown <- conditionMessage(warned)
+  expect_lt(nchar(shown), 500L)
+  expect_match(shown, "Skipped 2000", fixed = TRUE)
+  expect_match(shown, "/5.xml and 1995 more", fixed = TRUE)
 })

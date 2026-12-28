@@ -8,7 +8,7 @@
 #' [gsc_submission()], [robots_cross_submission()].
 #' Auditing: [audit_sitemap()], [sitemap_audit()], [compare_sitemap_audits()],
 #' [audit_unchanged()], [audit_accessors()], [sitemap_companions()].
-#' Limits: [discovery_limits()], [index_limits()], [fetch_limits()].
+#' Limits: [index_limits()], [fetch_limits()].
 #' Reporting: [report_sitemap()].
 #' Request customization: [request_policy()], [request_auth_basic()],
 #' [request_auth_bearer()], [request_retry()], [request_throttle()].

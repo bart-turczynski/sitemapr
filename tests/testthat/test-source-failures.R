@@ -327,13 +327,7 @@ test_that("bad settings end every call before its first source (#104)", {
   for (bad in list(5, list(), list(max_depth = 2))) {
     expect_refused(limits, depth, index_limits = bad)
   }
-  # The two that differ: a tree has discovery limits, and a probe no index.
-  expect_error(
-    sitemap_tree(op_site, limits = fetch_limits()),
-    "`limits` must be a list with `max_candidates`.",
-    fixed = TRUE,
-    class = limits
-  )
+  # A probe has no index.
   for (source in list(op_url("a.xml"), op_file(op_urlset("a")))) {
     expect_error(probe_url(source, limits = 5), class = limits)
     expect_error(probe_url(source, policy = "strict"), class = policy)
@@ -402,10 +396,6 @@ test_that("odd but valid limits work in every call (#104)", {
   limits$note <- "mine"
   expect_identical(read_sitemap(url, limits = limits)$loc, op_url("a"))
   expect_no_error(validate_sitemap(url, limits = limits))
-  # No guess at all is a tree without rows.
-  withr::local_options(sitemapr.max_candidates = 0)
-  root <- audit_sitemap(op_site, from = "root", use_robots = FALSE)
-  expect_identical(nrow(audit_tree(root)), 0L)
 })
 
 test_that("a user agent may be longer than an R name (#104)", {

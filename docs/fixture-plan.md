@@ -191,6 +191,7 @@ ENCODING_CONFLICT") — so it is exempt from the §2 one-fixture-per-scenario ru
 | Nested index (index in index) | `index-nested.xml` | `SITEMAP_INDEX_NESTED` error; still expanded |
 | Self-referential index | `index-self-ref.xml` | `INDEX_CYCLE_DETECTED` |
 | A → B → A cycle | `index-cycle-ab.xml` | `INDEX_CYCLE_DETECTED` |
+| One sitemap listed twice, or behind a redirect | synthetic | Read once, no finding, tree reason `already-read` — `test-index-repeats.R` |
 | Max depth exceeded | `index-deep.xml` | `INDEX_DEPTH_EXCEEDED` |
 | Child count at cap | covered by the over-cap case below | The cap is inclusive: the child *at* the cap is included. Proven by the over-cap test, which declares three children under `max_children = 2L` and asserts exactly two were fetched — `test-index-expansion.R` ("the per-index child-count cap truncates and records one event"). No separate at-cap fixture is needed |
 | Child count exceeding cap | `index-over-cap.xml` | `INDEX_CHILD_COUNT_EXCEEDED` |

@@ -37,7 +37,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A child URL without a host no longer triggers a false cycle when several sitemap indexes list it (#12).
 * Long non-ASCII child URLs no longer break index reads in non-UTF-8 locales (#50).
 * `max_active` in `read_sitemap()`, `audit_sitemap()`, `sitemap_tree()` and `request_policy()` fetches up to 100 sitemaps of an index at once (#73).
-* With `max_active` above 1, a sitemap that two indexes list is fetched once, and its rows come from that answer (#110).
+* A sitemap that a redirect, a second index or robots.txt also leads to is read once; its other rows in the tree say `already-read` (#150).
 * XML parsing is XXE-safe: external entities are never expanded.
 * Sitemap and page fetches consistently refuse URLs with embedded credentials.
 * Custom headers now go only to the site you named, or to all sites in a local file; others get those in `carry`, and the result names any held back (#115).
@@ -90,7 +90,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * Sitemap, news and Atom dates are now read and accepted in exactly the six W3C forms, so `2024`, `2024-05` and a time without seconds are valid (W3C NOTE-datetime, #92).
 * A correct `<pubDate>` in an RSS feed no longer gives `PROTOCOL_LASTMOD_INVALID` (RFC 822 §5, #87).
 * An index URL containing "cycle" is no longer reported as `INDEX_CYCLE_DETECTED` (#62).
-* Two children of an index that redirect to one sitemap are now checked one by one, without false duplicates (#105).
+* A sitemap that two indexes list, or that a redirect leads to as well, is no longer reported as `INDEX_CYCLE_DETECTED` (#154).
 * Yandex validation now flags RSS and Atom feeds listed in sitemap indexes as unsupported (#35).
 * URL identity follows the WHATWG URL standard under any installed rurl, so `/a%2Fb`, `/a//b` and `/a/b` are distinct keys, not a false `PROTOCOL_URL_EQUIVALENT`.
 * A stray `%` in a path now keeps `/%%32%30` and `/%20` distinct in URL keys and fetch targets (RFC 3986 §6.2.2.2).
@@ -158,6 +158,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * `sitemap_tree()` now reads an index that lists itself once, not twice, when its address redirects (#116).
 * A comment after an address in robots.txt is no longer read as part of the address (RFC 9309 §2.2, #150).
 * `sitemap_tree(from = "sitemap")` also reads a local file (#146).
+* `sitemap_tree()` now says `rejected` and `unparseable` for a web page at the address of a sitemap, not `accepted` (#150).
+* From the root of a site, all sitemaps that robots.txt names are read, not the first 50; `index_limits()` holds for the whole site, and `discovery_limits()` is gone (#150).
+* A site given without a scheme that only answers over `http://` is now read from its root too (#150).
 * `sitemap_tree_from_bytes()` now reads text that R holds as Latin-1, and adds the `https://` that `source_url` may lack (#152).
 * Root audits keep the declaring `robots.txt` in fetch failures even when an index also lists the sitemap (#31).
 * Set `coverage = TRUE` when capturing and comparing audits to distinguish confirmed absence from unobserved URLs.
@@ -169,6 +172,7 @@ First development release: a deterministic toolkit for reading and validating XM
 
 * An index that lists thousands of sitemaps is now read, validated and audited in seconds, not minutes (#136).
 * `index_limits()` now caps a traversal by default at 50 000 sitemaps and 25 000 000 URLs, returning a partial result with an `INDEX_TOTAL_*_EXCEEDED` finding; pass `Inf` to opt out.
+* `max_total_sitemaps` now also counts the sitemaps that give no answer, so a dead host no longer costs thousands of requests (#151).
 * Each finding code contributes at most 100 rows to a report, the rest counted in one `REPORT_TRUNCATED` row; set `options(sitemapr.max_findings_per_code = )` to change it.
 * A capped finding code's total now counts every source of the call, in any order (#63).
 * `sitemapr.max_findings_per_code` below 1 is now refused, since the report then showed failed checks as passed (#89).

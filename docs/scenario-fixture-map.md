@@ -42,7 +42,6 @@ plain testthat files named here assert the same outcomes.
 | Candidate deduplication | synthetic | SITE-avdanhik |
 | 200 response promotes candidate | synthetic | SITE-avdanhik |
 | 404 produces rejected not-found, not finding | synthetic | SITE-avdanhik |
-| Max candidate cap enforced | synthetic | SITE-avdanhik |
 | sitemap_tree includes accepted + rejected | synthetic | SITE-avdanhik |
 | sitemap_tree column set | synthetic | SITE-avdanhik |
 | robots.txt not fetched | synthetic (request logger stub) | SITE-pgtudaic |

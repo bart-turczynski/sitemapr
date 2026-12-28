@@ -61,6 +61,7 @@ seed_accepted_tree <- function(
       from_file = from_file
     )
   )
+  log_left_children(policy, ex)
   rbind(root_row, ex$tree)
 }
 

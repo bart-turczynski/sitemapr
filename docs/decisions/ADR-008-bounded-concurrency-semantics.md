@@ -364,13 +364,57 @@ read, or turns out to be a sitemap that was read already.
 answers fetched ahead are not used (§5). §3's "never over-fetches" holds for
 what is known when a block is fetched:
 
-- the children after a limit that stopped the expansion, in the block at hand.
-  `max_total_sitemaps` is reserved, but the sitemaps of a nested index come
-  before its later siblings, and take the slots;
-- a child that an earlier sibling redirects to, or that an earlier nested index
-  lists in another spelling or, below a list in a file, for another site's
-  headers (ADR-003 §2).
+- the children after the limit on URLs, in the block at hand. The limit on
+  sitemaps is never passed: a nested index waits until its siblings were read
+  (see the amendment on #150), so nothing takes a slot that was reserved;
+- a child that an earlier sibling redirects to;
+- the target of a redirect that an earlier sibling turns out to be. One at a
+  time, a redirect to a sitemap that was read is not followed. A chain that
+  followed it ahead of its turn is cut off there when its turn comes, with the
+  headers that its later hops carried (#150).
+
+**What counts (§3).** `max_total_sitemaps` counts each child that is asked for,
+whether it answers or not (#151). From a site root it counts those that
+robots.txt names too, in the same walk (`R/site-register.R`).
 
 **Errors and notes (§5).** A child's warning, record, note about held-back
 headers and internal error come at its turn, from its finished chain. A child
 that is never reached leaves none.
+
+## Amendment (2026-12-28, #150): one queue, level by level
+
+One call reads each sitemap once, whatever leads to it, and its limits hold for
+all of it. A walk that goes into each nested index at once, as before, meets a
+sitemap by whatever way comes first. A long way then hides what a shorter one
+would have shown, or needs a second visit. So the indexes of a call wait in one
+queue, first in, first out (`explore_indexes()`): those that a site declares,
+then those that they list, and so on.
+
+- **The first way is a shortest one.** The depth in the queue never decreases.
+  What is too deep when it is met stays too deep, and no index is looked through
+  twice.
+- **Order.** The rows of an index's own sitemaps come before those of the nested
+  indexes. The result has a part for each index that was submitted or declared,
+  with what was first met below it.
+- **Loops** are named in the end, from all links between the indexes: a link
+  that is part of a loop and leads back to an index that was read earlier, or to
+  itself. Every loop has one, whatever is declared first.
+- **A limit on entries.** An entry that is known costs no request, so the limit
+  on sitemaps does not bound it. An index that would bring the entries of all
+  indexes above the highest of ten times `max_total_sitemaps`, `max_children`
+  and 500,000 is not followed, and says so with `INDEX_TOTAL_SITEMAPS_EXCEEDED`.
+  `Inf` lifts this too.
+- **What a limit left out** is counted for each index that was submitted or
+  declared, as what that index leads to. Two of them can count the same sitemap.
+
+**A second request** for one address is still made in two cases. One is where the
+first one says nothing about it: after a chain of redirects that ended by the
+time limit or the redirect limit on the way. The other is a policy with headers
+or a login that only the caller's own site gets (ADR-013 §6). A site can answer
+a request with them and one without them in different ways, and what an index
+lists is asked for on behalf of the site that led to that index. So with such a
+policy a sitemap is known by three things: its address, the site whose headers
+were at stake, and whether they went along. A sitemap that a site and another
+site lead to is read with the headers and without them. A file names several
+sites, each with the caller's headers (ADR-003 §2), and a sitemap that two of
+them lead to is read once for each, even where nothing went along.

@@ -1,6 +1,5 @@
-# Shared limit-constructor input validation (fetch_limits / index_limits /
-# discovery_limits). One classed condition covers all three so a caller can
-# catch a single class.
+# Shared limit-constructor input validation (fetch_limits / index_limits). One
+# classed condition covers both so a caller can catch a single class.
 
 # Raise the shared invalid-limits abort, mirroring request_policy_reject(). One
 # classed condition (`sitemapr_invalid_limits`) covers every limit constructor.
@@ -87,8 +86,8 @@ check_limits_arg <- function(value, arg, constructor) {
 #'   body read into memory. Exceeding it discards the body and raises a
 #'   `sitemapr_body_ceiling` condition. Default 500 MB.
 #' @return A named list of limits with coerced types.
-#' @seealso [index_limits()] and [discovery_limits()] for the other bound
-#'   constructors, and [read_sitemap()] which accepts `limits`.
+#' @seealso [index_limits()] for the limits of a sitemap index, and
+#'   [read_sitemap()] which accepts `limits`.
 #' @export
 #' @examples
 #' fetch_limits()

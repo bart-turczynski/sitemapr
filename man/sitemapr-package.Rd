@@ -61,7 +61,7 @@ Rulesets and per-source context: \code{\link[=sitemap_rulesets]{sitemap_rulesets
 \code{\link[=gsc_submission]{gsc_submission()}}, \code{\link[=robots_cross_submission]{robots_cross_submission()}}.
 Auditing: \code{\link[=audit_sitemap]{audit_sitemap()}}, \code{\link[=sitemap_audit]{sitemap_audit()}}, \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}},
 \code{\link[=audit_unchanged]{audit_unchanged()}}, \code{\link[=audit_accessors]{audit_accessors()}}, \code{\link[=sitemap_companions]{sitemap_companions()}}.
-Limits: \code{\link[=discovery_limits]{discovery_limits()}}, \code{\link[=index_limits]{index_limits()}}, \code{\link[=fetch_limits]{fetch_limits()}}.
+Limits: \code{\link[=index_limits]{index_limits()}}, \code{\link[=fetch_limits]{fetch_limits()}}.
 Reporting: \code{\link[=report_sitemap]{report_sitemap()}}.
 Request customization: \code{\link[=request_policy]{request_policy()}}, \code{\link[=request_auth_basic]{request_auth_basic()}},
 \code{\link[=request_auth_bearer]{request_auth_bearer()}}, \code{\link[=request_retry]{request_retry()}}, \code{\link[=request_throttle]{request_throttle()}}.

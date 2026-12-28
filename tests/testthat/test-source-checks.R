@@ -265,31 +265,29 @@ test_that("nested indexes and traversal gaps have distinct evidence", {
   expect_identical(gap$reason, "INDEX_TOTAL_SITEMAPS_EXCEEDED")
 })
 
-test_that("children that redirect to one URL are checked one by one", {
-  skip_if_not_installed("httr2")
+test_that("two children that lead to one sitemap share its checks (#154)", {
   root <- "https://example.com/root.xml"
-  children <- paste0("https://example.com/", 1:2, ".xml")
   final <- "https://example.com/final.xml"
-  bodies <- list()
-  bodies[[root]] <- check_index(children)
-  bodies[[children[1L]]] <- check_xml("https://example.com/a", "2024-01-01")
-  bodies[[children[2L]]] <- check_xml("https://example.com/b", "2024-01-02")
-  httr2::local_mocked_responses(check_mock(bodies))
-  fetch <- sitemapr_test_internal("fetch_child_source")
-  local_mocked_bindings(fetch_child_source = function(...) {
-    result <- fetch(...)
-    result$final_url <- final
-    result
-  })
-  kept <- audit_findings(audit_sitemap(root))
-  streamed <- audit_findings(audit_sitemap(root, collect = FALSE))
-  expect_identical(kept, streamed)
-  expect_identical(kept$subject_ref, rep(paste0(final, "#entry:1"), 2L))
+  old <- "https://example.com/old.xml"
+  scripted_net(stats::setNames(
+    list(
+      net_answer(check_index(c(old, final)), "application/xml"),
+      net_moved(final),
+      net_answer(
+        check_xml("https://example.com/a", "2024-01-01"),
+        "application/xml"
+      )
+    ),
+    c(root, old, final)
+  ))
+  audit <- audit_sitemap(root)
+  findings <- audit_findings(audit)
+  expect_identical(audit_urls(audit)$loc, "https://example.com/a")
+  checks <- attr(findings, "source_checks")
+  expect_setequal(checks$source, c(root, final))
+  expect_false(anyDuplicated(checks[c("source", "code")]) > 0L)
   expect_identical(
-    source_outcome(kept, "URL_OUT_OF_SCOPE", final)$state,
+    source_outcome(findings, "URL_OUT_OF_SCOPE", final)$state,
     "passed"
   )
-  # Neither visit has two dates to compare.
-  corpus <- source_outcome(kept, "LASTMOD_ALL_IDENTICAL", final)
-  expect_identical(corpus$state, "not-applicable")
 })

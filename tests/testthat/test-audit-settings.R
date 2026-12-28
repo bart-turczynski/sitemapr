@@ -303,22 +303,20 @@ test_that("a run records what decides its findings, and no secret", {
     settings(audit_findings(root))[["from"]]
   }
   start <- paste0(
-    "root (use_robots: %s, use_known_paths: %s, robots_txt: %s, ",
-    "max_candidates: %d)"
+    "root (use_robots: %s, use_known_paths: %s, robots_txt: %s)"
   )
   expect_identical(
     from(use_robots = FALSE),
-    sprintf(start, "FALSE", "TRUE", "off", 50L)
+    sprintf(start, "FALSE", "TRUE", "off")
   )
-  withr::local_options(sitemapr.max_candidates = 1)
   expect_identical(
     from(use_known_paths = FALSE),
-    sprintf(start, "TRUE", "FALSE", "fetched", 1L)
+    sprintf(start, "TRUE", "FALSE", "fetched")
   )
   # Two drafts are two settings, and neither text is kept.
   drafts <- vapply(c("a.xml", "b.xml"), FUN.VALUE = "", function(path) {
     from(robots_txt = paste("Sitemap:", op_url(path)))
   })
-  expect_match(drafts, "robots_txt: supplied [0-9a-f]{12}, ")
+  expect_match(drafts, "robots_txt: supplied [0-9a-f]{12}[)]")
   expect_false(drafts[[1L]] == drafts[[2L]])
 })

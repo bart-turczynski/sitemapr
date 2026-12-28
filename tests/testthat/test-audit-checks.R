@@ -335,7 +335,7 @@ test_that("collected, streamed and root audits agree", {
     note <- function(rows, source) seen$urls <- c(seen$urls, source$final_url)
     expect_identical(run(x, on_urls = note), collected)
     # Once per leaf, whatever the number of rulesets. Two children lead to one.
-    expect_identical(sum(seen$urls == op_url("deep/both.xml")), 2L)
+    expect_identical(sum(seen$urls == op_url("deep/both.xml")), 1L)
     expect_identical(sum(seen$urls == op_url("up.xml")), 1L)
   }
   root <- run(op_site, from = "root", use_known_paths = FALSE)

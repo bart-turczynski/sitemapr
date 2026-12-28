@@ -18,11 +18,15 @@ sample_outcomes <- function() {
 
   add("accepted", child, final, page_count = 2L, gzip = FALSE)
   add("nested", child, final, page_count = 3L, gzip = TRUE)
+  add("nested-elsewhere", child)
+  add("repeat", child)
   add("cycle", child)
   add("depth-exceeded", child, max_depth = 1L)
   add("child-cap", index, listed = 9L, max_children = 2L)
   add("too-many-entries", index, listed = 9L, limit = 8L)
-  add("sitemap-budget", index, fetched = 4L, max_total_sitemaps = 4)
+  add("sitemap-budget", index, left = 1L, fetched = 4L, max_total_sitemaps = 4)
+  add("urls-left", index, left = 2L, max_total_urls = 10)
+  add("listing-budget", index, left = 9L, most_listed = 5e5)
   add(
     "url-budget",
     child,

@@ -456,6 +456,7 @@ test_that("an entry with no loc past an expansion limit has a problem", {
   ml_serve(list(
     "https://e.com/index.xml" = ml_index(
       ml_child("https://e.com/ok.xml"),
+      ml_child("https://e.com/more.xml"),
       "<sitemap/>"
     ),
     "https://e.com/ok.xml" = ml_urlset(ml_url("https://e.com/a"))
@@ -472,10 +473,9 @@ test_that("an entry with no loc past an expansion limit has a problem", {
       )))
     )
     for (p in got) {
-      expect_identical(
-        p$message[p$category == "protocol"],
-        "Index entry 2 has an empty or missing <loc>; skipped."
-      )
+      # Once, from the entry itself or as part of the document.
+      said <- grepl("empty or missing <loc>", p$message, fixed = TRUE)
+      expect_identical(sum(said), 1L)
     }
   }
 })

@@ -99,7 +99,6 @@ reference:
       Default bounds for discovery, sitemapindex expansion, and bounded HTTP
       fetches.
     contents:
-      - discovery_limits
       - index_limits
       - fetch_limits
 

@@ -819,20 +819,20 @@ record_index_evidence <- function(
   }
   record_evidence(sink, base, expansion_evidence(children, ex, is_local))
   record_child_evidence(sink, ex, base)
-  if (!is.null(ex$children_left)) {
-    record_evidence(
-      sink,
-      index_budget_subject_ref(base),
-      stage_evidence("fetch", "stopped", ex$children_left)
-    )
-  }
   for (document in ex$missing_locs) {
     record_lost_entries(sink, document$url, document$entries)
   }
 }
 
 # The outcomes that show that the sitemap behind a child was looked at.
-index_followed_kinds <- c("accepted", "nested", "cycle", "url-budget")
+index_followed_kinds <- c(
+  "accepted",
+  "nested",
+  "nested-elsewhere",
+  "repeat",
+  "cycle",
+  "url-budget"
+)
 
 # Whether a sitemap may be listed by an index depends on the address of the
 # index, which one in a file does not say.
@@ -871,10 +871,16 @@ traversal_evidence <- function(limits) {
 # fared alike share their evidence, so it is worked out once for each case.
 record_child_evidence <- function(sink, ex, base) {
   kinds <- outcome_field(ex$outcomes, "kind")
-  # A cycle leads to a sitemap that is read elsewhere in the run. The index's
+  # These lead to a sitemap that is read elsewhere in the run. The index's
   # own evidence says that entries are hidden (hidden_evidence()). Too many
   # entries keep nothing from being checked.
-  none <- c("cycle", "hidden-loc", "too-many-entries")
+  none <- c(
+    "cycle",
+    "repeat",
+    "nested-elsewhere",
+    "hidden-loc",
+    "too-many-entries"
+  )
   outcomes <- ex$outcomes[!kinds %in% none]
   if (length(outcomes) == 0L) {
     return(invisible(NULL))
@@ -898,7 +904,7 @@ record_child_evidence <- function(sink, ex, base) {
     followed = url %in% parents[kinds %in% index_followed_kinds]
   )
   source <- vapply(outcomes, index_outcome_subject, character(1L))
-  limit <- cases$kind %in% c("child-cap", "sitemap-budget")
+  limit <- cases$kind %in% index_limit_kinds
   source[limit] <- index_budget_subject_ref(base)
   no_loc <- cases$kind == "missing-loc"
   source[no_loc] <- outcome_field(outcomes, "parent")[no_loc]

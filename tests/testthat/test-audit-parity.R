@@ -37,20 +37,18 @@ finding_facts <- function(findings) {
 }
 
 # Audit `url` in the three ways and compare them, and with the two single calls.
-# `again` is what is requested more than once, and `rss` the pages that an RSS
-# feed lists. Returns the collected audit.
+# `rss` is the pages that an RSS feed lists. Returns the collected audit.
 expect_parity <- function(
   pages,
   leaves,
   url = op_url("index.xml"),
   ...,
-  again = character(0),
   rss = character(0)
 ) {
   seen <- op_serve(pages)
   collected <- op_quiet(audit_sitemap(url, ...))
   requests <- seen$urls
-  expect_identical(requests[duplicated(requests)], op_url(again))
+  expect_false(anyDuplicated(requests) > 0L)
 
   seen <- op_serve(pages)
   dropped <- op_quiet(audit_sitemap(url, ..., collect = FALSE))
@@ -197,11 +195,11 @@ test_that("a nested index, a feed and a repeated child agree", {
       "b.xml" = op_urlset("b1"),
       "feed.xml" = feed
     ),
-    c("a.xml", "b.xml", "feed.xml")
+    c("feed.xml", "a.xml", "b.xml")
   )
 })
 
-test_that("children that redirect to one sitemap are two documents (#105)", {
+test_that("children that redirect to one sitemap are read once (#150)", {
   moved <- list(status = 301L, headers = list(Location = op_url("x.xml")))
   pages <- list(
     "index.xml" = op_index("a.xml", "b.xml"),
@@ -209,76 +207,11 @@ test_that("children that redirect to one sitemap are two documents (#105)", {
     "b.xml" = moved,
     "x.xml" = op_urlset("x1", "x2", lastmod = c("bad", "2024-01-02"))
   )
-  leaves <- c("x.xml", "x.xml")
-  findings <- audit_findings(expect_parity(pages, leaves, again = "x.xml"))
-  # No finding on an entry 3 or 4, which the sitemap does not have.
+  findings <- audit_findings(expect_parity(pages, "x.xml"))
   entries <- op_url("x.xml#", c("entry:1", "entry:2", "field:lastmod"))
   expect_setequal(findings$subject_ref, entries)
   expect_false("PROTOCOL_DUPLICATE_LOC" %in% findings$code)
   expect_false("PROTOCOL_LASTMOD_ALL_IDENTICAL" %in% findings$code)
-
-  pages$x.xml <- op_urlset("x1", "x2")
-  same <- expect_parity(pages, leaves, again = "x.xml")
-  expect_identical(verdict_of(same, "PROTOCOL_LASTMOD_ALL_IDENTICAL"), "fired")
-  pages$x.xml <- op_urlset("x1", "x2", lastmod = c("2024-01-02", "2024-01-03"))
-  apart <- expect_parity(pages, leaves, again = "x.xml")
-  expect_identical(
-    verdict_of(apart, "PROTOCOL_LASTMOD_ALL_IDENTICAL"),
-    "passed"
-  )
-})
-
-test_that("a nested index keeps its gap beside a child at its URL (#105)", {
-  moved <- list(status = 301L, headers = list(Location = op_url("x.xml")))
-  visits <- new.env()
-  visits$n <- 0L
-  pages <- list(
-    "index.xml" = op_index("a.xml", "b.xml"),
-    "a.xml" = moved,
-    "b.xml" = moved,
-    "c.xml" = op_urlset("c1"),
-    "x.xml" = function() {
-      visits$n <- visits$n + 1L
-      if (visits$n %% 2L == 1L) op_urlset("x1") else op_index("c.xml")
-    }
-  )
-  audit <- expect_parity(pages, c("x.xml", "c.xml"), again = "x.xml")
-  expect_identical(audit_tree(audit)$status, rep("accepted", 3L))
-  # Nobody checks the dates that a nested index gives its children.
-  checks <- finding_facts(audit_findings(audit))$checks
-  dates <- checks$code == "PROTOCOL_LASTMOD_INVALID"
-  at <- dates & checks$source == op_url("x.xml")
-  expect_setequal(checks$state[at], c("passed", "blocked"))
-  expect_identical(verdict_of(audit, "PROTOCOL_LASTMOD_INVALID"), "partial")
-})
-
-test_that("each visit to one URL has the dialect it was read in (#105)", {
-  moved <- list(status = 301L, headers = list(Location = op_url("x.xml")))
-  pages <- list(
-    "index.xml" = op_index("a.xml", "b.xml"),
-    "a.xml" = moved,
-    "b.xml" = moved
-  )
-  visits <- new.env()
-  visits$n <- 0L
-  # An RSS date is no W3C date, so only the feed may hold one (#87).
-  date <- "Tue, 02 Jan 2024 10:00:00 GMT"
-  feed <- sprintf(
-    paste0(
-      '<rss version="2.0"><channel><item><link>%s</link>',
-      "<pubDate>%s</pubDate></item></channel></rss>"
-    ),
-    op_url("f1"),
-    date
-  )
-  pages$x.xml <- function() {
-    visits$n <- visits$n + 1L
-    if (visits$n %% 2L == 1L) feed else op_urlset("x1", lastmod = date)
-  }
-  leaves <- c("x.xml", "x.xml")
-  audit <- expect_parity(pages, leaves, again = "x.xml", rss = "f1")
-  dates <- audit_findings(audit)$code == "PROTOCOL_LASTMOD_INVALID"
-  expect_identical(sum(dates), 1L)
 })
 
 test_that("an index behind an odd comment is read as one (#102)", {

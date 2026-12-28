@@ -32,7 +32,6 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
   run_discovery <- function(
     context,
     root = context$root,
-    cap = NULL,
     use_robots = TRUE
   ) {
     context$requested <- character(0)
@@ -72,19 +71,10 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
       httr2::response(status_code = 404L, url = req$url)
     }
     httr2::local_mocked_responses(mock)
-    limits <- if (is.null(cap)) {
-      sitemapr::discovery_limits()
-    } else {
-      sitemapr::discovery_limits(max_candidates = cap)
-    }
-    context$tree <- sitemapr::sitemap_tree(
-      root,
-      limits = limits,
-      use_robots = use_robots
-    )
+    context$tree <- sitemapr::sitemap_tree(root, use_robots = use_robots)
   }
 
-  # Requested URLs excluding the robots.txt probe, for catalog-order/cap
+  # Requested URLs excluding the robots.txt probe, for catalog-order
   # assertions that concern only the guessed-path candidates.
   requested_candidates <- function(context) {
     context$requested[!endsWith(context$requested, "/robots.txt")]
@@ -118,13 +108,6 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
   })
 
   given(
-    "a guess catalog with more entries than the configured candidate cap",
-    function(context) {
-      context$root <- "https://example.com"
-    }
-  )
-
-  given(
     "a fixture where one guess resolves and one returns 404",
     function(context) {
       context$root <- "https://example.com"
@@ -149,10 +132,6 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
     # relative URL leaks into validate_sitemap().
     context$root <- root
     run_discovery(context, root = root)
-  })
-
-  when("discovery runs with a cap of {int}", function(cap, context) {
-    run_discovery(context, cap = cap)
   })
 
   # Literal parens escaped for the unescaped-regex compiler (SITE-qalrtbes).
@@ -231,11 +210,6 @@ if (requireNamespace("cucumber", quietly = TRUE)) {
       )
     }
   )
-
-  then("at most {int} candidates are evaluated", function(cap, context) {
-    testthat::expect_lte(length(unique(requested_candidates(context))), cap)
-    testthat::expect_lte(nrow(context$tree), cap)
-  })
 
   then("the result contains a row for the accepted URL", function(context) {
     testthat::expect_true(any(context$tree$status == "accepted"))

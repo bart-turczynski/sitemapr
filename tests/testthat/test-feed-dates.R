@@ -219,25 +219,6 @@ test_that("an RSS feed listed by an index has its dates (#93)", {
   expect_identical(audit_urls(audit_sitemap(root))$lastmod, urls$lastmod)
 })
 
-test_that("two visits to one URL each have their own dates (#93)", {
-  # Two children redirect to one URL, which serves a feed and then a sitemap.
-  date <- "Mon, 06 Sep 2010 16:45:00 GMT"
-  moved <- list(status = 301L, headers = list(Location = op_url("x.xml")))
-  visits <- new.env()
-  visits$n <- 0L
-  op_serve(list(
-    "index.xml" = op_index("a.xml", "b.xml"),
-    "a.xml" = moved,
-    "b.xml" = moved,
-    "x.xml" = function() {
-      visits$n <- visits$n + 1L
-      if (visits$n == 1L) rss_feed(date) else op_urlset("b", lastmod = date)
-    }
-  ))
-  dates <- read_sitemap(op_url("index.xml"))$lastmod
-  expect_identical(format(dates, "%Y-%m-%d"), c("2010-09-06", NA))
-})
-
 test_that("a streamed RSS feed leaves no row and no date (#93)", {
   path <- feed_file(rss_feed(rep("Mon, 06 Sep 2010 16:45:00 GMT", 2L)))
   urls <- audit_urls(audit_sitemap(path, collect = FALSE))

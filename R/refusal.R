@@ -62,10 +62,9 @@ add_refusal_hints <- function(findings) {
 # Note a robots.txt that root discovery was refused, for call_problems(). No row
 # of a tree is about it, and it may name sitemaps that nothing else does.
 log_refused_robots <- function(policy, url, answer) {
-  log <- policy$held_back
-  if (!is.null(log) && fetch_policy_refusal(answer)) {
+  if (fetch_policy_refusal(answer)) {
     code <- fetch_reason_code(answer)
-    log$refused <- parse_problems(
+    problem <- parse_problems(
       "warning",
       "fetch",
       url,
@@ -80,13 +79,22 @@ log_refused_robots <- function(policy, url, answer) {
       ),
       reason_code = code
     )
+    note_call_problem(policy, problem)
   }
   invisible(NULL)
 }
 
-# The problems of a call that are about none of its sources.
+# The problems of a call that are about none of its sources. They are kept on
+# the call's log (R/held-back.R).
 call_problems <- function(policy) {
-  rbind(policy$held_back$refused, held_back_problems(policy))
+  rbind(policy$held_back$problems, held_back_problems(policy))
+}
+
+note_call_problem <- function(policy, problem) {
+  log <- policy$held_back
+  if (!is.null(log)) {
+    log$problems <- rbind(log$problems, problem)
+  }
 }
 
 # What a caller can do about an address that was refused with `code`.
