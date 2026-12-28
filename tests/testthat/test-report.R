@@ -404,6 +404,35 @@ test_that("report_sitemap() accepts a sitemap_audit matching two-call path", {
   expect_identical(from_audit, two_call)
 })
 
+test_that("a report reads its source once, at the pace of the throttle", {
+  net <- scripted_net(list(
+    "https://a.test/i.xml" = net_answer(
+      index_xml(c("https://a.test/s.xml", "https://a.test/gone.xml")),
+      "application/xml"
+    ),
+    "https://a.test/s.xml" = net_sitemap("https://a.test/1"),
+    "https://a.test/gone.xml" = net_answer("", status = 404L)
+  ))
+  url <- "https://a.test/i.xml"
+  suppressWarnings(render_string(url))
+  asked <- c(url, "https://a.test/s.xml", "https://a.test/gone.xml")
+  expect_identical(net$asked(), asked)
+  # One that cannot be read is an error, as for read_sitemap().
+  cnd <- expect_error(
+    render_string("https://a.test/gone.xml"),
+    class = "sitemapr_http_error"
+  )
+  expect_identical(cnd$source, "https://a.test/gone.xml")
+})
+
+test_that("the row of an archive counts its URLs and its sitemaps (#155)", {
+  members <- list(a.xml = urlset_xml("https://a.test/1"))
+  html <- render_string(op_file(op_gzip(op_tar(members)), ".tar.gz"))
+  text <- gsub("\\s+", " ", gsub("<[^>]*>", " ", html))
+  expect_match(text, " 1 URLs 1 sitemap ", fixed = TRUE)
+  expect_match(text, ".tar.gz tar local 1 ", fixed = TRUE)
+})
+
 test_that("an explicit urls/findings still wins over a supplied audit", {
   f <- findings_fixture()
   audit <- audit_sitemap(f)

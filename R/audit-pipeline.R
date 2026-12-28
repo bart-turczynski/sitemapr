@@ -67,6 +67,44 @@ audit_one_source <- function(source, run, src = open_source(source, run)) {
   c(out, list(findings = recorded_findings(src, run)))
 }
 
+# The audit of one source that stops where read_sitemap() does: with the error
+# of a source that cannot be read. For a report, which has one source.
+audit_or_stop <- function(
+  x,
+  mode,
+  user_agent,
+  limits,
+  index_limits,
+  policy,
+  offline
+) {
+  findings_per_code_cap()
+  sources <- sitemap_public_source_records(x)
+  run <- source_run(
+    user_agent,
+    limits,
+    index_limits,
+    policy,
+    rows = TRUE,
+    checks = list(
+      mode = mode,
+      rulesets = audit_checks_input(NULL, NULL, NULL, NULL)$rulesets
+    ),
+    offline = check_offline(offline, sources, logical())
+  )
+  source <- sources[1L, , drop = FALSE]
+  with_phase("combine", NA, {
+    src <- resolve_or_fail(source, run, open_source(source, run))
+    out <- for_one_source(source, source_rows(src))
+    audit_result(
+      c(out, list(findings = recorded_findings(src, run))),
+      run,
+      "sitemap",
+      option_evidence(robots = FALSE, pages = FALSE, root = FALSE)
+    )
+  })
+}
+
 # The rows side of an audit. A streamed one keeps none: the leaves of an index
 # were delivered as they were read, and a single document is delivered here.
 audit_rows <- function(src, run) {

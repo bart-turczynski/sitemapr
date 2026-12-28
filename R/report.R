@@ -1227,9 +1227,9 @@ report_check_table <- function(x, arg) {
   )
 }
 
-# The tables that the caller gave: a list of `urls` and `findings`, or NULL for
-# neither. One that is not there stays NULL for `urls`, and is a table without a
-# record of any check for `findings`.
+# The tables to report on: a list of `urls` and `findings`, those of `audit`
+# where one is not given. One that is not there stays NULL for `urls`, and is a
+# table without a record of any check for `findings`.
 report_given_tables <- function(urls, findings, audit) {
   report_check_table(urls, "urls")
   report_check_table(findings, "findings")
@@ -1246,9 +1246,6 @@ report_given_tables <- function(urls, findings, audit) {
     if (is.null(findings)) {
       findings <- audit_findings(audit)
     }
-  }
-  if (is.null(urls) && is.null(findings)) {
-    return(NULL)
   }
   if (is.null(findings)) {
     findings <- empty_findings_contract()
@@ -1436,28 +1433,18 @@ report_sitemap <- function(
   output <- report_output_input(output)
   title <- report_title_input(title, x)
   index_limits <- resolve_index_limits(index_limits)
-  tables <- report_given_tables(urls, findings, audit)
-  if (is.null(tables)) {
-    tables <- list(
-      urls = read_sitemap(
-        x,
-        user_agent = user_agent,
-        limits = limits,
-        index_limits = index_limits,
-        policy = policy,
-        offline = offline
-      ),
-      findings = validate_sitemap(
-        x,
-        mode = mode,
-        user_agent = user_agent,
-        limits = limits,
-        index_limits = index_limits,
-        policy = policy,
-        offline = offline
-      )
+  if (is.null(urls) && is.null(findings) && is.null(audit)) {
+    audit <- audit_or_stop(
+      x,
+      mode,
+      user_agent,
+      limits,
+      index_limits,
+      policy,
+      offline
     )
   }
+  tables <- report_given_tables(urls, findings, audit)
 
   html <- report_render_html(
     source_label = report_source_label(x),
