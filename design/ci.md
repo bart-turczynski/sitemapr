@@ -84,6 +84,36 @@ These live in GitLab's project settings, so a clone does not carry them:
 Never set `SCHEDULE_KIND` as a project or group variable: every schedule
 would inherit it.
 
+## What CRAN runs
+
+The whole suite takes 20 minutes in one process, and CRAN's check has to end in
+under ten. So with `NOT_CRAN` unset only a short set of files runs (#170).
+
+- **The set** is `cran_core` in `tests/testthat/test-cran-core.R`. Every other
+  test file has `skip_on_cran()` as its first call, which skips the whole file.
+  A test there fails when a file is in neither group, so a new file needs a
+  choice: skip it, unless it is quick and shows what the set doesn't.
+- **The choice**: the files were timed one after the other, and those of up to
+  five seconds taken, less the ones that measure time or growth. Four longer ones
+  came in for a main feature each. What was then missing got one short test in
+  `test-cran-core.R`: a read from a real local server, an entity that refers to
+  another, a report on two engines. A coverage run of the set alone checked it.
+- **One process**: `tests/testthat.R` turns parallel tests off there.
+- **The proof that the gate runs everything**: a skipped file says "On CRAN",
+  `.fleet-ci.yml`'s `allowed_skips` doesn't have that reason, and the gate fails
+  on any other. `.gitlab-ci.yml` sets `NOT_CRAN` for every CI job; `t2-ascran`
+  unsets it, to check as CRAN does. A test in `test-cran-core.R` fails in any
+  other CI job without it.
+
+Measured on 2026-12-28, all files before and the set after:
+
+| Where | Tests before | Tests now | Whole `R CMD check --as-cran` now |
+| --- | --- | --- | --- |
+| CI server, Linux x86-64 | 1,212 s | 220 s (219 s of processor time) | 5 min, without vignettes |
+| Windows desktop | not measured | @@WT@@ | @@WC@@ |
+
+The set runs 90% of the lines of the package.
+
 ## Gaps accepted in the fleet-ci migration
 
 - **The floor leg is `x-floor`, not the template's `t2-floor`
@@ -130,8 +160,7 @@ would inherit it.
   template's `coverage` fails below 95%, the fleet floor, and nothing
   enforces 100% any more.
 - **`NOT_CRAN=true` in T1 and the T2 check legs.** The former verify's
-  check ran with `NOT_CRAN` unset, so `skip_on_cran()` tests
-  (`test-url.R`'s differential test) now run in it. T1 excludes
+  check ran with `NOT_CRAN` unset, so `skip_on_cran()` tests now run in it. T1 excludes
   `test-osv.R` (network) and `test-security.R` (`.fleet-ci.yml`'s
   `exclude_tests`), so the gate runs neither. The T2 legs that run the
   suite with `NOT_CRAN=true` (`t2-check-release`, `t2-check-oldrel`,
