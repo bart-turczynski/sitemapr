@@ -30,8 +30,9 @@ has_explicit_scheme <- function(x) {
 #' Classify a raw input string as a local file path
 #'
 #' A path-like input is treated as a local file: a `file://` URL, an absolute
-#' path, or a schemeless input that already exists on disk. Any other input
-#' with no `scheme://` prefix is a bare host candidate. An absolute path is a
+#' path, one that starts with `./`, `../` or `~` or has a backslash, or a
+#' schemeless input that already exists on disk. Any other input with no
+#' `scheme://` prefix is a bare host candidate. An absolute path is a
 #' POSIX one (leading `/`), a Windows drive-letter one (`C:\` or `C:/`, either
 #' letter case) or a UNC one (leading `\\`), recognized the same way on every
 #' platform. A drive letter needs its slash, so `example.com:8080` and
@@ -40,8 +41,9 @@ has_explicit_scheme <- function(x) {
 #' later by the read layer, never here.
 #'
 #' With a login, `file://user@host/` is an address, and so are
-#' `//user:pw@host/` and `\\\\user:pw@host\\` unless there is such a file. So no
-#' message quotes them as a path.
+#' `//user:pw@host/` and `\\\\user:pw@host\\` unless there is such a file.
+#' `https:\\host` is one with a slip in it. So no message quotes a login as part
+#' of a path.
 #'
 #' @param x Character vector of raw inputs.
 #' @param names The same as `system_names()` has them.
@@ -49,6 +51,16 @@ has_explicit_scheme <- function(x) {
 #' @keywords internal
 #' @noRd
 is_local_file_input <- function(x, names = system_names(x)) {
+  has_scheme <- has_explicit_scheme(x)
+  # A schemeless input that is no path is a bare-host candidate (a site/sitemap
+  # host) unless it already exists on disk as a file.
+  existing <- !has_scheme
+  existing[existing] <- file.exists(names[existing])
+  is_path(x) | existing
+}
+
+# Whether `x` can only be a path, by its text alone.
+is_path <- function(x) {
   # By bytes: the name of a file need not be text in this locale.
   begins <- function(root, login) {
     pattern <- paste0("(?s)^", root, "(?!", login, at_sign, ")")
@@ -57,13 +69,12 @@ is_local_file_input <- function(x, names = system_names(x)) {
   file_url <- begins("(?i)file://", "([^/:]*:[^/\\\\].*|[^/\\\\:]*)")
   absolute <- begins("/", "/([^/:]*:.*|[^/]*)") |
     begins("\\\\\\\\", "[^\\\\:]*:.*") |
-    grepl("^[A-Za-z]:[/\\\\]", x)
-  has_scheme <- has_explicit_scheme(x)
-  # A schemeless, non-absolute input is a bare-host candidate (a site/sitemap
-  # host) unless it already exists on disk as a file.
-  existing <- !has_scheme
-  existing[existing] <- file.exists(names[existing])
-  file_url | absolute | existing
+    grepl("^[A-Za-z]:[/\\\\]", x, useBytes = TRUE)
+  # No host looks like these, so the web is never asked for one (#146).
+  dots <- grepl("^(~|[.]{1,2}([/\\\\]|$))", x, useBytes = TRUE)
+  backslash <- begins("(?![A-Za-z][A-Za-z0-9+.-]+:)", "([^\\\\]*|.*:.*)") &
+    grepl("^[^?#]*\\\\", x, useBytes = TRUE)
+  file_url | absolute | dots | backslash
 }
 
 #' Strip a `file://` prefix to a bare filesystem path
@@ -90,7 +101,9 @@ strip_file_scheme <- function(x) {
 #' @keywords internal
 #' @noRd
 assert_local_readable <- function(path) {
-  problem <- if (file.access(path, mode = 4L) != 0L) {
+  # R warns about a path that is longer than the system takes.
+  readable <- suppressWarnings(file.access(path, mode = 4L)) == 0L
+  problem <- if (!readable) {
     "does not exist or is not readable"
   } else if (dir.exists(path)) {
     "is a directory, not a file"
@@ -184,7 +197,7 @@ create_source_records <- function(
   as = c("sitemap", "site"),
   limits = source_limits()
 ) {
-  as <- match.arg(as)
+  as <- check_choice(as)
 
   if (!is.character(x)) {
     abort(
@@ -202,6 +215,10 @@ create_source_records <- function(
   given <- x
   x <- check_readable(given, "x", class = "sitemapr_input_parse_error")
   x <- unmark_paths(x, given)
+  # A browser reads an address without the white space around it (WHATWG URL,
+  # basic URL parser, step 1). A file can have such a name.
+  address <- !is_local_file_input(x)
+  x[address] <- trim_space(x[address])
   provenance <- if (length(x) > 1L) "submitted-list" else "submitted-directly"
 
   records <- lapply(x, normalize_one, as = as, provenance = provenance)
@@ -296,12 +313,27 @@ parsed_url_source_record <- function(
 }
 
 normalize_one <- function(raw, as, provenance) {
-  if (is_local_file_input(raw)) {
+  if (identical(as, "site")) {
+    # Not a folder that has the name of the site.
+    refuse_file_as_site(raw)
+  } else if (is_local_file_input(raw)) {
     return(local_source_record(raw, provenance))
   }
   parsed <- parse_input_url(raw)
   scheme_inferred <- !has_explicit_scheme(raw)
   parsed_url_source_record(raw, as, provenance, parsed, scheme_inferred)
+}
+
+refuse_file_as_site <- function(raw) {
+  if (is_path(raw)) {
+    abort(
+      sprintf(
+        "The root of a site is an address, not a path such as '%s'.",
+        raw
+      ),
+      class = "sitemapr_bad_input"
+    )
+  }
 }
 
 # The parsed address `raw`, which gets "https://" when it has no scheme, or an

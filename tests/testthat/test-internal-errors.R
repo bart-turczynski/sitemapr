@@ -316,10 +316,10 @@ test_that("an error of the caller's own is not called internal", {
   expect_error(read_sitemap(url, limits = nowhere), mine, fixed = TRUE)
   expect_error(validate_sitemap(url, limits = nowhere), mine, fixed = TRUE)
   expect_error(validate_sitemap(url, policy = nowhere), mine, fixed = TRUE)
-  expect_error(validate_sitemap(url, mode = "nowhere"), "should be one of")
+  expect_error(validate_sitemap(url, mode = "nowhere"), "must be one of")
   pages <- function(...) validate_sitemap(url, inspect_pages = TRUE, ...)
   expect_error(pages(page_sample = nowhere), mine, fixed = TRUE)
-  expect_error(pages(page_mode = "nowhere"), "should be one of")
+  expect_error(pages(page_mode = "nowhere"), "must be one of")
   cnd <- raised(read_sitemap(url, policy = "nowhere"))
   expect_s3_class(cnd, "sitemapr_invalid_request_policy")
 })
@@ -357,10 +357,10 @@ test_that("a warning of ours that the session makes an error is no bug", {
 })
 
 test_that("an error from the caller's warning handler stays as it is", {
-  op_serve(list("a.xml" = list(status = 404L)))
+  op_serve(list("i.xml" = op_index("a.xml"), "a.xml" = list(status = 404L)))
   mine <- function(w) stop("mine")
   for (call in list(read_sitemap, validate_sitemap, audit_sitemap)) {
-    cnd <- raised(withCallingHandlers(call(op_url("a.xml")), warning = mine))
+    cnd <- raised(withCallingHandlers(call(op_url("i.xml")), warning = mine))
     expect_s3_class(cnd, c("simpleError", "error", "condition"), exact = TRUE)
   }
 })

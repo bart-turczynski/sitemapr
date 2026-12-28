@@ -54,13 +54,13 @@ carries \code{provenance = "seed"}; expansion children carry \code{"child-of-ind
 Content that cannot be parsed yields a single \code{rejected} seed row rather than
 an error.
 }
-\section{Internal errors}{
+\section{Errors}{
 
 A sitemap that cannot be fetched or read is a \code{rejected} row, or one without
-a page count. An error that sitemapr did not foresee is a bug in the package
-instead. It ends the call with a condition of class
-\code{sitemapr_internal_error}, as described in \code{\link[=read_sitemap]{read_sitemap()}}, and no tree is
-returned.
+a page count. A file that cannot be opened is an error. Any error has the
+class \code{sitemapr_error}, and \link{sitemapr_conditions} lists the classes below it.
+An error that sitemapr did not foresee, a \code{sitemapr_internal_error}, is a bug
+in the package: it ends the call, and no tree is returned.
 }
 
 \examples{

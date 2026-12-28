@@ -458,7 +458,12 @@ fetch_chain_settle <- function(chain, result) {
   # ssrfr takes at least one byte; a smaller `max_bytes` is checked here.
   if (length(result$body) > chain$limits$max_bytes) {
     result <- catch_source_failure(
-      fetch_abort_body_ceiling(chain$limits, length(result$body))
+      fetch_abort_body_ceiling(
+        chain,
+        chain$limits,
+        result$status,
+        length(result$body)
+      )
     )
   }
   fetch_chain_end(chain, result)
@@ -531,15 +536,32 @@ fetch_chain_withhold <- function(chain) {
   chain
 }
 
+# Where a fetch failed, for the field `url` of its error, without a login: the
+# last address of the chain, which is not the first after a redirect (#146).
+failed_url <- function(chain) {
+  refused_source_ref(chain$current)
+}
+
+# The same for its message.
+failed_at <- function(chain) {
+  at <- failed_url(chain)
+  if (length(chain$chain) == 0L) {
+    return(at)
+  }
+  sprintf("%s, where %s redirects to,", at, refused_source_ref(chain$url))
+}
+
+# `redirect_chain` ends with the address that was one too many.
 fetch_abort_redirect_limit <- function(url, limits, redirect_chain) {
   abort(
     sprintf(
       "Exceeded the redirect limit while fetching %s: %s.",
-      url,
+      refused_source_ref(url),
       redirect_limit_reason(limits$max_redirects, redirect_chain)
     ),
     class = "sitemapr_redirect_limit",
-    url = url,
+    url = refused_source_ref(utils::tail(redirect_chain, 1L)),
+    status = NA_integer_,
     max_redirects = limits$max_redirects,
     redirect_chain = vapply(
       redirect_chain,
@@ -569,7 +591,8 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
       class = c("sitemapr_scheme_downgrade", "sitemapr_ssrf_blocked"),
       reason = code,
       host = refused_host(chain$current),
-      url = chain$url,
+      url = to_url,
+      status = NA_integer_,
       from_url = from_url,
       to_url = to_url,
       hop = refusal$hop
@@ -599,17 +622,24 @@ fetch_abort_refusal <- function(refusal, chain, limits) {
     host = host,
     address = refusal$address,
     url = url,
+    status = NA_integer_,
     hop = refusal$hop
   )
 }
 
-fetch_abort_body_ceiling <- function(limits, observed) {
+fetch_abort_body_ceiling <- function(chain, limits, status, observed) {
   abort(
     sprintf(
-      "Body exceeded the %.0f-byte per-resource safety ceiling; discarded.",
+      paste(
+        "The body of %s is larger than the limit of %.0f bytes, and was",
+        "discarded. To read more, raise `max_bytes` with fetch_limits()."
+      ),
+      failed_at(chain),
       as.numeric(limits$max_bytes)
     ),
     class = "sitemapr_body_ceiling",
+    url = failed_url(chain),
+    status = status,
     max_bytes = as.numeric(limits$max_bytes),
     bytes_read = if (is.numeric(observed)) as.numeric(observed) else NA_real_
   )
@@ -654,17 +684,23 @@ fetch_abort_failure <- function(failure, chain, limits) {
   detail <- failure$detail
   if (identical(cause, "response-too-large")) {
     if (!identical(detail$check, "header")) {
-      fetch_abort_body_ceiling(limits, detail$observed_bytes)
+      fetch_abort_body_ceiling(
+        chain,
+        limits,
+        failure_status(failure),
+        detail$observed_bytes
+      )
     }
     limit <- if (is.character(detail$limit)) detail$limit else NA_character_
     abort(
       sprintf(
         "The response from %s exceeded the header limit (%s); refused.",
-        chain$url,
+        failed_at(chain),
         limit
       ),
       class = c("sitemapr_header_ceiling", "sitemapr_transport_error"),
-      url = chain$url,
+      url = failed_url(chain),
+      status = NA_integer_,
       cause = cause,
       limit = limit
     )
@@ -673,11 +709,12 @@ fetch_abort_failure <- function(failure, chain, limits) {
     abort(
       sprintf(
         "Request to %s timed out after %s s.",
-        chain$url,
+        failed_at(chain),
         format(limits$timeout)
       ),
       class = "sitemapr_timeout",
-      url = chain$url,
+      url = failed_url(chain),
+      status = NA_integer_,
       timeout = limits$timeout,
       cause = cause
     )
@@ -688,11 +725,12 @@ fetch_abort_failure <- function(failure, chain, limits) {
   abort(
     sprintf(
       "Request to %s failed at the connection level (%s).",
-      chain$url,
+      failed_at(chain),
       cause
     ),
     class = "sitemapr_transport_error",
-    url = chain$url,
+    url = failed_url(chain),
+    status = NA_integer_,
     cause = cause
   )
 }
@@ -1005,8 +1043,38 @@ fetch_http_error_message <- function(
   )
 }
 
+# The warning about a status that is no success. It is one: the call goes on.
+# Where it is about the submitted address, obtain_source() makes an error of it.
+# So does `options(warn = 2)`, and then it is the same error.
+warn_http_status <- function(status, url, out) {
+  dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
+  cnd <- list(
+    message = fetch_http_error_message(status, url, dropped, out$held_back),
+    url = refused_source_ref(url),
+    status = status,
+    credentials_dropped = dropped,
+    held_back = out$held_back
+  )
+  catch_error(
+    rlang::inject(warn(!!!cnd, class = "sitemapr_http_warning")),
+    function(e) abort_http_status(cnd)
+  )
+}
+
+# `cnd` is that warning, or its fields.
+abort_http_status <- function(cnd) {
+  abort(
+    cnd$message,
+    class = "sitemapr_http_error",
+    url = cnd$url,
+    status = cnd$status,
+    credentials_dropped = cnd$credentials_dropped,
+    held_back = cnd$held_back
+  )
+}
+
 # Build the terminal one-row source_metadata() record from a chain's terminal
-# response. A non-2xx status additionally raises a `sitemapr_http_error`
+# response. A non-2xx status additionally raises a `sitemapr_http_warning`
 # warning (the record still carries the status and error_class). The raw
 # `body` rides along as a "body" attribute (off the 13-column contract) so the
 # parse entry point (R/read-sitemap.R) can dispatch without a second fetch. An
@@ -1028,16 +1096,7 @@ fetch_terminal_record <- function(out, url) {
   is_2xx <- status >= 200L && status < 300L
   error_class <- if (is_2xx) NA_character_ else "sitemapr_http_error"
   if (!is_2xx) {
-    dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
-    from_caller(warn(
-      fetch_http_error_message(status, final_url, dropped, out$held_back),
-      class = "sitemapr_http_error",
-      status = status,
-      url = final_url,
-      error_class = error_class,
-      credentials_dropped = dropped,
-      held_back = out$held_back
-    ))
+    warn_http_status(status, final_url, out)
   }
   rec <- source_metadata(
     requested_url = url,

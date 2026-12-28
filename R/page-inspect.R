@@ -77,19 +77,28 @@ page_inspection_dedup <- function(locs, origins = NULL) {
     url_parse_usable(status) &
     scheme %in% c("http", "https")
 
-  entries <- list()
-  for (i in which(eligible)) {
-    key <- keys[[i]]
-    if (is.null(entries[[key]])) {
-      entries[[key]] <- list(fetch_url = key, advertised = locs[[i]])
-    } else {
-      entries[[key]]$advertised <- c(entries[[key]]$advertised, locs[[i]])
-    }
-    if (!is.null(origins)) {
-      entries[[key]]$origins <- unique(c(entries[[key]]$origins, origins[[i]]))
-    }
+  keys <- keys[eligible]
+  urls <- unique(keys)
+  # By position, so that the time grows with the number of addresses, and not
+  # with its square (#148).
+  by_url <- function(x) unname(split(x, factor(keys, levels = urls)))
+  entries <- if (is.null(origins)) {
+    Map(
+      function(url, locs) list(fetch_url = url, advertised = locs),
+      urls,
+      by_url(locs[eligible])
+    )
+  } else {
+    Map(
+      function(url, locs, origins) {
+        list(fetch_url = url, advertised = locs, origins = unique(origins))
+      },
+      urls,
+      by_url(locs[eligible]),
+      by_url(origins[eligible])
+    )
   }
-  list(entries = entries, eligible = sum(eligible))
+  list(entries = entries, eligible = length(keys))
 }
 
 # Deterministically select which deduped keys to fetch. Ordering is a STABLE
@@ -308,7 +317,7 @@ page_inspection_run <- function(
   clock = Sys.time,
   fetch = page_fetch
 ) {
-  mode <- match.arg(mode)
+  mode <- check_choice(mode)
   dedup <- page_inspection_dedup(locs, origins)
   entries <- dedup$entries
   selected <- page_inspection_select(names(entries), sample_size, mode)

@@ -103,16 +103,12 @@ are recorded in the \code{problems} attribute and successful sources still
 contribute rows. Scalar calls keep the stricter historical behavior: an
 entry-point fetch failure or unsupported content raises a classed condition.
 }
-\section{Internal errors}{
+\section{Errors}{
 
-An error that sitemapr did not foresee is a bug in the package. It ends the
-call with a condition of class \code{sitemapr_internal_error}, also when several
-sources were given, and no partial result is returned. The condition has the
-\code{phase} of the work (\code{"discover"}, \code{"fetch"}, \code{"read"}, \code{"decode"},
-\code{"expand"}, \code{"rows"}, \code{"validate"} or \code{"combine"}), the \code{source} (a URL
-without credentials, query and fragment, or \code{NA}) and the original error as
-its \code{parent}. A limit set with \code{\link[=setTimeLimit]{setTimeLimit()}} normally ends the call with
-R's own error.
+Every error has the class \code{sitemapr_error}, and \link{sitemapr_conditions} lists
+the classes below it. An error that sitemapr did not foresee, a
+\code{sitemapr_internal_error}, is a bug in the package: it ends the call, and no
+partial result is returned.
 }
 
 \section{Printing text from a sitemap}{

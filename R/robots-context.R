@@ -296,7 +296,7 @@ robots_context_presets <- function() {
 #' yandex$product_token
 #' yandex$matcher_backend
 robots_context_preset <- function(preset = robots_context_presets()) {
-  preset <- match.arg(preset, robots_context_presets())
+  preset <- check_choice(preset, robots_context_presets())
   spec <- robots_preset_table()[[preset]]
   ctx <- robots_context(
     product_token = spec[[1L]],

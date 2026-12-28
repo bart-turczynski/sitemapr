@@ -72,15 +72,13 @@ text_as_string <- function(x) {
     x <- x[-seq_along(bom$bytes)]
   }
 
-  here <- environment()
   s <- catch_error(
     rawToChar(x),
     function(cnd) {
       abort(
         "The text sitemap could not be decoded as UTF-8 text.",
         class = "sitemapr_text_parse_error",
-        parent = cnd,
-        call = here
+        parent = cnd
       )
     }
   )

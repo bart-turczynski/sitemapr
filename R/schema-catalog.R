@@ -3,7 +3,7 @@
 # Pure logic and lookups only — NO XML parsing or validation happens here.
 # This file answers one question: given a document's root kind (urlset vs
 # sitemapindex) and the set of XML namespaces it uses, which XSD profile should
-# Layer C validate it against, and how is that decision cached?
+# Layer C validate it against?
 #
 # The bundled schemas live in `inst/schemas/` (read-only after install). The
 # core Sitemap Protocol 0.9 namespace is special: it maps to `sitemap.xsd` for a
@@ -13,7 +13,7 @@
 # Resolution is canonical-schemas-plus-runtime-composition:
 #   1. core-only docs validate directly against the bundled core schema;
 #   2. mixed-namespace docs return a "runtime" decision, leaving wrapper
-#      generation to R/schema-profile.R (S6.3);
+#      generation to R/schema-profile.R;
 #   3. a namespace the catalog does not recognize yields an
 #      "unknown-namespace" decision (mapped to SCHEMA_UNKNOWN_NAMESPACE in
 #      Layer C, never a generated import).
@@ -22,17 +22,8 @@
 # set yields 2^5 subsets per root kind, almost all unseen in the wild, each of
 # which would need its own bundled artifact, provenance, and license review.
 # Composing the handful of combinations a document actually uses at runtime is
-# trivially cheap (a tiny wrapper write, memoised per session) and keeps the
-# shipped schema surface to one canonical file per namespace.
-#
-# Profile cache key is (catalog_version, root_kind, sorted_namespace_set) per
-# architecture.md §6. The catalog version is bumped whenever the bundled file
-# set, namespace map, or resolution semantics change, so a cached profile from
-# an older catalog is never reused.
-
-# Catalog version. Bump on any change to the bundled file set, the namespace
-# map, or resolution semantics so stale cached profiles are not reused.
-schema_catalog_version <- "1"
+# trivially cheap and keeps the shipped schema surface to one canonical file per
+# namespace.
 
 # The core Sitemap Protocol 0.9 namespace, shared by `urlset` and
 # `sitemapindex` roots. Always implied by a sitemap document's root element.
@@ -96,23 +87,10 @@ schema_root_kind <- function(root_local_name) {
   }
 }
 
-# Normalize a namespace set: drop empty/NA, de-duplicate, sort. The core
-# namespace is retained when present so the cache key reflects the full set.
+# Normalize a namespace set: drop empty/NA, de-duplicate, sort.
 schema_sorted_namespace_set <- function(namespaces) {
   ns <- namespaces[!is.na(namespaces) & nzchar(namespaces)]
   sort(unique(ns))
-}
-
-# Profile cache key per architecture.md §6: catalog version, root kind, and the
-# sorted namespace set, joined into one stable string. Order-insensitive in the
-# namespace set (it is sorted) and stable across releases for a fixed catalog.
-schema_cache_key <- function(
-  root_kind,
-  namespaces,
-  catalog_version = schema_catalog_version
-) {
-  ns <- schema_sorted_namespace_set(namespaces)
-  paste(c(catalog_version, root_kind, ns), collapse = "|")
 }
 
 #' Resolve the Layer C schema profile for a document
@@ -129,22 +107,20 @@ schema_cache_key <- function(
 #'   installed `inst/schemas`.
 #' @return A list describing the resolution:
 #'   * `kind` — one of `"bundled"` (validate against the single bundled core
-#'     schema), `"runtime"` (a wrapper must be generated, S6.3), or
+#'     schema), `"runtime"` (a wrapper must be generated), or
 #'     `"unknown-namespace"` (an unrecognized namespace is present).
-#'   * `cache_key` — the `(catalog_version, root_kind, sorted_namespace_set)`
-#'     key (see `schema_cache_key()`).
 #'   * `root_kind`, `namespaces` — the (sorted) inputs echoed back.
 #'   * `schema_path` — absolute path to the validating schema for `"bundled"`;
 #'     `NA` for `"runtime"`/`"unknown-namespace"`.
-#'   * `imports` — named character vector (namespace -> absolute schema path) of
-#'     every schema a runtime wrapper must `xsd:import`; empty for core-only.
+#'   * `imports` — named character vector (namespace -> file name in
+#'     `schemas_dir`) of every schema a runtime wrapper must `xsd:import`; empty
+#'     for core-only.
 #'   * `unknown_namespaces` — namespaces not in the catalog (only for
 #'     `"unknown-namespace"`).
 #' @keywords internal
 #' @noRd
-schema_base_profile <- function(root_kind, namespaces, cache_key) {
+schema_base_profile <- function(root_kind, namespaces) {
   list(
-    cache_key = cache_key,
     root_kind = root_kind,
     namespaces = namespaces,
     schema_path = NA_character_,
@@ -153,9 +129,8 @@ schema_base_profile <- function(root_kind, namespaces, cache_key) {
   )
 }
 
-schema_runtime_profile <- function(base, schemas_dir, catalog, extension_ns) {
-  core_path <- file.path(schemas_dir, schema_core_file(base$root_kind))
-  imports <- c(core_path, file.path(schemas_dir, catalog[extension_ns]))
+schema_runtime_profile <- function(base, catalog, extension_ns) {
+  imports <- c(schema_core_file(base$root_kind), catalog[extension_ns])
   names(imports) <- c(schema_core_namespace, extension_ns)
   utils::modifyList(
     base,
@@ -172,8 +147,7 @@ schema_resolve_profile <- function(
   schemas_dir = schema_dir()
 ) {
   ns <- schema_sorted_namespace_set(namespaces)
-  cache_key <- schema_cache_key(root_kind, ns)
-  base <- schema_base_profile(root_kind, ns, cache_key)
+  base <- schema_base_profile(root_kind, ns)
 
   extension_ns <- setdiff(ns, schema_core_namespace)
   catalog <- schema_extension_catalog()
@@ -202,6 +176,6 @@ schema_resolve_profile <- function(
   }
 
   # Mixed namespaces: a wrapper must import the core schema and each extension
-  # schema, generated at runtime (R/schema-profile.R, S6.3).
-  schema_runtime_profile(base, schemas_dir, catalog, extension_ns)
+  # schema, generated at runtime (R/schema-profile.R).
+  schema_runtime_profile(base, catalog, extension_ns)
 }

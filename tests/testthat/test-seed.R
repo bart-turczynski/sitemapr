@@ -241,7 +241,7 @@ test_that("from = 'sitemap' rejects accepted bytes that fail parsing", {
     }
   )
 
-  tree <- sitemapr_test_ns$seed_tree_from_url(
+  tree <- sitemapr_test_ns$seed_tree_from_input(
     "https://ex.com/bad.xml",
     sitemapr_test_ns$default_user_agent(),
     sitemapr_test_ns$fetch_limits(),

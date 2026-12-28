@@ -236,14 +236,10 @@ All confirmed with R `xml2` 1.6.0 (libxml2) during design:
    policy; it should not hand-roll URL parsing.
 
 ### Consequent implementation constraints
-- **`schemaLocation` resolves relative to a real file path.** Bundled schemas
-  live in `inst/schemas/` (read-only once installed — **never written to at
-  runtime**). Runtime-generated wrappers are written to `tempdir()` and reference
-  the bundled schemas by **absolute** path (`system.file("schemas", …)`), never
-  by a relative path into the installed tree. Wrappers are cached keyed on
-  (catalog version, root kind, sorted namespace set) — mirrors `sitemap-validator`
-  SPEC §16.4–16.5. Common combinations may instead be pre-generated at build time
-  into `inst/` (that write happens before install, so it is allowed).
+- **`schemaLocation` is a URI, and the library may have any path.** Bundled
+  schemas live in `inst/schemas/` (read-only once installed — **never written to
+  at runtime**). A wrapper names them by file name and is never written to a file
+  (`architecture.md` §6).
 - **DOM-based validation → memory.** `xml_validate` parses the whole document;
   the `sitemap-validator` app already hit OOM on BBC's 5.9M-URL set. Adopt
   **per-file discipline from day one** (each file is spec-capped at 50k URLs /
@@ -354,7 +350,7 @@ CRAN-policy blocker.
    parsing, safe index expansion, and `read_sitemap()` / `sitemap_tree()` output
    with `sources` and `problems` attributes.
 4. **M3 — schema validator (Layer C).** Bundled profiles + runtime-generated
-   mixed profiles + cache; XXE-safe parse options; findings tibble. Multi-
+   mixed profiles; XXE-safe parse options; findings tibble. Multi-
    namespace fixture exercising the strict-wildcard composition.
 5. **M4 — protocol validator (Layer D).** Counts/limits, field rules, URL
    scoping via the URL stack, the §17 hreflang token policy, encoding-conflict
@@ -398,7 +394,6 @@ Beyond binary CRAN acceptance, v1 is "done" when:
   The open question is whether the R port also adds resolve-then-check before M1
   or accepts the upstream limitation that hostnames resolving to private IPs, and
   DNS-rebinding, are not caught.
-- Generated-profile cache: **resolved → `tempdir()` at runtime** (keyed cache),
-  with optional build-time pre-generation of common combos into `inst/`. Open
-  sub-question: which combos are worth pre-generating.
+- Generated-profile cache: **resolved → none**. A wrapper is made for each check
+  and never written to a file (`architecture.md` §6).
 - How rich to make `non-strict` mode's best-effort partial findings.

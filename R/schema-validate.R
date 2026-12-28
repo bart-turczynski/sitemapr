@@ -302,17 +302,14 @@ schema_invalid_findings <- function(errors, subject_ref) {
 #'   `read_sitemap_xml()`; external entities are never expanded).
 #' @param subject_ref Stable reference for the document (its URL), used as
 #'   the base of each finding's `subject_ref`. `NA` yields fragment-only refs.
-#' @param schemas_dir,cache,dir Forwarded to `schema_profile()` (bundled-schema
-#'   directory, the runtime-wrapper cache, and the wrapper output directory).
+#' @param schemas_dir The folder with the bundled schemas.
 #' @return A schema-findings tibble (zero rows when the document is valid).
 #' @keywords internal
 #' @noRd
 validate_schema <- function(
   doc,
   subject_ref = NA_character_,
-  schemas_dir = schema_dir(),
-  cache = schema_profile_cache,
-  dir = tempdir()
+  schemas_dir = schema_dir()
 ) {
   root_kind <- schema_root_kind(xml2::xml_name(xml2::xml_root(doc)))
   if (is.na(root_kind)) {
@@ -322,13 +319,7 @@ validate_schema <- function(
   }
 
   namespaces <- schema_document_namespaces(doc)
-  profile <- schema_profile(
-    root_kind,
-    namespaces,
-    schemas_dir = schemas_dir,
-    cache = cache,
-    dir = dir
-  )
+  profile <- schema_resolve_profile(root_kind, namespaces, schemas_dir)
 
   if (identical(profile$kind, "unknown-namespace")) {
     return(schema_unknown_ns_findings(
@@ -337,11 +328,9 @@ validate_schema <- function(
     ))
   }
 
-  schema <- xml2::read_xml(profile$schema_path)
-  result <- xml2::xml_validate(doc, schema)
-  if (isTRUE(as.logical(result))) {
+  errors <- schema_errors(doc, profile, schemas_dir)
+  if (is.null(errors)) {
     return(empty_findings())
   }
-
-  schema_invalid_findings(attr(result, "errors"), subject_ref)
+  schema_invalid_findings(errors, subject_ref)
 }

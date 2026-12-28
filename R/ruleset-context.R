@@ -81,7 +81,7 @@ ruleset_revisions <- function() {
 #' ruleset_revision()
 #' ruleset_revision("yandex")
 ruleset_revision <- function(ruleset = sitemap_rulesets()) {
-  ruleset <- match.arg(ruleset)
+  ruleset <- check_choice(ruleset)
   ruleset_revisions()[[ruleset]]
 }
 
@@ -192,12 +192,12 @@ ruleset_context <- function(
   property_scope = NA_character_,
   authority_evidence = "absent"
 ) {
-  submission_channel <- match.arg(submission_channel, submission_channels())
-  discovery_provenance <- match.arg(
+  submission_channel <- check_choice(submission_channel, submission_channels())
+  discovery_provenance <- check_choice(
     discovery_provenance,
     discovery_provenances()
   )
-  authority_evidence <- match.arg(
+  authority_evidence <- check_choice(
     authority_evidence,
     authority_evidence_values()
   )

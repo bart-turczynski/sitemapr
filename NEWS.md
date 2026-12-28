@@ -55,6 +55,9 @@ First development release: a deterministic toolkit for reading and validating XM
 * A bad `limits`, `index_limits` or `policy` now stops a call before the first source; audits reported every source as unreachable, and calls on local files ignored it (#104).
 * `fetch_limits()` takes a `max_bytes` of 2 GB or more (#104).
 * An unexpected internal error now ends a read, validation or audit with the class `sitemapr_internal_error`, where some calls reported `FETCH_FAILED` (#68).
+* Every error that sitemapr raises has the class `sitemapr_error` and a class for its cause, listed in `?sitemapr_conditions` (#146).
+* An argument that takes one of a few words, such as `mode` or `from`, now needs the whole word: `from = "site"` is an error (#146).
+* An address without a scheme that has no such file and no such host now says both; `./`, `../` and `~` always mean a file (#146).
 * A limit set with `setTimeLimit()` now ends the call in every step of sitemapr's; some took it for a fault of the sitemap and went on (#133).
 * Batched reads and audits file a source that fails to parse (bad XML, an unsupported root, a UTF-16 or UTF-32 text BOM) as a classification problem, and an empty archive as decompression.
 * In a sitemap whose root is in the sitemaps.org namespace, a foreign `<x:loc>` or other core-named element is never read, fetched or inspected (SITE-mhpogeou).
@@ -89,7 +92,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * A malformed query escape such as `%zz` keeps its case in URL keys and in requested, redirect and final URLs under any installed rurl, so `%zz` and `%ZZ` are not `PROTOCOL_URL_EQUIVALENT`.
 * URL keys now keep `us%zz` and `us%ZZ` distinct but treat `us%7e` and `us%7E` as the same user name (RFC 3986 §6.2.2.1, #21).
 * XML validation now distinguishes `<loc>` URLs with different passwords when checking for equivalent entries.
-* A missing or unreadable local file given as the only source aborts with a classed `sitemapr_local_read_error` naming the path; with several sources it is a `FETCH_FAILED` finding.
+* A missing or unreadable local file given as the only source is a `sitemapr_local_read_error` that names the path; with several sources it is a `FETCH_FAILED` finding.
 * An XML sitemap or index child that is not well-formed now reports `UNSUPPORTED_FORMAT` instead of `FETCH_FAILED` or nothing, and `validate_sitemap()` no longer aborts on it.
 * An index child that fails to parse (HTML, another root, a corrupt gzip or one over the ceiling, an empty or binary body) gets the finding it gets when submitted alone.
 * Index validation and audits now report text sitemap decoding failures (#28).
@@ -105,6 +108,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * An index child with a missing, empty or blank `<loc>` is reported, not an error: its problem names the index, and in a nested index it is `SCHEMA_INVALID`.
 * A `SCHEMA_INVALID` finding now says what is wrong with the tag, such as its place, a missing tag or a value that is too long (#139).
 * A very long wrong value that is not ASCII no longer stops the schema check with an error (#144).
+* The schema check now works from a library whose path has a space, an accent or a `%`; each sitemap with extensions was invalid there (#157).
 * A `<loc>` or text line with an out-of-range or non-numeric port reports `PROTOCOL_URL_BAD_PORT`; hosts like `localhost` are accepted on both parse paths, the fast one reporting `ok-fast`, not a full classification.
 * A `<loc>`, text line or index child over 10,000 bytes is reported as too long and checked for duplicates, instead of aborting validation or reading.
 
@@ -138,6 +142,8 @@ First development release: a deterministic toolkit for reading and validating XM
 * `audit_sitemap(from = "root")` audits a site from its root: a robots-declared sitemap that fails becomes a finding naming the robots.txt, and a recognized guess is audited (ADR-012).
 * An invalid UTF-8 line in a site's `robots.txt` no longer hides its `Sitemap:` directives (#54).
 * `sitemap_tree()` now reads an index that lists itself once, not twice, when its address redirects (#116).
+* A comment after an address in robots.txt is no longer read as part of the address (RFC 9309 §2.2, #150).
+* `sitemap_tree(from = "sitemap")` also reads a local file (#146).
 * Root audits keep the declaring `robots.txt` in fetch failures even when an index also lists the sitemap (#31).
 * Set `coverage = TRUE` when capturing and comparing audits to distinguish confirmed absence from unobserved URLs.
 * `DISCOVERY_ROBOTS_SITEMAP_CROSS_HOST` (info) notes a robots.txt that declares a sitemap on another host.

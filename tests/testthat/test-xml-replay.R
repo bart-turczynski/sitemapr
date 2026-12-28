@@ -903,7 +903,7 @@ test_that("a NUL byte in a text sitemap is refused as binary content", {
 test_that("a missing index child warns once on each public path", {
   tracker <- rp_local_server(rp_index_map[1:2])
   expected <- list(list(
-    class = "sitemapr_http_error",
+    class = "sitemapr_http_warning",
     message = "HTTP 404 while fetching https://example.org/c2.xml."
   ))
   rp_observe(

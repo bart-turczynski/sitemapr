@@ -66,16 +66,18 @@ default_max_decompressed <- function() {
   as.numeric(getOption("sitemapr.max_decompressed", 200 * 1024^2))
 }
 
-# Abort with the same condition the fetch-layer ceiling raises
-# (`fetch_abort_failure()`, R/fetch.R), so both over-size paths map to the one
-# FETCH_BODY_CEILING_EXCEEDED finding code.
+# What is too large when inflated has the finding code of a download that is too
+# large, FETCH_BODY_CEILING_EXCEEDED, and an error class of its own (#146).
 gzip_abort_ceiling <- function(max_bytes, bytes_read) {
   abort(
     sprintf(
-      "Decompressed stream exceeded the %.0f-byte ceiling; discarded.",
+      paste(
+        "The gzip data inflates to more than the limit of %.0f bytes, and was",
+        "discarded. To read more, raise the option sitemapr.max_decompressed."
+      ),
       max_bytes
     ),
-    class = "sitemapr_body_ceiling",
+    class = "sitemapr_decompression_limit",
     max_bytes = max_bytes,
     bytes_read = bytes_read
   )
@@ -198,7 +200,6 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
 # `memDecompress(type = "gzip")`, with a failure re-raised as the classed
 # decompression error.
 gzip_mem_decompress <- function(bytes) {
-  here <- environment()
   catch_error(
     memDecompress(bytes, type = "gzip"),
     function(cnd) {
@@ -208,8 +209,7 @@ gzip_mem_decompress <- function(bytes) {
           "decompressed."
         ),
         class = "sitemapr_decompression_error",
-        parent = cnd,
-        call = here
+        parent = cnd
       )
     }
   )
@@ -220,8 +220,8 @@ gzip_mem_decompress <- function(bytes) {
 #' Transparently inflates a gzip- (or zlib-) compressed sitemap stream so the
 #' inner content can be sniffed and parsed. A corrupt or truncated stream raises
 #' a `sitemapr_decompression_error` condition rather than returning garbage; a
-#' stream that would inflate past `max_bytes` raises `sitemapr_body_ceiling`
-#' and is never returned.
+#' stream that would inflate past `max_bytes` raises
+#' `sitemapr_decompression_limit` and is never returned.
 #'
 #' @param bytes Raw vector (or coercible to raw) of the compressed stream.
 #' @param max_bytes Ceiling on the inflated size in bytes. Default

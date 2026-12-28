@@ -246,6 +246,10 @@ test_that("a path with an \"@\" is no address, unless it holds a login", {
     "\\\\server@SSL\\share\\me@home.xml",
     "\\\\server\\share\\10:30@home.xml",
     "C:/me:a@home/s.xml",
+    "C://me@home/s.xml",
+    "~/me:a@home/s.xml",
+    "../me@home/s.xml",
+    "maps\\me@home.xml",
     "file:///tmp/a:b@c.xml",
     "file://C:/me@home/s.xml",
     "file://C:\\me@home\\s.xml"
@@ -255,6 +259,9 @@ test_that("a path with an \"@\" is no address, unless it holds a login", {
     "//me:secret%40site.test/s.xml",
     "//me:secret\uff20site.test/s.xml",
     "\\\\me:secret@site.test\\s.xml",
+    "me:secret@site.test\\s.xml",
+    "me:se\\cret@site.test\\s.xml",
+    "me@site.test\\s.xml",
     "file://me:secret@site.test/s.xml",
     "file://me:se/cret@site.test/s.xml",
     "file://me@site.test/s.xml"

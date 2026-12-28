@@ -60,7 +60,7 @@ sample_outcomes <- function() {
   add("malformed-gzip", child, final, cause = "bad gzip")
   text <- outcome_condition("sitemapr_text_parse_error")
   add("undecodable-text", child, final, cause = text)
-  ceiling <- outcome_condition("sitemapr_body_ceiling")
+  ceiling <- outcome_condition("sitemapr_decompression_limit")
   add("inflated-too-big", child, final, cause = ceiling)
   add("unsupported-feed", child, final, cause = NULL)
   add("unparseable", child, final, cause = NULL)
@@ -98,6 +98,7 @@ test_that("a failed fetch has the code a submitted sitemap gets", {
   classes <- c(
     "sitemapr_timeout",
     "sitemapr_body_ceiling",
+    "sitemapr_decompression_limit",
     "sitemapr_redirect_limit",
     "other_error"
   )

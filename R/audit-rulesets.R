@@ -75,9 +75,10 @@ audit_checks_expand <- function(checks) {
   }
   unknown <- setdiff(checks, values)
   if (length(unknown) > 0L) {
+    # Not repeated, as it can be an address with a login.
     audit_checks_refuse(sprintf(
-      "`checks` cannot be \"%s\".",
-      shown_value(unknown[[1L]], 100L)
+      "Value %d of `checks` is no check.",
+      match(unknown[[1L]], checks)
     ))
   }
   if ("all" %in% checks) setdiff(values, "all") else unique(checks)

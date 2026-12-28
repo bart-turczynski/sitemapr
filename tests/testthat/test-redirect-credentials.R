@@ -190,7 +190,7 @@ test_that("a 401 after the chain left its origin says the credentials stayed", {
   ))
   cnd <- rlang::catch_cnd(
     fetch_source("https://example.com/a.xml", policy = cred_policy()),
-    classes = "sitemapr_http_error"
+    classes = "sitemapr_http_warning"
   )
   expect_true(cnd$credentials_dropped)
   expect_match(conditionMessage(cnd), "credentials were not sent", fixed = TRUE)
@@ -206,7 +206,7 @@ test_that("a 401 on the first origin makes no claim about credentials", {
   ))
   cnd <- rlang::catch_cnd(
     fetch_source("https://example.com/a.xml", policy = cred_policy()),
-    classes = "sitemapr_http_error"
+    classes = "sitemapr_http_warning"
   )
   expect_false(cnd$credentials_dropped)
   expect_identical(

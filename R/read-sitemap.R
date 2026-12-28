@@ -11,8 +11,8 @@
 # a validation findings tibble — that is `validate_sitemap()`'s job. An
 # entry-point failure is a CLASSED ERROR: a transport/SSRF/timeout failure
 # propagates from `fetch_source()`; a non-2xx terminal status becomes
-# `sitemapr_entrypoint_error` identifying the URL and HTTP status; unsupported
-# content becomes `sitemapr_unsupported_format`.
+# `sitemapr_http_error` with the URL and the HTTP status; unsupported content
+# becomes `sitemapr_unsupported_format`.
 #
 # A sitemapindex is expanded recursively by the index-expansion engine
 # (R/index-expansion.R): each child is fetched and parsed so its rows carry
@@ -264,15 +264,11 @@ combine_row_outputs <- function(outs) {
 #' contribute rows. Scalar calls keep the stricter historical behavior: an
 #' entry-point fetch failure or unsupported content raises a classed condition.
 #'
-#' @section Internal errors:
-#' An error that sitemapr did not foresee is a bug in the package. It ends the
-#' call with a condition of class `sitemapr_internal_error`, also when several
-#' sources were given, and no partial result is returned. The condition has the
-#' `phase` of the work (`"discover"`, `"fetch"`, `"read"`, `"decode"`,
-#' `"expand"`, `"rows"`, `"validate"` or `"combine"`), the `source` (a URL
-#' without credentials, query and fragment, or `NA`) and the original error as
-#' its `parent`. A limit set with [setTimeLimit()] normally ends the call with
-#' R's own error.
+#' @section Errors:
+#' Every error has the class `sitemapr_error`, and [sitemapr_conditions] lists
+#' the classes below it. An error that sitemapr did not foresee, a
+#' `sitemapr_internal_error`, is a bug in the package: it ends the call, and no
+#' partial result is returned.
 #'
 #' @section Printing text from a sitemap:
 #' A message, in a table or in a condition, is safe to print. It shows control
@@ -357,7 +353,8 @@ read_sitemap <- function(
   )
   with_phase("combine", NA, {
     out <- if (length(x) == 1L) {
-      read_one_source(sources[1L, , drop = FALSE], run)
+      source <- sources[1L, , drop = FALSE]
+      for_one_source(source, read_one_source(source, run))
     } else {
       read_sitemap_batch(sources, run)
     }

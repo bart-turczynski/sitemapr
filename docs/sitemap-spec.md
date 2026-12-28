@@ -256,8 +256,8 @@ Bing's "include date *and* time" recommendation.
 ## 5. Extensions
 
 Each extension namespace URI is **version-pinned and must match literally** (the
-schema-profile cache keys on the exact sorted namespace set — `architecture.md`
-§6). Do **not** normalize versions.
+schema catalog looks each one up as it is — `architecture.md` §6). Do **not**
+normalize versions.
 
 | Extension | Namespace URI |
 |---|---|
@@ -369,9 +369,8 @@ code with `layer = "schema"`, preserving the schema-vs-protocol layer split
 ## 6. Schema validation (Layer C) — pointer
 
 Real XSD 1.0 validation is mandatory for XML (text uses protocol validation
-only). The bundled-catalog + runtime-generated mixed-profile design, the
-absolute-path rule, the cache key `(catalog_version, root_kind,
-sorted_namespace_set)`, and the XXE-off mandate are specified in
+only). The bundled-catalog + runtime-generated mixed-profile design, how the
+schema files are loaded, and the XXE-off mandate are specified in
 `architecture.md` §6 (and ADR-001 for the no-XSD-1.1 decision). Required initial
 assets: core sitemap, sitemap index, image, news, video, hreflang (all six).
 

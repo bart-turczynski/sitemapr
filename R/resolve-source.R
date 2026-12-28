@@ -114,6 +114,32 @@ check_switch <- function(value, arg) {
   }
 }
 
+# The choice that `value`, an argument of the function that calls this, stands
+# for: one of `choices`, or the first of them when it is all of them, as in its
+# default. As match.arg(), with an error of our class, and only for the whole
+# word. The error does not repeat `value`, which can be an address with a login.
+check_choice <- function(value, choices = NULL) {
+  arg <- rlang::caller_arg(value)
+  if (is.null(choices)) {
+    choices <- eval(formals(rlang::caller_fn())[[arg]], rlang::caller_env())
+  }
+  if (identical(value, choices)) {
+    return(choices[[1L]])
+  }
+  if (rlang::is_string(value) && value %in% choices) {
+    # Not `value`, which can have a name.
+    return(choices[[match(value, choices)]])
+  }
+  abort(
+    sprintf(
+      "`%s` must be one of %s.",
+      arg,
+      paste0("\"", choices, "\"", collapse = ", ")
+    ),
+    class = "sitemapr_bad_input"
+  )
+}
+
 # A source that is no file, as a message shows it: without its credentials and
 # its query, also where it was given without a scheme (`user:pw@host/path`).
 remote_source_label <- function(input) {
@@ -166,29 +192,7 @@ obtain_source <- function(source, run, rec = NULL) {
     return(with_phase("read", url, read_local_source(source, policy)))
   }
   if (is.null(rec)) {
-    rec <- with_phase(
-      "fetch",
-      url,
-      fetch_source(
-        source,
-        user_agent = run$user_agent,
-        limits = run$limits,
-        policy = policy,
-        throttle_state = run$throttle_state
-      )
-    )
-  }
-  if (!is.na(rec$error_class)) {
-    abort(
-      sprintf(
-        "Entry-point fetch of %s failed with HTTP %s.",
-        rec$final_url,
-        rec$status
-      ),
-      class = "sitemapr_entrypoint_error",
-      url = rec$final_url,
-      status = rec$status
-    )
+    rec <- with_phase("fetch", url, fetch_submitted(source, run, policy))
   }
   list(
     source = source,
@@ -201,11 +205,32 @@ obtain_source <- function(source, run, rec = NULL) {
   )
 }
 
+# The answer for the submitted address itself. An error status is an error here,
+# with no warning before it (#146).
+fetch_submitted <- function(source, run, policy) {
+  heard <- new.env(parent = emptyenv())
+  rec <- withCallingHandlers(
+    fetch_source(
+      source,
+      user_agent = run$user_agent,
+      limits = run$limits,
+      policy = policy,
+      throttle_state = run$throttle_state
+    ),
+    sitemapr_http_warning = function(cnd) {
+      heard$status <- cnd
+      invokeRestart("muffleWarning")
+    }
+  )
+  if (!is.null(heard$status)) {
+    abort_http_status(heard$status)
+  }
+  rec
+}
+
 read_local_source <- function(source, policy) {
   path <- source$normalized_url[[1L]]
-  assert_local_readable(path)
-  size <- file.info(path)$size
-  bytes <- read_local_bytes(path, size)
+  bytes <- read_local_file(path)
   list(
     source = source,
     is_local = TRUE,
@@ -215,16 +240,20 @@ read_local_source <- function(source, policy) {
     meta = source_metadata(
       requested_url = path,
       final_url = path,
-      bytes = as.integer(size),
+      bytes = length(bytes),
       format = sniff_format(bytes)
     ),
     bytes = bytes
   )
 }
 
+read_local_file <- function(path) {
+  assert_local_readable(path)
+  read_local_bytes(path, file.info(path)$size)
+}
+
 # The file can go away between the check and here.
 read_local_bytes <- function(path, size) {
-  here <- environment()
   catch_error(
     readBin(path, what = "raw", n = size),
     function(cnd) {
@@ -233,8 +262,7 @@ read_local_bytes <- function(path, size) {
         lines = TRUE,
         class = "sitemapr_local_read_error",
         path = path,
-        cause = cnd,
-        call = here
+        cause = cnd
       )
     }
   )

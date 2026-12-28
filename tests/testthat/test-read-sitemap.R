@@ -366,7 +366,7 @@ test_that("an entry-point 500 raises a classed error naming URL and status", {
     suppressWarnings(read_sitemap(url)),
     error = function(e) e
   )
-  expect_s3_class(err, "sitemapr_entrypoint_error")
+  expect_s3_class(err, "sitemapr_http_error")
   expect_identical(err$status, 500L)
   expect_identical(err$url, url)
 })

@@ -542,7 +542,7 @@ fetch_failure_kind <- function(cnd) {
     "refused"
   } else if (inherits(cnd, "sitemapr_timeout")) {
     "timeout"
-  } else if (inherits(cnd, "sitemapr_body_ceiling")) {
+  } else if (inherits(cnd, too_large_failures)) {
     "too-large"
   } else if (inherits(cnd, "sitemapr_redirect_limit")) {
     "redirect-limit"
@@ -665,7 +665,7 @@ decode_index_child <- function(crec, acc) {
         }
       )
     }),
-    sitemapr_body_ceiling = function(e) {
+    sitemapr_decompression_limit = function(e) {
       list(failure = list(kind = "inflated-too-big", cause = e))
     },
     sitemapr_xml_content_error = function(e) {
@@ -722,7 +722,6 @@ stream_leaf_ref <- function(source) {
 # cleanly and attributably instead of leaking the raw callback error or a
 # half-updated accumulator.
 stream_emit_leaf <- function(on_urls, rows, source) {
-  here <- environment()
   catch_error(
     on_urls(rows, source),
     function(cnd) {
@@ -736,8 +735,7 @@ stream_emit_leaf <- function(on_urls, rows, source) {
         lines = TRUE,
         class = "sitemapr_stream_callback_error",
         leaf = leaf,
-        parent = cnd,
-        call = here
+        parent = cnd
       )
     }
   )

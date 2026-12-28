@@ -1423,7 +1423,7 @@ test_that("a child that fails to parse is the row its source form gets", {
   )
   expect_identical(nrow(own), 1L)
   expect_identical(own$severity, "fatal")
-  expect_match(own$message, "ceiling", fixed = TRUE)
+  expect_match(own$message, "more than the limit of 600 bytes", fixed = TRUE)
   expect_identical(parse_row(v, big), own)
   expect_identical(parse_row(a, big), own)
 })

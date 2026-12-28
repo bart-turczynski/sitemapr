@@ -84,13 +84,13 @@
 #' Once a redirect chain has left the first origin, the rest of the chain goes
 #' without, even when it returns (ADR-013 §6): a login flow that bounces through
 #' another origin loses its auth. A `401` or `407` response at the end of such a
-#' chain says so in its `sitemapr_http_error` warning.
+#' chain says so in its `sitemapr_http_error`.
 #'
 #' The result says which headers were held back, by name and site: [problems()]
 #' of a read, an audit or a tree, and the `problems` of a [probe_url()], have a
 #' row for each, and validation and audits have a `FETCH_HEADER_HELD_BACK`
-#' finding. The `sitemapr_http_error` warning of a request that went without one
-#' names it too. Credentials are held back without being listed, as `carry`
+#' finding. The error or warning about the status of a request that went without
+#' one names it too. Credentials are held back without being listed, as `carry`
 #' cannot send them.
 #'
 #' **The robots check asks as a crawler does**, without any of your headers and
@@ -314,18 +314,22 @@ request_policy_check_headers <- function(headers) {
   headers <- lapply(headers, function(x) readable_text(as.character(x)))
   names(headers) <- nms
   for (i in seq_along(headers)) {
-    request_policy_check_header(nms[[i]], headers[[i]])
+    request_policy_check_header(nms[[i]], headers[[i]], i)
   }
   headers
 }
 
-request_policy_check_header <- function(name, value) {
+# An error repeats no name but one from our own lists: a name that the caller
+# gave can be an address with a login. So it says which field it is about.
+request_policy_check_header <- function(name, value, position) {
   lower <- ascii_lower(name)
   if (!grepl(http_token_re, name)) {
     request_policy_reject(sprintf(
-      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 %s).",
-      name,
-      "\u00a75.1"
+      paste(
+        "The name of field %d of `headers` is not a valid HTTP field name",
+        "(RFC 9110 \u00a75.1)."
+      ),
+      position
     ))
   }
   if (lower %in% transport_owned_headers) {
@@ -337,10 +341,10 @@ request_policy_check_header <- function(name, value) {
   if (anyNA(value) || any(grepl("[\r\n]", value))) {
     request_policy_reject(sprintf(
       paste(
-        "`headers` field `%s` has an NA value, one with a CR or LF, or one",
+        "Field %d of `headers` has an NA value, one with a CR or LF, or one",
         "that is not valid UTF-8 text."
       ),
-      name
+      position
     ))
   }
   if (lower %in% ascii_lower(fetch_metadata_headers())) {
@@ -430,8 +434,8 @@ request_policy_check_carry <- function(carry, headers) {
   missing <- carry[!lower %in% ascii_lower(names(headers))]
   if (length(missing)) {
     request_policy_reject(sprintf(
-      "`carry` names `%s`, which `headers` does not set.",
-      missing[[1L]]
+      "`carry` has a name that `headers` does not set: number %d.",
+      match(missing[[1L]], carry)
     ))
   }
   unique(carry)

@@ -223,7 +223,7 @@ audit_combine_trees <- function(parts) {
 #'   checks for the own crawler of each engine in `checks`. They need `"robots"`
 #'   in `checks`.
 #' @inheritParams read_sitemap
-#' @inheritSection read_sitemap Internal errors
+#' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return A [sitemap_audit()] object: a classed list with the components
 #'   `urls`, `findings`, `sources`, `problems`, and `tree`. Access them with
@@ -311,8 +311,8 @@ audit_sitemap <- function(
     list2env(list(documents = list()), parent = emptyenv())
   }
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
-  mode <- match.arg(mode)
-  from <- match.arg(from)
+  mode <- check_choice(mode)
+  from <- check_choice(from)
   policy <- policy_set_max_active(policy, max_active)
   wanted <- audit_checks_input(
     checks,

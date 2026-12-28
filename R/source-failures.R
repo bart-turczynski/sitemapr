@@ -17,23 +17,35 @@ source_failures <- c(
   sitemapr_xml_parse_error = "classification",
   sitemapr_text_parse_error = "classification",
   sitemapr_decompression_error = "decompression",
+  sitemapr_decompression_limit = "decompression",
   sitemapr_malformed_archive = "decompression",
   sitemapr_archive_limit = "decompression",
   sitemapr_empty_archive = "decompression",
-  sitemapr_entrypoint_error = "fetch",
+  sitemapr_http_error = "fetch",
   sitemapr_ssrf_blocked = "fetch",
   sitemapr_timeout = "fetch",
   sitemapr_transport_error = "fetch",
   sitemapr_redirect_limit = "fetch",
   sitemapr_body_ceiling = "fetch",
   sitemapr_local_read_error = "fetch",
-  sitemapr_xml_content_error = "fetch",
-  # Our warning about an HTTP status, under `options(warn = 2)`.
-  sitemapr_caller_error = "fetch"
+  sitemapr_xml_content_error = "fetch"
 )
 
+# Those of them that are about an address on the web.
+fetch_failures <- c(
+  "sitemapr_http_error",
+  "sitemapr_ssrf_blocked",
+  "sitemapr_timeout",
+  "sitemapr_transport_error",
+  "sitemapr_redirect_limit",
+  "sitemapr_body_ceiling"
+)
+
+# Those that are about a body over a limit, as an answer or inflated.
+too_large_failures <- c("sitemapr_body_ceiling", "sitemapr_decompression_limit")
+
 # What is wrong with the call and not with a source, or with the package. It
-# ends the call as it is.
+# ends the call as it is. So does `sitemapr_caller_error` (from_caller()).
 call_errors <- c(
   "sitemapr_bad_input",
   "sitemapr_offline",
@@ -46,17 +58,28 @@ call_errors <- c(
   "sitemapr_invalid_robots_context",
   "sitemapr_invalid_ruleset_context",
   "sitemapr_robotstxtr_contract",
-  # Our warning about it, under `options(warn = 2)`.
-  "sitemapr_robots_engine_failed",
   "sitemapr_stream_callback_error"
 )
+
+# The classes of an error: its own, `class`, and those above it in the tree that
+# ?sitemapr_conditions shows. abort() gives them to every error (#146).
+error_classes <- function(class = NULL) {
+  source <- any(class %in% names(source_failures))
+  unique(c(
+    class,
+    if (any(class %in% call_errors)) "sitemapr_bad_input",
+    if (any(class %in% fetch_failures)) "sitemapr_fetch_error",
+    if (source) "sitemapr_source_error",
+    "sitemapr_error"
+  ))
+}
 
 source_failure_class <- function(cnd) {
   intersect(class(cnd), names(source_failures))
 }
 
 is_source_failure <- function(cnd) {
-  length(source_failure_class(cnd)) > 0L && !inherits(cnd, call_errors)
+  length(source_failure_class(cnd)) > 0L
 }
 
 # The value of `expr`, or the condition of the failure that ended it.
@@ -71,9 +94,36 @@ catch_source_failure <- function(expr) {
 
 # Work on one of several sources. Our own warnings stay quiet there: what they
 # tell, an HTTP status above all, is in the result of that source. The XML
-# parser's come out, as for a single source (#109).
+# parser's come out, as for a single source (#109), and so do those of the
+# caller's `on_urls`.
 among_several <- function(expr) {
-  suppressWarnings(expr, classes = "rlang_warning")
+  suppressWarnings(expr, classes = "sitemapr_warning")
+}
+
+# The value of `expr`, the work on the one source of a call. An error about it
+# says which one that is.
+for_one_source <- function(source, expr) {
+  out <- catch_source_failure(expr)
+  if (inherits(out, "condition")) {
+    rlang::cnd_signal(name_source(out, source))
+  }
+  out
+}
+
+# `cnd`, a source failure, with the submitted source in its field `source`, as
+# it was given but for its login. A name without a scheme may have been meant
+# for a file, so where the web has nothing under it, the error says that there
+# is no such file either (#146).
+name_source <- function(cnd, source) {
+  given <- source$original_input[[1L]]
+  local <- isTRUE(source$is_local_file[[1L]])
+  cnd$source <- hide_login(readable_text(given), address = !local)
+  guessed <- isTRUE(source$scheme_inferred[[1L]])
+  if (guessed && inherits(cnd, "sitemapr_fetch_error")) {
+    note <- sprintf("There is also no file of that name in '%s'.", getwd())
+    cnd$message <- paste(cnd$message, message_text(note))
+  }
+  cnd
 }
 
 # ---- errors nobody foresaw ---------------------------------------------------
@@ -84,7 +134,8 @@ among_several <- function(expr) {
 # error as its parent. The innermost phase names it.
 with_phase <- function(phase, source, expr) {
   withCallingHandlers(expr, error = function(cnd) {
-    known <- inherits(cnd, c("sitemapr_internal_error", call_errors))
+    ends <- c("sitemapr_internal_error", "sitemapr_caller_error", call_errors)
+    known <- inherits(cnd, ends)
     if (!known && !is_source_failure(cnd) && !is_time_limit(cnd)) {
       abort_internal(cnd, phase, source)
     }
@@ -273,13 +324,15 @@ hide_unreadable_login <- function(url, address = FALSE) {
 
 # ---- errors of the caller's --------------------------------------------------
 
-# Give one of our warnings. Where `options(warn = 2)` makes an error of it, that
-# is no bug of the package, so the error keeps its message and gets the class
-# that says so, and `class`. (An error from the caller's own warning handler
-# never comes by here: R looks for its handlers outside of ours.)
+# Give a warning, ours or the XML parser's. Where `options(warn = 2)` makes an
+# error of it, that is no bug of the package, so the error keeps its message and
+# gets the class that says so, and `class`. (An error from the caller's own
+# warning handler never comes by here: R looks for its handlers outside of
+# ours.)
 from_caller <- function(warn, class = NULL) {
   catch_error(warn, function(cnd) {
-    class(cnd) <- c(class, "sitemapr_caller_error", class(cnd))
+    classes <- c(class, error_classes("sitemapr_caller_error"), class(cnd))
+    class(cnd) <- unique(classes)
     stop(cnd)
   })
 }

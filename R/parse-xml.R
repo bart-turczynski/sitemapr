@@ -138,31 +138,44 @@ parse_priority <- function(x) {
 # declaration, nor of text after the root. So a document with a warning is tried
 # for its end (#128) and for what follows it (#140).
 read_sitemap_xml <- function(x) {
+  # One warning for each such name: a list that grows would be copied each time.
   heard <- new.env(parent = emptyenv())
-  here <- environment()
+  count <- new.env(parent = emptyenv())
+  count$warnings <- 0L
   refuse <- function(cnd) {
     abort(
       "The XML sitemap is not well-formed and could not be parsed.",
       class = "sitemapr_xml_parse_error",
-      parent = cnd,
-      call = here
+      parent = cnd
     )
   }
   doc <- catch_error(
     withCallingHandlers(
       xml2::read_xml(x),
       warning = function(cnd) {
-        heard$warning <- TRUE
-        hand_on_warning(cnd)
+        count$warnings <- count$warnings + 1L
+        assign(sprintf("%09d", count$warnings), cnd, envir = heard)
+        invokeRestart("muffleWarning")
       }
     ),
-    refuse
+    identity
   )
-  if (isTRUE(heard$warning) && xml_is_cut(x)) {
+  # After the parser is done: `options(warn = 2)` makes an error of a warning,
+  # which is then not about the document (#146).
+  for (name in ls(heard)) {
+    from_caller(hand_on_warning(heard[[name]]))
+  }
+  if (inherits(doc, "error")) {
+    refuse(doc)
+  }
+  if (count$warnings == 0L) {
+    return(doc)
+  }
+  if (xml_is_cut(x)) {
     name <- xml2::xml_name(xml2::xml_root(doc))
     refuse(simpleError(sprintf("Premature end of data in tag %s", name)))
   }
-  if (isTRUE(heard$warning) && xml_goes_on(x)) {
+  if (xml_goes_on(x)) {
     refuse(simpleError("Extra content at the end of the document"))
   }
   doc

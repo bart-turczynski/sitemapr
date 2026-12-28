@@ -21,11 +21,12 @@ sitemap_tree(
 \arguments{
 \item{x}{A single URL (character). With \code{from = "root"} a site-root URL (a
 bare host is accepted and normalized to \verb{https://} via the shared
-site-entrypoint policy); with \code{from = "sitemap"} an exact sitemap URL.}
+site-entrypoint policy); with \code{from = "sitemap"} an exact sitemap URL, or
+the path of a file.}
 
 \item{from}{Input mode: \code{"root"} (default) treats \code{x} as a site root and
-runs discovery; \code{"sitemap"} treats \code{x} as an exact sitemap URL and fetches
-only that.}
+runs discovery; \code{"sitemap"} treats \code{x} as an exact sitemap and reads only
+that.}
 
 \item{use_robots}{When \code{from = "root"}, fetch robots.txt and add every
 \verb{Sitemap:} directive it lists (provenance \code{"robots"}), deduplicated against
@@ -93,10 +94,12 @@ are never applied — only the \verb{Sitemap:} directive is read (ADR-006). Turn
 either source off with \code{use_robots} / \code{use_known_paths}. To check the
 sitemaps a robots.txt you hold declares (a draft not yet deployed, or a
 body you fetched yourself), pass its text as \code{robots_txt}.}
-\item{\code{from = "sitemap"}}{\code{x} is an exact sitemap or sitemapindex URL.
-\code{sitemap_tree()} fetches that one URL (no catalog, no guessing) and, if
-it is a \code{sitemapindex}, expands it. The root row carries provenance
-\code{"seed"}. A fetch or parse failure yields a single \code{rejected} seed row.}
+\item{\code{from = "sitemap"}}{\code{x} is the exact URL of a sitemap or a
+sitemapindex, or a file with one. \code{sitemap_tree()} reads that one (no
+catalog, no guessing) and, if it is a \code{sitemapindex}, expands it. The
+root row carries provenance \code{"seed"}. A URL that cannot be fetched, or a
+document that cannot be read, yields a single \code{rejected} seed row. A file
+that is missing or cannot be opened is an error.}
 }
 
 In both modes each accepted candidate's page count and gzip flag come from
@@ -106,13 +109,13 @@ count-capped), contributing deeper rows parented to the index with provenance
 \code{"child-of-index"}. To discover from sitemap bytes you already fetched
 yourself (no network for the root), use \code{\link[=sitemap_tree_from_bytes]{sitemap_tree_from_bytes()}}.
 }
-\section{Internal errors}{
+\section{Errors}{
 
 A sitemap that cannot be fetched or read is a \code{rejected} row, or one without
-a page count. An error that sitemapr did not foresee is a bug in the package
-instead. It ends the call with a condition of class
-\code{sitemapr_internal_error}, as described in \code{\link[=read_sitemap]{read_sitemap()}}, and no tree is
-returned.
+a page count. A file that cannot be opened is an error. Any error has the
+class \code{sitemapr_error}, and \link{sitemapr_conditions} lists the classes below it.
+An error that sitemapr did not foresee, a \code{sitemapr_internal_error}, is a bug
+in the package: it ends the call, and no tree is returned.
 }
 
 \examples{

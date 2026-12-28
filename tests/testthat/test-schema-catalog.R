@@ -1,17 +1,11 @@
 # Unit tests for the pure-logic schema profile catalog (R/schema-catalog.R).
-# No XML parsing/validation here — only the namespace map, root-kind detection,
-# cache key, and profile resolution.
+# No XML parsing/validation here — only the namespace map, root-kind detection
+# and profile resolution.
 
 core_ns <- "http://www.sitemaps.org/schemas/sitemap/0.9"
 image_ns <- "http://www.google.com/schemas/sitemap-image/1.1"
 news_ns <- "http://www.google.com/schemas/sitemap-news/0.9"
 xhtml_ns <- "http://www.w3.org/1999/xhtml"
-
-test_that("catalog_version is a non-empty scalar string", {
-  expect_type(schema_catalog_version, "character")
-  expect_length(schema_catalog_version, 1L)
-  expect_true(nzchar(schema_catalog_version))
-})
 
 test_that("every extension namespace maps to a bundled schema file", {
   catalog <- schema_extension_catalog()
@@ -63,35 +57,6 @@ test_that("namespace set is de-duplicated, sorted, and free of empty values", {
   expect_identical(schema_sorted_namespace_set(character()), character())
 })
 
-test_that("cache key is (version, root_kind, sorted namespace set)", {
-  key <- schema_cache_key("urlset", c(image_ns, core_ns))
-  expect_identical(
-    key,
-    paste(
-      c(schema_catalog_version, "urlset", sort(c(core_ns, image_ns))),
-      collapse = "|"
-    )
-  )
-})
-
-test_that("cache key is insensitive to namespace order and duplicates", {
-  expect_identical(
-    schema_cache_key("urlset", c(core_ns, image_ns, news_ns)),
-    schema_cache_key("urlset", c(news_ns, image_ns, core_ns, news_ns))
-  )
-})
-
-test_that("cache key separates root kinds and catalog versions", {
-  expect_false(identical(
-    schema_cache_key("urlset", core_ns),
-    schema_cache_key("sitemapindex", core_ns)
-  ))
-  expect_false(identical(
-    schema_cache_key("urlset", core_ns, catalog_version = "1"),
-    schema_cache_key("urlset", core_ns, catalog_version = "2")
-  ))
-})
-
 test_that("core-only urlset resolves to the bundled core schema", {
   res <- schema_resolve_profile("urlset", core_ns, schemas_dir = "/x")
   expect_identical(res$kind, "bundled")
@@ -123,10 +88,7 @@ test_that("mixed namespaces without a pre-composed file need runtime gen", {
     sort(names(res$imports)),
     sort(c(core_ns, image_ns, news_ns))
   )
-  expect_identical(
-    unname(res$imports[[image_ns]]),
-    file.path("/no-such-dir", "sitemap-image.xsd")
-  )
+  expect_identical(res$imports[[image_ns]], "sitemap-image.xsd")
 })
 
 test_that("a runtime sitemapindex combo imports the index core schema", {
@@ -137,10 +99,7 @@ test_that("a runtime sitemapindex combo imports the index core schema", {
   )
   expect_identical(res$kind, "runtime")
   # The runtime branch must select the index core file, not the urlset one.
-  expect_identical(
-    unname(res$imports[[core_ns]]),
-    file.path("/no-such-dir", "siteindex.xsd")
-  )
+  expect_identical(res$imports[[core_ns]], "siteindex.xsd")
 })
 
 test_that("an arbitrary all-extensions combo resolves to runtime gen", {
@@ -168,15 +127,11 @@ test_that("an unrecognized namespace yields an unknown-namespace decision", {
   expect_true(is.na(res$schema_path))
 })
 
-test_that("resolution echoes the sorted namespace set and a cache key", {
+test_that("resolution echoes the sorted namespace set", {
   res <- schema_resolve_profile(
     "urlset",
     c(image_ns, core_ns),
     schemas_dir = "/x"
   )
   expect_identical(res$namespaces, sort(c(core_ns, image_ns)))
-  expect_identical(
-    res$cache_key,
-    schema_cache_key("urlset", c(core_ns, image_ns))
-  )
 })

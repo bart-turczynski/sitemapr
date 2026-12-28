@@ -207,7 +207,6 @@ robots_decision_trichotomy <- function(results, evidence) {
 # own message is quoted so the cause stays diagnosable, and the install hint
 # names the upgrade that fixes it.
 robots_engine_failed_warn <- function(cnd) {
-  class <- "sitemapr_robots_engine_failed"
   from_caller(
     warn(
       sprintf(
@@ -219,10 +218,10 @@ robots_engine_failed_warn <- function(cnd) {
         robotstxtr_install_hint()
       ),
       lines = TRUE,
-      class = class,
+      class = "sitemapr_robots_engine_failed",
       parent = cnd
     ),
-    class = class
+    class = "sitemapr_robots_engine_failed"
   )
 }
 

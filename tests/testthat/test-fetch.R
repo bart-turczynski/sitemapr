@@ -199,7 +199,7 @@ test_that("a 3xx without a Location header is treated as a terminal response", {
   meta <- NULL
   expect_warning(
     meta <- fetch_source("https://example.com/moved"),
-    class = "sitemapr_http_error"
+    class = "sitemapr_http_warning"
   )
   expect_identical(meta$status, 302L)
   expect_identical(meta$error_class, "sitemapr_http_error")
@@ -243,7 +243,8 @@ test_that("a header section over ssrfr's limits is a header ceiling", {
     check = "header",
     limit = "max_header_fields"
   )
-  chain <- list(url = "https://example.com/s.xml")
+  at <- "https://example.com/s.xml"
+  chain <- list(url = at, current = at)
   cnd <- rlang::catch_cnd(
     fetch_abort_failure(failure, chain, fetch_limits()),
     classes = "sitemapr_header_ceiling"
@@ -458,7 +459,7 @@ test_that("a 404 raises a warning and returns a record with the status", {
   meta <- NULL
   expect_warning(
     meta <- fetch_source("https://example.com/missing.xml"),
-    class = "sitemapr_http_error"
+    class = "sitemapr_http_warning"
   )
   expect_identical(meta$status, 404L)
   expect_identical(meta$error_class, "sitemapr_http_error")
@@ -1245,7 +1246,7 @@ test_that("an error whose body cannot be decoded is that error (#143)", {
   expect_warning(
     rec <- fetch_source("https://example.com/s.xml"),
     "HTTP 404 while fetching",
-    class = "sitemapr_http_error"
+    class = "sitemapr_http_warning"
   )
   expect_identical(rec$status, 404L)
   tree <- sitemap_tree("https://example.com/s.xml", from = "sitemap")

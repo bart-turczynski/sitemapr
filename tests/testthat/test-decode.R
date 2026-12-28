@@ -85,7 +85,7 @@ test_that("passing the decompression ceiling is an error at once", {
   withr::local_options(sitemapr.max_decompressed = 10)
   expect_error(
     decode_document(dc_gz(dc_urlset), NA),
-    class = "sitemapr_body_ceiling"
+    class = "sitemapr_decompression_limit"
   )
 })
 

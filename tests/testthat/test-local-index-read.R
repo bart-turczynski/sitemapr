@@ -2,7 +2,7 @@
 # opened by URL, or left alone offline (#69, ADR-015).
 
 li_index <- function(...) {
-  locs <- schema_xml_escape(c(...))
+  locs <- gsub("&", "&amp;", c(...), fixed = TRUE)
   sprintf(
     "<sitemapindex %s>%s</sitemapindex>",
     op_ns,
