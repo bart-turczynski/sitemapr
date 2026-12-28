@@ -12,7 +12,7 @@
 # not):
 #
 #   79 of 80 paths are shared, and 78 of those are byte-identical.
-#   Three divergences exist, all of them sitemapr's own doing:
+#   Three divergences exist, two of them from sitemapr and one from the sibling:
 #     * xml/unsupported-root.xml   CONTENT differs. sitemapr rewrote it from an
 #                                  <rss> feed to a <catalog> document at 8d5bf83
 #                                  because feeds became parseable and the
@@ -21,9 +21,10 @@
 #                                  so this row compares two different documents.
 #     * xml/video-no-player-or-content-loc.xml  sitemapr ONLY, added at 64e4119
 #                                  (SITE-ciedgveo).
-#     * xml/valid-pagemap.xml      sibling ONLY, never imported here.
-#   Both unilateral changes happened despite the standing rule against them, and
-#   neither was visible from this file, which kept asserting byte-identity.
+#     * xml/valid-pagemap.xml      sibling ONLY, added there at 1fe5305,
+#                                  after the import.
+#   The unilateral changes happened despite the standing rule against them, and
+#   none was visible from this file, which kept asserting byte-identity.
 #
 #   79 of 80 fixtures ARE referenced by the sibling (all via fixtures/index.ts,
 #   many also by fixtures/fixtures.test.ts and its e2e suites). The worry raised

@@ -1,19 +1,19 @@
 #!/usr/bin/env Rscript
 # Assemble the XSD schemas sitemapr bundles in inst/schemas/ from the files in
-# data-raw/schemas/authored/.
+# data-raw/schemas/source/.
 #
 # Run from the package root:
 #     Rscript data-raw/schemas/build-schemas.R
 #
 # What it does:
-#   1. Copies each schema from data-raw/schemas/authored/ into
+#   1. Copies each schema from data-raw/schemas/source/ into
 #      inst/schemas/, normalizing line endings to LF.
 #   2. Verifies every file is well-formed XML and parses as an XSD.
 #   3. Records sha256 + build date and regenerates inst/schemas/SOURCES.md and
 #      inst/schemas/LICENSE so the shipped provenance never drifts from bytes.
 #
 # This script (and data-raw/, which is .Rbuildignore'd) is the single source of
-# truth for inst/schemas/. To add a schema, drop the .xsd in authored/ and add a
+# truth for inst/schemas/. To add a schema, drop the .xsd in source/ and add a
 # manifest row, then re-run.
 #
 # Six of the schemas have the markup of the public schemas of sitemaps.org and
@@ -103,12 +103,12 @@ manifest <- list(
 # --- paths --------------------------------------------------------------------
 root <- normalizePath(".", mustWork = TRUE)
 out_dir <- file.path(root, "inst", "schemas")
-authored_dir <- file.path(root, "data-raw", "schemas", "authored")
+source_dir <- file.path(root, "data-raw", "schemas", "source")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # --- copy / verify ------------------------------------------------------------
 build_one <- function(entry) {
-  src <- file.path(authored_dir, entry$file)
+  src <- file.path(source_dir, entry$file)
   dest <- file.path(out_dir, entry$file)
   if (!file.exists(src)) {
     stop(sprintf("schema missing: %s", src), call. = FALSE)

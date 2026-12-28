@@ -14,7 +14,7 @@ outside CRAN and produce checked-in golden outputs.
 The rules follow the public schemas of sitemaps.org and Google, so that sitemapr
 checks the same things. The documentation in these files was written for
 sitemapr (SITE-cgdtkbpc). `data-raw/schemas/build-schemas.R` builds the folder:
-it copies the files from `data-raw/schemas/authored/`, LF-normalizes,
+it copies the files from `data-raw/schemas/source/`, LF-normalizes,
 well-formedness-checks, and regenerates `inst/schemas/SOURCES.md` and
 `inst/schemas/LICENSE`. `data-raw/` is `.Rbuildignore`'d.
 

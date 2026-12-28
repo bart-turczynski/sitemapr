@@ -9,10 +9,10 @@ describe made-up `example.com` sitemaps.
 
 ## Recorded response
 
-`guide-component-report.json` was not written for sitemapr. It is a response of
-the Sonatype Guide API (<https://guide.sonatype.com>), recorded on 2026-12-01
-and trimmed to two advisories with shortened descriptions. `test-guide.R` reads
-it.
+`guide-component-report.json` is a shortened, recorded response of Sonatype's
+Guide API (<https://guide.sonatype.com>) of 1 December 2026: two advisories, with
+their descriptions cut. It was not written for sitemapr, and the statement on the
+MIT license above doesn't cover it. `test-guide.R` reads it.
 
 ## Schema-validation fixtures (Layer C)
 
@@ -45,14 +45,14 @@ outcomes compared.
 The trees are **intended** to stay byte-identical, and no file here may be
 added, removed, or edited without the same change on the sibling side — a
 one-sided file is not a comparison, it is two unrelated tests. As audited on
-2026-07-30 (SITE-bqooxeze) that intent has already slipped three times, all of
-them from this side:
+2026-07-30 (SITE-bqooxeze) that intent has already slipped three times, twice
+from this side and once from the other:
 
 | Path | State |
 |---|---|
 | `xml/unsupported-root.xml` | content differs; rewritten here from `<rss>` to `<catalog>` at 8d5bf83 when feeds became parseable, never mirrored |
 | `xml/video-no-player-or-content-loc.xml` | sitemapr only, added at 64e4119 (SITE-ciedgveo) |
-| `xml/valid-pagemap.xml` | sibling only, never imported here |
+| `xml/valid-pagemap.xml` | sibling only, added there at 1fe5305, after the import |
 
 79 of the 80 paths are shared and 78 of those are byte-identical. Reconciling
 the three is tracked cross-repo; until then those rows are not comparisons.
@@ -60,13 +60,13 @@ the three is tracked cross-repo; until then those rows are not comparisons.
 Both projects are authored by the same maintainer. The corpus fixtures were
 written for sitemap-validator, or later for sitemapr, with made-up `example.com`
 content, and are likewise covered by the package license (MIT). The
-`compressed/` archives were built from the same content.
+`compressed/` files, some of them broken on purpose, come from sitemap-validator's
+`fixtures/build-compressed.ts`.
 
 `tests/testthat/test-corpus-fixtures.R` drives every corpus fixture through
-`validate_sitemap()` and pins the per-fixture finding codes (or the classed
-`sitemapr_*` error, for documented limitations: corrupt/tar archives, UTF-16,
-malformed/empty XML) in `corpus-golden.tsv` — the golden map. A committed plain
-file, not a testthat snapshot, because `_snaps/` is gitignored here.
+`validate_sitemap()` and pins the finding codes of each in `corpus-golden.tsv`,
+the golden map. A committed plain file, not a testthat snapshot, because
+`_snaps/` is gitignored here.
 
 `corpus-cases-golden.tsv` beside it pins the **parameterized** cases: the same
 fixture bytes driven with a lowered limit or a served response, reaching rules
@@ -74,8 +74,7 @@ that no fixture file can express. Those rows are sitemapr-only by construction
 and are deliberately kept out of `corpus-golden.tsv`, which is the cross-port
 artifact.
 
-sitemap-validator also ships a ~52 MB "kitchen-sink" generator that emits one
-document exercising every protocol/hreflang code. It is *not* imported: it
-exceeds the repo's 5 MB commit guard, and sitemapr already covers the equivalent
-runtime-generation cases in-memory (e.g. the 50 000-entry over-cap urlset built
-by `vp_urlset_with_n()` in `setup-steps-validate-protocol.R`).
+sitemap-validator's `scripts/generate-bad-sitemap.ts` generates a sitemap of
+about 52 MB with every protocol and hreflang code. It is *not* imported: it
+exceeds the repo's 5 MB commit guard. sitemapr tests the limit on the number of
+URLs with small fixtures and a lowered limit.
