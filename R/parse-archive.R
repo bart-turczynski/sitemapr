@@ -522,10 +522,11 @@ archive_outcomes <- c(
 #   encoding its encoding facts (archive_member_encoding())
 #   maybe_xml_sitemap  whether it is, or may be, an XML sitemap
 #   sized    whether the size limit holds for it (archive_member_is_sized())
+#   schema   the findings of its schema check, NULL without one
 #   kind, has_entries, n_rows, lines, missing_locs, problems  of a member that
 #            was read: "urlset" or "text", whether it lists any entry, how many
-#            rows it gave, the lines of a text file, the entries without a
-#            usable <loc> (NULL for text), and its non-fatal problems
+#            rows it gave, the lines of a text file for its checks, the entries
+#            without a usable <loc> (NULL for text), and its non-fatal problems
 # A member that was not looked into has no `size`, `format`, `gzip` or
 # `encoding`.
 archive_member <- function(outcome, path, ref, ...) {
@@ -691,7 +692,7 @@ archive_rejected_name <- function(name) {
 
 # Read one regular file: list(member = <its record>, rows = <NULL unless read>).
 # A member that fails is recorded, and the others are still read.
-archive_read_entry <- function(entry, source_ref, limits, budget) {
+archive_read_entry <- function(entry, source_ref, limits, budget, checks) {
   rejected <- archive_rejected_name(entry$name)
   if (!is.null(rejected)) {
     return(list(member = rejected))
@@ -709,7 +710,7 @@ archive_read_entry <- function(entry, source_ref, limits, budget) {
   if (!is.null(doc$failure)) {
     return(list(member = archive_damaged_member(doc, path)))
   }
-  read <- archive_read_document(doc, entry$name, path, source_ref)
+  read <- archive_read_document(doc, entry$name, path, source_ref, checks)
   # Read off the bytes, so it holds whether or not the member parsed.
   read$member$size <- doc$size
   read$member$format <- doc$format
@@ -737,7 +738,7 @@ archive_member_is_sized <- function(doc, member) {
 
 # Parse one opened member. Its rows keep `name`, the path as written; refs and
 # messages take the percent-encoded one.
-archive_read_document <- function(doc, name, path, source_ref) {
+archive_read_document <- function(doc, name, path, source_ref, checks) {
   ref <- ref_encode_payload(path)
   reason <- archive_doc_skip_reason(doc)
   if (!is.null(reason)) {
@@ -765,8 +766,10 @@ archive_read_document <- function(doc, name, path, source_ref) {
       kind = parsed$kind,
       has_entries = NROW(parsed$rows) + NROW(parsed$missing_locs) > 0L,
       n_rows = NROW(parsed$rows),
-      lines = decoded$lines,
+      lines = if (checks) decoded$lines,
       missing_locs = parsed$missing_locs,
+      # Now, as the tree is not kept.
+      schema = if (checks) child_schema_findings(decoded, problem_ref),
       problems = document_problems(parsed, problem_ref)
     ),
     rows = parsed$rows
@@ -830,8 +833,10 @@ archive_rows <- function(rows_parts) {
 
 # An archive read once, for every projection of it: what parse_sitemap_archive()
 # returns, or the `failure` that ended it. The tar itself is not kept.
-extract_archive <- function(opened, source_ref) {
-  read <- catch_source_failure(parse_sitemap_archive(opened, source_ref))
+extract_archive <- function(opened, source_ref, checks = FALSE) {
+  read <- catch_source_failure(
+    parse_sitemap_archive(opened, source_ref, checks = checks)
+  )
   if (inherits(read, "condition")) list(failure = read) else read
 }
 
@@ -845,6 +850,7 @@ extract_archive <- function(opened, source_ref) {
 #' @param source_ref Stable provenance prefix for member refs, such as the
 #'   path. Each row's `source_sitemap` is `"<source_ref>#archive-member:<m>"`.
 #' @param limits Extraction bounds, as from `archive_limits()`.
+#' @param checks Whether to hold each member against its schema.
 #' @return A list with `rows` (combined tidy row tibble; empty when no member
 #'   contributed rows), `members` (one `archive_member()` record per regular
 #'   file, in archive order) and `problems` (the `parse_problems()` table
@@ -854,7 +860,8 @@ extract_archive <- function(opened, source_ref) {
 parse_sitemap_archive <- function(
   opened,
   source_ref,
-  limits = archive_limits()
+  limits = archive_limits(),
+  checks = FALSE
 ) {
   archive_check_size(opened, limits)
   entries <- tar_read_entries(opened$bytes)
@@ -869,7 +876,7 @@ parse_sitemap_archive <- function(
       next # directories and special entries are skipped silently
     }
     archive_check_file_count(length(members) + 1L, limits)
-    read <- archive_read_entry(e, source_ref, limits, budget)
+    read <- archive_read_entry(e, source_ref, limits, budget, checks)
     members[[length(members) + 1L]] <- read$member
     # Assigning NULL adds nothing.
     rows_parts[[length(rows_parts) + 1L]] <- read$rows

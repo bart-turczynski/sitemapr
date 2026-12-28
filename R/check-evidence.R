@@ -316,9 +316,22 @@ check_stage_codes <- function(stages) {
   check_stages$code[check_stages$stage %in% stages]
 }
 
-# What the kind of a readable sitemap decides: "urlset", "feed" or "text".
-# `unread` is why the checks of a submitted file did not run on it, NULL for one
-# that was submitted, whose schema and text checks record themselves. `entries`
+# The schema check of a document, from its schema_outcome().
+schema_evidence <- function(outcome) {
+  join_evidence(
+    stage_evidence("namespace", "checked"),
+    if (identical(outcome, "checked")) {
+      stage_evidence("schema", "checked")
+    } else {
+      stage_evidence("schema", "missed", outcome)
+    }
+  )
+}
+
+# What the kind of a readable sitemap decides: "urlset", "feed" or "text". The
+# schema check of a "urlset" records itself (schema_evidence()).
+# `unread` is why the checks of a submitted text did not run on it, NULL for one
+# that was submitted, whose text checks record themselves. `entries`
 # is whether it lists anything.
 document_evidence <- function(kind, unread = NULL, entries = TRUE) {
   xml <- identical(kind, "urlset")
@@ -326,11 +339,7 @@ document_evidence <- function(kind, unread = NULL, entries = TRUE) {
   label <- if (text) "Text sitemap" else "Feed"
   schema <- c("namespace", "schema")
   join_evidence(
-    if (!xml) {
-      stage_evidence(schema, "excluded", label)
-    } else if (!is.null(unread)) {
-      stage_evidence(schema, "missed", unread)
-    },
+    if (!xml) stage_evidence(schema, "excluded", label),
     checked_or_excluded(
       "missing-loc",
       !text && entries,
@@ -636,6 +645,9 @@ read_member_evidence <- function(member) {
     size_evidence(),
     if (member$kind != "text") {
       document_evidence(member$kind, evidence_members, member$has_entries)
+    },
+    if (member$kind == "urlset") {
+      schema_evidence(schema_outcome(member$schema))
     }
   )
 }
@@ -880,6 +892,7 @@ record_child_evidence <- function(sink, ex, base) {
     gzip = is("gzip", TRUE) | is("compressed", TRUE),
     cut = is("cut", TRUE),
     document = as.character(outcome_detail(outcomes, "document")),
+    schema = as.character(outcome_detail(outcomes, "schema")),
     empty = is("page_count", 0L),
     lost = is("lines_lost", TRUE),
     absolute = unname(vapply(url, index_child_absolute, logical(1L))),
@@ -930,11 +943,17 @@ read_child_evidence <- function(case, code, limits) {
     opening_evidence(FALSE, case$gzip, child = TRUE),
     if (case$cut) cut_evidence(index = case$kind == "nested"),
     if (case$kind != "url-budget") size_evidence(),
+    if (!is.na(case$schema)) schema_evidence(case$schema),
     switch(
       case$kind,
       accepted = accepted_child_evidence(case$document, case$empty, case$lost),
       nested = nested_index_evidence(case$empty, case$followed, limits),
-      `url-budget` = stage_evidence("namespace", "stopped", code)
+      # Its document was looked at, and none of its entries.
+      `url-budget` = stage_evidence(
+        if (is.na(case$schema)) "namespace" else "missing-loc",
+        "stopped",
+        code
+      )
     )
   )
 }
@@ -1083,7 +1102,6 @@ nested_index_evidence <- function(empty, followed, limits) {
         stage_evidence("index-scope", "missed", evidence_nested)
       )
     },
-    stage_evidence(c("namespace", "schema"), "missed", evidence_children),
     checked_or_excluded("missing-loc", !empty, evidence_no_entries),
     if (empty) {
       stage_evidence(check_stage_groups$url, "excluded", evidence_no_entries)

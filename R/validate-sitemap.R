@@ -185,18 +185,12 @@ validate_xml_document <- function(xml, src, rulesets) {
 
   layer_sink_record(src$layer_sink, "schema")
   schema <- validate_schema(xml$doc, src$base)
-  unknown <- "SCHEMA_UNKNOWN_NAMESPACE"
   entries <- NROW(xml$rows) + NROW(xml$children) + NROW(xml$missing_locs)
   record_evidence(
     src$layer_sink,
     src$base,
-    stage_evidence("namespace", "checked"),
-    checked_or_excluded("missing-loc", entries > 0L, evidence_no_entries),
-    if (unknown %in% schema$code) {
-      stage_evidence("schema", "missed", unknown)
-    } else {
-      stage_evidence("schema", "checked")
-    }
+    schema_evidence(schema_outcome(schema)),
+    checked_or_excluded("missing-loc", entries > 0L, evidence_no_entries)
   )
   record_lost_entries(src$layer_sink, src$base, xml$missing_locs)
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
@@ -274,7 +268,7 @@ validate_index_parts <- function(src, run) {
     list(
       index_outcome_findings(ex$outcomes, src$base),
       index_missing_loc_findings(ex$missing_locs),
-      bind_findings(ex$encoding),
+      bind_findings(ex$findings),
       redirect_chain_findings(ex$sources),
       index_child_size_findings(ex$outcomes)
     )

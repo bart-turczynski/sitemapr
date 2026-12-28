@@ -657,16 +657,16 @@ test_that("the addresses of a text sitemap are checked as those of XML", {
 
 test_that("a sitemap that is also submitted has no gaps of a child", {
   index <- "https://e.com/index.xml"
-  leaf <- "https://e.com/s.xml"
+  leaf <- "https://e.com/s.txt"
   cv_serve(stats::setNames(
-    list(cv_index(cv_child(leaf)), cv_urlset(cv_url("https://e.com/a"))),
+    list(cv_index(cv_child(leaf)), "https://e.com/a"),
     c(index, leaf)
   ))
   verdict <- function(urls) {
     got <- cv_all(suppressWarnings(validate_sitemaps(urls)))
-    got[["SCHEMA_UNKNOWN_NAMESPACE"]]
+    got[["PROTOCOL_TEXT_URL_TOO_LONG"]]
   }
-  expect_identical(verdict(index), "partial")
+  expect_identical(verdict(index), "not-run")
   expect_identical(verdict(c(index, leaf)), "passed")
   expect_identical(verdict(c(leaf, index)), "passed")
 })

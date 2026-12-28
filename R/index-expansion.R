@@ -320,36 +320,11 @@ index_child_rejected <- function(child, key, acc) {
   FALSE
 }
 
-# An entry with an empty or missing loc. The root's own entries are left to the
-# root's XSD check. In a nested index the entry is reported as that index's own
-# XSD check reports it: the first such entry carries the index's two documents
-# (index_note_missing_locs()), which index_missing_loc_schema_findings()
-# validates once for all of them (SITE-dmpiqaum).
+# An entry with an empty or missing loc. The schema check of the index that it
+# is in reports it.
 index_missing_loc_child <- function(parent_url, child_depth, acc) {
-  docs <- NULL
-  if (isTRUE(child_depth > acc$root_depth + 1L)) {
-    docs <- acc$missing_loc_docs[[parent_url]]
-    # Released once taken: the index's later no-loc entries carry nothing, so
-    # its rows are built once, and the documents are not held further.
-    acc$missing_loc_docs[[parent_url]] <- NULL
-  }
   child <- index_child(NA_character_, parent_url, child_depth)
-  record_outcome(acc, "missing-loc", child, docs = docs)
-}
-
-# A nested index's entries with a blank or missing loc, for their schema
-# finding (SITE-dmpiqaum): the index document as read, `full`, and once more as
-# `stripped`, without those `<sitemap>` entries, matched as
-# parse_sitemapindex() matches them. index_missing_loc_schema_findings()
-# (R/index-findings.R) keeps what the XSD check gives `full` and not
-# `stripped`. Kept on `acc` by index URL until its entries are reported;
-# nothing is kept for an index with none.
-index_note_missing_locs <- function(acc, final_url, decoded) {
-  if (length(no_loc_entries(decoded)) == 0L) {
-    return(invisible(NULL))
-  }
-  acc$missing_loc_docs[[final_url]] <- index_missing_loc_docs(decoded)
-  invisible(NULL)
+  record_outcome(acc, "missing-loc", child)
 }
 
 # Keep the entries of one read document that have no usable loc
@@ -362,21 +337,6 @@ note_missing_locs <- function(acc, url, entries) {
     )
   }
   invisible(NULL)
-}
-
-# The `full` and `stripped` documents of index_note_missing_locs(). A tree
-# cannot be copied, so the bytes are parsed again for the one that is changed.
-# The first parse gave the parser's warnings.
-index_missing_loc_docs <- function(decoded) {
-  stripped <- suppressWarnings(
-    read_sitemap_xml(decoded$bytes, decoded$charset)
-  )
-  entries <- xml2::xml_find_all(
-    xml2::xml_root(stripped),
-    xpath_child_core("sitemap")
-  )
-  xml2::xml_remove(entries[no_loc_entries(decoded)])
-  list(full = decoded$doc, stripped = stripped)
 }
 
 # ---- children fetched ahead of their turn (ADR-008) --------------------------
@@ -656,9 +616,10 @@ child_refused_format <- function(decoded) {
   )
 }
 
-# Decode a fetched child: list(decoded, failure, encoding), `failure` as
-# child_failure() has it. `encoding` has the findings on its bytes, which are
-# not kept (decode_release()); NULL when nobody asked. A child that passes the
+# Decode a fetched child: list(decoded, failure, findings, schema), `failure` as
+# child_failure() has it. `findings` are those on its bytes and its XML tree,
+# which are not kept (decode_release()), and `schema` is what the schema check
+# did (schema_outcome()); both NULL when nobody asked. A child that passes the
 # decompression ceiling, or whose content R cannot hold, is an outcome like any
 # other.
 decode_index_child <- function(crec, acc) {
@@ -671,13 +632,19 @@ decode_index_child <- function(crec, acc) {
       failure <- child_failure(decoded)
       # What is wrong with the bytes of such a text is that failure already.
       unread <- identical(failure$kind, "undecodable-text")
+      if (!acc$checks || unread) {
+        return(list(decoded = decoded, failure = failure))
+      }
+      base <- sitemap_subject_ref(crec$final_url)
+      schema <- if (is.null(failure)) child_schema_findings(decoded, base)
       list(
         decoded = decoded,
         failure = failure,
-        encoding = if (acc$wants_encoding && !unread) {
-          base <- sitemap_subject_ref(crec$final_url)
-          encoding_findings(decoded, crec, base)
-        }
+        findings = bind_findings(list(
+          encoding_findings(decoded, crec, base),
+          schema
+        )),
+        schema = schema_outcome(schema)
       )
     }),
     sitemapr_decompression_limit = function(e) {
@@ -689,6 +656,14 @@ decode_index_child <- function(crec, acc) {
   )
 }
 
+# The schema findings of a sitemap or an index that was read. NULL for a text or
+# a feed, which have no schema.
+child_schema_findings <- function(decoded, base) {
+  if (decoded$format %in% xml_sitemap_formats && !is.null(decoded$doc)) {
+    validate_schema(decoded$doc, base)
+  }
+}
+
 add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
   record_outcome(
     acc,
@@ -698,7 +673,8 @@ add_nested_index_child <- function(child, crec, decoded, gzip, acc) {
     page_count = nrow(decoded$children),
     size = decoded$size,
     gzip = gzip,
-    cut = isTRUE(crec$status == 206L)
+    cut = isTRUE(crec$status == 206L),
+    schema = child$schema
   )
   note_missing_locs(acc, crec$final_url, decoded$missing_locs)
   children <- followed_children(decoded)
@@ -778,6 +754,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
       page_count = n,
       gzip = gzip,
       cut = isTRUE(crec$status == 206L),
+      schema = child$schema,
       gathered = acc$total_urls,
       max_total_urls = acc$limits$max_total_urls
     )
@@ -807,6 +784,7 @@ add_leaf_index_child <- function(child, crec, decoded, gzip, acc) {
     size = decoded$size,
     gzip = gzip,
     cut = isTRUE(crec$status == 206L),
+    schema = child$schema,
     document = decoded$kind,
     lines_lost = identical(decoded$kind, "text") && NROW(decoded$problems) > 0L
   )
@@ -819,9 +797,10 @@ expand_index_child <- function(child, acc) {
     return(invisible(NULL))
   }
   read <- decode_index_child(crec, acc)
-  if (NROW(read$encoding) > 0L) {
-    acc$encoding[[length(acc$encoding) + 1L]] <- read$encoding
+  if (NROW(read$findings) > 0L) {
+    acc$findings[[length(acc$findings) + 1L]] <- read$findings
   }
+  child$schema <- read$schema
   gzip <- identical(as.character(crec$format), "gzip")
   if (!is.null(read$failure)) {
     record_outcome(
@@ -838,7 +817,6 @@ expand_index_child <- function(child, acc) {
   if (identical(read$decoded$kind, "sitemapindex")) {
     add <- add_nested_index_child
     crec <- drop_body(crec)
-    index_note_missing_locs(acc, crec$final_url, read$decoded)
   }
   # Released before the rows are handed on and before its own children are read.
   read <- decode_release(read$decoded)
@@ -915,7 +893,7 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 # lead to it (#116).
 #
 # Returns `list(rows, sources, problems, tree, outcomes, limits, children_left,
-# feeds, leaves, missing_locs, encoding, no_loc_indexes)`:
+# feeds, leaves, missing_locs, findings, no_loc_indexes)`:
 #   rows        tidy URL rows from every reachable leaf (urlset/text/feed), with
 #               per-child `source_sitemap` provenance.
 #   sources     fetch-metadata records for every fetched child (not the root).
@@ -936,8 +914,8 @@ expand_index_node <- function(parent_url, children, parent_depth, acc, home) {
 #               not read (`unread`, unread_parts()). Two leaves can share a URL.
 #   missing_locs `list(url, entries)` for each document below the root with
 #               entries that have no usable loc (R/missing-loc.R).
-#   encoding    the encoding findings of each child that has some, in order.
-#               Collected only when `encoding` is TRUE.
+#   findings    the findings on the bytes and the schema of each child that has
+#               some, in order. Collected only when `checks` is TRUE.
 #   no_loc_indexes the indexes with a problem for a child with no loc.
 #
 # `from_file` says that the root is a file, so what it lists gets all of
@@ -955,7 +933,7 @@ expand_index <- function(
   throttle_state = NULL,
   max_active = policy_max_active(policy),
   evidence = NULL,
-  encoding = FALSE,
+  checks = FALSE,
   from_file = FALSE
 ) {
   # Entry points pin first; this is the backstop for one that forgets.
@@ -966,14 +944,13 @@ expand_index <- function(
   acc$net_limits <- net_limits
   acc$policy <- policy
   acc$evidence <- evidence
-  acc$wants_encoding <- encoding
-  acc$encoding <- list()
+  acc$checks <- checks
+  acc$findings <- list()
   acc$rows <- new_entries()
   acc$leaves <- new_entries()
   acc$sources <- new_entries()
   acc$outcomes <- new_entries()
   acc$feeds <- list()
-  acc$missing_loc_docs <- list()
   acc$missing_locs <- list()
   acc$root_depth <- depth
   # The path of a file can look like an address (`example.com/sitemap.xml`), but
@@ -1036,7 +1013,7 @@ index_expansion_result <- function(acc) {
     feeds = acc$feeds,
     leaves = entry_list(acc$leaves),
     missing_locs = acc$missing_locs,
-    encoding = acc$encoding,
+    findings = acc$findings,
     no_loc_indexes = no_loc_indexes
   )
 }

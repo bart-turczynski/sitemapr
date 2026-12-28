@@ -277,7 +277,11 @@ decode_source <- function(src, run) {
   src$bytes <- NULL
   if (src$is_local && is_local_archive(opened)) {
     src$meta$format <- "tar"
-    src$archive <- extract_archive(opened, src$base)
+    src$archive <- extract_archive(
+      opened,
+      src$base,
+      checks = !is.null(run$checks)
+    )
     return(src)
   }
   src$decoded <- decode_opened(opened, src$base, lines_only = !run$rows)
@@ -326,7 +330,7 @@ expand_document <- function(src, run) {
     sink = src$leaves$take,
     throttle_state = run$throttle_state,
     evidence = run$evidence,
-    encoding = !is.null(run$checks),
+    checks = !is.null(run$checks),
     from_file = src$is_local,
     redirects = unlist(src$meta$redirect_chain)
   )

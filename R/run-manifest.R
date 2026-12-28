@@ -25,9 +25,7 @@
 # new function argument. source_views() turns it into that source's manifest.
 #
 # `layers` names only what the result cannot prove by itself: `schema`,
-# `robots`, and `discovery`, which audit_sitemap(from = "root") records. The
-# ARCHIVE path is not a gap: validate_archive_parts() reaches no
-# validate_schema() call, so a `.tar.gz` genuinely has no schema check.
+# `robots`, and `discovery`, which audit_sitemap(from = "root") records.
 layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)

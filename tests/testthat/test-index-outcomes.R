@@ -32,16 +32,7 @@ sample_outcomes <- function() {
     gathered = 6L,
     max_total_urls = 10
   )
-  bad <- "<sitemapindex xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>%s"
-  doc <- function(entry) {
-    read_sitemap_xml(charToRaw(paste0(sprintf(bad, entry), "</sitemapindex>")))
-  }
-  ok <- "<sitemap><loc>https://ex.com/a.xml</loc></sitemap>"
-  add(
-    "missing-loc",
-    index,
-    docs = list(full = doc(paste0(ok, "<sitemap/>")), stripped = doc(ok))
-  )
+  add("missing-loc", index)
   add("hidden-loc", index)
   add(
     "refused",

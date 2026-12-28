@@ -238,8 +238,15 @@ archive_read_parts <- function(member, rows, src, rulesets) {
       rulesets = rulesets
     )
   }
+  if (!is.null(member$schema)) {
+    layer_sink_record(src$layer_sink, "schema")
+  }
   append_robots_part(
-    list(missing_loc_findings(member$missing_locs, base), protocol),
+    list(
+      member$schema,
+      missing_loc_findings(member$missing_locs, base),
+      protocol
+    ),
     rows$loc,
     src$robots_ctx,
     base,
