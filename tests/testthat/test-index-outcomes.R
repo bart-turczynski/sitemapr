@@ -202,6 +202,14 @@ test_that("an index over the protocol's limit is told so if all is read", {
   serve(urls[1:3])
   audit <- audit_sitemap("https://a.test/i.xml")
   expect_identical(nrow(found(audit_findings(audit), code)), 0L)
+  # A lower limit of the caller hides nothing: the two are told apart.
+  serve(urls)
+  limits <- index_limits(max_children = 2L)
+  audit <- audit_sitemap("https://a.test/i.xml", index_limits = limits)
+  told <- found(audit_findings(audit), code)$message
+  expect_length(told, 2L)
+  expect_match(told, "has 4 entries; the protocol limit is 3", all = FALSE)
+  expect_match(told, "expanding the first 2 (cap)", fixed = TRUE, all = FALSE)
   # Offline, nothing below the index is read, but its entries are counted.
   file <- withr::local_tempfile(fileext = ".xml")
   writeLines(index_xml(urls), file)

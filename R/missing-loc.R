@@ -9,7 +9,8 @@
 #     or blank. It stays a row without a URL; a `<sitemap>` has no child to
 #     fetch;
 #   - an element that looks like an entry and is none (`misplaced()`): outside
-#     the namespace, in capitals, or in the wrong place. It gives no row at all;
+#     the namespace, in capitals, inside another element or in the wrong place
+#     otherwise. It gives no row at all;
 #   - a core entry (R/parse-xml.R) with a second `<loc>` for another URL. Only
 #     the first is read, so the other address is lost (#78);
 #   - what is inside an XML entity: elements, in an entry or directly under the
@@ -283,6 +284,7 @@ xpath_any_case <- function(name) {
 #   "namespace"  it is outside the namespace of the sitemap or feed
 #   "root"       a `<sitemap>` in a `<urlset>`, or a `<url>` in an index
 #   "case"       its name has a capital letter
+#   "nested"     a `<url>` or `<sitemap>` that is not directly under the root
 #   "channel"    an RSS `<item>` outside the `<channel>`
 #   "foreign"    it belongs to an extension, and is no fault
 misplaced <- function(root, paths, n, judge) {
@@ -308,15 +310,22 @@ node_strings <- function(nodes, xpath) {
 }
 
 # The `<url>`s and `<sitemap>`s of a sitemap or an index, whose core entries are
-# `tag`s. Namespaces are compared as xpath_child_core() does.
+# `tag`s, at any depth: one inside another entry, after a lost end tag, is not
+# read either. Namespaces are compared as xpath_child_core() does.
 misplaced_entries <- function(root, tag, n) {
   own <- xml2::xml_find_chr(root, "namespace-uri(.)")
   either <- paste(xpath_any_case(c("url", "sitemap")), collapse = " or ")
-  misplaced(root, sprintf("./*[%s]", either), n, function(nodes, name, ns) {
+  # One path and no union, which takes time by the square of the entries.
+  path <- sprintf("./descendant::*[%s]", either)
+  depth <- xml2::xml_find_num(root, "count(ancestor-or-self::*)")
+  misplaced(root, path, n, function(nodes, name, ns) {
     core <- ns == own | ns == schema_core_namespace
     fault <- ifelse(ascii_lower(name) == tag, "case", "root")
     fault[!core] <- "foreign"
     fault[name == tag] <- ifelse(core, "", "namespace")[name == tag]
+    above <- xml2::xml_find_num(nodes, "count(ancestor::*)", ns = character())
+    nested <- above > depth
+    fault[nested] <- ifelse(core, "nested", "foreign")[nested]
     fault
   })
 }
@@ -391,6 +400,7 @@ misplaced_message <- function(x) {
     namespace = "is outside the sitemap's namespace, so it has no usable <loc>",
     root = "does not belong in a <%s>",
     case = "must be <%s>: XML names are case-sensitive",
+    nested = "is inside another element, not directly under the root",
     channel = "is not in the <channel> of the feed"
   )[x$fault]
   root <- x$fault == "root"

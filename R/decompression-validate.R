@@ -219,15 +219,25 @@ archive_failure_finding <- function(cnd, base) {
 archive_read_parts <- function(member, rows, src, rulesets) {
   base <- archive_member_ref(src$base, member$ref)
   unread <- unread_parts(member$missing_locs)
-  protocol <- validate_protocol(
-    rows,
-    sitemap_url = src$final_url,
-    subject_ref = base,
-    unread = unread,
-    layer_sink = src$layer_sink,
-    source_meta = NULL,
-    rulesets = rulesets
-  )
+  protocol <- if (member$kind == "text") {
+    validate_text_lines(
+      member$lines,
+      base,
+      sitemap_url = src$final_url,
+      rulesets = rulesets,
+      layer_sink = src$layer_sink
+    )
+  } else {
+    validate_protocol(
+      rows,
+      sitemap_url = src$final_url,
+      subject_ref = base,
+      unread = unread,
+      layer_sink = src$layer_sink,
+      source_meta = NULL,
+      rulesets = rulesets
+    )
+  }
   append_robots_part(
     list(missing_loc_findings(member$missing_locs, base), protocol),
     rows$loc,

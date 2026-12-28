@@ -620,20 +620,19 @@ archive_evidence <- function(members) {
 }
 
 # A member that was read, as the file it is. Its rows note the rest
-# (validate_protocol()).
+# (validate_protocol()), and the lines of a text file all of it
+# (validate_text_lines()).
 read_member_evidence <- function(member) {
   join_evidence(
-    opening_evidence_archive(),
+    opening_evidence_member(member$gzip),
     stage_evidence(
       c("encoding", "format", "root", "engine-format"),
       "checked"
     ),
     stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
     size_evidence(),
-    document_evidence(member$kind, evidence_members, member$has_entries),
-    # A text member with lines that could not be decoded.
-    if (member$kind == "text" && NROW(member$problems) > 0L) {
-      lost_lines_evidence()
+    if (member$kind != "text") {
+      document_evidence(member$kind, evidence_members, member$has_entries)
     }
   )
 }
@@ -652,6 +651,20 @@ opening_evidence_archive <- function() {
   join_evidence(
     stage_evidence(c("fetch", "robots-sitemap"), "excluded", evidence_local),
     stage_evidence(c("gzip", "archive"), "checked")
+  )
+}
+
+# The same for a member of it, which may be compressed once more. `gzip` is NA,
+# for a `reason`, where that is not known.
+opening_evidence_member <- function(gzip, reason = NA_character_) {
+  join_evidence(
+    stage_evidence(c("fetch", "robots-sitemap"), "excluded", evidence_local),
+    if (is.na(gzip)) {
+      stage_evidence("gzip", "missed", reason)
+    } else {
+      checked_or_excluded("gzip", gzip, "Not compressed")
+    },
+    stage_evidence("archive", "excluded", "Not an archive")
   )
 }
 
@@ -693,31 +706,36 @@ unread_text_evidence <- function() {
 
 # The members that were not read, each under its own name.
 record_member_ends <- function(sink, members, base) {
-  stop_at <- function(outcomes, stage, reason) {
-    refs <- vapply(archive_members_with(members, outcomes), `[[`, "", "ref")
-    record_evidence(
-      sink,
-      archive_member_ref(base, refs),
-      opening_evidence_archive(),
-      # The bytes of a member that stopped at its root were looked at.
-      if (stage == "root") stage_evidence(c("encoding", "format"), "checked"),
-      stage_evidence(stage, "stopped", reason)
+  record <- function(member, ...) {
+    record_evidence(sink, archive_member_ref(base, member$ref), ...)
+  }
+  for (member in archive_members_with(members, "malformed-gzip")) {
+    code <- "UNSUPPORTED_MALFORMED_GZIP"
+    record(member, failed_source_evidence(code, is_local = TRUE))
+  }
+  # Members whose bytes were not looked at.
+  closed <- c(
+    "unsafe-name" = "Unsafe archive member path",
+    "undecodable-name" = "UNSUPPORTED_MALFORMED_ARCHIVE",
+    "sparse-unreadable" = "UNSUPPORTED_FORMAT"
+  )
+  for (member in archive_members_with(members, names(closed))) {
+    reason <- closed[[member$outcome]]
+    record(
+      member,
+      opening_evidence_member(NA, reason),
+      stage_evidence("encoding", "stopped", reason)
     )
   }
-  damaged <- archive_members_with(members, "malformed-gzip")
-  record_evidence(
-    sink,
-    archive_member_ref(base, vapply(damaged, `[[`, "", "ref")),
-    failed_source_evidence("UNSUPPORTED_MALFORMED_GZIP", is_local = TRUE)
-  )
-  stop_at("unsafe-name", "encoding", "Unsafe archive member path")
-  stop_at("undecodable-name", "encoding", "UNSUPPORTED_MALFORMED_ARCHIVE")
-  sparse <- length(archive_members_with(members, "sparse-unreadable")) > 0L
-  stop_at(
-    c("not-well-formed", "undecodable-text", "sparse-unreadable"),
-    if (sparse) "encoding" else "root",
-    "UNSUPPORTED_FORMAT"
-  )
+  broken <- c("not-well-formed", "undecodable-text")
+  for (member in archive_members_with(members, broken)) {
+    record(
+      member,
+      opening_evidence_member(member$gzip),
+      stage_evidence(c("encoding", "format"), "checked"),
+      stage_evidence("root", "stopped", "UNSUPPORTED_FORMAT")
+    )
+  }
   seen <- archive_member_facts(members)
   if (seen$sitemap) {
     missed <- stage_evidence("namespace", "stopped", evidence_unread_member)

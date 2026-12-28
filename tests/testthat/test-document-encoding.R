@@ -164,6 +164,12 @@ test_that("a header does not garble a file that is UTF-8", {
     "b.xml" = list(body = utf8, headers = type("us-ascii")),
     # The declaration comes before the header.
     "c.xml" = list(body = latin, headers = type("windows-1250")),
+    # Unless the header says UTF-8, and the bytes are (#152).
+    "f.xml" = list(
+      body = de_bytes(de_doc("ISO-8859-1")),
+      headers = type("UTF-8")
+    ),
+    "g.xml" = list(body = latin, headers = type("UTF-8")),
     # A charset of a container says nothing about the document in it.
     "d.xml.gz" = list(
       body = op_gzip(de_latin()$body),
@@ -171,7 +177,7 @@ test_that("a header does not garble a file that is UTF-8", {
     ),
     "e.xml" = list(body = de_latin()$body, headers = type("no-such-charset"))
   ))
-  for (path in c("a.xml", "b.xml", "c.xml")) {
+  for (path in paste0(c("a", "b", "c", "f", "g"), ".xml")) {
     expect_identical(read_sitemap(op_url(path))$loc, de_url, info = path)
   }
   for (path in c("d.xml.gz", "e.xml")) {

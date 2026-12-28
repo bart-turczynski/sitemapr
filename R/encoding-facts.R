@@ -159,18 +159,21 @@ charset_for_document <- function(charset, content_type, was_gzip) {
 # right one itself. A byte-order mark is authoritative (RFC 7303 section 3.2),
 # but libxml2 2.9 lets the XML declaration win. The parser never sees the HTTP
 # header, whose `charset` comes after the declaration (docs/sitemap-spec.md §3).
-# It counts only for bytes that are not UTF-8: some servers add one and the same
-# charset to every file.
+# A header that says UTF-8 is right where the bytes are UTF-8, whatever the
+# declaration has. Any other counts only for bytes that are not, as some servers
+# add one and the same charset to every file.
 parser_encoding <- function(bytes, charset = NA_character_) {
   marked <- bom_encoding_of(bytes)
   if (!is.na(marked) || !is.raw(bytes)) {
     return(marked)
   }
-  unread <- !is.na(charset) &&
-    !identical(norm_encoding(charset), "utf8") &&
-    is.na(declared_xml_encoding(bytes)) &&
-    !bytes_are_valid_utf8(bytes)
-  if (unread) charset else NA_character_
+  if (is.na(charset)) {
+    return(NA_character_)
+  }
+  utf8 <- identical(norm_encoding(charset), "utf8")
+  right <- utf8 == bytes_are_valid_utf8(bytes) &&
+    (utf8 || is.na(declared_xml_encoding(bytes)))
+  if (right) charset else NA_character_
 }
 
 # The charset of a source's response, as far as it describes the document in it.

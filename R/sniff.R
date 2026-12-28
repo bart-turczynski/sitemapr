@@ -445,12 +445,9 @@ sniff_token_length <- function(ascii, at, opening) {
 
 # ---- helpers: markup behind text ---------------------------------------------
 
-# An XML declaration, or the root element of a sitemap, an index or a feed, at
-# the start of a line or after white space. The byte in front of it is anything
-# but visible ASCII, as a no-break space and a second byte-order mark end in a
-# byte above that.
+# An XML declaration, or the root element of a sitemap, an index or a feed.
 sniff_markup_start <- paste0(
-  "[^!-~]<(\\?xml[ \t\r\n]|",
+  "<(\\?xml[ \t\r\n]|",
   "([a-z0-9_.-]*:)?(urlset|sitemapindex|rss|feed)[ \t\r\n>/])"
 )
 
@@ -469,13 +466,13 @@ sniff_behind_text <- function(bytes, at) {
   if (length(found) == 0L) {
     return(NA_character_)
   }
-  text <- bytes[seq.int(at, found)]
+  text <- bytes[seq_len(found - 1L)]
   if (
     length(grepRaw(paste0("[\r\n]", address), text, ignore.case = TRUE)) > 0L
   ) {
     return(NA_character_)
   }
-  sniff_classify_markup(bytes[seq.int(found + 1L, length(bytes))])
+  sniff_classify_markup(bytes[seq.int(found, length(bytes))])
 }
 
 # ---- main entry point --------------------------------------------------------

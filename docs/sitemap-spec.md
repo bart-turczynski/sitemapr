@@ -192,9 +192,11 @@ pair — and only that pair — elevates to `warning` in strict mode
 
 XML is read in the encoding this order gives. The parser is told of a BOM's
 encoding, because libxml2 2.9 lets the declaration win over it (RFC 7303 §3.2
-says the BOM does). It is told of the HTTP charset only where the bytes are not
-valid UTF-8: some servers put one charset on every file, and a UTF-8 sitemap
-without a declaration keeps its addresses.
+says the BOM does). It is told of an HTTP charset of UTF-8 where the bytes are
+valid UTF-8, also against the declaration: two of the three agree. It is told of
+any other only where the bytes are not valid UTF-8 and there is no declaration:
+some servers put one charset on every file, and a UTF-8 sitemap without a
+declaration keeps its addresses.
 
 Conflict resolution is a separate question from CONFORMANCE. Whatever the
 signals resolve to, the protocol requires the file itself to be UTF-8 (§12.5

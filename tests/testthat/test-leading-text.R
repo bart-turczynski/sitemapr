@@ -81,6 +81,9 @@ test_that("what is behind the text gives the format", {
   expect_identical(behind(declared, op_urlset("1")), "xml-urlset")
   expect_identical(behind("  <x:URLSET xmlns:x='y'/>"), "xml-urlset")
   expect_identical(behind(op_index("1")), "xml-sitemapindex")
+  # Right behind the text, as an echo without a line end leaves it.
+  expect_identical(behind("<br />", op_urlset("1")), "xml-urlset")
+  expect_identical(behind("Done.", declared, op_urlset("1")), "xml-urlset")
   expect_identical(behind("<rss version='2.0'>"), "feed")
   expect_identical(behind("<feed>"), "feed")
   expect_identical(behind(declared, "<catalog/>"), "xml")
@@ -95,7 +98,7 @@ test_that("a text sitemap is never taken for markup behind text", {
     c("https://example.com/a <urlset> b", "https://example.com/2"),
     c("https://example.com/1", "<?xml version=\"1.0\"?>", "<urlset>"),
     c("Our pages", "\thttps://example.com/1", "https://example.com/ <rss>"),
-    c("Our pages", "<b>bold</b>", "a<urlset>", "<url>", "<?xmlish ?>"),
+    c("Our pages", "<b>bold</b>", "<url>", "<?xmlish ?>"),
     c("caf\u00e9", "HTTP://EXAMPLE.COM/1", " <feed>")
   )
   for (lines in texts) {

@@ -236,6 +236,7 @@ test_that("entries are compared and numbered within their member", {
 })
 
 test_that("a member has the findings of the same file alone", {
+  lines <- c(op_url(c("7", "7", "a b")), "", "relative")
   bodies <- list(
     "a.xml" = am_linked(
       am_links("1", en = "1", de = "2"),
@@ -244,6 +245,7 @@ test_that("a member has the findings of the same file alone", {
     ),
     "b.xml" = op_urlset(c("1", "1", "3"), lastmod = "2024-02-31"),
     "c.xml" = op_urlset("4 5"),
+    "d.txt" = paste(lines, collapse = "\n"),
     "empty.xml" = op_urlset()
   )
   path <- do.call(am_archive, bodies)
@@ -335,6 +337,31 @@ test_that("each member answers for its own checks", {
     ),
     passed
   )
+})
+
+test_that("a member is compressed or not, and no archive", {
+  path <- am_archive(
+    "a.xml" = op_urlset("1"),
+    "b.txt" = op_url("2"),
+    "c.xml.gz" = op_gzip(op_urlset("3")),
+    "d.xml" = "<urlset><url>"
+  )
+  for (out in list(
+    op_quiet(validate_sitemap(path)),
+    op_quiet(audit_findings(audit_sitemap(path)))
+  )) {
+    seen <- findings_evidence(out)
+    state <- function(stage, ref) {
+      seen$state[seen$stage == stage & seen$source == ref]
+    }
+    refs <- am_ref(path, c("a.xml", "b.txt", "c.xml.gz", "d.xml"))
+    gzip <- vapply(refs, state, "", stage = "gzip", USE.NAMES = FALSE)
+    expect_identical(gzip, c("excluded", "excluded", "checked", "excluded"))
+    archive <- vapply(refs, state, "", stage = "archive", USE.NAMES = FALSE)
+    expect_identical(archive, rep("excluded", 4L))
+    expect_identical(state("text-blank", refs[[2L]]), "checked")
+    expect_identical(state("archive", path), "checked")
+  }
 })
 
 test_that("members with one name share one set of checks", {

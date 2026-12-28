@@ -32,6 +32,16 @@ feed_xml_ns <- c(
   "atom0.3" = "http://purl.org/atom/ns#"
 )
 
+# The namespaces an entry of a feed is written in by mistake: those above, and
+# those of RSS 1.0 and of the unofficial ones for RSS 2.0. An element in any
+# other is an extension.
+feed_item_namespaces <- c(
+  feed_xml_ns,
+  "http://purl.org/rss/1.0/",
+  "http://backend.userland.com/rss2",
+  "http://blogs.law.harvard.edu/tech/rss"
+)
+
 # The element each dialect dates an entry with, as named in a finding.
 feed_date_tags <- c(
   "rss2.0" = "pubDate",
@@ -281,12 +291,13 @@ misplaced_atom_entries <- function(root, n) {
   })
 }
 
-# Whether an element with a prefix is one that an extension adds to the feed, as
-# both RSS 2.0 and Atom allow. A feed that is in the wrong namespace as a whole
-# may use a prefix too, but has its root there.
+# Whether an element is one that an extension adds to the feed, as both RSS 2.0
+# and Atom allow: it is in a namespace that is neither the feed's nor that of
+# another feed. A prefix says the same, whatever the namespace.
 is_extension <- function(root, nodes, ns) {
   own <- xml2::xml_find_chr(root, "namespace-uri(.)")
-  grepl(":", node_strings(nodes, "name(.)"), fixed = TRUE) & ns != own
+  prefixed <- grepl(":", node_strings(nodes, "name(.)"), fixed = TRUE)
+  ns != own & (prefixed | !ns %in% c("", feed_item_namespaces))
 }
 
 # The items or entries inside an entity, whole or in part. RSS has its items in

@@ -239,8 +239,8 @@ distinct_children <- function(locs) {
 # Deduplicate an index's children (distinct_children()) and apply the per-index
 # child-count cap. The same child listed twice is fetched and expanded exactly
 # once; overflow beyond the cap is dropped with one recorded outcome. An index
-# with more entries than the protocol allows gets one too where the cap let all
-# through, as some are repeated or the caller raised it (#154). Returns
+# with more entries than the protocol allows gets one too where the cap doesn't
+# say so already: it let all through, or the caller lowered it (#154). Returns
 # `list(locs, keys)` of the survivors.
 dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   entries <- length(locs)
@@ -249,6 +249,16 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
   keys <- listed$keys
 
   cap <- acc$limits$max_children
+  allowed <- protocol_limits()$max_url_count
+  if (entries > allowed && (length(locs) <= cap || cap < allowed)) {
+    record_outcome(
+      acc,
+      "too-many-entries",
+      index_child(NA_character_, parent_url, child_depth),
+      listed = entries,
+      limit = allowed
+    )
+  }
   if (length(locs) > cap) {
     record_outcome(
       acc,
@@ -259,14 +269,6 @@ dedup_and_cap_children <- function(locs, parent_url, child_depth, acc) {
     )
     locs <- locs[seq_len(cap)]
     keys <- keys[seq_len(cap)]
-  } else if (entries > protocol_limits()$max_url_count) {
-    record_outcome(
-      acc,
-      "too-many-entries",
-      index_child(NA_character_, parent_url, child_depth),
-      listed = entries,
-      limit = protocol_limits()$max_url_count
-    )
   }
 
   list(locs = locs, keys = keys)

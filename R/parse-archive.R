@@ -518,14 +518,16 @@ archive_outcomes <- c(
 #   detail   the parser's own words
 #   size     the bytes of the document, an inner `.gz` inflated
 #   format   what the document sniffs as
+#   gzip     whether the member itself is compressed
 #   encoding its encoding facts (archive_member_encoding())
 #   maybe_xml_sitemap  whether it is, or may be, an XML sitemap
 #   sized    whether the size limit holds for it (archive_member_is_sized())
-#   kind, has_entries, n_rows, missing_locs, problems  of a member that was
-#            read: "urlset" or "text", whether it lists any entry, how many rows
-#            it gave, the entries without a usable <loc> (NULL for text), and
-#            its non-fatal problems
-# A member that was not looked into has no `size`, `format` or `encoding`.
+#   kind, has_entries, n_rows, lines, missing_locs, problems  of a member that
+#            was read: "urlset" or "text", whether it lists any entry, how many
+#            rows it gave, the lines of a text file, the entries without a
+#            usable <loc> (NULL for text), and its non-fatal problems
+# A member that was not looked into has no `size`, `format`, `gzip` or
+# `encoding`.
 archive_member <- function(outcome, path, ref, ...) {
   stopifnot(outcome %in% archive_outcomes)
   list(outcome = outcome, path = path, ref = ref, ...)
@@ -711,6 +713,7 @@ archive_read_entry <- function(entry, source_ref, limits, budget) {
   # Read off the bytes, so it holds whether or not the member parsed.
   read$member$size <- doc$size
   read$member$format <- doc$format
+  read$member$gzip <- doc$gzip
   read$member$encoding <- archive_member_encoding(doc)
   read$member$maybe_xml_sitemap <- archive_member_is_xml_sitemap(doc)
   read$member$sized <- archive_member_is_sized(doc, read$member)
@@ -762,6 +765,7 @@ archive_read_document <- function(doc, name, path, source_ref) {
       kind = parsed$kind,
       has_entries = NROW(parsed$rows) + NROW(parsed$missing_locs) > 0L,
       n_rows = NROW(parsed$rows),
+      lines = decoded$lines,
       missing_locs = parsed$missing_locs,
       problems = document_problems(parsed, problem_ref)
     ),

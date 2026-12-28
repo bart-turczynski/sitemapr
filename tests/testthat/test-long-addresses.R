@@ -56,7 +56,9 @@ test_that("the parser never gets many dots in one long address", {
   urls <- paste0("https://a.test/", strrep(dots, 20000L), "x")
   expect_identical(parse_url_adapter(urls)$path, rep("/x", length(dots)))
   expect_identical(max(nchar(asked$urls)), nchar("https://a.test/x"))
-  # What is no web address is left alone.
+  ftp <- paste0("ftp://a.test/", strrep("a/../", 20000L), "x")
+  expect_identical(url_drop_dots(ftp), "ftp://a.test/x")
+  # What is no such address is left alone.
   other <- paste0("urn:", strrep("a/../", 500L))
   expect_identical(url_drop_dots(c(other, NA)), c(other, NA))
 })

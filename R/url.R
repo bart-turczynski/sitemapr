@@ -117,7 +117,7 @@ rurl_parse <- function(urls, compare_passwords = FALSE) {
 # rurl up to 3.1.1 takes time by the square of their number: half a minute for
 # one address of 100 kB (#151).
 url_drop_dots <- function(urls) {
-  parts <- "(?is)^(\\s*https?:[/\\\\]*[^/\\\\?#]*)([^?#]*)(.*)$"
+  parts <- "(?is)^(\\s*(?:https?|ftp):[/\\\\]*[^/\\\\?#]*)([^?#]*)(.*)$"
   dots <- "(?i)(^|[/\\\\])([.]|%2e){1,2}([/\\\\]|$)"
   for (i in which(nchar(urls, type = "bytes") > 2048L)) {
     # The parser drops these wherever they are.

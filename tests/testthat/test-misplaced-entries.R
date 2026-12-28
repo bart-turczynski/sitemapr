@@ -83,7 +83,7 @@ test_that("the items that are read keep their numbers beside others", {
   doc <- me_rss(
     "<channel>",
     me_item(1),
-    sub("<item>", "<item xmlns='urn:x'>", me_item(2), fixed = TRUE),
+    sub(">", " xmlns='http://purl.org/rss/1.0/'>", me_item(2), fixed = TRUE),
     "<item><title>No link</title></item>",
     "</channel>",
     me_item(3)
@@ -94,8 +94,8 @@ test_that("the items that are read keep their numbers beside others", {
     said$problems,
     c(
       paste(
-        "The <item> in position 2 is in the namespace 'urn:x', and RSS",
-        "elements have none; skipped."
+        "The <item> in position 2 is in the namespace",
+        "'http://purl.org/rss/1.0/', and RSS elements have none; skipped."
       ),
       "Entry 2 has no <link> with an address; kept without a URL.",
       "The <item> in position 4 is not in the <channel> of the feed; skipped."
@@ -106,7 +106,10 @@ test_that("the items that are read keep their numbers beside others", {
 })
 
 test_that("an extension may have elements of these names in a feed", {
-  media <- "<m:item xmlns:m='urn:m'/><m:entry xmlns:m='urn:m'/>"
+  media <- paste0(
+    "<m:item xmlns:m='urn:m'/><m:entry xmlns:m='urn:m'/>",
+    "<item xmlns='urn:m'/><entry xmlns='urn:m'/>"
+  )
   rss <- me_rss("<channel>", me_item(1), media, "</channel>", media)
   atom <- me_atom(
     media,
@@ -204,6 +207,42 @@ test_that("an entry of the wrong kind or in capitals is reported", {
 test_that("a foreign element of the other kind is an extension", {
   extra <- "<x:sitemap xmlns:x='urn:x'/><x:URL xmlns:x='urn:x'/>"
   said <- me_said(me_xml(paste0(me_url(1), extra)))
+  expect_length(c(said$problems, said$findings), 0L)
+})
+
+test_that("an entry inside another one is reported", {
+  # As after a lost end tag. The same holds under any other element.
+  within <- paste0("<url><loc>https://example.com/1</loc>", me_url(2), "</url>")
+  text <- paste(
+    "The <%s> in position %d is inside another element, not directly under",
+    "the root; skipped."
+  )
+  doc <- me_xml(paste0(within, me_url(3), "<x>", me_url(4), "</x>"))
+  said <- me_said(doc)
+  expect_identical(said$rows, paste0("https://example.com/", c(1, 3)))
+  expect_identical(said$problems, sprintf(text, "url", c(2L, 4L)))
+  expect_identical(said$findings, said$problems)
+  expect_identical(said$refs, rep("#field:url", 2L))
+
+  child <- paste0(
+    "<sitemap><loc>https://example.com/a.xml</loc>",
+    me_url("b.xml", "sitemap"),
+    "</sitemap>"
+  )
+  path <- op_file(me_xml(child, "sitemapindex"))
+  expect_identical(
+    op_quiet(probe_url(path))$problems$message,
+    sprintf(text, "sitemap", 2L)
+  )
+
+  # One of an extension is its own affair.
+  extra <- "<x:a xmlns:x='urn:x'><x:url/></x:a>"
+  said <- me_said(me_xml(sub(
+    "<loc>",
+    paste0(extra, "<loc>"),
+    me_url(1),
+    fixed = TRUE
+  )))
   expect_length(c(said$problems, said$findings), 0L)
 })
 
