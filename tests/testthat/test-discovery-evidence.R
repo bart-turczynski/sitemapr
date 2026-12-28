@@ -35,7 +35,7 @@ test_that("index and discovery retain clean siblings and one refusal", {
   }
 })
 
-test_that("depth rejection keeps advertised URLs only on the raw tree", {
+test_that("a sitemap past the depth limit is shown without its login", {
   root <- "https://example.com/index.xml"
   nested <- "https://example.com/nested.xml"
   clean <- "https://example.com/map.xml"
@@ -46,7 +46,8 @@ test_that("depth rejection keeps advertised URLs only on the raw tree", {
   ))
   a <- audit_sitemap(root, index_limits = index_limits(max_depth = 1L))
   expect_identical(server$urls, c(root, nested))
-  expect_true(refused %in% a$tree$sitemap_url)
+  shown <- "https://redacted:@example.com/map.xml"
+  expect_identical(a$tree$sitemap_url, c(nested, clean, shown))
   f <- audit_findings(a)
   refs <- attr(f, "source_checks")$source
   expect_false(any(grepl("sample", refs, fixed = TRUE)))
@@ -68,8 +69,8 @@ test_that("refused declarations that differ in their login look the same", {
   )
   expect_length(server$urls, 0L)
   f <- audit_findings(a)
-  expect_identical(audit_tree(a)$sitemap_url, urls)
   shown <- "https://redacted:@example.com/map.xml"
+  expect_identical(audit_tree(a)$sitemap_url, c(shown, shown))
   expect_setequal(f$subject_ref[f$code == "FETCH_SSRF_BLOCKED"], shown)
   expect_setequal(attr(f, "source_checks")$source, shown)
 })

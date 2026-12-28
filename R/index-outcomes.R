@@ -197,7 +197,10 @@ index_outcome_tree <- function(outcomes) {
   sitemap_tree_rows(
     depth = vapply(outcomes, function(x) as.integer(x$depth), integer(1L)),
     parent_sitemap = outcome_field(outcomes, "parent"),
-    sitemap_url = outcome_url(outcomes),
+    sitemap_url = unread_refs(
+      outcome_url(outcomes),
+      is.na(outcome_field(outcomes, "final"))
+    ),
     page_count = outcome_detail(outcomes, "page_count"),
     gzip = outcome_detail(outcomes, "gzip"),
     status = rows$status,

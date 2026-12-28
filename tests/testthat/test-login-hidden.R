@@ -283,6 +283,29 @@ test_that("no function shows a login that a server puts into an address", {
     for (place in names(calls)) {
       lh_expect_hidden(calls[[place]], form, place)
     }
+    # A limit can leave the address out before anything looks at it (#172).
+    scripted_net(list(
+      "https://site.test/robots.txt" = net_answer(
+        paste("Sitemap:", c("https://site.test/i.xml", url), collapse = "\n")
+      ),
+      "https://site.test/i.xml" = lh_index("https://site.test/j.xml"),
+      "https://site.test/j.xml" = lh_index(url)
+    ))
+    for (limits in list(
+      index_limits(max_depth = 1),
+      index_limits(max_total_sitemaps = 2)
+    )) {
+      site <- "https://site.test/"
+      left <- list(
+        tree = function() discover_sitemaps(site, index_limits = limits),
+        audit = function() {
+          audit_sitemap(site, from = "root", index_limits = limits)
+        }
+      )
+      for (place in names(left)) {
+        lh_expect_hidden(left[[place]], form, paste("left out", place))
+      }
+    }
     # Two addresses in one text are a path of the first site, as in a browser.
     if (!form %in% c("scheme twice", "an address before")) {
       expect_no_match(net$asked(), "hunter2")

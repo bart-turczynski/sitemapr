@@ -648,6 +648,15 @@ refused_source_ref <- function(url) {
   if (userinfo) hide_key_login(build_fetch_key(parsed)) else url
 }
 
+# Addresses that a document or robots.txt names, as a result shows them: those
+# that are `unread` can hold a login (#172).
+unread_refs <- function(urls, unread) {
+  for (i in which(unread)) {
+    urls[[i]] <- refused_source_ref(urls[[i]])
+  }
+  urls
+}
+
 # Not one with a comma in the host, which is between two addresses
 # (is_host_and_port()).
 is_one_web_address <- function(parsed) {
