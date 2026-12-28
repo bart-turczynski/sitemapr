@@ -64,6 +64,17 @@ report_url_counts <- function(urls, keys) {
   unname(n[match(keys, first)])
 }
 
+# The same for each sitemap, and so for each member of an archive: its address
+# as `key`, and the number of its `rows`.
+report_sitemap_counts <- function(urls) {
+  if (urls_streamed(urls)) {
+    return(attr(urls, "streamed_sitemaps", exact = TRUE))
+  }
+  key <- as.character(urls$source_sitemap)
+  keys <- unique(key[!is.na(key)])
+  data.frame(key = keys, rows = tabulate(match(key, keys), length(keys)))
+}
+
 # Which sources are an index. A compressed one has the format of the
 # compression, so the evidence of its checks tells.
 report_is_index <- function(sources, findings) {

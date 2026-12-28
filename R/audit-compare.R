@@ -53,9 +53,20 @@ audit_diff_specs <- function() {
 # Serialize one cell value (atomic scalar, atomic vector, or nested list) to a
 # stable string, so list-columns (images/evidence/redirect_chain/...) compare
 # structurally and reproducibly. Element order is preserved (producers emit it
-# deterministically); names are kept for record-style list cells.
+# deterministically); names are kept for record-style list cells, and so are the
+# attributes of an XML element, such as the `hreflang` of a link.
 audit_diff_serialize_value <- function(x) {
   if (is.list(x)) {
+    has <- attributes(x)
+    has <- has[!names(has) %in% c("names", "class", "row.names")]
+    if (length(has) > 0L) {
+      attributes(x) <- list(names = names(x))
+      return(paste0(
+        audit_diff_serialize_value(x),
+        "@",
+        audit_diff_serialize_value(has)
+      ))
+    }
     if (length(x) == 0L) {
       return("{}")
     }
@@ -88,6 +99,7 @@ audit_diff_serialize_value <- function(x) {
 audit_diff_serialize_cells <- function(cells) {
   fields <- names(cells[[1L]])
   records <- all(nzchar(fields)) &&
+    all(lengths(lapply(cells, attributes)) == 1L) &&
     all(vapply(cells, function(x) identical(names(x), fields), NA)) &&
     all(vapply(cells, is.list, NA))
   if (is.null(fields) || !records) {
@@ -310,8 +322,10 @@ audit_diff_sitemaps <- function(before, after) {
 # has room for one that it left out before. So of a code that was cut, only what
 # is sure is listed, and the records of its rows tell whether that is all.
 #
-# `recorded` says whether the record that each table carries is of its rows. The
-# row that tells of the cut is about the table, not about the site.
+# `recorded` says whether what each table tells of the cut is about its rows. It
+# is not for the rows of one ruleset in a table of several: that one counts the
+# rows left out under any. The row that tells of the cut is about the table, not
+# about the site.
 audit_diff_finding_tables <- function(
   old,
   new,
@@ -328,7 +342,8 @@ audit_diff_finding_tables <- function(
     audit_diff_cut,
     tables,
     sides,
-    recorded & same_columns
+    recorded,
+    same_columns
   )
   left <- audit_diff_left(sides)
   codes <- union(cut$old$code, cut$new$code)
@@ -349,9 +364,10 @@ audit_diff_finding_tables <- function(
 }
 
 # The codes of a table that were cut: how many rows the audit found of each, and
-# their digest, NA where it is not known. The record counts only while the table
-# still has the rows that the cap kept, not after somebody changed it.
-audit_diff_cut <- function(findings, side, recorded) {
+# their digest, NA where it is not known. The digest counts only while the table
+# still has the rows that the cap kept, not after somebody changed it, and only
+# for a table with the `same_columns` as the other.
+audit_diff_cut <- function(findings, side, recorded, same_columns) {
   record <- findings_manifest(findings)$cut
   omitted <- findings_omitted(findings)
   # The cap leaves a row of each code, so a code without one is not cut.
@@ -361,8 +377,11 @@ audit_diff_cut <- function(findings, side, recorded) {
   shown <- digest_rows(text, side$rows$code[at])
   shown <- shown[match(codes, shown$key), ]
   total <- shown$rows + unname(omitted[codes])
+  if (!recorded) {
+    total[] <- NA
+  }
   digest <- rep(NA_character_, length(codes))
-  if (recorded && !is.null(record)) {
+  if (recorded && same_columns && !is.null(record)) {
     record <- record[match(codes, record$code), ]
     whole <- which(record$kept == shown$digest)
     total[whole] <- record$total[whole]
@@ -422,12 +441,15 @@ audit_diff_sure <- function(sides, left, cut, known) {
 
 # Which of `rows` come before the last row of their code in `kept`, a table that
 # the cap cut at each of `codes`. The first row of each level a code fired at is
-# kept wherever it is (findings_cap_keep()), so it does not count.
+# kept wherever it is (findings_cap_keep()), so it does not count. It does show
+# each severity that a row left out can have: the other audit may rate one row
+# otherwise, so a row has to come first at the least of them.
 audit_diff_before_cut <- function(rows, kept, codes) {
   out <- logical(nrow(rows))
   for (code in intersect(codes, rows$code)) {
     at <- which(rows$code == code)
     last <- kept[kept$code == code, ]
+    least <- max(match(last$severity, findings_severity_order))
     last <- last[audit_diff_place(last), ]
     last <- utils::tail(last[duplicated(findings_level_key(last)), ], 1L)
     if (nrow(last) == 1L) {
@@ -436,6 +458,7 @@ audit_diff_before_cut <- function(rows, kept, codes) {
         as.data.frame(last)[cols],
         as.data.frame(rows)[at, cols]
       )
+      both$severity[-1L] <- findings_severity_order[[least]]
       ord <- audit_diff_place(both)
       # A row equal to the last one in all that sorts may be on either side.
       same <- audit_diff_row_keys(both, cols)

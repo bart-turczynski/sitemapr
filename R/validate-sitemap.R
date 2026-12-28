@@ -321,7 +321,7 @@ index_feed_format_parts <- function(feeds, rulesets) {
 index_rows_parts <- function(src, run) {
   if (!is.null(src$leaves)) {
     layer_sink_join(src$layer_sink, src$leaves$layer_sink)
-    return(src$leaves$parts)
+    return(unlist(entry_list(src$leaves$parts), recursive = FALSE))
   }
   leaves <- src$ex$leaves
   urls <- vapply(leaves, `[[`, "", "url")
@@ -942,7 +942,8 @@ validate_sitemap_core <- function(
 #' a `sitemapindex` is schema-validated and recursively expanded (cycle-,
 #' depth-, and count-capped), with the traversal events surfaced as `INDEX_*`
 #' findings. The sitemaps that it leads to, and those in an archive, get the
-#' same schema and protocol checks.
+#' same schema and protocol checks. An index in an archive is not read, and gets
+#' a `DECOMPRESS_NOT_SITEMAP` finding instead.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Each is checked by

@@ -933,10 +933,22 @@ test_that("a mocked index replays its children's rows, findings and fetches", {
         source = c(c1, c1, c2)
       ),
       rp_found(
-        code = c("PROTOCOL_DUPLICATE_LOC", "PROTOCOL_PRIORITY_OUT_OF_RANGE"),
-        subject_ref = c(paste0(c1, "#entry:2"), paste0(c2, "#entry:1")),
-        excerpt = c("https://example.org/a", "9"),
-        detail = "3978ae1d"
+        code = c(
+          "SCHEMA_INVALID",
+          "PROTOCOL_DUPLICATE_LOC",
+          "PROTOCOL_PRIORITY_OUT_OF_RANGE"
+        ),
+        subject_ref = c(
+          paste0(c2, "#field:priority"),
+          paste0(c1, "#entry:2"),
+          paste0(c2, "#entry:1")
+        ),
+        excerpt = c(
+          paste0("{", rp_ns, "}priority"),
+          "https://example.org/a",
+          "9"
+        ),
+        detail = "2d154e96"
       ),
       state = "3/0/2 3e1c7c74"
     )
@@ -1265,7 +1277,7 @@ test_that("SITE-mhpogeou: a foreign x:loc placed first does not win", {
       rp_found(
         code = "SCHEMA_UNKNOWN_NAMESPACE",
         excerpt = "urn:other",
-        detail = "20f87daf"
+        detail = "321daabd"
       ),
       state = "1/0/0 7325ac28"
     )
@@ -1299,7 +1311,7 @@ test_that("SITE-mhpogeou: an index never fetches the foreign child", {
         code = "SCHEMA_UNKNOWN_NAMESPACE",
         subject_ref = root,
         excerpt = "urn:other",
-        detail = "20f87daf"
+        detail = "321daabd"
       ),
       state = "2/0/1 34a18fdb"
     )

@@ -178,17 +178,16 @@ report_rec_advisory_fields <- function(urls) {
   )
 }
 
-# The worst per-source count against the 50,000-URL bound. Exceeding it is
-# already PROTOCOL_URL_COUNT_EXCEEDED; this covers the approach, which no
-# finding reports and which is where splitting is still cheap.
+# The worst count of a sitemap against the 50,000-URL bound, which holds for
+# each member of an archive. PROTOCOL_URL_COUNT_EXCEEDED tells who is over it.
+# This covers the approach, which no finding reports and which is where
+# splitting is still cheap.
 report_rec_url_count <- function(urls, sources) {
   if (is.null(sources) || nrow(sources) == 0L) {
     return(NULL)
   }
-  keys <- report_source_keys(sources)
-  counts <- report_url_counts(urls, keys)
-  counts[is.na(counts)] <- 0L
-  worst <- max(counts)
+  listed <- report_sitemap_counts(urls)
+  worst <- max(listed$rows, 0)
   if (worst < report_rec_near_fraction * report_rec_url_limit) {
     return(NULL)
   }
@@ -201,7 +200,7 @@ report_rec_url_count <- function(urls, sources) {
         "into several sitemaps behind a sitemap index; an index may itself",
         "reference up to 50,000 children."
       ),
-      keys[which.max(counts)],
+      listed$key[which.max(listed$rows)],
       report_count(worst),
       100 * worst / report_rec_url_limit
     ),

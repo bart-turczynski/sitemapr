@@ -132,6 +132,35 @@ test_that("an index whose sitemaps were not read has no number of URLs", {
   expect_identical(summary(sitemap_audit(urls = read))$n_urls, NA_integer_)
 })
 
+test_that("a compressed index read offline has no number of URLs", {
+  index <- op_file(op_gzip(op_index("a.xml")), ".xml.gz")
+  read <- op_quiet(read_sitemap(index, offline = TRUE))
+  expect_identical(summary(sitemap_audit(urls = read))$n_urls, NA_integer_)
+})
+
+test_that("findings alone prove no zero where URLs were counted", {
+  only <- function(...) {
+    summary(sitemap_audit(findings = validate_sitemap(op_file(...))))$n_urls
+  }
+  expect_identical(only(op_urlset("a")), NA_integer_)
+  expect_identical(only(sprintf("<urlset %s></urlset>", op_ns)), 0L)
+})
+
+test_that("a sitemap left out by the limit on URLs was not read", {
+  op_serve(list(
+    "index.xml" = op_index("a.xml", "b.xml"),
+    "a.xml" = op_urlset("1"),
+    "b.xml" = op_urlset("2", "3")
+  ))
+  audit <- op_quiet(audit_sitemap(
+    op_url("index.xml"),
+    index_limits = index_limits(max_total_urls = 1L)
+  ))
+  unread <- sitemaps_unread(audit$findings)
+  expect_identical(unread$source, op_url("b.xml"))
+  expect_identical(unread$reason, "INDEX_TOTAL_URLS_EXCEEDED")
+})
+
 # ---- findings that the cap cut -----------------------------------------------
 
 test_that("print and summary count what the cap left out", {

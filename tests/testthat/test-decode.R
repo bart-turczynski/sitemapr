@@ -219,13 +219,12 @@ test_that("an index child is inflated and parsed once, whatever it is", {
       label = name
     )
   }
-  # A nested index with an empty loc is parsed once more, for the copy its
-  # schema finding is compared with.
+  # A nested index with an empty loc is parsed once, like any other.
   serve(dc_gz(dc_index))
   work <- dc_work(suppressWarnings(
     read_sitemap(root, index_limits = index_limits(max_depth = 1L))
   ))
-  expect_identical(work, c(parsed = 3L, inflated = 1L))
+  expect_identical(work, c(parsed = 2L, inflated = 1L))
 })
 
 test_that("an index child's tree and bytes are released before the next step", {

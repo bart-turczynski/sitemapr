@@ -137,6 +137,40 @@ test_that("a cut code is compared under each engine that both checked", {
   expect_output(print(diff), "OUT_OF_RANGE under sitemaps.org", fixed = TRUE)
 })
 
+test_that("tables put together again have no number of cut rows by engine", {
+  # The one row that tells of the cut counts what was left out under any.
+  withr::local_options(sitemapr.max_findings_per_code = 2)
+  rebuilt <- function(checks) {
+    audit <- cut_audit(1:4, n = 5L, checks = checks)
+    sitemap_audit(audit_urls(audit), tibble::as_tibble(audit_findings(audit)))
+  }
+  diff <- compare_sitemap_audits(
+    cut_audit(1:4, n = 5L),
+    rebuilt(c("google", "yandex"))
+  )
+  expect_identical(change_counts(diff, "findings")[["added"]], 0L)
+  expect_false(any(diff$unlisted$changed, na.rm = TRUE))
+})
+
+test_that("a row below the cut that has another severity is not added", {
+  # As in strict mode, of which the other audit knows nothing.
+  withr::local_options(sitemapr.max_findings_per_code = 2)
+  cut <- cut_audit(1:4, n = 5L)
+  withr::local_options(sitemapr.max_findings_per_code = 100)
+  whole <- cut_audit(1:4, n = 5L)
+  at <- whole$findings$code == priority_code
+  expect_false("error" %in% whole$findings$severity[at])
+  whole$findings$severity[at] <- "error"
+  for (diff in list(
+    compare_sitemap_audits(cut, whole),
+    compare_sitemap_audits(whole, cut)
+  )) {
+    listed <- diff$components$findings
+    expect_false(priority_code %in% c(listed$added$code, listed$removed$code))
+    expect_true(priority_code %in% listed$changed$code)
+  }
+})
+
 test_that("a cut table without a record may have changed", {
   audit <- cut_audit(1:150)
   attr(audit$findings, "run_manifest") <- NULL
@@ -301,6 +335,38 @@ test_that("the second row with a key is compared too", {
   expect_identical(diff$components$urls$changed$priority, "0.3")
 })
 
+test_that("another language of a link is a change", {
+  audit <- function(lang, ...) {
+    page <- paste0(
+      "<url><loc>https://a.test/1</loc><x:link rel='alternate' hreflang='",
+      lang,
+      "' href='https://a.test/1'/></url>"
+    )
+    space <- "xmlns:x='http://www.w3.org/1999/xhtml'"
+    path <- file.path(dir, "s.xml")
+    writeLines(sprintf("<urlset %s %s>%s</urlset>", op_ns, space, page), path)
+    audit_sitemap(path, ...)
+  }
+  dir <- withr::local_tempdir()
+  diff <- compare_sitemap_audits(audit("en"), audit("de"))
+  expect_identical(change_counts(diff, "urls"), counts_of(changed = 1L))
+  diff <- compare_sitemap_audits(
+    audit("en", collect = FALSE),
+    audit("de", collect = FALSE)
+  )
+  expect_identical(change_counts(diff, "urls"), counts_of(unlisted = 1L))
+  same <- compare_sitemap_audits(audit("en"), audit("en", collect = FALSE))
+  expect_identical(change_counts(same, "urls"), counts_of())
+})
+
+test_that("the order of the columns is no change", {
+  path <- op_file(op_urlset("a", "b"))
+  audit <- audit_sitemap(path)
+  audit$urls <- audit$urls[rev(names(audit$urls))]
+  diff <- compare_sitemap_audits(audit, audit_sitemap(path, collect = FALSE))
+  expect_true(audit_unchanged(diff))
+})
+
 # ---- the digest --------------------------------------------------------------
 
 test_that("a digest does not depend on the order or on how rows are split", {
@@ -332,7 +398,8 @@ test_that("cells read a field at a time have the text of each alone", {
     list(list(a = 1:2, b = list(1)), list(a = 3L, b = NULL)),
     list(list(a = 1), list(b = 1)),
     list(list(1, 2), list(3)),
-    list(c(a = "x"), c(a = "y"))
+    list(c(a = "x"), c(a = "y")),
+    lapply(c("en", "de"), function(x) structure(list(a = 1), lang = x))
   )
   for (cells in lists) {
     expect_identical(audit_diff_serialize_cells(cells), one(cells))
@@ -352,7 +419,7 @@ test_that("a digest is the same on every machine and in every session", {
   expect_identical(pinned$rows, 2L)
   # Another value means that a saved audit no longer compares: change
   # row_digest_format with it.
-  expect_identical(pinned$digest, "1a3cd1780a056a60494e165ed67c")
+  expect_identical(pinned$digest, "100351ebac1f4accbd5228295382")
 
   withr::local_options(OutDec = ",", scipen = -9, digits = 3)
   withr::local_timezone("Asia/Tokyo")

@@ -253,7 +253,6 @@ evidence_no_entries <- "No entries"
 evidence_no_children <- "The index lists no sitemaps"
 evidence_nested <- "The entries of nested indexes are not checked"
 evidence_children <- "Not checked in index children"
-evidence_members <- "Not checked in archive members"
 evidence_in_members <- "Checked in each archive member"
 evidence_hidden <- "Elements inside an XML entity are not read"
 evidence_unread_member <- "A sitemap in the archive was not read"
@@ -644,7 +643,7 @@ read_member_evidence <- function(member) {
     stage_evidence("feed-dialect", "excluded", "Not listed by an index"),
     size_evidence(),
     if (member$kind != "text") {
-      document_evidence(member$kind, evidence_members, member$has_entries)
+      document_evidence(member$kind, entries = member$has_entries)
     },
     if (member$kind == "urlset") {
       schema_evidence(schema_outcome(member$schema))

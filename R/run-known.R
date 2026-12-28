@@ -33,16 +33,22 @@ urls_known_total <- function(urls, sources, findings, unread) {
 urls_none_proven <- function(sources, findings, unread) {
   evidence <- findings_first_evidence(findings)
   if (is.null(evidence)) {
-    # An index alone may list sitemaps that nobody read.
+    # An index alone may list sitemaps that nobody read, and a compressed file
+    # may be one.
     format <- report_source_formats(sources)
-    return(nrow(unread) == 0L && !all(format == "xml-sitemapindex"))
+    return(
+      nrow(unread) == 0L &&
+        !any(format %in% c("gzip", "tar")) &&
+        !all(format == "xml-sitemapindex")
+    )
   }
-  # The stage that counts the entries misses whatever was not read.
+  # The stage that counts the entries misses whatever was not read. Where it ran
+  # there were some, so this table is not the one that they were in.
   states <- unlist(lapply(evidence$profiles, function(set) {
     set <- expand_stopped(set)
     set$state[set$stage == "url-count"]
   }))
-  length(states) > 0L && !any(states == "missed")
+  length(states) > 0L && all(states == "excluded")
 }
 
 # ---- findings ----------------------------------------------------------------
@@ -108,7 +114,9 @@ unread_reasons <- function(set) {
   stopped <- set$state == "stopped"
   code <- set$reason %in% check_stages$code
   early <- stopped & set$stage %in% reading_stages
-  late <- stopped & set$stage %in% c("engine-format", "namespace") & code
+  late <- stopped &
+    set$stage %in% c("engine-format", "namespace", "missing-loc") &
+    code
   list(
     read = any(set$stage == "root" & set$state == "checked"),
     reason = set$reason[early & (code | set$reason %in% words)][1L],

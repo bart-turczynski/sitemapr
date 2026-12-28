@@ -38,12 +38,12 @@ deliver_rows <- function(delivery, rows, source, rss = logical(nrow(rows))) {
 # in the same way. The findings are sorted in the end.
 leaf_consumer <- function(run) {
   leaves <- new.env(parent = emptyenv())
-  leaves$parts <- list()
+  leaves$parts <- new_entries()
   leaves$layer_sink <- layer_sink_new()
   leaves$take <- function(rows, source, leaf) {
     rss <- rep(identical(leaf$variant, "rss2.0"), nrow(rows))
     deliver_rows(run$delivery, rows, source, rss)
-    leaves$parts <- c(
+    add_entry(
       leaves$parts,
       index_leaf_parts(rows, leaf, run$checks, leaves$layer_sink)
     )

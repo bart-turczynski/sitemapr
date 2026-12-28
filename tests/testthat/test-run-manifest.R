@@ -252,13 +252,11 @@ test_that("a gzip source records the schema layer its format hides", {
   expect_true("schema" %in% findings_manifest(f)$layers)
 })
 
-test_that("an archive records no schema layer, because none runs", {
-  # validate_archive_parts() reaches no validate_schema() call, so recording
-  # `schema` here would be a false claim rather than a fix.
+test_that("an archive records the schema layer of its members", {
   f <- suppressWarnings(validate_sitemap(
     test_path("fixtures", "corpus", "compressed", "valid.tar.gz")
   ))
-  expect_false("schema" %in% findings_manifest(f)$layers)
+  expect_true("schema" %in% findings_manifest(f)$layers)
 })
 
 test_that("an unsupported root records no schema layer", {

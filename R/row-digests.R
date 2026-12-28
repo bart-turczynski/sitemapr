@@ -82,9 +82,11 @@ record_streamed <- function(delivery, rows) {
   invisible(NULL)
 }
 
-# The number and the digest of the URLs of each sitemap in a `urls` table.
+# The number and the digest of the URLs of each sitemap in a `urls` table,
+# whatever the order of its columns.
 digest_urls <- function(urls) {
-  digest_rows(audit_diff_row_keys(urls, names(urls)), urls$source_sitemap)
+  cols <- names(urls)[byte_order(names(urls))]
+  digest_rows(audit_diff_row_keys(urls, cols), urls$source_sitemap)
 }
 
 # What was recorded, with one row per sitemap in an order that does not depend

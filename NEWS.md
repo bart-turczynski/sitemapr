@@ -209,6 +209,7 @@ First development release: a deterministic toolkit for reading and validating XM
 * `compare_sitemap_audits()` no longer reports every finding as changed when two audits were made with different settings, but shows which settings differ (#82).
 * `compare_sitemap_audits()` reports a problem at another severity as changed, and counts equal findings.
 * `compare_sitemap_audits()` no longer lists findings that only the 100-row limit moved, and compares streamed audits; see `unlisted` (#155).
+* `compare_sitemap_audits()` now sees a link whose `hreflang` or other attribute changed.
 * `report_sitemap()`, and `print()` and `summary()` of an audit, give real totals or say "not known"; the report marks sitemaps that were not read (#155).
 * `report_sitemap()` reads its source once, not twice, and not at all when given `urls` or `findings`; other tables are refused (#155).
 * The HTML report says "No errors", with a count of the lesser findings, instead of "Valid" (#80).

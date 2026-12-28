@@ -123,6 +123,22 @@ test_that("the URL count fires from 80% of the 50,000-URL bound", {
   expect_null(sitemapr_test_call("report_rec_url_count", at, NULL))
 })
 
+test_that("the limit on URLs holds for each member of an archive", {
+  sources <- report_sources_fixture("s.tar.gz", "s.tar.gz", "gzip")
+  member <- paste0("s.tar.gz#archive-member:", c("a.xml", "b.xml"))
+  urls <- function(n) {
+    report_urls_fixture(
+      paste0("https://ex.com/", seq_len(sum(n))),
+      source_sitemap = rep(member, n)
+    )
+  }
+  even <- urls(c(20000L, 20000L))
+  expect_null(sitemapr_test_call("report_rec_url_count", even, sources))
+  one <- urls(c(10L, 40000L))
+  rec <- sitemapr_test_call("report_rec_url_count", one, sources)
+  expect_match(rec$detail, "b.xml lists 40,000 URLs", fixed = TRUE)
+})
+
 test_that("size measures the uncompressed document only", {
   key <- "https://ex.com/s.xml"
   sources <- report_sources_fixture(key, key, "xml-urlset")

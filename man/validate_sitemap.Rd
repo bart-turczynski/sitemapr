@@ -151,7 +151,8 @@ an error, and a document that cannot be parsed as XML an
 a \code{sitemapindex} is schema-validated and recursively expanded (cycle-,
 depth-, and count-capped), with the traversal events surfaced as \verb{INDEX_*}
 findings. The sitemaps that it leads to, and those in an archive, get the
-same schema and protocol checks.
+same schema and protocol checks. An index in an archive is not read, and gets
+a \code{DECOMPRESS_NOT_SITEMAP} finding instead.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
 and capped using the submitted-list source-record policy. Each is checked by
