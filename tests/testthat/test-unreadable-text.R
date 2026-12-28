@@ -8,6 +8,16 @@ marked <- function(text, encoding) {
   text
 }
 
+# `path`, in UTF-8, as the session takes it. In the C locale R refuses a name it
+# can't translate, but passes on bytes without a mark (#165). Windows has names
+# in Unicode and no such bytes.
+on_disk <- function(path) {
+  if (.Platform$OS.type == "windows" || l10n_info()[["UTF-8"]]) {
+    return(path)
+  }
+  marked(enc2utf8(path), "unknown")
+}
+
 # The first of `locales` that this machine has, or skip the test: the names of
 # one encoding differ between systems. From pslr's helper-locale.R.
 local_first_ctype <- function(locales, env = parent.frame()) {
@@ -332,10 +342,10 @@ test_that("a rule outside ASCII holds in the C locale too", {
 test_that("the C locale still opens a file whose name is not ASCII", {
   dir <- withr::local_tempdir()
   path <- file.path(dir, marked("caf\xc3\xa9.txt", "UTF-8"))
-  writeLines("https://site.test/1", path)
+  writeLines("https://site.test/1", on_disk(path))
   # What Windows would open for the name without its mark.
   writeLines(sprintf("https://other.test/%d", 1:2), file.path(dir, "cafC).txt"))
-  skip_if_not(file.exists(path))
+  skip_if_not(file.exists(on_disk(path)))
   withr::local_locale(LC_CTYPE = "C")
   for (mark in c("UTF-8", "unknown")) {
     path <- marked(path, mark)
@@ -415,7 +425,7 @@ test_that("a missing file whose name is not text here is still a file", {
 
 test_that("a session in Latin-1 finds a file by either name", {
   dir <- withr::local_tempdir()
-  writeLines("https://site.test/1", file.path(dir, "caf\u00e9.txt"))
+  writeLines("https://site.test/1", on_disk(file.path(dir, "caf\u00e9.txt")))
   local_first_ctype(latin1_ctype)
   # The name on the disk is in UTF-8, and has no mark in the listing. Windows
   # lists it in the encoding of the session.
@@ -440,8 +450,7 @@ test_that("a session in Latin-1 finds a file by either name", {
 
 test_that("a report goes into a folder whose name is in UTF-8 on the disk", {
   root <- withr::local_tempdir()
-  folder <- file.path(root, "caf\u00e9")
-  dir.create(folder)
+  dir.create(on_disk(file.path(root, "caf\u00e9")))
   source <- file.path(root, "s.txt")
   writeLines("https://site.test/1", source)
   local_first_ctype(latin1_ctype)
@@ -461,7 +470,7 @@ test_that("audits of a file whose name is not ASCII can be compared", {
   dir <- withr::local_tempdir()
   paths <- file.path(dir, c("a.txt", "caf\u00e9.txt"))
   for (path in paths) {
-    writeLines("https://site.test/1", path)
+    writeLines("https://site.test/1", on_disk(path))
   }
   before <- audit_sitemap(paths[[1L]])
   utf8 <- audit_sitemap(paths)
@@ -485,5 +494,5 @@ test_that("a report is written under a name that is not ASCII", {
     c(LC_CTYPE = "C"),
     expect_no_warning(report_sitemap(source, output = output))
   )
-  expect_true(file.exists(output))
+  expect_true(file.exists(on_disk(output)))
 })
