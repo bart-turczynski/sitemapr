@@ -352,3 +352,14 @@ test_that("a drive letter without its slash is not an absolute path", {
   expect_false(is_local("a:8080"))
   expect_false(is_local("C:sitemapr-no-such-file.xml"))
 })
+
+test_that("a file given by two paths is one source", {
+  dir <- withr::local_tempdir()
+  withr::local_dir(dir)
+  writeLines("https://a.test/1", "s.txt")
+  paths <- c("s.txt", "./s.txt", file.path(dir, "s.txt"))
+  expect_identical(create_source_records(paths)$original_input, "s.txt")
+  expect_identical(nrow(read_sitemaps(paths)), 1L)
+  # Two that are missing are two mistakes.
+  expect_identical(nrow(create_source_records(c("./a.xml", "./b.xml"))), 2L)
+})

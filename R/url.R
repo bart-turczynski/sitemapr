@@ -90,13 +90,14 @@ url_adapter_cols <- c(
 # onto sitemapr's canonical column set.
 rurl_parse <- function(urls, compare_passwords = FALSE) {
   parsed <- rurl::safe_parse_urls(
-    urls,
+    url_drop_dots(urls),
     url_standard = "whatwg",
     host_encoding = "idna",
     path_normalization = "dot_segments",
     case_handling = "lower_host",
     path_encoding = "encode"
   )
+  parsed$original_url <- as.character(urls)
   parsed$has_password <- !is.na(parsed$password) & nzchar(parsed$password)
   cols <- url_adapter_cols
   if (compare_passwords) {
@@ -109,6 +110,52 @@ rurl_parse <- function(urls, compare_passwords = FALSE) {
   parsed$query <- url_normalize_triplets(parsed$query, decode = FALSE)
   parsed$port <- url_drop_default_port(parsed$scheme, parsed$port)
   parsed
+}
+
+# Resolve the `.` and `..` in the path of an address that is too long for any
+# sitemap (over 2,048 characters), as the parser would (WHATWG URL, path state).
+# rurl up to 3.1.1 takes time by the square of their number: half a minute for
+# one address of 100 kB (#151).
+url_drop_dots <- function(urls) {
+  parts <- "(?is)^(\\s*https?:[/\\\\]*[^/\\\\?#]*)([^?#]*)(.*)$"
+  dots <- "(?i)(^|[/\\\\])([.]|%2e){1,2}([/\\\\]|$)"
+  for (i in which(nchar(urls, type = "bytes") > 2048L)) {
+    # The parser drops these wherever they are.
+    url <- gsub("[\t\r\n]", "", urls[[i]])
+    path <- sub(parts, "\\2", url, perl = TRUE)
+    if (grepl(parts, url, perl = TRUE) && grepl(dots, path, perl = TRUE)) {
+      urls[[i]] <- paste0(
+        sub(parts, "\\1", url, perl = TRUE),
+        path_drop_dots(path),
+        sub(parts, "\\3", url, perl = TRUE)
+      )
+    }
+  }
+  urls
+}
+
+# One pass over the segments of `path`, which starts with a slash.
+path_drop_dots <- function(path) {
+  # strsplit() drops an empty segment at the end, which tells `/a/` from `/a`.
+  segments <- strsplit(paste0(path, "/"), "[/\\\\]")[[1L]][-1L]
+  plain <- gsub("%2e", ".", segments, ignore.case = TRUE)
+  up <- plain == ".."
+  stay <- plain == "."
+  kept <- integer(length(segments))
+  n <- 0L
+  for (i in seq_along(segments)) {
+    if (up[[i]]) {
+      n <- max(n - 1L, 0L)
+    } else if (!stay[[i]]) {
+      n <- n + 1L
+      kept[[n]] <- i
+    }
+  }
+  out <- segments[kept[seq_len(n)]]
+  if (up[[length(up)]] || stay[[length(stay)]]) {
+    out <- c(out, "")
+  }
+  paste0("/", paste(out, collapse = "/"))
 }
 
 # WHATWG parsing keeps a path's percent-triplets as written, so `/%41` and `/A`
