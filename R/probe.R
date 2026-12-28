@@ -343,15 +343,16 @@ probe_error_record <- function(
 }
 
 # Turn a caught error of a fetch or of a file into a fetch_error record rather
-# than propagating it — probe is diagnostic. An answer that could not be decoded
-# has a status, and needs advice of its own.
+# than propagating it — probe is diagnostic. An answer whose body could not be
+# read has a status (#173), and one that could not be decoded needs advice of its
+# own.
 probe_fetch_error <- function(url, cnd) {
   final_url <- if (!is.null(cnd$url)) cnd$url else url
   undecoded <- inherits(cnd, "sitemapr_content_coding")
   out <- probe_error_record(
     url,
     final_url,
-    if (undecoded) cnd$status else NA_integer_,
+    fetch_condition_status(cnd),
     NA_character_,
     "fetch_error",
     conditionMessage(cnd),

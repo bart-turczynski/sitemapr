@@ -249,6 +249,17 @@ test_that("a non-404 error status is represented as fetch_error", {
   expect_identical(res$status_code, 500L)
 })
 
+test_that("a body over the limit keeps its status (#173)", {
+  url <- "https://example.com/big.xml"
+  httr2::local_mocked_responses(
+    function(req) httr2::response(url = req$url, body = raw(3000L))
+  )
+  res <- probe_url(url, limits = fetch_limits(max_bytes = 2000))
+  expect_identical(res$detected_type, "fetch_error")
+  expect_identical(res$status_code, 200L)
+  expect_match(res$problems$message, "larger than the limit")
+})
+
 test_that("an SSRF block is represented as fetch_error, not thrown", {
   # A private host is refused by the structural SSRF guard; probe reports it.
   res <- expect_no_error(probe_url("http://127.0.0.1/sitemap.xml"))

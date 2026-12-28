@@ -191,6 +191,7 @@ fetch_candidate <- function(
       "rejected",
       unread_reason(rec),
       cnd = rec,
+      http_status = fetch_condition_status(rec),
       first = first_answered(rec)
     ))
   }
@@ -345,7 +346,8 @@ answered_origin <- function(origin, first) {
 #' non-2xx become `http-<status>`; a refused request becomes `blocked`;
 #' an answer whose body cannot be decoded becomes `undecodable`; a timeout,
 #' another transport failure or an address that cannot be read becomes
-#' `unreachable`). A missing guess is a rejected
+#' `unreachable`). `http_status` is the status that the server sent, also for a
+#' body that is over the limit or cannot be decoded. A missing guess is a rejected
 #' candidate, never a finding, and one unreachable guess never fails discovery.
 #'
 #' One that leads to a document that the call has read is `accepted` as
