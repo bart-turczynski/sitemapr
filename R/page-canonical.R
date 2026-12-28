@@ -105,6 +105,30 @@ page_html_canonicals <- function(body, final_url, headers = list()) {
   list(base = page_base(doc, final_url), targets = as.character(href))
 }
 
+# One canonical that the page declares, `raw` as written. Neither address shows
+# a login, which a finding would repeat (#172).
+page_canonical_fact <- function(raw, channel, base) {
+  relative <- page_canonical_is_relative(raw)
+  fragment <- page_canonical_fragment(raw)
+  resolved <- page_resolve(raw, base)
+  if (is.na(resolved)) {
+    raw <- refused_source_ref(raw)
+  } else if (grepl("^https?://", resolved)) {
+    shown <- refused_source_ref(resolved)
+    if (!identical(shown, resolved)) {
+      raw <- refused_source_ref(raw)
+      resolved <- shown
+    }
+  }
+  list(
+    channel = channel,
+    raw = raw,
+    relative = relative,
+    fragment = fragment,
+    resolved = resolved
+  )
+}
+
 # Extract the canonical facts + extraction status for one artifact (§4/§5.2).
 # Returns a list: `status` (observed/absent/unknown/not_applicable) and
 # `facts` — one record per occurrence, carrying the §4 fact set:
@@ -119,25 +143,10 @@ page_canonical_extract <- function(art) {
   html <- page_html_canonicals(art$body, art$final_url, art$terminal_headers)
   http_raw <- page_link_header_canonicals(art$terminal_headers)
 
-  facts <- list()
-  for (raw in html$targets) {
-    facts[[length(facts) + 1L]] <- list(
-      channel = "html_link",
-      raw = raw,
-      relative = page_canonical_is_relative(raw),
-      fragment = page_canonical_fragment(raw),
-      resolved = page_resolve(raw, html$base)
-    )
-  }
-  for (raw in http_raw) {
-    facts[[length(facts) + 1L]] <- list(
-      channel = "http_link",
-      raw = raw,
-      relative = page_canonical_is_relative(raw),
-      fragment = page_canonical_fragment(raw),
-      resolved = page_resolve(raw, art$final_url)
-    )
-  }
+  facts <- c(
+    lapply(html$targets, page_canonical_fact, "html_link", html$base),
+    lapply(unname(http_raw), page_canonical_fact, "http_link", art$final_url)
+  )
 
   resolved <- vapply(facts, function(f) f$resolved, character(1))
   raw <- vapply(facts, function(f) f$raw, character(1))

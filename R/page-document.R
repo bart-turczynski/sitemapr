@@ -47,20 +47,38 @@ page_encoding <- function(body, headers = list()) {
     return(marked)
   }
   value <- page_header_values(headers, "Content-Type")
-  charset <- "(?i)^[^;]*;(?:.*;)?\\s*charset\\s*=\\s*[\"']?([^\"';\\s]+).*$"
+  # The first charset, and none in the quoted value of another parameter.
+  charset <- paste0(
+    "(?i)^[^;]*;(?:(?!\\s*charset\\s*=)(?:[^;\"]|\"[^\"]*\")*+;)*+",
+    "\\s*charset\\s*=\\s*[\"']?([^\"';\\s]+).*$"
+  )
   value <- value[grepl(charset, value, perl = TRUE)]
   if (length(value) > 0L) {
-    return(sub(charset, "\\1", value[[1L]], perl = TRUE))
+    return(page_charset(sub(charset, "\\1", value[[1L]], perl = TRUE)))
   }
-  start <- body[seq_len(min(length(body), 1024L))]
-  if (grepl("(?i)<meta[^>]+charset", page_ascii(start), perl = TRUE)) {
-    return("")
+  start <- page_ascii(body[seq_len(min(length(body), 1024L))])
+  meta <- "(?i)<meta[^>]+charset(?:\\s*=\\s*[\"']?([^\"'>;\\s]+))?"
+  if (grepl(meta, start, perl = TRUE)) {
+    found <- regmatches(start, regexpr(meta, start, perl = TRUE))
+    known <- page_charset(sub(meta, "\\1", found, perl = TRUE))
+    return(if (known == "windows-1252") known else "")
   }
   # The size limit can cut the last character.
   last <- max(which(body < as.raw(0x80)), 0L)
   text <- body[seq_len(last)]
   valid <- !any(text == as.raw(0L)) && validUTF8(rawToChar(text))
   if (valid) "UTF-8" else ""
+}
+
+# The encoding that a page means by `name`: a browser reads one that says
+# Latin-1 or ASCII as windows-1252, which has more characters (WHATWG Encoding,
+# "Names and labels").
+page_charset <- function(name) {
+  latin <- paste0(
+    "^(ansi_x3\\.4-1968|(us-)?ascii|cp819|(x-)?cp1252|ibm819|iso-ir-100|",
+    "iso[-_]?8859-?1|iso_8859-1:1987|l1|latin1|csisolatin1|windows-1252)$"
+  )
+  if (grepl(latin, ascii_lower(name))) "windows-1252" else name
 }
 
 # The ASCII text in `bytes`, with a space for each other byte.
@@ -87,11 +105,13 @@ page_elements <- function(doc, xpath) {
 }
 
 # What the relative addresses in the page are resolved against: the first <base
-# href>, itself resolved against the response's address, or else that address.
+# href>, itself resolved against the response's address, or else that address. A
+# base with `data:` or `javascript:` counts for nothing (HTML, "Set the frozen
+# base URL").
 page_base <- function(doc, final_url) {
   href <- xml2::xml_attr(page_elements(doc, "//base[@href]"), "href")
   base <- if (length(href) > 0L) page_resolve(href[[1L]], final_url) else NA
-  if (is.na(base)) final_url else base
+  if (is.na(base) || grepl("^(data|javascript):", base)) final_url else base
 }
 
 # An address of the page as a browser reads it (WHATWG URL): a letter outside

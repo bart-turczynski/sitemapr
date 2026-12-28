@@ -136,6 +136,39 @@ test_that("a canonical whose address cannot be read is reported as that", {
   expect_match(other$message, "canonical: https://a.test/q.", fixed = TRUE)
 })
 
+test_that("a canonical shows no login", {
+  found <- function(href) {
+    out <- page_canonical_findings(pd_run(pd_art(pd_canonical(href))))
+    expect_gt(nrow(out), 0L)
+    out
+  }
+  shown <- c(
+    "https://user:secret@a b/" = "https://redacted:@a b/",
+    "https://user:secret@b.test/x" = "https://redacted:@b.test/x",
+    "//user:secret@b.test/x" = "https://redacted:@b.test/x"
+  )
+  for (href in names(shown)) {
+    out <- found(href)
+    expect_match(out$message[[1L]], shown[[href]], fixed = TRUE)
+    expect_no_match(paste(format(as.list(out)), collapse = " "), "secret")
+    expect_no_match(paste(unlist(out$context), collapse = " "), "secret")
+  }
+  # An "@" is not always one.
+  expect_match(found("/@name/x")$message[[1L]], "/@name/x", fixed = TRUE)
+  mail <- found("mailto:me@b.test")$message[[1L]]
+  expect_match(mail, "mailto:me@b.test", fixed = TRUE)
+})
+
+test_that("a base that a page cannot have counts for nothing", {
+  for (base in c("data:text/html,test", "javascript:void(0)")) {
+    html <- paste0(
+      sprintf("<head><base href=\"%s\">", base),
+      "<link rel=\"canonical\" href=\"/p\"></head>"
+    )
+    expect_identical(pd_codes(html), "PAGE_CANONICAL_RELATIVE", label = base)
+  }
+})
+
 test_that("hreflang links are compared by address, whatever their spelling", {
   site <- "https://a.test/"
   mismatch <- "PAGE_HREFLANG_MISMATCH"
@@ -186,6 +219,22 @@ test_that("a page is read in the encoding that it is served in", {
   read <- function(body, type = "text/html") {
     identical(pd_codes(body, url = url, type = type), character(0))
   }
+  # Only the parameter counts, not a text in another one.
+  odd <- "text/html; charset=UTF-8; foo=\";charset=UTF-16LE\""
+  expect_true(read(html, odd))
+  odd <- "text/html; foo=\"a;charset=UTF-16LE\"; charset=utf-8"
+  expect_true(read(html, odd))
+  # Latin-1 means windows-1252 on the web.
+  euro <- function(charset, start = raw(0)) {
+    href <- charToRaw("<link rel=canonical href=https://a.test/")
+    body <- c(start, href, as.raw(0x80), charToRaw(">"))
+    pd_codes(body, url = "https://a.test/%E2%82%AC", type = charset)
+  }
+  for (charset in c("iso-8859-1", "ISO-8859-1", "windows-1252", "us-ascii")) {
+    type <- paste0("text/html; charset=", charset)
+    expect_identical(euro(type), character(0), label = charset)
+  }
+  expect_identical(euro("text/html", meta("iso-8859-1")), character(0))
   # The header counts before the page's own word.
   expect_true(read(latin, "text/html; charset=iso-8859-1"))
   expect_true(read(c(meta("utf-8"), latin), "text/html;charset=\"ISO-8859-1\""))
