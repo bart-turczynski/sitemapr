@@ -1,6 +1,6 @@
 # Conformance corpus for the bundled XSD profiles. Single source of truth shared
-# by test-schema-conformance.R (authored schemas accept positives / reject
-# negatives) and the dev-only data-raw/schemas/check-parity.R oracle (authored
+# by test-schema-conformance.R (bundled schemas accept positives / reject
+# negatives) and the dev-only data-raw/schemas/check-parity.R oracle (bundled
 # schemas match the canonical upstream verdicts).
 #
 # Each entry roots a document at a schema's GLOBAL element so the profile can be

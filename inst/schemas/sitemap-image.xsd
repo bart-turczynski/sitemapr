@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemapr-authored, clean-room schema for the Google image sitemap extension
-  (namespace http://www.google.com/schemas/sitemap-image/1.1). NOT a copy of
-  Google's reference XSD.
+  Schema for the Google image sitemap extension 1.1.
 
-  Models the extension's documented element set: an <image:image> wrapper with a
-  required <image:loc> and the optional caption / geo_location / title / license
-  children. Element names, types, order, and optionality are the extension's
-  public functional facts; the documentation prose is original to this package.
+  The rules follow the public schema of Google, so that sitemapr checks the
+  same things:
+    https://www.google.com/schemas/sitemap-image/1.1/sitemap-image.xsd
+  That file says: "Copyright 2010 Google Inc. All Rights Reserved."
+  The documentation in this file was written for sitemapr.
 
-  Provenance and terms: see inst/schemas/SOURCES.md.
+  Sources and terms: see inst/schemas/SOURCES.md.
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             targetNamespace="http://www.google.com/schemas/sitemap-image/1.1"

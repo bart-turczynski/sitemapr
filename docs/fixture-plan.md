@@ -11,15 +11,12 @@ outside CRAN and produce checked-in golden outputs.
 
 ### 1.1 Schemas → `inst/schemas/`
 
-**Clean-room sitemapr-authored** (SITE-cgdtkbpc). Each bundled XSD expresses the
-element model of a public protocol — element names, types, cardinalities,
-enumerations, and patterns are the protocol's functional facts, not copied schema
-text — so none carries third-party copyright and all ship under the package
-license (MIT). The build is reproducible: `data-raw/schemas/build-schemas.R` is
-the single source of truth — it copies the authored sources from
-`data-raw/schemas/authored/`, LF-normalizes, well-formedness-checks, and
-regenerates `inst/schemas/SOURCES.md` + `inst/schemas/LICENSE`. `data-raw/` is
-`.Rbuildignore`'d.
+The rules follow the public schemas of sitemaps.org and Google, so that sitemapr
+checks the same things. The documentation in these files was written for
+sitemapr (SITE-cgdtkbpc). `data-raw/schemas/build-schemas.R` builds the folder:
+it copies the files from `data-raw/schemas/source/`, LF-normalizes,
+well-formedness-checks, and regenerates `inst/schemas/SOURCES.md` and
+`inst/schemas/LICENSE`. `data-raw/` is `.Rbuildignore`'d.
 
 Atomic schemas bundled (one per namespace):
 - `sitemap.xsd`, `siteindex.xsd` — core urlset + sitemapindex (Sitemap
@@ -35,14 +32,15 @@ Pre-composed core+extension profiles and runtime mixed profiles
 (`inst/schemas/generated/`, `tempdir()`) are produced by the catalog/generation
 slices (SITE-ebsprhtb, SITE-mwoykldd), not hand-copied here.
 
-**License/provenance:** authoring our own schemas instead of vendoring upstream
-resolves the CRAN license blocker that S6.1 (SITE-bjkuujcw) left open — the
-Google reference XSDs are `Copyright Google Inc.` *All Rights Reserved* (no
-redistribution grant) and the sitemaps.org XSDs are CC BY-SA 2.5 (copyleft),
-neither of which can be relicensed into an MIT package. `inst/schemas/SOURCES.md`
-(per-file namespace, role, spec link, sha256) and `inst/schemas/LICENSE` ship with
-the schemas. Behavioral equivalence with the upstream XSDs is verified by the
-dev-only `data-raw/schemas/check-parity.R` oracle and the shipping
+**License/provenance:** in six files the markup is that of the public schemas:
+elements, attributes, type names and their order (SITE-bjkuujcw). sitemaps.org
+has its protocol specification under CC BY-SA 2.5; the files of Google say
+"Copyright 2010 Google Inc. All Rights Reserved." (2011 for PageMap).
+`xhtml-hreflang.xsd` has no public original and was written for sitemapr.
+`inst/schemas/SOURCES.md` (per-file namespace, role, source, terms, sha256) and
+`inst/schemas/LICENSE` ship with the schemas. That they accept and reject the
+same documents as the public ones is checked by the dev-only
+`data-raw/schemas/check-parity.R` oracle and the shipping
 `test-schema-conformance.R`; the corpus is shared via
 `tests/testthat/helper-schema-corpus.R`.
 
@@ -298,14 +296,9 @@ charset) was caught and dropped by that guard rather than committed.
 ## 4. Licensing and provenance
 
 Before any asset in `inst/` lands in a commit:
-- Schemas: clean-room sitemapr-authored under the package license (MIT), built
-  by `data-raw/schemas/build-schemas.R`, which regenerates
-  `inst/schemas/SOURCES.md` (namespace, role, spec link, sha256) and
-  `inst/schemas/LICENSE` in the same commit. We do **not** vendor the upstream
-  XSDs: the Google reference schemas are `Copyright Google Inc.` *All Rights
-  Reserved* and the sitemaps.org schemas are CC BY-SA 2.5, neither relicensable
-  into MIT. Equivalence with upstream is checked by `check-parity.R` (dev-only)
-  and `test-schema-conformance.R` (shipping).
+- Schemas: `inst/schemas/SOURCES.md` names the source and the terms of each, and
+  `inst/schemas/LICENSE` sums them up. `data-raw/schemas/build-schemas.R`
+  regenerates both in the same commit (see 1.1).
 - Fixtures: add `inst/fixtures/COPYRIGHTS` or a comment in `inst/COPYRIGHTS`
   at the package root noting origin (authored vs. adapted).
 - Failure to include provenance is a `R CMD check` / CRAN-policy blocker.
@@ -316,9 +309,7 @@ Before any asset in `inst/` lands in a commit:
 
 - Which fixture files already exist in `sitemap-validator/fixtures/` vs.
   need to be authored from scratch? Inventory before M0.
-- Schema sourcing/licensing: resolved. S6.1 (SITE-bjkuujcw) vendored upstream
-  XSDs; SITE-cgdtkbpc replaced them with clean-room sitemapr-authored schemas
-  (MIT), closing the Google `All Rights Reserved` / sitemaps.org CC BY-SA blocker.
-  No open licensing question remains.
+- Schema sources: S6.1 (SITE-bjkuujcw) added the public XSDs; SITE-cgdtkbpc kept
+  their rules and replaced their documentation. See 1.1 for sources and terms.
 - Does the `usp` parity harness need a Python virtual-env in CI, or can it
   run via `reticulate`? Decision affects CI setup in M0.

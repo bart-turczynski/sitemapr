@@ -1,22 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemapr-authored, clean-room schema for the Sitemap Protocol 0.9 core
-  <urlset> document. NOT a copy of the sitemaps.org reference XSD.
+  Schema for the <urlset> document of the Sitemap Protocol 0.9.
 
-  This file expresses the element model defined by the public Sitemap Protocol
-  0.9 (https://www.sitemaps.org/protocol.html): element names, the urlset/url
-  containment, child order, optionality, the changefreq vocabulary, and the
-  documented bounds on <loc>, <lastmod>, and <priority>. Those are the protocol's
-  functional facts. The documentation prose and structure below are original to
-  this package; no third-party schema text is reproduced.
+  The rules follow the public schema of sitemaps.org, so that sitemapr checks the
+  same things:
+    https://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd
+  sitemaps.org has its protocol specification under the Creative Commons
+  Attribution-ShareAlike License 2.5.
+  The documentation in this file was written for sitemapr.
 
-  Bounds are taken from the published protocol (loc 12..2048 chars; priority
-  0.0..1.0; lastmod is W3C-datetime, i.e. date or dateTime). Extension elements
-  in other namespaces (image, video, news, xhtml:link, ...) are admitted via a
-  lax wildcard so that an extended sitemap still validates against the core
-  profile; the extension namespaces themselves are validated separately.
+  Elements of other namespaces, such as the image, video and news extensions,
+  are allowed where the extension's own schema is loaded with this one
+  (processContents="strict").
 
-  Provenance and terms: see inst/schemas/SOURCES.md.
+  Sources and terms: see inst/schemas/SOURCES.md.
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             targetNamespace="http://www.sitemaps.org/schemas/sitemap/0.9"

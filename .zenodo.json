@@ -27,7 +27,7 @@
     "R",
     "rstats"
   ],
-  "notes": "sitemapr is part of a URL-handling ecosystem for R and depends on rurl for URL parsing and normalization. It bundles clean-room XSD profiles for the core Sitemap Protocol and image, video, news, pagemap, and xhtml-hreflang extensions.",
+  "notes": "sitemapr is part of a URL-handling ecosystem for R and depends on rurl for URL parsing and normalization. It bundles XSD schemas for the core Sitemap Protocol and the image, video, news and PageMap extensions, whose rules follow the public schemas of sitemaps.org and Google, and one of its own for xhtml:link (hreflang).",
   "related_identifiers": [
     {
       "identifier": "https://bart-turczynski.gitlab.io/sitemapr/",

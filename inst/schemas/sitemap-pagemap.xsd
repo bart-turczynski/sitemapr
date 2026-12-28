@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemapr-authored, clean-room schema for the Google PageMap sitemap extension
-  (namespace http://www.google.com/schemas/sitemap-pagemap/1.0). NOT a copy of
-  Google's reference XSD.
+  Schema for the Google PageMap sitemap extension 1.0.
 
-  Models the extension's documented element set: a <PageMap> holding an optional
-  <Template> (with a required src) and any number of <DataObject>s, each typed
-  and optionally identified, carrying named <Attribute>s whose value may be an
-  attribute or element text. Element/attribute names, containment, and use
-  constraints are the extension's public functional facts; the prose is original.
+  The rules follow the public schema of Google, so that sitemapr checks the
+  same things:
+    https://www.google.com/schemas/sitemap-pagemap/1.0/sitemap-pagemap.xsd
+  That file says: "Copyright 2011 Google Inc. All Rights Reserved."
+  The documentation in this file was written for sitemapr.
 
-  Provenance and terms: see inst/schemas/SOURCES.md.
+  Sources and terms: see inst/schemas/SOURCES.md.
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             targetNamespace="http://www.google.com/schemas/sitemap-pagemap/1.0"

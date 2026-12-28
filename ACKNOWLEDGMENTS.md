@@ -63,8 +63,8 @@ the **rosv** vulnerability auditor.
 - **The Unicode Consortium**, for the Unicode Character Database, the UTS #46
   specification, and the IDNA conformance test data (`IdnaTestV2`) that
   `punycoder` is built and tested against.
-- **The Sitemaps.org protocol and Google's sitemap-extension documentation**,
-  which `sitemapr`'s bundled schemas model (clean-room, not copied).
+- **Sitemaps.org and Google**, for the public schemas of the sitemap protocol
+  and its extensions. The rules of `sitemapr`'s bundled schemas follow them.
 - **jparise/chrome-utm-stripper** and the **AdGuard** filter maintainers, whose
   published tracking-parameter lists seeded and sanity-checked `rurl`'s query
   denylist.

@@ -1,18 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  sitemapr-authored, clean-room schema for the Google News sitemap extension
-  (namespace http://www.google.com/schemas/sitemap-news/0.9). NOT a copy of
-  Google's reference XSD.
+  Schema for the Google News sitemap extension 0.9.
 
-  Models the extension's documented element set: a <news:news> wrapper holding
-  publication (name + language), optional access and genres, a required
-  publication_date and title, and optional keywords and stock_tickers. Element
-  names, child order, optionality, the enumerations, and the lexical patterns are
-  the extension's public functional facts and are preserved exactly so this
-  profile accepts/rejects the same documents as the reference; only the
-  documentation prose is original to this package.
+  The rules follow the public schema of Google, so that sitemapr checks the
+  same things:
+    https://www.google.com/schemas/sitemap-news/0.9/sitemap-news.xsd
+  That file says: "Copyright 2010 Google Inc. All Rights Reserved."
+  The documentation in this file was written for sitemapr.
 
-  Provenance and terms: see inst/schemas/SOURCES.md.
+  Sources and terms: see inst/schemas/SOURCES.md.
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             targetNamespace="http://www.google.com/schemas/sitemap-news/0.9"

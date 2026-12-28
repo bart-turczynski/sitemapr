@@ -1,6 +1,6 @@
-# The bundled clean-room XSD profiles must accept the documents the protocols
-# permit and reject those they forbid. This guards the authored schemas against
-# regressions; equivalence with the canonical upstream XSDs is checked
+# The bundled XSD profiles must accept the documents the protocols permit and
+# reject those they forbid. This guards the bundled schemas against regressions;
+# equivalence with the canonical upstream XSDs is checked
 # separately by the dev-only data-raw/schemas/check-parity.R oracle.
 
 schemas_dir <- system.file("schemas", package = "sitemapr")
