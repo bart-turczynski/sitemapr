@@ -76,9 +76,11 @@ check_limits_arg <- function(value, arg, constructor) {
 #'
 #' @param timeout Seconds allowed for the whole redirect chain of one fetch,
 #'   every hop included, as curl's `--max-time`. It is rounded up to a whole
-#'   number of at least 1 second. A connection attempt to one address of a host
-#'   gets half of it, but at least 3 and at most 10 seconds, so that the next
-#'   address gets its turn when one does not answer. Under a [request_retry()]
+#'   number of at least 1 second. Unpacking an answer that the server sent
+#'   compressed counts too. Unpacking a `.gz` file does not: it comes after the
+#'   fetch, but you can interrupt it. A connection attempt to one address of a
+#'   host gets half of it, but at least 3 and at most 10 seconds, so that the
+#'   next address gets its turn when one does not answer. Under a [request_retry()]
 #'   policy a retry starts only while at least a second of it is left; a retried
 #'   first hop gets only what is left, but a retried redirect hop's attempt is
 #'   bounded by ssrfr's clock for the chain, which does not count the failed
