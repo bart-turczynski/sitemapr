@@ -272,7 +272,8 @@ test_that("sitemaps that were not read are listed, and not as read", {
     expect_length(row, 1L)
     expect_match(row, "smr-dot-bad", fixed = TRUE)
     expect_match(row, paste("not read:", reasons[[name]]), fixed = TRUE)
-    expect_no_match(row, ">0</td>", fixed = TRUE)
+    # The number of URLs, after the status.
+    expect_match(row, "smr-num\">[0-9-]+</td><td class=\"smr-num\">-</td>")
   }
   for (name in c("index.xml", "ok.xml")) {
     expect_match(source_row(html, name), "smr-dot-ok", fixed = TRUE)
