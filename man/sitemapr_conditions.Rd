@@ -87,7 +87,9 @@ no absolute address was skipped.
 check of robots.txt did not run.
 }
 
-With \code{options(warn = 2)}, R makes an error of a warning.
+With \code{options(warn = 2)}, R makes an error of a warning, and that ends the
+call. The first of these warnings does not end it: the result has the status
+of that sitemap among its problems.
 }
 
 \examples{

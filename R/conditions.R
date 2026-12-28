@@ -74,7 +74,9 @@
 #' - `sitemapr_robots_unavailable` and `sitemapr_robots_engine_failed`: the
 #'   check of robots.txt did not run.
 #'
-#' With `options(warn = 2)`, R makes an error of a warning.
+#' With `options(warn = 2)`, R makes an error of a warning, and that ends the
+#' call. The first of these warnings does not end it: the result has the status
+#' of that sitemap among its problems.
 #'
 #' @name sitemapr_conditions
 #' @aliases sitemapr_error sitemapr_warning

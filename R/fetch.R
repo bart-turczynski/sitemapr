@@ -1163,8 +1163,9 @@ fetch_http_error_message <- function(
 }
 
 # The warning about a status that is no success. It is one: the call goes on.
-# Where it is about the submitted address, obtain_source() makes an error of it.
-# So does `options(warn = 2)`, and then it is the same error.
+# Where it is about the submitted address, fetch_submitted() makes an error of
+# it. An index child has its status in the result, so with `options(warn = 2)`,
+# where R makes an error of the warning, the result is the same (#171).
 warn_http_status <- function(status, url, out) {
   dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
   cnd <- list(
@@ -1176,11 +1177,11 @@ warn_http_status <- function(status, url, out) {
   )
   catch_error(
     rlang::inject(warn(!!!cnd, class = "sitemapr_http_warning")),
-    function(e) abort_http_status(cnd)
+    function(e) NULL
   )
 }
 
-# `cnd` is that warning, or its fields.
+# The error for the submitted address. `cnd` is that warning.
 abort_http_status <- function(cnd) {
   abort(
     cnd$message,

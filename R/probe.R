@@ -162,7 +162,13 @@ probe_prepare_bytes <- function(body, record = NULL) {
 # <url> entries for a urlset; NA for feed / generic XML. `ok` is FALSE when the
 # body is not well-formed XML.
 probe_xml_details <- function(bytes, fmt, charset = NA_character_) {
-  doc <- catch_error(read_sitemap_xml(bytes, charset), function(e) NULL)
+  doc <- catch_error(read_sitemap_xml(bytes, charset), function(e) {
+    # Of a warning that `options(warn = 2)` makes an error of: the body is fine.
+    if (inherits(e, "sitemapr_caller_error")) {
+      stop(e)
+    }
+    NULL
+  })
   if (is.null(doc)) {
     return(list(
       root = NA_character_,

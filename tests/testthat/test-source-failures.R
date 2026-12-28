@@ -218,7 +218,7 @@ test_that("a 404 that the session turns into an error is still a 404", {
   serve_children(list("404" = list(status = 404L)))
   withr::local_options(warn = 2)
   tree <- audit_tree(audit_sitemap(index_url("404")))
-  expect_identical(tree$reason, c("unfetchable", NA))
+  expect_identical(tree$reason, c("http-error", NA))
   audit <- audit_sitemap(op_url("404"))
   expect_identical(audit_findings(audit)$code, "FETCH_FAILED")
   expect_error(
@@ -226,6 +226,27 @@ test_that("a 404 that the session turns into an error is still a 404", {
     "HTTP 404",
     class = "sitemapr_http_error"
   )
+})
+
+test_that("options(warn = 2) changes nothing in a result (#171)", {
+  serve_children(list("404" = list(status = 404L), "503" = list(status = 503L)))
+  results <- function(name) {
+    rows <- read_sitemap(index_url(name))
+    sources <- attr(rows, "sources")
+    list(
+      rows = as.data.frame(rows)$loc,
+      sources = sources[names(sources) != "timing"],
+      problems = attr(rows, "problems"),
+      tree = discover_sitemaps(index_url(name), from = "sitemap"),
+      found = audit_findings(audit_sitemap(index_url(name)))
+    )
+  }
+  for (name in c("404", "503")) {
+    loud <- suppressWarnings(results(name))
+    expect_match(loud$problems$message, paste("HTTP", name), info = name)
+    strict <- withr::with_options(list(warn = 2), results(name))
+    expect_identical(strict, loud, info = name)
+  }
 })
 
 test_that("an attribute name that R cannot hold is refused", {

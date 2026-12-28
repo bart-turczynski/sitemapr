@@ -316,6 +316,8 @@ test_that("a warning that the session makes an error says nothing of a file", {
       expect_match(conditionMessage(cnd), "foo", fixed = TRUE)
     }
   }
+  probe <- cd_raised(probe_url("https://a.test/odd.xml"))
+  expect_s3_class(probe, "sitemapr_caller_error")
 })
 
 test_that("a warning of the caller's own function is not lost", {
