@@ -135,8 +135,8 @@ tree[, c("depth", "sitemap_url", "status", "page_count")]
 ```
 
 This example needs network access, so it is not evaluated here. With
-`from = "root"`, `audit_sitemap()` audits all sitemaps that a site has. For an
-address that you know nothing about, `probe_url()` says what is there.
+`from = "root"`, `audit_sitemap()` audits the sitemaps that it finds this way.
+For an address that you know nothing about, `probe_url()` says what is there.
 
 ## Where to go next
 

@@ -173,7 +173,7 @@ join_message_codes <- "INDEX_CHILD_OUT_OF_SCOPE"
 join_key <- function(rows) {
   folder <- rows$code %in%
     join_message_codes &
-    grepl(sprintf("(%s;", index_scope_folder), rows$message, fixed = TRUE)
+    grepl(sprintf("(%s).", index_scope_folder), rows$message, fixed = TRUE)
   paste(findings_key(rows, join_message_codes), folder, sep = "\x1f")
 }
 
