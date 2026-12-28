@@ -327,7 +327,8 @@ hide_unreadable_login <- function(url, address = FALSE) {
 # Give a warning, ours or the XML parser's. Where `options(warn = 2)` makes an
 # error of it, that is no bug of the package, so the error keeps its message and
 # gets the class that says so, and `class`. (An error from the caller's own
-# warning handler never comes by here: R looks for its handlers outside of ours.)
+# warning handler never comes by here: R looks for its handlers outside of
+# ours.)
 from_caller <- function(warn, class = NULL) {
   catch_error(warn, function(cnd) {
     classes <- c(class, error_classes("sitemapr_caller_error"), class(cnd))

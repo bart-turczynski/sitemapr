@@ -144,6 +144,17 @@ test_that("resolve_robots_context warns (classed) when engine absent", {
   expect_match(conditionMessage(w), "pak::pak", fixed = TRUE)
 })
 
+test_that("a missing engine under options(warn = 2) is a caller's error", {
+  local_mocked_bindings(robotstxtr_available = function() FALSE)
+  withr::local_options(warn = 2)
+  cnd <- expect_error(
+    resolve_robots_context(TRUE, "*"),
+    class = "sitemapr_caller_error"
+  )
+  expect_s3_class(cnd, "sitemapr_error")
+  expect_match(conditionMessage(cnd), "pak::pak", fixed = TRUE)
+})
+
 # --- Integration through validate_sitemap(check_robots = TRUE) ------------
 
 # A local urlset file advertising URLs across the mocked origins. A local source

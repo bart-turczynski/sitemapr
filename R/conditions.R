@@ -47,6 +47,10 @@
 #' - `status`, of every `sitemapr_fetch_error`: the HTTP status, or `NA` where
 #'   there was none.
 #'
+#' The backtrace of an error, its field `trace`, quotes the call as you wrote
+#' it. If you typed a login into that call, remove the field before you share
+#' the error.
+#'
 #' Only a call for one source, such as [read_sitemap()], raises a
 #' `sitemapr_source_error`. A call for several, such as [read_sitemaps()], and
 #' [audit_sitemap()] go on with the next source, and report what failed in

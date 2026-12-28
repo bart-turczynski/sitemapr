@@ -545,14 +545,14 @@ resolve_robots_context <- function(
 
 # `message` ends with how to get the package, and the command follows it.
 robots_unavailable_warn <- function(message) {
-  warn(
+  from_caller(warn(
     sprintf(
       "%s with %s. All other checks go on.",
       message,
       robotstxtr_install_hint()
     ),
     class = "sitemapr_robots_unavailable"
-  )
+  ))
 }
 
 # A page-inspection loc sink: a mutable env accumulating every advertised loc

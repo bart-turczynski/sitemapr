@@ -86,6 +86,17 @@ test_that("parse_robots_sitemaps skips non-http directives with a warning", {
   expect_identical(out, "https://ex.com/ok.xml")
 })
 
+test_that("a comment after a sitemap's address is no part of it", {
+  txt <- paste(
+    "Sitemap: https://ex.com/a.xml # main",
+    "Sitemap: https://ex.com/b.xml#frag",
+    "Sitemap: # none",
+    sep = "\n"
+  )
+  expect_no_warning(out <- parse_robots_sitemaps(txt))
+  expect_identical(out, c("https://ex.com/a.xml", "https://ex.com/b.xml"))
+})
+
 test_that("a directive on a host rurl warns about is kept", {
   # SITE-xuhfmlvu: warning-invalid-tld is a usable parse, not a bad directive.
   expect_no_warning(

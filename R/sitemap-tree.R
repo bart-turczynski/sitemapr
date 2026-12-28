@@ -248,10 +248,12 @@ sitemap_tree_from_root <- function(
 #'     either source off with `use_robots` / `use_known_paths`. To check the
 #'     sitemaps a robots.txt you hold declares (a draft not yet deployed, or a
 #'     body you fetched yourself), pass its text as `robots_txt`.}
-#'   \item{`from = "sitemap"`}{`x` is an exact sitemap or sitemapindex URL.
-#'     `sitemap_tree()` fetches that one URL (no catalog, no guessing) and, if
-#'     it is a `sitemapindex`, expands it. The root row carries provenance
-#'     `"seed"`. A fetch or parse failure yields a single `rejected` seed row.}
+#'   \item{`from = "sitemap"`}{`x` is the exact URL of a sitemap or a
+#'     sitemapindex, or a file with one. `sitemap_tree()` reads that one (no
+#'     catalog, no guessing) and, if it is a `sitemapindex`, expands it. The
+#'     root row carries provenance `"seed"`. A URL that cannot be fetched, or a
+#'     document that cannot be read, yields a single `rejected` seed row. A file
+#'     that is missing or cannot be opened is an error.}
 #' }
 #'
 #' In both modes each accepted candidate's page count and gzip flag come from
@@ -263,10 +265,11 @@ sitemap_tree_from_root <- function(
 #'
 #' @param x A single URL (character). With `from = "root"` a site-root URL (a
 #'   bare host is accepted and normalized to `https://` via the shared
-#'   site-entrypoint policy); with `from = "sitemap"` an exact sitemap URL.
+#'   site-entrypoint policy); with `from = "sitemap"` an exact sitemap URL, or
+#'   the path of a file.
 #' @param from Input mode: `"root"` (default) treats `x` as a site root and
-#'   runs discovery; `"sitemap"` treats `x` as an exact sitemap URL and fetches
-#'   only that.
+#'   runs discovery; `"sitemap"` treats `x` as an exact sitemap and reads only
+#'   that.
 #' @param use_robots When `from = "root"`, fetch robots.txt and add every
 #'   `Sitemap:` directive it lists (provenance `"robots"`), deduplicated against
 #'   the guessed paths. Default `TRUE`. Robots rules (`Disallow`/`Allow`) are
@@ -288,10 +291,10 @@ sitemap_tree_from_root <- function(
 #' @inheritParams read_sitemap
 #' @section Errors:
 #' A sitemap that cannot be fetched or read is a `rejected` row, or one without
-#' a page count. Any error has the class `sitemapr_error`, and
-#' [sitemapr_conditions] lists the classes below it. An error that sitemapr did
-#' not foresee, a `sitemapr_internal_error`, is a bug in the package: it ends
-#' the call, and no tree is returned.
+#' a page count. A file that cannot be opened is an error. Any error has the
+#' class `sitemapr_error`, and [sitemapr_conditions] lists the classes below it.
+#' An error that sitemapr did not foresee, a `sitemapr_internal_error`, is a bug
+#' in the package: it ends the call, and no tree is returned.
 #' @return A tibble with one row per evaluated sitemap (and per expanded index
 #'   child) and columns `depth`, `parent_sitemap`, `sitemap_url`, `page_count`,
 #'   `gzip`, `status`, `reason`, `reason_code`, and `provenance`. Accepted rows

@@ -57,10 +57,10 @@ an error.
 \section{Errors}{
 
 A sitemap that cannot be fetched or read is a \code{rejected} row, or one without
-a page count. Any error has the class \code{sitemapr_error}, and
-\link{sitemapr_conditions} lists the classes below it. An error that sitemapr did
-not foresee, a \code{sitemapr_internal_error}, is a bug in the package: it ends
-the call, and no tree is returned.
+a page count. A file that cannot be opened is an error. Any error has the
+class \code{sitemapr_error}, and \link{sitemapr_conditions} lists the classes below it.
+An error that sitemapr did not foresee, a \code{sitemapr_internal_error}, is a bug
+in the package: it ends the call, and no tree is returned.
 }
 
 \examples{
