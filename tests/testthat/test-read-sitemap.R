@@ -403,6 +403,26 @@ test_that("a gzip-wrapped tar fetched over the network is rejected", {
   )
 })
 
+test_that("a tar.gz that an index lists gets the same reason", {
+  block <- raw(512L)
+  block[258:262] <- charToRaw("ustar") # as above
+  tar <- net_answer(type = "application/gzip")
+  tar$body <- gz_of_raw(block)
+  scripted_net(list(
+    "https://a.test/ix.xml" = net_answer(
+      index_xml("https://a.test/s.tar.gz"),
+      "application/xml"
+    ),
+    "https://a.test/s.tar.gz" = tar
+  ))
+  findings <- suppressWarnings(validate_sitemap("https://a.test/ix.xml"))
+  expect_match(
+    findings$message[findings$code == "UNSUPPORTED_FORMAT"],
+    "tar.gz archives are supported only as local files",
+    fixed = TRUE
+  )
+})
+
 # ---- index expansion ---------------------------------------------------------
 # Recursive bounded expansion lives in R/index-expansion.R (and is unit-tested
 # in test-index-expansion.R); these cases cover read_sitemap()'s integration of

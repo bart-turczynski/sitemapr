@@ -28,7 +28,15 @@ holds, for each of \code{urls}, \code{findings}, \code{sources}, \code{problems}
 list of \code{added}, \code{removed}, and \code{changed} tibbles (each carrying the
 component's columns, deterministically ordered by key). Use
 \code{\link[=audit_unchanged]{audit_unchanged()}} to test whether anything changed, and \code{summary()} for a
-per-component count table. Both use only the component differences.
+per-component count table.
+
+Its \code{unlisted} element is a tibble of what changed, or may have, without a
+row in \code{components} that shows it. It has a row per \code{subject}: a code of
+\code{findings}, or the address of a sitemap whose \code{urls} were streamed (\code{NA}
+for all of them). \code{old} and \code{new} are the numbers of rows that the audits
+found, \code{NA} where that is not known. \code{changed} is \code{TRUE}, or \code{NA} where the
+comparison cannot tell. \code{rulesets} names the rules, where only some of
+those that the audits checked were compared.
 
 Its \code{settings} element is a tibble with a row per \code{setting} that decides
 which findings an audit has, its text in the \code{old} and the \code{new} audit, and
@@ -68,19 +76,27 @@ changes): comparing an audit to an identically-recomputed copy of itself
 always yields an empty diff.
 }
 \details{
-Rows are matched by identity key. For repeated keys the component comparison
-compares the first matching row on each side for changes. Keys are \code{loc} for
-\code{urls};
+Rows are matched by identity key, and those with the same key are counted, so
+one of two that is gone is removed. Keys are \code{loc} for \code{urls};
 \code{requested_url} for \code{sources}; \code{sitemap_url} + \code{parent_sitemap} + \code{depth} for
 \code{tree}; and the whole row for \code{problems}.
 
 A finding is identified by what the problem is and where: its \code{code},
 \code{subject_type}, \code{subject_ref} and \code{evidence}. The same problem with another
-\code{severity} is changed. Equal findings are counted, so one of two that is gone
-is removed. The other columns are not compared, as they depend on the
-settings too: a message can name the engine, for example. A \code{subject_ref} has
-the position of an entry, so a URL added at the top of a sitemap gives the
-problems below it as removed and added.
+\code{severity} is changed. The other columns are not compared, as they depend on
+the settings too: a message can name the engine, for example. A \code{subject_ref}
+has the position of an entry, so a URL added at the top of a sitemap gives
+the problems below it as removed and added.
+
+An audit does not always have all rows. It keeps 100 findings of a code
+(\code{options(sitemapr.max_findings_per_code =)}), and a streamed one keeps no
+URLs. It then has the number of all rows and a digest of them instead, for
+each code and each sitemap. So the comparison still knows whether they
+changed. A finding is listed as added or removed only if the other audit does
+not have it for sure, and what else changed is in \code{unlisted}. An audit that
+you put together from such tables with \code{\link[=sitemap_audit]{sitemap_audit()}} can lack the digest.
+Then \code{unlisted} says that the rows may have changed. The finding
+\code{REPORT_TRUNCATED}, which tells of the limit, is not compared.
 
 When the audits were made with different settings, for example under stricter
 rules, a finding can be new or gone for that reason alone. The result

@@ -25,9 +25,7 @@
 # new function argument. source_views() turns it into that source's manifest.
 #
 # `layers` names only what the result cannot prove by itself: `schema`,
-# `robots`, and `discovery`, which audit_sitemap(from = "root") records. The
-# ARCHIVE path is not a gap: validate_archive_parts() reaches no
-# validate_schema() call, so a `.tar.gz` genuinely has no schema check.
+# `robots`, and `discovery`, which audit_sitemap(from = "root") records.
 layer_sink_new <- function() {
   sink <- new.env(parent = emptyenv())
   sink$layers <- character(0)
@@ -95,6 +93,9 @@ layer_sink_join <- function(sink, from) {
 #                     frame of the findings_level_key(), its `total`, the rows
 #                     the cap `kept`, and the `problems` counted at this level
 #                     (findings_counted()). NULL when nothing was capped.
+#   cut               a record of all rows of each capped code, for
+#                     compare_sitemap_audits() (findings_cut_record()). NULL
+#                     when nothing was capped.
 #   rows              the number of rows per code of the table the manifest was
 #                     put on (run_manifest_stamp()). A table with others is no
 #                     longer what this run found.
@@ -124,6 +125,7 @@ run_manifest <- function(
     rulesets = stats::setNames(list(entry), run_manifest_ruleset_name(ruleset)),
     totals = no_capped_codes(),
     levels = NULL,
+    cut = NULL,
     layers = layers,
     page_coverage = page_coverage
   )
@@ -148,9 +150,9 @@ no_capped_codes <- function() {
 # add. A layer one source exercised was exercised by the call. Checks stay
 # apart by ruleset, so a source checked under one says nothing about another.
 #
-# All `totals` and `levels` are dropped: they cannot be added up, since findings
-# of two sources may be duplicates. findings_cap_per_code() sets them once,
-# last, on the joined findings.
+# All `totals`, `levels` and `cut` are dropped: they cannot be added up, since
+# findings of two sources may be duplicates. findings_cap_per_code() sets them
+# once, last, on the joined findings.
 run_manifest_combine <- function(manifests) {
   manifests <- Filter(Negate(is.null), manifests)
   field <- function(name) lapply(manifests, `[[`, name)
@@ -172,25 +174,28 @@ run_manifest_combine <- function(manifests) {
     rulesets = stats::setNames(entries, rulesets),
     totals = no_capped_codes(),
     levels = NULL,
+    cut = NULL,
     layers = as.character(unique(unlist(field("layers")))),
     page_coverage = if (length(coverage) > 0L) coverage[[1L]]
   )
 }
 
 # Set the capped totals: `totals` of the whole table, `by_ruleset`, a list of
-# each ruleset's own, by name, and `levels` as in run_manifest(). A hand-built
-# findings table has no manifest, so it gets one here.
+# each ruleset's own, by name, and `levels` and `cut` as in run_manifest(). A
+# hand-built findings table has no manifest, so it gets one here.
 run_manifest_set_totals <- function(
   manifest,
   totals,
   by_ruleset,
-  levels = NULL
+  levels = NULL,
+  cut = NULL
 ) {
   if (is.null(manifest)) {
     manifest <- run_manifest(names(by_ruleset)[[1L]])
   }
   manifest$totals <- totals
   manifest$levels <- levels
+  manifest$cut <- cut
   for (name in names(by_ruleset)) {
     manifest$rulesets[[name]]$totals <- by_ruleset[[name]]
   }
@@ -265,7 +270,7 @@ setting_text <- function(x) {
     return(paste0(names(x), ": ", lapply(x, setting_text), collapse = ", "))
   }
   if (is.numeric(x)) {
-    x <- vapply(x, format, "", digits = 15L, scientific = FALSE)
+    x <- number_text(x)
   }
   paste(x, collapse = " ")
 }

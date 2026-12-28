@@ -97,9 +97,9 @@ page_trap_stampable <- function(engine, facts) {
 # Which channel a noindex code speaks for, phrased as the hint reads it.
 page_trap_channel_phrase <- function(code) {
   if (identical(code, "PAGE_META_ROBOTS_NOINDEX")) {
-    "a <meta name=robots> noindex"
+    "a noindex in a robots meta tag"
   } else {
-    "an X-Robots-Tag noindex"
+    "a noindex in an X-Robots-Tag header"
   }
 }
 

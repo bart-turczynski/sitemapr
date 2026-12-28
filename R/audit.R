@@ -56,21 +56,6 @@ audit_empty_component <- function(name) {
   )
 }
 
-# Severity ranking used by print()/summary(); mirrors the findings contract.
-audit_severity_levels <- function() {
-  c("fatal", "error", "warning", "info")
-}
-
-# Named severity counts over the four contract levels (zeros for absent ones).
-audit_severity_counts <- function(findings) {
-  levels <- audit_severity_levels()
-  vapply(
-    levels,
-    function(s) sum(findings$severity == s, na.rm = TRUE),
-    integer(1L)
-  )
-}
-
 # Guard: every public accessor / method takes a `sitemap_audit`.
 audit_check_class <- function(x) {
   if (!inherits(x, "sitemap_audit")) {
@@ -169,6 +154,13 @@ audit_resolve_component <- function(value, name) {
 #' tidy tibble, without those attributes). Any component left `NULL` defaults to
 #' its empty (zero-row) schema, so `sitemap_audit()` with no arguments is a
 #' valid empty audit and any subset of components yields a valid partial audit.
+#'
+#' `print()` and `summary()` give the number of URLs of a streamed audit too,
+#' and count the findings that the limit per code left out of the table. A zero
+#' that nothing proves is not known, `NA` in `summary()`: that of findings when
+#' no check is on record, and that of URLs when no sitemap was read, or not all.
+#' Only the checks of the same run prove it, so `urls` without the `findings` of
+#' its run give no zero.
 #'
 #' @param urls A [read_sitemap()] tidy row tibble (optionally carrying the
 #'   `sources`/`problems` attributes). Defaults to the empty row schema.
@@ -406,22 +398,49 @@ problems.sitemap_audit <- function(x, ...) {
 
 #' @export
 print.sitemap_audit <- function(x, ...) {
-  sev <- audit_severity_counts(x$findings)
+  unread <- sitemaps_unread(x$findings, x$sources, x$problems)
   cat("<sitemap_audit>\n")
-  cat(sprintf("  urls:     %d\n", nrow(x$urls)))
-  cat(sprintf(
-    "  findings: %d (fatal %d, error %d, warning %d, info %d)\n",
-    nrow(x$findings),
-    sev[["fatal"]],
-    sev[["error"]],
-    sev[["warning"]],
-    sev[["info"]]
-  ))
+  cat(sprintf("  urls:     %s\n", audit_urls_text(x)))
+  cat(sprintf("  findings: %s\n", audit_findings_text(x$findings)))
   cat(sprintf("  sources:  %d\n", nrow(x$sources)))
+  if (nrow(unread) > 0L) {
+    cat(sprintf(
+      "  not read: %d %s\n",
+      nrow(unread),
+      if (nrow(unread) == 1L) "sitemap" else "sitemaps"
+    ))
+  }
   cat(sprintf("  problems: %d\n", nrow(x$problems)))
   cat(sprintf("  tree:     %d nodes\n", nrow(x$tree)))
   audit_print_checks(x$findings)
   invisible(x)
+}
+
+audit_urls_text <- function(x) {
+  n <- urls_known_total(x$urls, x$findings)
+  if (is.na(n)) {
+    return("not known")
+  }
+  streamed <- urls_streamed(x$urls) && n > 0L
+  paste0(number_text(n), if (streamed) " (streamed, not kept)")
+}
+
+audit_findings_text <- function(findings) {
+  counts <- findings_known_counts(findings)
+  if (anyNA(counts)) {
+    return(sprintf("not known: %s", findings_gap(findings)))
+  }
+  total <- sum(counts)
+  sprintf(
+    "%d (%s)%s",
+    total,
+    toString(sprintf("%s %d", names(counts), counts)),
+    if (any(is_cut_note(findings$code)) && total > nrow(findings)) {
+      sprintf(", of which the table has %d", nrow(findings))
+    } else {
+      ""
+    }
+  )
 }
 
 # The checks an audit left out because nobody asked for them, each with the call
@@ -453,8 +472,8 @@ audit_print_checks <- function(findings) {
 #' @export
 summary.sitemap_audit <- function(object, ...) {
   list(
-    n_urls = nrow(object$urls),
-    findings = audit_severity_counts(object$findings),
+    n_urls = urls_known_total(object$urls, object$findings),
+    findings = findings_known_counts(object$findings),
     n_sources = nrow(object$sources),
     n_problems = nrow(object$problems),
     n_tree = nrow(object$tree)

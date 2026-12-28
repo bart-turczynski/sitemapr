@@ -11,11 +11,13 @@ audit_unchanged(x)
 }
 \value{
 A length-one logical: \code{TRUE} if no rows were added, removed, or
-changed in any component, else \code{FALSE}.
+changed in any component, and \code{unlisted} is empty, else \code{FALSE}.
 }
 \description{
 The "did anything change?" predicate for a \code{\link[=compare_sitemap_audits]{compare_sitemap_audits()}} result:
 \code{TRUE} when the two audits are identical (an empty diff), \code{FALSE} otherwise.
+\code{FALSE} also stands for a comparison that cannot tell, because an audit has
+no record of rows that it did not keep.
 It is about the content only: two audits made with different settings are
 unchanged when they found the same.
 }

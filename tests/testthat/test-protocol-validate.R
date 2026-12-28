@@ -178,6 +178,14 @@ test_that("feed children each yield an index-child UNSUPPORTED_FEED", {
     uf$subject_ref,
     paste0(base, "#index-child:-:", ref_encode_payload(children))
   )
+  # RSS 2.0 and Atom are read (#154).
+  expect_identical(
+    uf$message[[1L]],
+    paste(
+      "Sitemap-index child 'https://example.com/feed.xml' is a feed in a",
+      "format that is not read; RSS 2.0, Atom 1.0 and Atom 0.3 are."
+    )
+  )
 })
 
 test_that("diagnostics are produced even with no rows", {

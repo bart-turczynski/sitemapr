@@ -234,7 +234,8 @@ test_that("precomputed source metadata drives sitemap summary rows", {
     findings = validate_sitemap(core_fixture())
   )
 
-  expect_match(html, "1 index, 2 sitemaps", fixed = TRUE)
+  # The compressed one is a sitemap too. What the last one is, is not known.
+  expect_match(html, "1 index, 3 sitemaps", fixed = TRUE)
   expect_match(html, "https://ex.com/index.xml", fixed = TRUE)
   expect_match(html, "Index", fixed = TRUE)
   expect_match(html, "Text", fixed = TRUE)
@@ -259,7 +260,8 @@ test_that("source rows render local fallbacks for missing fetch metrics", {
     source_sitemap = sources$requested_url
   )
 
-  row <- as.character(sitemapr_test_ns$report_source_row(urls, sources, 1L))
+  findings <- sitemapr_test_call("empty_findings_contract")
+  row <- report_source_rows(urls, sources, findings, sitemaps_unread(findings))
 
   expect_match(row, "https://ex.com/local.xml", fixed = TRUE)
   expect_match(row, ">local<", fixed = TRUE)
@@ -306,10 +308,8 @@ test_that("report sections skip empty trees and URL tables cleanly", {
 })
 
 test_that("empty tree nodes and evidence render as absent content", {
-  node <- new.env(parent = emptyenv())
-  node$children <- list()
-
-  expect_null(sitemapr_test_ns$report_render_tree_node(node, 0L))
+  expect_null(report_tree_nodes(character(0)))
+  expect_null(report_tree_nodes(c("https://ex.com", "https://ex.com/")))
   expect_null(sitemapr_test_ns$report_evidence_block(NULL))
   expect_null(sitemapr_test_ns$report_evidence_block(list(
     excerpt = NA_character_
@@ -402,6 +402,35 @@ test_that("report_sitemap() accepts a sitemap_audit matching two-call path", {
   )
 
   expect_identical(from_audit, two_call)
+})
+
+test_that("a report reads its source once, at the pace of the throttle", {
+  net <- scripted_net(list(
+    "https://a.test/i.xml" = net_answer(
+      index_xml(c("https://a.test/s.xml", "https://a.test/gone.xml")),
+      "application/xml"
+    ),
+    "https://a.test/s.xml" = net_sitemap("https://a.test/1"),
+    "https://a.test/gone.xml" = net_answer("", status = 404L)
+  ))
+  url <- "https://a.test/i.xml"
+  suppressWarnings(render_string(url))
+  asked <- c(url, "https://a.test/s.xml", "https://a.test/gone.xml")
+  expect_identical(net$asked(), asked)
+  # One that cannot be read is an error, as for read_sitemap().
+  cnd <- expect_error(
+    render_string("https://a.test/gone.xml"),
+    class = "sitemapr_http_error"
+  )
+  expect_identical(cnd$source, "https://a.test/gone.xml")
+})
+
+test_that("the row of an archive counts its URLs and its sitemaps (#155)", {
+  members <- list(a.xml = urlset_xml("https://a.test/1"))
+  html <- render_string(op_file(op_gzip(op_tar(members)), ".tar.gz"))
+  text <- gsub("\\s+", " ", gsub("<[^>]*>", " ", html))
+  expect_match(text, " 1 URLs 1 sitemap ", fixed = TRUE)
+  expect_match(text, ".tar.gz tar local 1 ", fixed = TRUE)
 })
 
 test_that("an explicit urls/findings still wins over a supplied audit", {
@@ -731,7 +760,7 @@ test_that("the severity counts include the rows the cap left out", {
   )
   expect_identical(
     report_status(findings)$label,
-    "No errors (5,000 warnings, 8 infos)"
+    "No errors in these findings (5,000 warnings, 8 infos)"
   )
   plain <- report_severity_counts(cnt_findings(cnt_part(4L)))
   expect_identical(plain[["warning"]], 4L)

@@ -210,7 +210,7 @@ test_that("children that redirect to one sitemap are two documents (#105)", {
   leaves <- c("x.xml", "x.xml")
   findings <- audit_findings(expect_parity(pages, leaves, again = "x.xml"))
   # No finding on an entry 3 or 4, which the sitemap does not have.
-  entries <- op_url("x.xml#entry:", 1:2)
+  entries <- op_url("x.xml#", c("entry:1", "entry:2", "field:lastmod"))
   expect_setequal(findings$subject_ref, entries)
   expect_false("PROTOCOL_DUPLICATE_LOC" %in% findings$code)
   expect_false("PROTOCOL_LASTMOD_ALL_IDENTICAL" %in% findings$code)

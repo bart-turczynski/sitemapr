@@ -24,7 +24,7 @@
 #   * HREFLANG_INCONSISTENT_LANGUAGE — the same target URL is annotated with two
 #     or more conflicting language tokens across the corpus (case-insensitively,
 #     so a pure casing difference is left to HREFLANG_NONSTANDARD_CASE). Beside
-#     a language, `x-default` and one region of it are no conflict.
+#     a language, `x-default` and one region or script of it are no conflict.
 #
 # CORPUS-BOUNDARY POLICY. Reciprocity can only be judged for a target the
 # sitemap also submits (an `internal` graph node). When the target lies OUTSIDE
@@ -36,11 +36,12 @@
 # external targets too.
 #
 # DETERMINISM. The graph is invariant to input row order; every emission here is
-# keyed on canonical URL keys (never the positional input row), sorted before
-# emission, so the finding set is identical across input permutations.
+# keyed on canonical URL keys (never the positional input row), sorted by bytes
+# before emission, so the finding set is identical across input permutations and
+# locales.
 
-# The lexicographically-smallest raw string the graph retained for each node key
-# (its deterministic representative), falling back to the key itself.
+# The smallest raw string the graph retained for each node key, its
+# deterministic representative, falling back to the key itself.
 hreflang_node_raw <- function(nodes, key) {
   i <- match(key, nodes$url_key)
   ifelse(is.na(i), key, nodes$url_raw[i])
@@ -52,7 +53,8 @@ hreflang_node_raw <- function(nodes, key) {
 hreflang_missing_self_findings <- function(graph, base, open) {
   edges <- graph$edges
   self <- edges$source_key[edges$source_key == edges$target_key]
-  missing <- sort(setdiff(edges$source_key, c(self, open)))
+  missing <- setdiff(edges$source_key, c(self, open))
+  missing <- missing[byte_order(missing)]
   raw <- hreflang_node_raw(graph$nodes, missing)
   document_findings(
     "HREFLANG_MISSING_SELF_REFERENCE",
@@ -81,7 +83,7 @@ hreflang_reciprocity_pairs <- function(edges, internal_keys) {
   first <- !duplicated(pk)
   s <- s[first]
   t <- t[first]
-  ord <- order(s, t)
+  ord <- byte_order(s, t)
   data.frame(s = s[ord], t = t[ord], stringsAsFactors = FALSE)
 }
 
@@ -126,7 +128,9 @@ hreflang_reciprocity_findings <- function(graph, base, open) {
 #   * a language and one region of it, `en` and `en-GB`. The page for all users
 #     of a language "can be one of the specific pages":
 #     https://developers.google.com/search/docs/specialty/international/localized-versions # nolint: line_length_linter.
-# Two regions, `en-GB` and `en-US`, are not covered there, and stay a conflict.
+#     One script of it, `zh` and `zh-Hans`, is the same case (#153).
+# Two regions or two scripts, `en-GB` and `en-US`, are not covered there, and
+# stay a conflict.
 hreflang_inconsistent_findings <- function(graph, base) {
   edges <- graph$edges
   have <- !is.na(edges$hreflang) &
@@ -138,12 +142,17 @@ hreflang_inconsistent_findings <- function(graph, base) {
   once <- !duplicated(combination_id(target, ascii_lower(token)))
   language <- hreflang_without_catchall(target[once], ascii_lower(token[once]))
   hit <- target %in% language[duplicated(language)]
-  tokens <- split(token[hit], target[hit])
-  raw <- hreflang_node_raw(graph$nodes, names(tokens))
+  target <- target[hit]
+  token <- token[hit]
+  at <- byte_order(target, token)
+  at <- at[!duplicated(combination_id(target[at], token[at]))]
+  keys <- unique(target[at])
+  raw <- hreflang_node_raw(graph$nodes, keys)
   labeled <- vapply(
-    tokens,
-    function(x) paste0("'", sort(unique(x)), "'", collapse = ", "),
-    character(1L)
+    split(token[at], match(target[at], keys)),
+    function(x) paste0("'", x, "'", collapse = ", "),
+    character(1L),
+    USE.NAMES = FALSE
   )
   document_findings(
     "HREFLANG_INCONSISTENT_LANGUAGE",
@@ -161,14 +170,22 @@ hreflang_inconsistent_findings <- function(graph, base) {
   )
 }
 
-# `target` without those whose `token` is a language that the same target also
-# has with a region.
+# `target` without those whose `token` covers another one of the same target:
+# `zh` covers `zh-hant` and `zh-tw`, and all three cover `zh-hant-tw`.
 hreflang_without_catchall <- function(target, token) {
-  region <- grepl("^[a-z]{2,3}-[a-z]{2}$", token)
+  parts <- "^([a-z]{2,3})(-[a-z]{4})?(-[a-z]{2})?$"
+  long <- which(grepl(parts, token) & grepl("-", token, fixed = TRUE))
+  wider <- c(
+    sub(parts, "\\1", token[long]),
+    sub(parts, "\\1\\2", token[long]),
+    sub(parts, "\\1\\3", token[long])
+  )
+  of <- rep(long, 3L)
+  other <- wider != token[of]
   own <- seq_along(token)
   id <- combination_id(
-    c(target, target[region]),
-    c(token, sub("-.*", "", token[region]))
+    c(target, target[of[other]]),
+    c(token, wider[other])
   )
   target[!id[own] %in% id[-own]]
 }

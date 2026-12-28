@@ -135,8 +135,11 @@ probe_looks_like_robots <- function(url, bytes) {
 # `bytes`/`fmt` are the inner stream and its format, or the original bytes and
 # outer format. `decomp_ok` is FALSE only when a gzip stream fails to inflate,
 # past the ceiling included.
-probe_prepare_bytes <- function(body) {
-  opened <- catch_error(open_document(body), function(e) NULL)
+probe_prepare_bytes <- function(body, record = NULL) {
+  opened <- catch_error(
+    open_document(body, record = record),
+    function(e) NULL
+  )
   if (is.null(opened) || !is.null(opened$failure)) {
     return(list(
       bytes = body,
@@ -148,6 +151,7 @@ probe_prepare_bytes <- function(body) {
   list(
     bytes = opened$bytes,
     fmt = opened$format,
+    charset = opened$charset,
     compressed = opened$gzip || identical(opened$format, "tar"),
     decomp_ok = TRUE
   )
@@ -157,8 +161,8 @@ probe_prepare_bytes <- function(body) {
 # child fetch). `count` is the number of <sitemap> children for an index or
 # <url> entries for a urlset; NA for feed / generic XML. `ok` is FALSE when the
 # body is not well-formed XML.
-probe_xml_details <- function(bytes, fmt) {
-  doc <- catch_error(read_sitemap_xml(bytes), function(e) NULL)
+probe_xml_details <- function(bytes, fmt, charset = NA_character_) {
+  doc <- catch_error(read_sitemap_xml(bytes, charset), function(e) NULL)
   if (is.null(doc)) {
     return(list(
       root = NA_character_,
@@ -175,11 +179,12 @@ probe_xml_details <- function(bytes, fmt) {
     NA_character_
   )
   count <- NA_integer_
-  no_loc <- if (fmt == "feed") probe_feed_gaps(root)
+  no_loc <- if (fmt == "feed") probe_feed_gaps(doc)
   if (!is.na(child)) {
     entries <- xml2::xml_find_all(root, xpath_child_core(child))
     count <- length(entries)
-    no_loc <- missing_locs(root, child, core_child_text(entries, "loc"))
+    loc <- entry_addresses(root, entries, xpath_child_core("loc"))
+    no_loc <- missing_locs(root, child, loc)
   }
   list(
     root = xml2::xml_name(root),
@@ -189,10 +194,11 @@ probe_xml_details <- function(bytes, fmt) {
   )
 }
 
-# What an entity hides in a feed, NULL for a dialect that is not read.
-probe_feed_gaps <- function(root) {
+# The entries of a feed with no usable address, NULL for a dialect that is not
+# read.
+probe_feed_gaps <- function(doc) {
   tryCatch(
-    feed_hidden_rows(root, feed_variant(root)),
+    feed_content(doc, NA_character_)$missing_locs,
     sitemapr_unsupported_feed = function(cnd) NULL
   )
 }
@@ -213,12 +219,12 @@ probe_empty_classification <- function(compressed, sample) {
 # the XML-ish types (sitemap/index/feed/xml_other) are parsed locally for the
 # root name and, for an index/urlset, the direct-child count. A malformed XML
 # body downgrades to parse_error.
-probe_finish_known <- function(base, type, fmt, bytes, url) {
+probe_finish_known <- function(base, type, prep, url) {
   base$detected_type <- type
   if (identical(type, "html")) {
     return(base)
   }
-  det <- probe_xml_details(bytes, fmt)
+  det <- probe_xml_details(prep$bytes, prep$fmt, prep$charset)
   if (!det$ok) {
     base$detected_type <- "parse_error"
     base$problems <- probe_problem(url, "the XML body is not well-formed")
@@ -232,8 +238,8 @@ probe_finish_known <- function(base, type, fmt, bytes, url) {
 
 # Classify an already-fetched body into the detected_type / xml_root /
 # is_compressed / child_count / sample / problems fields. Never fetches.
-probe_classify_body <- function(body, url) {
-  prep <- probe_prepare_bytes(body)
+probe_classify_body <- function(body, url, record = NULL) {
+  prep <- probe_prepare_bytes(body, record)
   base <- probe_empty_classification(
     prep$compressed,
     probe_text_excerpt(prep$bytes)
@@ -248,7 +254,7 @@ probe_classify_body <- function(body, url) {
   }
   type <- probe_type_from_format(prep$fmt)
   if (!is.na(type)) {
-    return(probe_finish_known(base, type, prep$fmt, prep$bytes, url))
+    return(probe_finish_known(base, type, prep, url))
   }
   # An empty robots.txt is a valid one.
   if (
@@ -376,7 +382,7 @@ probe_from_record <- function(url, rec) {
       sprintf("HTTP %s while fetching %s", status, final_url)
     ))
   }
-  cls <- probe_classify_body(attr(rec, "body"), final_url)
+  cls <- probe_classify_body(attr(rec, "body"), final_url, rec)
   new_sitemapr_probe(url, final_url, as.integer(status), content_type, cls)
 }
 
@@ -442,12 +448,12 @@ probe_check_url <- function(url) {
 #' A fetch or parse failure is represented in the returned record
 #' (`detected_type` becomes `"fetch_error"`, `"not_found"`, or `"parse_error"`,
 #' with an explanatory `problems` row), not thrown — `probe_url()` is
-#' diagnostic. `problems` also lists sitemap entries with no usable `<loc>`, or
-#' with a second one that is not read, and headers of `policy` that a redirect
-#' held back.
-#' `child_count` counts one with an empty or missing `<loc>`, but not one
-#' outside the sitemap's namespace. Only invalid input (a non-string `url`)
-#' raises an error.
+#' diagnostic. `problems` also lists entries with no usable address, or with a
+#' second one that is not read, and headers of `policy` that a redirect held
+#' back.
+#' `child_count` counts one with an empty or missing `<loc>`, but not one that
+#' [read_sitemap()] skips, such as one outside the sitemap's namespace. Only
+#' invalid input (a non-string `url`) raises an error.
 #'
 #' @param url A single sitemap URL or local file path to inspect.
 #' @param limits Network limits for the fetch, as from [fetch_limits()].

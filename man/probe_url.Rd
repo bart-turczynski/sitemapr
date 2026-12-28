@@ -52,12 +52,12 @@ fetches them.
 A fetch or parse failure is represented in the returned record
 (\code{detected_type} becomes \code{"fetch_error"}, \code{"not_found"}, or \code{"parse_error"},
 with an explanatory \code{problems} row), not thrown — \code{probe_url()} is
-diagnostic. \code{problems} also lists sitemap entries with no usable \verb{<loc>}, or
-with a second one that is not read, and headers of \code{policy} that a redirect
-held back.
-\code{child_count} counts one with an empty or missing \verb{<loc>}, but not one
-outside the sitemap's namespace. Only invalid input (a non-string \code{url})
-raises an error.
+diagnostic. \code{problems} also lists entries with no usable address, or with a
+second one that is not read, and headers of \code{policy} that a redirect held
+back.
+\code{child_count} counts one with an empty or missing \verb{<loc>}, but not one that
+\code{\link[=read_sitemap]{read_sitemap()}} skips, such as one outside the sitemap's namespace. Only
+invalid input (a non-string \code{url}) raises an error.
 }
 \examples{
 # Probe a local sitemap file: detected as a urlset, with a child count.

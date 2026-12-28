@@ -163,7 +163,6 @@ test_that("an archive that cannot be read whole is refused", {
   noise <- withr::with_seed(1, as.raw(sample(0:255, 6000L, TRUE)))
   archives <- list(
     cut = head(op_gzip(op_tar(list(a.xml = ok))), -12L),
-    member = op_gzip(op_tar(list(a.xml.gz = head(op_gzip(ok), -12L)))),
     header = op_gzip(head(op_tar(list(a.xml = strrep(ok, 9L))), 1024L)),
     none = op_gzip(op_tar(list("d/" = ""))),
     files = op_gzip(op_tar(rep(list(a.xml = ok), 5L))),
@@ -188,7 +187,6 @@ test_that("an archive that cannot be read whole is refused", {
   covered <- expect_failures(
     c(
       paste("cut sitemapr_decompression_error", gzip),
-      paste("member sitemapr_decompression_error", gzip),
       paste("header sitemapr_malformed_archive ok", tar),
       paste("none", empty, empty, tar),
       paste("files", limit, "ok decompression DECOMPRESS_TOO_MANY_FILES -"),

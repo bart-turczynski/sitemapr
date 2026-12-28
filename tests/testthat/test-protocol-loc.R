@@ -479,3 +479,29 @@ test_that("a fully-escaped ASCII loc yields no PROTOCOL_URL_NOT_ESCAPED", {
   cc <- codes_for("https://example.com/a%20b", sm_url)
   expect_false("PROTOCOL_URL_NOT_ESCAPED" %in% cc)
 })
+
+# --- No host, or no valid one (#154) ---------------------------------------
+
+test_that("a host that is there but not valid is not called missing", {
+  locs <- c(
+    "https://exa mple.test/" = "invalid",
+    "https://user@exa mple.test:99999/x" = "invalid",
+    "https://256.1.1.1/" = "invalid",
+    "https://[::1/x" = "invalid",
+    "https://" = "missing",
+    "https:///" = "missing",
+    "https://:80/" = "missing",
+    "https://user@/x" = "missing",
+    "https://a@b@/x" = "missing",
+    "https://?q=a.test" = "missing",
+    "https://#a.test" = "missing"
+  )
+  out <- validate_protocol(rows_for(names(locs)))
+  out <- out[out$code == "PROTOCOL_URL_NO_HOST", ]
+  end <- c(invalid = "has a host that is not valid.", missing = "has no host.")
+  expect_identical(
+    out$message,
+    sprintf("<loc> '%s' %s", names(locs), end[locs])
+  )
+  expect_identical(unique(out$severity), "error")
+})

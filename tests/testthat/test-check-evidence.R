@@ -229,6 +229,7 @@ test_that("a feed has entries, and no sitemap schema", {
     validate_sitemap(path),
     checked = c(
       opened,
+      "missing-loc",
       url_stages,
       "url-count",
       "size",
@@ -269,7 +270,7 @@ test_that("a source that is no sitemap misses every later stage", {
   ends(evidence_corpus("compressed", "invalid.gz"), "gzip", "gzip")
 })
 
-test_that("an archive never had its members' schema checked", {
+test_that("each member of an archive has its schema checked", {
   f <- validate_sitemap(evidence_corpus("compressed", "valid.tar.gz"))
   expect_stages(
     f,
@@ -277,15 +278,16 @@ test_that("an archive never had its members' schema checked", {
       opened,
       "gzip",
       "archive",
+      "namespace",
+      "schema",
       "missing-loc",
       url_stages,
       "url-count",
       "size",
       "tag-limits"
     ),
-    missed = c("namespace", "schema", "url-scope")
+    missed = "url-scope"
   )
-  expect_identical(stage_reason(f, "schema"), "Not checked in archive members")
 })
 
 test_that("a text sitemap named .xml in an archive leaves its checks open", {
@@ -379,7 +381,7 @@ test_that("each sitemap an index lists has evidence of its own", {
     check_source_stages
   )
   expect_identical(of("a.xml")[["url-rules"]], "checked")
-  expect_identical(of("a.xml")[["schema"]], "missed")
+  expect_identical(of("a.xml")[["schema"]], "checked")
   expect_identical(of("a.xml")[["encoding"]], "checked")
   expect_identical(of("a.xml")[["missing-loc"]], "checked")
   expect_identical(of("t.txt")[["schema"]], "excluded")
@@ -709,4 +711,35 @@ test_that("recording needs neither a sink nor anything to record", {
   expect_error(stage_evidence("no such stage", "checked"))
   expect_error(stage_evidence("fetch", "passed"))
   expect_null(findings_evidence(empty_findings_contract()))
+})
+
+test_that("a sitemap gets one schema finding wherever it is (#155)", {
+  # `<priorty>` is lost, so something has to name it.
+  page <- urlset_xml("https://ex.com/1")
+  typo <- sub("</loc>", "</loc><priorty>0.5</priorty>", page, fixed = TRUE)
+  local_index_server(stats::setNames(
+    list(
+      index_xml(site("in.xml")),
+      index_xml(site(c("a.xml", "none.xml"))),
+      typo,
+      urlset_xml()
+    ),
+    site(c("index.xml", "in.xml", "a.xml", "none.xml"))
+  ))
+  messages <- function(f) f$message[f$code == "SCHEMA_INVALID"]
+  own <- lapply(site(c("a.xml", "none.xml")), validate_sitemap)
+  expect_match(messages(own[[1L]]), "priorty", fixed = TRUE)
+  below <- validate_sitemap(site("index.xml"))
+  expect_setequal(messages(below), unlist(lapply(own, messages)))
+  audit <- audit_sitemap(site("index.xml"))
+  expect_identical(messages(audit_findings(audit)), messages(below))
+
+  tar <- op_file(op_gzip(op_tar(list(a.xml = typo))), ".tar.gz")
+  packed <- validate_sitemap(tar)
+  expect_identical(messages(packed), messages(own[[1L]]))
+  expect_true("schema" %in% attr(packed, "layers_run"))
+  expect_identical(
+    packed$subject_ref[packed$code == "SCHEMA_INVALID"],
+    paste0(tar, "#archive-member:a.xml#field:priorty")
+  )
 })

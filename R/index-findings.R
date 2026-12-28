@@ -43,13 +43,20 @@ index_outcome_rules <- rbind(
     "index-child"
   ),
   outcome_rule(
+    "too-many-entries",
+    "INDEX_CHILD_COUNT_EXCEEDED",
+    "error",
+    "index-child"
+  ),
+  outcome_rule(
     "sitemap-budget",
     "INDEX_TOTAL_SITEMAPS_EXCEEDED",
     "info",
     "report"
   ),
   outcome_rule("url-budget", "INDEX_TOTAL_URLS_EXCEEDED", "info", "report"),
-  outcome_rule("missing-loc", "SCHEMA_INVALID", "warning", "index"),
+  # The schema check of the index has it.
+  outcome_rule("missing-loc", NA_character_),
   outcome_rule("hidden-loc", NA_character_),
   outcome_rule("refused", "FETCH_SSRF_BLOCKED", "fatal", "source"),
   outcome_rule("timeout", "FETCH_TIMEOUT", "fatal", "source"),
@@ -145,9 +152,6 @@ index_child_size_findings <- function(outcomes) {
 
 # The findings of one outcome with a code, or NULL for none.
 index_outcome_finding <- function(outcome, rule, base) {
-  if (identical(outcome$kind, "missing-loc")) {
-    return(index_missing_loc_schema_findings(outcome))
-  }
   if (identical(outcome$kind, "unsupported-feed")) {
     meta <- source_meta(feed_children = outcome$final)
     return(validate_classification(meta, base))
@@ -255,31 +259,4 @@ index_child_parse_finding <- function(outcome) {
       cause
     )
   )
-}
-
-# A nested index's entries with no loc, or a blank one: no schema check runs
-# on a nested index, so the XSD check a submitted index gets is run on its
-# `full` document and on the `stripped` one, without those entries
-# (index_note_missing_locs(), R/index-expansion.R). The rows of `full` that
-# `stripped` lacks, by code, ref, message and evidence, are what the entries
-# cause in that check: never the index's other faults, and none when it stops
-# at an unknown namespace either way. They are rows the check gives the index
-# itself, so findings_dedup() collapses the two when both are submitted
-# (SITE-dmpiqaum). NULL for an entry without the documents: one of the root's,
-# or one after the first in its index.
-index_missing_loc_schema_findings <- function(outcome) {
-  docs <- outcome$detail$docs
-  if (is.null(docs)) {
-    return(NULL)
-  }
-  ref <- sitemap_subject_ref(outcome$parent)
-  full <- validate_schema(docs$full, ref)
-  stripped <- validate_schema(docs$stripped, ref)
-  full[!schema_row_keys(full) %in% schema_row_keys(stripped), , drop = FALSE]
-}
-
-# One string per schema finding row, from its code, ref, message and evidence.
-schema_row_keys <- function(rows) {
-  evidence <- vapply(rows$evidence, deparse1, character(1))
-  paste(rows$code, rows$subject_ref, rows$message, evidence, sep = "\r")
 }

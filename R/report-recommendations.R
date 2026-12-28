@@ -110,7 +110,7 @@ report_rec_lastmod_absent <- function(urls) {
         "has. Emit the real last-modification time, with a time component,",
         "in ISO 8601. In an RSS feed, use <pubDate> with an RFC 822 date."
       ),
-      format(n_total, big.mark = ",")
+      report_count(n_total)
     ),
     "documented",
     c("google_build", "bing_2025")
@@ -141,10 +141,10 @@ report_rec_lastmod_stale <- function(urls, now = Sys.time()) {
         "dates are stale rather than accurate \u2014 and Bing disregards",
         "<lastmod> entirely once it judges a sitemap's dates dishonest."
       ),
-      format(n_stale, big.mark = ","),
-      format(length(dated), big.mark = ","),
+      report_count(n_stale),
+      report_count(length(dated)),
       100 * share,
-      format(report_rec_stale_days, big.mark = ",")
+      report_count(report_rec_stale_days)
     ),
     "documented",
     "bing_lastmod"
@@ -170,30 +170,24 @@ report_rec_advisory_fields <- function(urls) {
         "<priority> as affecting crawl load order, so keep them if Yandex is",
         "a target; otherwise they can go."
       ),
-      format(n_priority, big.mark = ","),
-      format(n_changefreq, big.mark = ",")
+      report_count(n_priority),
+      report_count(n_changefreq)
     ),
     "documented",
     c("google_build", "bing_2025")
   )
 }
 
-# The worst per-source count against the 50,000-URL bound. Exceeding it is
-# already PROTOCOL_URL_COUNT_EXCEEDED; this covers the approach, which no
-# finding reports and which is where splitting is still cheap.
+# The worst count of a sitemap against the 50,000-URL bound, which holds for
+# each member of an archive. PROTOCOL_URL_COUNT_EXCEEDED tells who is over it.
+# This covers the approach, which no finding reports and which is where
+# splitting is still cheap.
 report_rec_url_count <- function(urls, sources) {
   if (is.null(sources) || nrow(sources) == 0L) {
     return(NULL)
   }
-  counts <- vapply(
-    seq_len(nrow(sources)),
-    function(i) {
-      key <- report_source_key(sources, i)
-      sum(!is.na(urls$source_sitemap) & urls$source_sitemap == key)
-    },
-    integer(1)
-  )
-  worst <- max(counts)
+  listed <- report_sitemap_counts(urls)
+  worst <- max(listed$rows, 0)
   if (worst < report_rec_near_fraction * report_rec_url_limit) {
     return(NULL)
   }
@@ -206,8 +200,8 @@ report_rec_url_count <- function(urls, sources) {
         "into several sitemaps behind a sitemap index; an index may itself",
         "reference up to 50,000 children."
       ),
-      report_source_key(sources, which.max(counts)),
-      format(worst, big.mark = ","),
+      listed$key[which.max(listed$rows)],
+      report_count(worst),
       100 * worst / report_rec_url_limit
     ),
     "inherited_protocol",
@@ -239,7 +233,7 @@ report_rec_size <- function(sources) {
         "80%% of the bound). Split it, and serve it gzip-compressed: the",
         "limit applies to the uncompressed document either way."
       ),
-      report_source_key(sources, which.max(bytes)),
+      report_source_keys(sources)[which.max(bytes)],
       worst / 1024^2,
       100 * worst / report_rec_size_limit
     ),
@@ -268,10 +262,10 @@ report_rec_index_children <- function(sources) {
       paste(
         "The run expanded %s child sitemaps \u2014 %.0f%% of the 50,000",
         "children a sitemap index may reference (sitemapr flags from 80%% of",
-        "the bound). Split the index into several, each referenced from a",
-        "parent index."
+        "the bound). Split the index into several and submit each of them: an",
+        "index may not list another index."
       ),
-      format(n_children, big.mark = ","),
+      report_count(n_children),
       100 * n_children / report_rec_index_child_limit
     ),
     "inherited_protocol",
@@ -300,10 +294,10 @@ report_rec_index_files <- function(sources) {
         "This run covers %s sitemap-index files. Google Search Console",
         "accepts at most %s per property \u2014 an operational submission",
         "cap, not a format rule, so the documents stay valid; consolidate",
-        "them behind fewer indexes before submitting."
+        "them into fewer indexes before submitting."
       ),
-      format(n_index, big.mark = ","),
-      format(report_rec_index_files_limit, big.mark = ",")
+      report_count(n_index),
+      report_count(report_rec_index_files_limit)
     ),
     "documented",
     "google_large"
@@ -432,21 +426,32 @@ report_rec_block <- function(rec) {
   )
 }
 
-report_recommendations_section <- function(urls, sources, findings = NULL) {
+# `known` says whether the rows of all URLs are at hand. Without them most of
+# the advice cannot be given, and none is no praise.
+report_recommendations_section <- function(
+  urls,
+  sources,
+  findings = NULL,
+  known = TRUE
+) {
   recs <- report_recommendations(urls, sources, findings)
-  if (length(recs) == 0L) {
-    return(htmltools::tags$section(
-      class = "smr-section",
-      htmltools::tags$h2("Recommendations"),
+  htmltools::tags$section(
+    class = "smr-section",
+    htmltools::tags$h2("Recommendations"),
+    lapply(recs, report_rec_block),
+    if (!known) {
+      htmltools::tags$p(
+        class = "smr-note",
+        paste(
+          "Advice on dates, on optional fields and on the number of URLs needs",
+          "all URLs, which this report does not have."
+        )
+      )
+    } else if (length(recs) == 0L) {
       htmltools::tags$p(
         class = "smr-ok-note",
         "Nothing to recommend: no threshold or advisory field applies."
       )
-    ))
-  }
-  htmltools::tags$section(
-    class = "smr-section",
-    htmltools::tags$h2("Recommendations"),
-    lapply(recs, report_rec_block)
+    }
   )
 }

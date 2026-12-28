@@ -140,7 +140,7 @@ seed_tree_from_url <- function(
   }
 
   rec <- fetched$rec
-  parsed <- parse_candidate(attr(rec, "body"), rec$final_url)
+  parsed <- parse_candidate(attr(rec, "body"), rec$final_url, rec)
   if (is.null(parsed)) {
     return(seed_rejected_tree(rec$final_url, "unparseable"))
   }
@@ -185,9 +185,21 @@ seed_tree_from_file <- function(
   )
 }
 
+# The bytes of a text. Where R knows its encoding, the characters count and not
+# what the XML declaration says, which was about the file: they go out as UTF-8
+# with a byte-order mark, which wins over the declaration (RFC 7303 §3.2).
+seed_text_bytes <- function(text) {
+  if (Encoding(text) == "unknown") {
+    return(charToRaw(text))
+  }
+  mark <- "\ufeff"
+  text <- enc2utf8(text)
+  charToRaw(if (startsWith(text, mark)) text else paste0(mark, text))
+}
+
 seed_bytes_input <- function(bytes) {
   if (is.character(bytes) && length(bytes) == 1L && !is.na(bytes)) {
-    return(charToRaw(bytes))
+    return(seed_text_bytes(bytes))
   }
   if (is.raw(bytes)) {
     return(bytes)
@@ -215,12 +227,29 @@ seed_source_url_input <- function(source_url) {
     if (scheme_mistyped(source_url)) {
       parse_input_url(source_url)
     }
+    if (seed_names_host(source_url)) {
+      source_url <- seed_site_url(source_url)
+    }
     return(hide_login(source_url))
   }
   abort(
     "`source_url` must be a single non-empty URL.",
     class = "sitemapr_bad_input"
   )
+}
+
+# Is `source_url` an address that only lacks its scheme, as "a.test/ix.xml"?
+# With the scheme it is known again where an index lists it. A host with a dot
+# and a slash behind it tell it from a name such as "sitemap.xml".
+seed_names_host <- function(source_url) {
+  if (
+    has_explicit_scheme(source_url) ||
+      !grepl("^[^/?#@[:space:]]+[.][^/?#@[:space:]]+/", source_url)
+  ) {
+    return(FALSE)
+  }
+  parsed <- parse_url_adapter(seed_site_url(source_url))
+  url_parse_usable(parsed$parse_status[[1L]])
 }
 
 # The URL whose site gets what `policy` adds: `source_url`, with the scheme it
@@ -253,7 +282,8 @@ seed_site_url <- function(source_url) {
 #'   string of the sitemap text. Transparent gzip is inflated automatically.
 #' @param source_url The URL the bytes came from (length-1 character). Used as
 #'   the root row's `sitemap_url`, as the cycle-detection identity for
-#'   expansion, and as the parent attribution for expanded children.
+#'   expansion, and as the parent attribution for expanded children. An address
+#'   without a scheme, such as `"example.com/sitemap.xml"`, gets `https://`.
 #' @param user_agent The User-Agent header for the child fetches an index seed
 #'   triggers. Defaults to the package User-Agent.
 #' @param net_limits Network limits for the child fetches, as from

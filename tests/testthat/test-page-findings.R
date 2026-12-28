@@ -376,3 +376,56 @@ test_that("transport findings skip runs and subjects with no artifact", {
   # The unfetched subject drops out; the fetched one still reports.
   expect_identical(nrow(f), 1L)
 })
+
+# ---- why a page was not fetched (#154) ---------------------------------------
+
+test_that("PAGE_FETCH_FAILED says in words what happened", {
+  said <- function(answer, ...) {
+    httr2::local_mocked_responses(function(req) answer(req$url))
+    art <- page_fetch("https://example.com/a", ...)
+    found <- pf_findings_for(art)
+    expect_identical(found$code, "PAGE_FETCH_FAILED")
+    start <- "Advertised page https://example.com/a could not be fetched: "
+    expect_true(startsWith(found$message, start))
+    substring(found$message, nchar(start) + 1L)
+  }
+  expect_identical(
+    said(function(url) stop(net_timeout()), limits = fetch_limits(timeout = 7)),
+    "the request timed out after 7 s."
+  )
+  expect_identical(
+    said(function(url) rlang::abort("no", class = "httr2_failure")),
+    "no connection to the server was possible."
+  )
+  expect_identical(
+    said(
+      function(url) {
+        httr2::response(200L, url = url, body = charToRaw(strrep("a", 2000L)))
+      },
+      limits = fetch_limits(max_bytes = 1000)
+    ),
+    "the page is larger than the limit of 1,000 bytes."
+  )
+})
+
+test_that("no cause of a failed page leaves an internal word", {
+  causes <- ssrfr::ssrf_vocabulary("causes")$cause
+  said <- vapply(
+    causes,
+    function(cause) {
+      page_failure_reason(structure(
+        class = c("sitemapr_transport_error", "condition"),
+        list(message = "", cause = cause)
+      ))
+    },
+    ""
+  )
+  expect_false(any(grepl("transport_fail|_", said)))
+  expect_match(said[["tls-failed"]], "secure connection", fixed = TRUE)
+  expect_match(said[["unresolvable"]], "host was not found", fixed = TRUE)
+  # An artifact without a reason.
+  for (outcome in c("transport_fail", "incomplete", "http_protocol_error")) {
+    art <- pf_art(outcome, final = NA_character_, hops = list())
+    expect_no_match(pf_findings_for(art)$message, outcome, fixed = TRUE)
+  }
+})

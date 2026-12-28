@@ -123,6 +123,22 @@ test_that("the URL count fires from 80% of the 50,000-URL bound", {
   expect_null(sitemapr_test_call("report_rec_url_count", at, NULL))
 })
 
+test_that("the limit on URLs holds for each member of an archive", {
+  sources <- report_sources_fixture("s.tar.gz", "s.tar.gz", "gzip")
+  member <- paste0("s.tar.gz#archive-member:", c("a.xml", "b.xml"))
+  urls <- function(n) {
+    report_urls_fixture(
+      paste0("https://ex.com/", seq_len(sum(n))),
+      source_sitemap = rep(member, n)
+    )
+  }
+  even <- urls(c(20000L, 20000L))
+  expect_null(sitemapr_test_call("report_rec_url_count", even, sources))
+  one <- urls(c(10L, 40000L))
+  rec <- sitemapr_test_call("report_rec_url_count", one, sources)
+  expect_match(rec$detail, "b.xml lists 40,000 URLs", fixed = TRUE)
+})
+
 test_that("size measures the uncompressed document only", {
   key <- "https://ex.com/s.xml"
   sources <- report_sources_fixture(key, key, "xml-urlset")
@@ -167,6 +183,9 @@ test_that("child sitemaps are measured against 50,000, not 1,000", {
   rec <- sitemapr_test_call("report_rec_index_children", bigger)
   expect_equal(rec$provenance, "inherited_protocol")
   expect_match(rec$detail, "expanded 40,000 child sitemaps", fixed = TRUE)
+  # An index in an index is SITEMAP_INDEX_NESTED (#154).
+  expect_no_match(rec$detail, "parent index", fixed = TRUE)
+  expect_match(rec$detail, "submit each of them", fixed = TRUE)
 
   # No index in the run: the bound is not the one that applies.
   flat <- report_sources_fixture(children, children, "xml-urlset")
@@ -189,6 +208,7 @@ test_that("the 500-index cap is rendered as a submission cap, not a rule", {
   # Scope is the point: the documents stay valid.
   expect_match(rec$detail, "submission", fixed = TRUE)
   expect_match(rec$detail, "not a format rule", fixed = TRUE)
+  expect_match(rec$detail, "into fewer indexes", fixed = TRUE)
   expect_null(sitemapr_test_call("report_rec_index_files", NULL))
 })
 

@@ -150,14 +150,23 @@ an error, and a document that cannot be parsed as XML an
 \code{UNSUPPORTED_FORMAT} finding. A \code{urlset} is schema- and protocol-validated;
 a \code{sitemapindex} is schema-validated and recursively expanded (cycle-,
 depth-, and count-capped), with the traversal events surfaced as \verb{INDEX_*}
-findings.
+findings. The sitemaps that it leads to, and those in an archive, get the
+same schema and protocol checks. An index in an archive is not read, and gets
+a \code{DECOMPRESS_NOT_SITEMAP} finding instead.
 
 When \code{x} contains more than one source, inputs are normalized, deduplicated,
-and capped using the submitted-list source-record policy. Validation
-reports fetch failures in the fetch layer, text decoding failures in
-classification, and archives with no regular files in decompression.
-Other sources still contribute their findings. For a single submitted
-source, these failures raise classed conditions.
+and capped using the submitted-list source-record policy. Each is checked by
+itself, also where one leads to another, as an index does to a sitemap that
+it lists. Validation reports fetch failures in the fetch layer, text
+decoding failures in classification, and archives with no regular files in
+decompression. Other sources still contribute their findings. For a single
+submitted source, these failures raise classed conditions.
+
+The language and country codes of hreflang links are checked by their shape
+only, such as \code{en}, \code{en-GB} or \code{zh-Hans}. They are not looked up in a list,
+so \code{jp} (Japanese is \code{ja}) or \code{xx-YY} passes. The regions \code{UK}, \code{EU} and \code{UN}
+are the exception: Google ignores them, and they get
+\code{HREFLANG_FORMAT_INVALID} as a warning.
 
 When \code{check_robots = TRUE}, each sitemap-advertised URL is additionally
 tested against its governing robots.txt (via the optional \code{robotstxtr}
@@ -166,14 +175,15 @@ engine), emitting \code{robots}-layer findings for URLs that are disallowed
 would not fetch (\code{ROBOTS_INDETERMINATE}, \code{info}). Each distinct origin's
 robots.txt is fetched once under the safety settings and the User-Agent of
 the call, and without your headers and credentials (see \code{\link[=request_policy]{request_policy()}});
-once for each source and index child if there is a zero byte in it. Matching
-is offline, so every advertised URL is checked with no sampling. The sitemap
-document's own URL is tested too, but not those of the sitemaps an index
-lists: a sitemap published at a path its own robots.txt disallows yields
-\code{ROBOTS_SITEMAP_DISALLOWED} (\code{error}, scoped to the source). When
-\code{robotstxtr} is not installed, or is older than 0.4.0 and so cannot apply
-the safety settings, a classed warning naming the install command is
-signaled and the check is skipped; every other layer is unaffected.
+once for each source, index child and archive member if there is a zero byte
+in it. Matching is offline, so every advertised URL is checked with no
+sampling. The sitemap document's own URL is tested too, but not those of the
+sitemaps an index lists: a sitemap published at a path its own robots.txt
+disallows yields \code{ROBOTS_SITEMAP_DISALLOWED} (\code{error}, scoped to the
+source). When \code{robotstxtr} is not installed, or is older than 0.4.0 and so
+cannot apply the safety settings, a classed warning naming the install
+command is signaled and the check is skipped; every other layer is
+unaffected.
 }
 \section{Errors}{
 

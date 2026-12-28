@@ -15,6 +15,38 @@ mk_rows <- function(loc, alternates) {
 
 codes_of <- function(findings) sort(findings$code)
 
+# A sitemap of `loc`, each with its own links and the `also` ones: vectors of
+# addresses named by their hreflang.
+urlset_xml_links <- function(loc, links, also = character()) {
+  body <- vapply(
+    seq_along(loc),
+    function(i) {
+      own <- c(links[[i]], also)
+      paste0(
+        "<url><loc>",
+        loc[[i]],
+        "</loc>",
+        paste0(
+          '<xhtml:link rel="alternate" hreflang="',
+          names(own),
+          '" href="',
+          own,
+          '"/>',
+          collapse = ""
+        ),
+        "</url>"
+      )
+    },
+    character(1L)
+  )
+  c(
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
+    'xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    body,
+    "</urlset>"
+  )
+}
+
 test_that("a fully reciprocal, self-referencing cluster yields no findings", {
   rows <- mk_rows(
     loc = c("https://a.com/en", "https://a.com/de"),
@@ -184,8 +216,22 @@ test_that("which tokens may share a URL (#97)", {
   expect_identical(named("en", "en-GB", "en-US"), "'en', 'en-GB', 'en-US'")
   expect_identical(named("en", "de-AT"), "'de-AT', 'en'")
   expect_identical(named("en", "en-GB", "de"), "'de', 'en', 'en-GB'")
-  # A script is no region.
-  expect_identical(named("zh", "zh-Hant"), "'zh', 'zh-Hant'")
+  # A script is like a region (#153).
+  expect_identical(named("zh", "zh-Hans"), character())
+  expect_identical(named("SR", "sr-latn", "x-default"), character())
+  expect_identical(named("zh", "zh-Hant", "zh-Hant-TW"), character())
+  expect_identical(named("zh-TW", "zh-Hant-TW"), character())
+  expect_identical(named("zh-Hans", "zh-Hant"), "'zh-Hans', 'zh-Hant'")
+  expect_identical(
+    named("zh", "zh-Hans", "zh-Hant"),
+    "'zh', 'zh-Hans', 'zh-Hant'"
+  )
+  expect_identical(
+    named("zh-Hant", "zh-Hant-TW", "de"),
+    "'de', 'zh-Hant', 'zh-Hant-TW'"
+  )
+  expect_identical(named("zh-HK", "zh-Hant-TW"), "'zh-HK', 'zh-Hant-TW'")
+  expect_identical(named("en", "zh-Hans"), "'en', 'zh-Hans'")
 })
 
 test_that("a language page that is also x-default is no conflict (#97)", {
@@ -241,6 +287,44 @@ test_that("findings are invariant to input row order", {
       "HREFLANG_INCONSISTENT_LANGUAGE"
     )
   )
+})
+
+test_that("the findings and the cap are the same in every locale (#155)", {
+  # Three pages without a link to themselves or a link back, under one shared
+  # address with two languages, and the same again under another.
+  loc <- paste0("https://a.com/", c("a", "B", "_c"))
+  shared <- paste0("https://b.com/", c("a", "B"))
+  xml <- urlset_xml_links(
+    loc,
+    lapply(c(2L, 3L, 1L), function(to) {
+      c(fr = loc[[to]], de = shared[[1L]], EN = shared[[1L]], it = shared[[2L]])
+    }),
+    c(en = shared[[2L]])
+  )
+  path <- withr::local_tempfile(fileext = ".xml")
+  writeLines(xml, path)
+  withr::local_options(list(sitemapr.max_findings_per_code = 1L))
+  first <- NULL
+  for (locale in c("C", "en_US.UTF-8", "tr_TR.UTF-8")) {
+    suppressWarnings(withr::local_locale(c(LC_COLLATE = locale)))
+    out <- validate_sitemap(path)
+    shown <- function(code) {
+      vapply(out$evidence[out$code == code], `[[`, "", "excerpt")
+    }
+    expect_identical(shown("HREFLANG_MISSING_SELF_REFERENCE"), loc[[2L]])
+    expect_identical(
+      shown("HREFLANG_NON_RECIPROCAL"),
+      paste(loc[[2L]], "->", loc[[3L]])
+    )
+    expect_identical(shown("HREFLANG_INCONSISTENT_LANGUAGE"), shared[[2L]])
+    expect_match(
+      out$message[out$code == "HREFLANG_INCONSISTENT_LANGUAGE"],
+      "'en', 'it'",
+      fixed = TRUE
+    )
+    first <- if (is.null(first)) out else first
+    expect_identical(out, first, info = locale)
+  }
 })
 
 test_that("the producer emits the contract-shaped producer columns", {

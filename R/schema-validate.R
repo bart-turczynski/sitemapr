@@ -90,8 +90,8 @@ schema_unknown_ns_findings <- function(namespaces, subject_ref) {
     subject_ref = subject_ref,
     message = sprintf(
       paste0(
-        "Namespace '%s' is not recognized by the schema catalog; the ",
-        "document was not validated against it."
+        "Namespace '%s' is not recognized by the schema catalog, so the ",
+        "document was not validated against any schema."
       ),
       namespaces
     ),
@@ -288,6 +288,16 @@ schema_invalid_findings <- function(errors, subject_ref) {
     errors <- ""
   }
   schema_error_findings(errors, subject_ref)
+}
+
+# What the schema check did with a document, from its `findings`: "checked",
+# or the code of the one that kept it from any schema. NULL without a check.
+schema_outcome <- function(findings) {
+  if (is.null(findings)) {
+    return(NULL)
+  }
+  unknown <- "SCHEMA_UNKNOWN_NAMESPACE"
+  if (unknown %in% findings$code) unknown else "checked"
 }
 
 #' Validate a parsed sitemap document against its XSD profile

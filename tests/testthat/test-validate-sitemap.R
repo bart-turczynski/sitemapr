@@ -769,25 +769,6 @@ test_that("a duplicate child is reported BEFORE expansion dedupes it", {
   )
 })
 
-test_that("archive gzip errors are mapped inside archive validation", {
-  src <- list(
-    archive = list(
-      failure = rlang::error_cnd(
-        "sitemapr_decompression_error",
-        message = "bad gzip"
-      )
-    ),
-    base = "https://archive.tar.gz",
-    final_url = NA_character_
-  )
-
-  parts <- sitemapr_test_ns$validate_archive_parts(src)
-
-  expect_length(parts, 1L)
-  expect_identical(parts[[1L]]$code, "UNSUPPORTED_MALFORMED_GZIP")
-  expect_identical(parts[[1L]]$layer, "decompression")
-})
-
 test_that("archive byte limits re-propagate instead of mapping to findings", {
   cnd <- structure(
     list(message = "archive byte limit", call = NULL, limit = "byte_count"),

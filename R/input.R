@@ -225,7 +225,9 @@ create_source_records <- function(
   out <- do.call(rbind, records)
 
   # Dedup FIRST on the full-URL identity key, THEN enforce the list cap.
-  out <- out[!duplicated(out$loc_key), , drop = FALSE]
+  keys <- out$loc_key
+  keys[out$is_local_file] <- full_paths(keys[out$is_local_file])
+  out <- out[!duplicated(keys), , drop = FALSE]
   rownames(out) <- NULL
 
   over_cap <- nrow(out) > limits$submitted_list_cap
@@ -246,6 +248,14 @@ create_source_records <- function(
   }
 
   out
+}
+
+# Each path in full, so that `x.xml` and `./x.xml` are one file (#150). A path
+# without a file stays as it is.
+full_paths <- function(paths) {
+  there <- file.exists(paths)
+  paths[there] <- normalizePath(paths[there], mustWork = FALSE)
+  paths
 }
 
 #' Build a single source record from one raw input

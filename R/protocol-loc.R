@@ -35,7 +35,8 @@ loc_not_absolute_findings <- function(loc, bad, base, text = FALSE) {
 # under the name of its flag in `loc_rule_flags()`. A bad port and a missing
 # host leave no other flag set. `message` is called once per rule, with the
 # vectors of the entries it hit: the raw loc, its RFC-3986 URI form (the
-# resolved URL crawlers fetch), and the sitemap's own URL.
+# resolved URL crawlers fetch), and `scope`, how they differ from the sitemap
+# (loc_scope_differs()). `hint` is called with `scope`.
 loc_url_rules <- function() {
   list(
     bad_port = loc_url_rule(
@@ -46,7 +47,16 @@ loc_url_rules <- function() {
     no_host = loc_url_rule(
       "PROTOCOL_URL_NO_HOST",
       "error",
-      function(l, ...) sprintf("<loc> '%s' has no host component.", l)
+      function(l, ...) {
+        sprintf(
+          ifelse(
+            loc_names_host(l),
+            "<loc> '%s' has a host that is not valid.",
+            "<loc> '%s' has no host."
+          ),
+          l
+        )
+      }
     ),
     too_long = loc_url_rule(
       "PROTOCOL_URL_TOO_LONG",
@@ -122,28 +132,34 @@ loc_url_rules <- function() {
     out_of_scope = loc_url_rule(
       "PROTOCOL_URL_OUT_OF_SCOPE",
       "warning",
-      function(l, sitemap_url, ...) {
+      function(l, scope, ...) {
         sprintf(
-          paste0(
-            "<loc> '%s' is outside the sitemap's scope (same host and ",
-            "same-or-lower path as %s)."
-          ),
+          "<loc> '%s' is outside the scope of the sitemap %s: %s.",
           l,
-          sitemap_url
+          scope$sitemap_url,
+          loc_scope_reason(scope)
         )
       },
-      hint = paste(
-        "This may be fine for Google if the sitemap is submitted through",
-        "Search Console for a verified site, or, for another site, if that",
-        "site's robots.txt names the sitemap. Otherwise move the sitemap to",
-        "the site's root folder."
-      )
+      hint = loc_scope_hint
     )
   )
 }
 
 loc_url_rule <- function(code, severity, message, hint = NULL) {
   list(code = code, severity = severity, message = message, hint = hint)
+}
+
+# TRUE where a URL that parsed with no host names one that is not valid, such as
+# `https://exa mple.test/`: something is left of the authority, as
+# loc_bad_port() takes it, without the userinfo and the port. The possessive
+# `?+` keeps the name of a user from passing for a host.
+loc_names_host <- function(l) {
+  grepl(
+    "^[^:]*:[/\\\\]*(?:[^/\\\\?#]*@)?+[^/\\\\?#@:]",
+    l,
+    perl = TRUE,
+    useBytes = TRUE
+  )
 }
 
 # Compare the shared key within each private password group. Keep positions
@@ -289,6 +305,7 @@ loc_rule_flags <- function(
 loc_rule_findings <- function(
   loc,
   absolute,
+  parsed,
   flags,
   sitemap_url,
   base,
@@ -304,15 +321,20 @@ loc_rule_findings <- function(
   parts <- lapply(names(hits), function(name) {
     k <- hits[[name]]
     rule <- rules[[name]]
+    scope <- if (identical(name, "out_of_scope")) {
+      loc_scope_differs(parsed[k, , drop = FALSE], sitemap_url)
+    }
     found <- loc_findings(text)(
       rule$code,
       rule$severity,
       base,
       absolute[k],
       l[k],
-      rule$message(l[k], canonical = keys[k], sitemap_url = sitemap_url)
+      rule$message(l[k], canonical = keys[k], scope = scope)
     )
-    found$remediation_hint <- rule$hint
+    if (!is.null(rule$hint)) {
+      found$remediation_hint <- rule$hint(scope)
+    }
     found$rulesets <- flag_marks(flags[[name]], k)
     findings_at(k, found)
   })
@@ -358,7 +380,16 @@ validate_loc_urls <- function(
   flags <- loc_rule_flags(loc, absolute, parsed, sitemap_url, rulesets, scope)
   bind_findings(list(
     out,
-    loc_rule_findings(loc, absolute, flags, sitemap_url, base, keys, text),
+    loc_rule_findings(
+      loc,
+      absolute,
+      parsed,
+      flags,
+      sitemap_url,
+      base,
+      keys,
+      text
+    ),
     loc_duplicate_findings(parsed, absolute, loc, base, keys, text)
   ))
 }

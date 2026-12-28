@@ -623,9 +623,11 @@ test_that("a feed in an archive lists pages that nobody checked", {
     expect_identical(row$verdict, "partial")
     expect_true(gap %in% row$missed[[1L]])
   }
-  # It has no <loc> to lack, and no schema to break.
+  # Its entries may lack an address, and it has no schema to break.
   row <- got[got$code == "PROTOCOL_LOC_MISSING", ]
-  expect_identical(row$verdict, "passed")
+  expect_identical(row$verdict, "partial")
+  row <- got[got$code == "SCHEMA_UNKNOWN_NAMESPACE", ]
+  expect_false(gap %in% row$missed[[1L]])
 
   # A member of no known kind may be a page posing as a sitemap.
   got <- verdicts(list("a.xml" = body, "note.md" = "x"))
@@ -655,16 +657,16 @@ test_that("the addresses of a text sitemap are checked as those of XML", {
 
 test_that("a sitemap that is also submitted has no gaps of a child", {
   index <- "https://e.com/index.xml"
-  leaf <- "https://e.com/s.xml"
+  leaf <- "https://e.com/s.txt"
   cv_serve(stats::setNames(
-    list(cv_index(cv_child(leaf)), cv_urlset(cv_url("https://e.com/a"))),
+    list(cv_index(cv_child(leaf)), "https://e.com/a"),
     c(index, leaf)
   ))
   verdict <- function(urls) {
     got <- cv_all(suppressWarnings(validate_sitemaps(urls)))
-    got[["SCHEMA_UNKNOWN_NAMESPACE"]]
+    got[["PROTOCOL_TEXT_URL_TOO_LONG"]]
   }
-  expect_identical(verdict(index), "partial")
+  expect_identical(verdict(index), "not-run")
   expect_identical(verdict(c(index, leaf)), "passed")
   expect_identical(verdict(c(leaf, index)), "passed")
 })

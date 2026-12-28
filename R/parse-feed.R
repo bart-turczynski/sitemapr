@@ -32,6 +32,16 @@ feed_xml_ns <- c(
   "atom0.3" = "http://purl.org/atom/ns#"
 )
 
+# The namespaces an entry of a feed is written in by mistake: those above, and
+# those of RSS 1.0 and of the unofficial ones for RSS 2.0. An element in any
+# other is an extension.
+feed_item_namespaces <- c(
+  feed_xml_ns,
+  "http://purl.org/rss/1.0/",
+  "http://backend.userland.com/rss2",
+  "http://blogs.law.harvard.edu/tech/rss"
+)
+
 # The element each dialect dates an entry with, as named in a finding.
 feed_date_tags <- c(
   "rss2.0" = "pubDate",
@@ -151,19 +161,20 @@ rfc822_offset <- function(zone) {
   out
 }
 
+# The link of an RSS item: its first `<link>` without a namespace. One with an
+# href attribute is an Atom link that lost its own.
+rss_link_path <- "./link[not(@href)]"
+
 # Parse an RSS 2.0 `<rss>` root into faithful rows: one row per `<item>`. The
-# link is the item's namespace-less `<link>` text (skip links with an href
-# attribute even if they have no namespace); the date is the
-# RFC-822 `<pubDate>`, kept raw. A missing link/date yields NA (no silent drop).
+# link is the text at `rss_link_path`; the date is the RFC-822 `<pubDate>`, kept
+# raw. A missing link/date yields NA (no silent drop: feed_missing_locs()).
 parse_feed_rss <- function(root, source_sitemap) {
   items <- xml2::xml_find_all(root, "./channel/item")
   if (length(items) == 0L) {
     return(empty_sitemap_rows())
   }
+  loc <- entry_addresses(root, items, rss_link_path)
   # No prefix to resolve, so skip the default `ns` (see core_child_text()).
-  loc <- trim_space(xml2::xml_text(
-    xml2::xml_find_first(items, "./link[not(@href)]", ns = character())
-  ))
   lastmod <- trim_space(xml2::xml_text(
     xml2::xml_find_first(items, "./pubDate", ns = character())
   ))
@@ -175,7 +186,7 @@ parse_feed_rss <- function(root, source_sitemap) {
 # `<entry>`. The link is the `href` of the entry's alternate `<link>` (no `rel`
 # or `rel="alternate"`, so a `rel="self"`/`"enclosure"` link is ignored); the
 # date element differs by dialect (`date_local`), kept raw. A missing link/date
-# yields NA (no silent drop).
+# yields NA (no silent drop: feed_missing_locs()).
 parse_feed_atom <- function(root, source_sitemap, date_local) {
   ns <- c(atom = xml2::xml_find_chr(root, "namespace-uri(.)"))
   entries <- xml2::xml_find_all(root, "./atom:entry", ns = ns)
@@ -211,7 +222,7 @@ parse_feed_atom <- function(root, source_sitemap, date_local) {
 #' @return A list with `kind` (`"feed"`), `variant` (the classified dialect),
 #'   `rows` (the faithful row tibble; one row per item/entry), `children`
 #'   (`NULL`; feeds never nest like a sitemap index), and `missing_locs` (the
-#'   elements inside an entity, R/missing-loc.R).
+#'   entries with no usable address, R/missing-loc.R).
 #' @keywords internal
 #' @noRd
 parse_feed <- function(x, source_sitemap = NA_character_) {
@@ -232,8 +243,61 @@ feed_content <- function(doc, source_sitemap) {
     variant = variant,
     rows = rows,
     children = NULL,
-    missing_locs = feed_hidden_rows(root, variant)
+    missing_locs = feed_missing_locs(root, variant, rows$loc)
   )
+}
+
+# The entries of a feed with no usable address (R/missing-loc.R), from the `loc`
+# of each row: those without a link, those inside an entity, and elements that
+# look like entries and are none, such as an `<item>` beside the `<channel>`.
+feed_missing_locs <- function(root, variant, loc) {
+  rss <- identical(variant, "rss2.0")
+  listed_missing_locs(
+    if (rss) "item" else "entry",
+    loc,
+    rep(NA_character_, length(loc)),
+    feed_hidden_rows(root, variant),
+    if (rss) {
+      misplaced_items(root, length(loc))
+    } else {
+      misplaced_atom_entries(root, length(loc))
+    }
+  )
+}
+
+misplaced_items <- function(root, n) {
+  item <- sprintf("*[%s]", xpath_any_case("item"))
+  inside <- sprintf("./*[%s]/%s", xpath_any_case("channel"), item)
+  paths <- paste0("./", item, " | ", inside)
+  misplaced(root, paths, n, function(nodes, name, ns) {
+    parent <- node_strings(nodes, "name(..)")
+    parent_ns <- node_strings(nodes, "namespace-uri(..)")
+    fault <- ifelse(parent == "channel" & parent_ns == "", "", "channel")
+    fault[ns != ""] <- "namespace"
+    fault[name != "item"] <- "case"
+    fault[is_extension(root, nodes, ns)] <- "foreign"
+    fault
+  })
+}
+
+misplaced_atom_entries <- function(root, n) {
+  own <- xml2::xml_find_chr(root, "namespace-uri(.)")
+  path <- sprintf("./*[%s]", xpath_any_case("entry"))
+  misplaced(root, path, n, function(nodes, name, ns) {
+    fault <- ifelse(ns == own, "", "namespace")
+    fault[name != "entry"] <- "case"
+    fault[is_extension(root, nodes, ns)] <- "foreign"
+    fault
+  })
+}
+
+# Whether an element is one that an extension adds to the feed, as both RSS 2.0
+# and Atom allow: it is in a namespace that is neither the feed's nor that of
+# another feed. A prefix says the same, whatever the namespace.
+is_extension <- function(root, nodes, ns) {
+  own <- xml2::xml_find_chr(root, "namespace-uri(.)")
+  prefixed <- grepl(":", node_strings(nodes, "name(.)"), fixed = TRUE)
+  ns != own & (prefixed | !ns %in% c("", feed_item_namespaces))
 }
 
 # The items or entries inside an entity, whole or in part. RSS has its items in
@@ -243,13 +307,13 @@ feed_hidden_rows <- function(root, variant) {
   if (!identical(variant, "rss2.0")) {
     ns <- c(atom = xml2::xml_find_chr(root, "namespace-uri(.)"))
     entries <- xml2::xml_find_all(root, "./atom:entry", ns = ns)
-    return(hidden_rows(root, root, entries, "entry", "link", date))
+    return(hidden_rows(root, root, entries, "entry", "link", date, NULL))
   }
   items <- xml2::xml_find_all(root, "./channel/item")
   channels <- xml2::xml_find_all(root, "./channel")
   none <- xml2::xml_find_all(root, "./*[false()]")
   rbind(
     hidden_rows(root, root, none, "channel"),
-    hidden_rows(root, channels, items, "item", "link", date)
+    hidden_rows(root, channels, items, "item", "link", date, rss_link_path)
   )
 }

@@ -70,6 +70,8 @@ page_body_cap_default <- function() {
 #'   from any engine product token; ADR-009 §1).
 #' @param refusal For an address that ssrfr refused or could not read, a list
 #'   of its reason `code` and the `text` that names the host (R/refusal.R).
+#' @param failure For any other fetch that got no answer to use, why, in words
+#'   (page_failure_reason()).
 #' @return An object of class `page_fetch_artifact` (a named list).
 #' @keywords internal
 #' @noRd
@@ -82,7 +84,8 @@ page_fetch_artifact <- function(
   truncated = FALSE,
   outcome,
   request_user_agent,
-  refusal = NULL
+  refusal = NULL,
+  failure = NULL
 ) {
   outcome <- check_choice(outcome, page_evidence_status_values())
   structure(
@@ -95,7 +98,8 @@ page_fetch_artifact <- function(
       truncated = isTRUE(truncated),
       outcome = outcome,
       request_user_agent = as.character(request_user_agent)[[1L]],
-      refusal = refusal
+      refusal = refusal,
+      failure = failure
     ),
     class = "page_fetch_artifact"
   )
@@ -180,8 +184,11 @@ page_fetch <- function(
   if (is.null(throttle_state)) {
     throttle_state <- throttle_state_new(policy$throttle)
   }
-  failed <- function(outcome) {
+  ended <- function(outcome) {
     function(cnd) list(outcome = outcome, hops = as.list(cnd$hops))
+  }
+  failed <- function(outcome) {
+    function(cnd) c(ended(outcome)(cnd), failure = page_failure_reason(cnd))
   }
   refused <- function(cnd) {
     list(
@@ -207,7 +214,7 @@ page_fetch <- function(
       throttle_state = throttle_state
     ),
     sitemapr_ssrf_blocked = refused,
-    sitemapr_redirect_limit = failed("redirect_over_budget"),
+    sitemapr_redirect_limit = ended("redirect_over_budget"),
     sitemapr_body_ceiling = failed("incomplete"),
     sitemapr_timeout = failed("transport_fail"),
     sitemapr_transport_error = failed("transport_fail")
@@ -228,7 +235,8 @@ page_fetch_assemble <- function(requested, terminal, user_agent) {
       hops = terminal$hops,
       outcome = terminal$outcome,
       request_user_agent = user_agent,
-      refusal = terminal$refusal
+      refusal = terminal$refusal,
+      failure = terminal$failure
     ))
   }
   page_fetch_artifact(

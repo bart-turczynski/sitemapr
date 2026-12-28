@@ -393,7 +393,7 @@ findings_truncation_row <- function(findings, keep, cap, ruleset) {
       "individual rows are not."
     ),
     length(omitted),
-    format(cap),
+    number_text(cap),
     sum(omitted),
     paste(detail, collapse = "; ")
   )
@@ -442,7 +442,8 @@ findings_ruleset_totals <- function(findings, codes, ruleset) {
 # codes are recorded: for every other code the row count IS the total.
 #
 # It also gets the same tally per code and severity, for the report, which
-# counts by severity.
+# counts by severity, and a digest of all rows of each capped code, for
+# compare_sitemap_audits().
 findings_cap_per_code <- function(
   findings,
   ruleset = NULL,
@@ -477,9 +478,47 @@ findings_cap_per_code <- function(
     findings_manifest(findings),
     totals,
     findings_ruleset_totals(findings, omitted, ruleset),
-    levels
+    levels,
+    findings_cut_record(findings[cut, ], keep[cut])
   )
   run_manifest_stamp(out, manifest)
+}
+
+# Of each code in `findings`, all of them codes that the cap cut: the number of
+# its rows, their digest (R/row-digests.R), and that of the rows it could
+# `keep`, which tells whether a table still has those.
+findings_cut_record <- function(findings, keep) {
+  text <- audit_diff_finding_text(findings)
+  all <- digest_rows(text, findings$code)
+  kept <- digest_rows(text[keep], findings$code[keep])
+  data.frame(
+    code = all$key,
+    total = all$rows,
+    digest = all$digest,
+    kept = kept$digest[match(all$key, kept$key)]
+  )
+}
+
+# Whether a finding is the one that tells of the cap, and not of the site.
+is_cut_note <- function(code) {
+  !is.na(code) & code == "REPORT_TRUNCATED"
+}
+
+# The codes that a REPORT_TRUNCATED row says were cut, each with the number of
+# rows that were left out. Tables joined by hand can have several such rows.
+findings_omitted <- function(findings) {
+  text <- findings$message[is_cut_note(findings$code)]
+  text <- unlist(regmatches(
+    text,
+    gregexpr("[A-Z][A-Z0-9_]+: [0-9]+", text)
+  ))
+  code <- as.character(sub(": .*$", "", text))
+  codes <- unique(code)
+  number <- as.numeric(sub("^.*: ", "", text))
+  stats::setNames(
+    vapply(codes, function(x) sum(number[code == x]), 0),
+    codes
+  )
 }
 
 # The rows the cap keeps: the first `cap` of each code, but always one of each

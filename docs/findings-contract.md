@@ -106,7 +106,9 @@ case by case:
 Rule 2 is what makes a ref *parseable*. A `<loc>` may itself contain `#`, `:`, or
 `/`, so an unencoded child URL inside a fragment left `(base, kind, payload)`
 ambiguous. After encoding, no payload contains a delimiter the grammar uses, so
-splitting on the first `#` and then the first `:` is exact.
+splitting on the first `#` and then the first `:` is exact. A ref to something
+inside an archive member has two fragments. Everything before the last one is
+the member's own ref, which is the base of what is in the member.
 
 Fragments (present when the finding is scoped below document level):
 
@@ -115,7 +117,7 @@ Fragments (present when the finding is scoped below document level):
 | `#entry:<n>` | The nth URL entry within the document |
 | `#field:<name>` | A specific element or attribute name within an entry |
 | `#index-child:<n>:<url>` | The nth child `<loc>` in a `sitemapindex`, and which child it is |
-| `#archive-member:<path>` | A file path within a `.tar.gz` archive |
+| `#archive-member:<path>` | A file path within a `.tar.gz` archive. It names a document, so one more fragment can follow it: `x.tar.gz#archive-member:a.xml#entry:5` is the fifth entry of that member |
 | `#line:<n>` | A specific line in a text sitemap |
 | `#page-url:<url>` | An advertised page URL being tested (the `page-url` subject) |
 | `#report:<scope>` | A run-level event scoped to the whole call, not to anything inside the document (the `report` subject) |
@@ -196,7 +198,14 @@ A level says what is lost, not how bad the mistake looks (#80):
   so a `warning`. It also stays a `warning` where a protocol finding on the same
   entry is an `error`, as for `<loc>abc</loc>`: that finding shows the loss.
 - **`PROTOCOL_VIDEO_FIELD_INVALID`** is an `error` for a required field and a
-  `warning` for an optional one, where only a hint is lost.
+  `warning` for an optional one, where only a hint is lost. Of `content_loc` and
+  `player_loc` one is required, so a bad address in one is a `warning` where the
+  other is usable. The page's own address in either is a `warning` too: Google
+  forbids it and doesn't say what follows.
+- **`HREFLANG_FORMAT_INVALID`** is a `warning` for the regions `UK`, `EU` and
+  `UN`: Google ["ignores that part of the
+  annotation"](https://developers.google.com/search/docs/specialty/international/localized-versions),
+  so the link still counts for its language.
 - **`PROTOCOL_URL_NOT_ESCAPED`** is `info` for a valid IRI (see below).
 
 Four levels rest on judgment rather than on a stated loss:
@@ -238,10 +247,8 @@ The evidence for the engine rules is in `sitemap-spec.md` §12.9.
 failure and `"document"` for a document-generic failure; the CSV records
 `"field"` as its base. A nested index entry with a blank or missing `<loc>`
 takes the subject type its own XSD check gives (see Schema codes).
-`PROTOCOL_LOC_MISSING` has the base `"entry"`, and `"field"` or
-`"archive-member"` in the cases described under Protocol codes.
-`PROTOCOL_LOC_MULTIPLE` has the base `"entry"`, and `"archive-member"` in an
-archive.
+`PROTOCOL_LOC_MISSING` has the base `"entry"`, and `"field"` in the cases
+described under Protocol codes.
 
 ---
 
@@ -381,27 +388,38 @@ about that entry, in `audit_urls()` and in a tree.
   crawlers fetch; `warning` when it contains a character illegal in both a URI
   and an IRI (raw space, `<`, `>`, `{`, `}`, a control character, …). XML entity-escaping of
   `& ' " < >` stays a Layer C concern (`SCHEMA_INVALID`), not this code.
-- `PROTOCOL_LOC_MISSING` — a sitemap entry has no usable `<loc>`, so it gives
-  no URL (`error`). Two cases, told apart by the message:
+- `PROTOCOL_LOC_MISSING` — an entry has no usable address, so it gives no URL
+  (`error`). Three cases, told apart by the message:
   - a core `<url>` or `<sitemap>` whose `<loc>` is absent, empty, blank or in
     another namespace. A `<url>` stays a row without a URL, a `<sitemap>` is
     skipped. The ref is the entry's own (`#entry:<n>`, or `#index-child:<n>:…`,
     whose URL part is `NA` when the `<loc>` is absent and empty when it is
     blank);
-  - a direct `<url>` or `<sitemap>` child outside the root's namespace and the
-    sitemaps.org one (`<url xmlns="">`, `<x:url>`), which is skipped. It has no
-    entry number, so `subject_type` is `"field"`, the ref `#field:url` or
-    `#field:sitemap`, the message gives its position and the excerpt its
-    namespace.
+  - a feed's `<item>` or `<entry>` without a link that has an address. It stays
+    a row without a URL, with the ref `#entry:<n>`;
+  - an element that looks like an entry and is none, which is skipped. It has no
+    entry number, so `subject_type` is `"field"`, the ref `#field:<name>` with
+    the name as written, the message gives its position and the excerpt its
+    namespace. It is one of
+    - a direct `<url>` or `<sitemap>` child outside the root's namespace and the
+      sitemaps.org one (`<url xmlns="">`, `<x:url>`);
+    - a `<sitemap>` in a `<urlset>`, or a `<url>` in a `<sitemapindex>`;
+    - an entry whose name has a capital letter (`<URL>`), as XML names are
+      case-sensitive;
+    - an RSS `<item>` beside the `<channel>`, or in a namespace; an Atom
+      `<entry>` outside the feed's namespace. One with a prefix belongs to an
+      extension, which both formats allow, and is no finding.
 
-  Reported for a submitted sitemap and for every urlset or index read through
-  an index. In a `.tar.gz` the subject is the member (`"archive-member"`,
-  `#archive-member:<path>`) and the message numbers the entry within it. It is
-  reported next to `SCHEMA_INVALID` or `SCHEMA_UNKNOWN_NAMESPACE`, which name
-  neither the entry nor the reason. A feed or text sitemap has no `<loc>` and
-  never gets it. `read_sitemap()`, `audit_sitemap()` and `probe_url()` record
-  the same entries as problems, except that an expanded index has one problem
-  for all its entries with an empty or missing `<loc>`.
+  An entry whose address refers to an XML entity that is not read, as it is in
+  another file, has a problem and no finding: the address is not known to be
+  wrong. The same holds for elements inside an entity.
+
+  Reported for a submitted document and for every sitemap, index or feed read
+  through an index or in an archive. It is reported next to `SCHEMA_INVALID` or `SCHEMA_UNKNOWN_NAMESPACE`, which name
+  neither the entry nor the reason. A text sitemap has no entries that could
+  lack an address, and never gets it. `read_sitemap()`, `audit_sitemap()` and
+  `probe_url()` record the same entries as problems, except that an expanded
+  index has one problem for all its entries with an empty or missing `<loc>`.
 - `PROTOCOL_LOC_MULTIPLE` — a core `<url>` or `<sitemap>` has a second `<loc>`
   with another address (`error`). Only the first is read, so the other page or
   sitemap is lost. A second spelling of the first URL, by the key of
@@ -410,7 +428,8 @@ about that entry, in `audit_urls()` and in a tree.
   `PROTOCOL_LOC_MISSING` is, with the same refs, and as a problem by the same
   calls. An entry whose first `<loc>` is blank gets `PROTOCOL_LOC_MISSING`
 - `PROTOCOL_URL_NOT_ABSOLUTE` — `loc` is not an absolute `http`/`https` URL
-- `PROTOCOL_URL_NO_HOST` — `loc` has no host component
+- `PROTOCOL_URL_NO_HOST` — `loc` has no host, or one that is not valid
+  (`https://exa mple.test/`); the message says which
 - `PROTOCOL_URL_BAD_PORT` — `loc` has a host but an invalid port: above
   65535 (`:99999`) or not a number (`:80x`). Terminal like
   `PROTOCOL_URL_NO_HOST`, in XML and text sitemaps alike; `https://:80/`
@@ -435,7 +454,10 @@ about that entry, in `audit_urls()` and in a tree.
   advisory`, so it never drives a hard failure: Yandex documents the 100-byte
   limit, but the `<loc>` limit is tool-observed. See §12.5/§12.7.
 - `PROTOCOL_URL_OUT_OF_SCOPE` — `loc` does not share scheme+host+port+path
-  prefix with its parent sitemap file
+  prefix with its parent sitemap file. The message names each part that differs
+  (scheme, host, port, folder), and the `remediation_hint` has the advice for
+  those parts. Both are the same for each ruleset; where Google makes an
+  exception, the hint says so
 - `PROTOCOL_URL_FRAGMENT` — `loc` contains a fragment (`info`)
 - `PROTOCOL_URL_USERINFO` — `loc` contains userinfo: a user name, a password or
   both (`info`)
@@ -445,9 +467,15 @@ about that entry, in `audit_urls()` and in a tree.
   valid host and port. One finding per image (`#entry:<n>:image:<m>`)
 - `PROTOCOL_VIDEO_FIELD_INVALID` — video extension field fails protocol rules
   (e.g. `duration` outside 1–28 800 s, `rating` outside 0.0–5.0, more than 32
-  `<video:tag>`, missing required child)
+  `<video:tag>`, `uploader` over 255 characters, missing required child), or
+  `thumbnail_loc`, `content_loc` or `player_loc` is not an absolute `http`,
+  `https` or `ftp` URL with a valid host and port (Google takes a video's files
+  over ["HTTP and FTP"](https://developers.google.com/search/docs/crawling-indexing/sitemaps/video-sitemaps)),
+  or one of the last two is the `<loc>` of its page, compared as text. The flags
+  may be `yes`, `Yes` or `YES`, and the same for no, as in Google's schema
 - `PROTOCOL_NEWS_FIELD_INVALID` — news extension field fails protocol rules (a
-  bad language code or publication date), or a required one is missing or blank:
+  bad language code or publication date, or a date without a day, which a
+  `<lastmod>` may be), or a required one is missing or blank:
   publication name and language, publication date, title. For both codes a
   missing required field is one finding each, next to the `SCHEMA_INVALID` that
   names neither the entry nor the field
@@ -459,21 +487,30 @@ about that entry, in `audit_urls()` and in a tree.
 All `layer = "protocol"` (semantic). Schema-layer structural failures of an
 `xhtml:link` surface under the generic `SCHEMA_INVALID` code, never a
 hreflang-prefixed one (see `docs/sitemap-spec.md` §5.4).
+
+A `<xhtml:link>` with `media` and no `hreflang` names the page for small screens.
+It is no hreflang link: no code below looks at it, and it is no evidence that
+these checks had something to look at. The page check skips it as well.
 - `HREFLANG_FORMAT_INVALID` — token not in the accepted family (`lang`,
   `lang-REGION`, `lang-Script`, `lang-Script-REGION`, `x-default`); catches
-  empty, region-only (`US`), arbitrary tokens (`english`)
+  empty and arbitrary tokens (`english`). Codes are not looked up in a list, so
+  `jp` or `xx-YY` passes, except for the regions `UK`, `EU` and `UN`, which
+  Google ignores (`warning`); for `UK` the message names `GB`
 - `HREFLANG_SEPARATOR_INVALID` — wrong separator/structure (`en_US`, `en--US`)
 - `HREFLANG_NONSTANDARD_CASE` — casing deviates from convention (lang lowercase,
-  Script Title-case, REGION UPPERCASE); the original value is preserved in
-  evidence
+  Script Title-case, REGION UPPERCASE, `x-default` lowercase); the original value
+  is preserved in evidence. Case alone never gives another code, since "the
+  `hreflang` value is case-insensitive" (Google). So `US` alone gets this one: two
+  letters alone name a language, and the message says so
 - `HREFLANG_DUPLICATE` — two `xhtml:link` entries in one `<url>` share the
   same hreflang value
-- `HREFLANG_XDEFAULT_INVALID` — `x-default` present but malformed (`X-DEFAULT`,
-  `x_default`, whitespace-padded) or duplicated
+- `HREFLANG_XDEFAULT_INVALID` — `x-default` present but malformed (`x_default`,
+  whitespace-padded) or duplicated
 - `HREFLANG_XDEFAULT_MISSING` — `x-default` absent when other hreflang
   entries are present
 - `HREFLANG_LINK_ATTR_INVALID` — missing/invalid required attribute (`rel`
-  absent or ≠ `alternate`, `hreflang` or `href` absent)
+  absent or ≠ `alternate`, `hreflang` or `href` absent, or `href` with a scheme
+  other than `http`/`https` or without a valid host and port)
 - `HREFLANG_HREF_RELATIVE` — `href` is relative; strict-only `warning`
 
 The three codes below are **whole-sitemap / cross-URL** checks
@@ -501,10 +538,10 @@ still ignore an incomplete cluster.
   `HREFLANG_NONSTANDARD_CASE`, not treated as a language conflict. `x-default`
   is no language and never counts
   ([Google](https://developers.google.com/search/blog/2023/05/x-default)), and a
-  language with one region of it, `en` and `en-GB`, is no conflict: the page for
-  a whole language
+  language with one region or script of it, `en` and `en-GB` or `zh` and
+  `zh-Hans`, is no conflict: the page for a whole language
   ["can be one of the specific pages"](https://developers.google.com/search/docs/specialty/international/localized-versions).
-  Two regions, `en-GB` and `en-US`, are one.
+  Two regions, `en-GB` and `en-US`, are one, and so are two scripts.
 
 ### Discovery codes (`DISCOVERY_*`)
 Emitted under `layer = "discovery"` by `audit_sitemap(from = "root")`
@@ -584,7 +621,10 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
 (`read_sitemap()`) surfaces the same events as classed conditions instead
 (architecture.md §3); Layer F promotes them to findings.
 - `UNSUPPORTED_MALFORMED_GZIP` — gzip stream is corrupt or truncated (`error`,
-  `subject_type = source`)
+  `subject_type = source`). A `.gz` member of an archive gets one on that member
+  alone (`subject_ref` `<base>#archive-member:<path>`), and the archive's other
+  members are still read and validated. A member that inflates past the ceiling
+  is no such member: it may be a bomb, so it ends the read of the archive
 - `UNSUPPORTED_MALFORMED_ARCHIVE` — tar.gz extraction failed on a truncated /
   garbage tar (`error`, `subject_type = archive-member`). Audits and batched
   validation also report this code on the archive base when it contains no
@@ -596,6 +636,13 @@ a gzip stream or extracts a bounded local `.tar.gz` archive. The parse API
   `error`, `subject_type = source`)
 - `DECOMPRESS_NOT_SITEMAP` — an archive member is not a parseable sitemap and was
   skipped, one per member (`info`, `subject_type = archive-member`)
+
+Each sitemap in an archive is checked on its own, as the children of an index
+are (#67). Its findings have the member's ref as their base, an entry number
+counts within the member, and so do the limits on URLs and news entries, the
+search for duplicates and the check for identical dates. An hreflang link to a
+page of another member leads out of the sitemap, so whether that page links back
+is not known.
 
 ### Encoding codes (`ENCODING_*`)
 Emitted under `layer = "classification"`.
@@ -619,7 +666,8 @@ Emitted under `layer = "classification"`.
 - `INDEX_CYCLE_DETECTED` — a child URL creates a cycle (self-ref, A→B→A, etc.;
   `warning`: the looped index was already read)
 - `INDEX_DEPTH_EXCEEDED` — recursion depth exceeded the configured limit (3)
-- `INDEX_CHILD_COUNT_EXCEEDED` — child count cap reached
+- `INDEX_CHILD_COUNT_EXCEEDED` — child count cap reached, or an index has more
+  entries than the 50,000 that the protocol allows, repeated ones included
 - `INDEX_TOTAL_SITEMAPS_EXCEEDED` — traversal-wide sitemap budget reached
   (`subject_type = "report"`; report-scoped truncation, not a child error)
 - `INDEX_TOTAL_URLS_EXCEEDED` — traversal-wide URL budget reached
@@ -655,7 +703,8 @@ was actually inspected.
 
 Fetch outcome — one row per page at most, since these are terminal:
 - `PAGE_FETCH_FAILED` — the page could not be retrieved: transport failure,
-  truncated response, or an HTTP protocol error (`error`)
+  truncated response, or an HTTP protocol error (`error`). The message says what
+  happened in words, such as "the request timed out after 30 s"
 - `PAGE_SSRF_BLOCKED` — the fetch was refused by the SSRF guard (`error`)
 - `PAGE_STATUS_ERROR` — the page terminates on a 4xx/5xx (`error`). A sitemap
   should advertise URLs that resolve.
@@ -683,14 +732,18 @@ HTTP `Link` header):
 
 Indexability directives — the two channels are reported separately, because the
 remediation differs (edit the page vs. edit the server config):
-- `PAGE_META_ROBOTS_NOINDEX` — the effective directive is `noindex` and the
-  `<meta name=robots>` channel carries it (`error`)
+- `PAGE_META_ROBOTS_NOINDEX` — the effective directive is `noindex` and a
+  robots meta tag carries it: `<meta name="robots">`, or the tag of the engine's
+  own crawler (`error`)
 - `PAGE_XROBOTSTAG_NOINDEX` — the effective directive is `noindex` and the
   `X-Robots-Tag` header channel carries it (`error`)
 
 Both are decided by the three-stage fold of spec §13.2 (extract per channel,
 filter to the directives applying to the selected crawler, then apply the
-engine's fold rule), not by a naive "`noindex` anywhere wins". The engines
+engine's fold rule), not by a naive "`noindex` anywhere wins". A rule for another
+crawler, such as `googlebot-news` or one we don't know, counts for no engine. The
+message names the tag or header that has the `noindex`, and `evidence.excerpt`
+holds only the rules that counted. The engines
 diverge on an explicit conflict: Google and Bing fold toward the restrictive
 reading, Yandex toward the permissive one. Where Yandex's reading keeps the page
 indexable, the finding is a `warning`.
@@ -725,7 +778,8 @@ row.
   robots.txt blocks is a well-known SEO defect.
 - `ROBOTS_INDETERMINATE` — robots.txt could not be fetched or evaluated (a
   5xx/timeout/network/TLS failure or a refused request), so the decision is
-  undetermined (`info`). For a refused request `evidence` has the `reason_code`,
+  undetermined (`info`). The message says why in words, with the status of an
+  HTTP error. For a refused request `evidence` has the `reason_code`,
   the excerpt is `refused (<code>)` and the message names the host. A 404/410
   robots.txt is allow-all and produces no row.
 - `ROBOTS_HEADER_HELD_BACK` — sitemapr's own requests to a site carried a header
@@ -907,8 +961,9 @@ report:
 | `ruleset_run` | The engine rulesets the call selected, only under an overlay |
 | `source_checks` | Page scope and lastmod checks per source, see below. In an audit of several rulesets a first column `ruleset` tells them apart |
 
-The manifest also holds what only the report needs: the real total of each code
-the report cap cut short, and the evidence below. When a call has several
+The manifest also holds what only the report and `compare_sitemap_audits()`
+need: the real total of each code the report cap cut short, a digest of all its
+rows, and the evidence below. When a call has several
 sources, their manifests are joined, a clean source's included.
 Checks and totals are kept per ruleset, so one run can hold several, and totals
 also for the whole table, one per row.
@@ -975,7 +1030,8 @@ The last two states are incomplete: for the verdict, both are something
 missed. The other checks have their evidence in the manifest alone. A
 recorded layer never establishes a pass.
 
-Rejected children and unread archive members retain their own references.
+Rejected children retain their own references. So does each archive member, read
+or not; an archive with a member that was read has no row of its own.
 Traversal caps use a separate budget reference. Nested indexes have no
 page checks and their own dates are unobserved. When several children
 redirect to one final URL, each visit is checked as its own document, and
@@ -1159,8 +1215,9 @@ Two asymmetries are known and deliberate:
 - **HTTP charset tier (sitemapr only).** sitemapr also consults the response
   `Content-Type` charset, below the declaration, following its own documented
   resolution priority (§3 / §11.6). The sibling's cascade stops at the
-  declaration. This is unobservable in the shared fixture corpus, whose cases
-  are local files with no response at all.
+  declaration. Where only the header speaks against UTF-8, the message blames the
+  header and not the file (#154). This is unobservable in the shared fixture
+  corpus, whose cases are local files with no response at all.
 - **`ENCODING_BOM_DETECTED` on text sitemaps (sitemapr only).** The sibling
   emits this code from `validateXmlProtocol()` and so reports a BOM only on the
   XML path; its text path calls `getNonUtf8TextReason()`, which yields
@@ -1219,7 +1276,7 @@ status to sit in:
 
 Every registry row reconciles or is documented below, except these:
 
-- **Severity levels** (`reconcile = open` on 15 rows). sitemapr defined its
+- **Severity levels** (`reconcile = open` on 16 rows). sitemapr defined its
   levels by what is lost and moved these codes (#80, #81); the sibling validator
   still has the old ones. sitemapr is the reference if that project is picked up again.
   Now `error`, there `warning`: `ROBOTS_DISALLOWED`, `ROBOTS_SITEMAP_DISALLOWED`,
@@ -1230,7 +1287,8 @@ Every registry row reconciles or is documented below, except these:
   there `warning`: `PROTOCOL_DUPLICATE_LOC`, `PROTOCOL_URL_EQUIVALENT`.
   `PAGE_REDIRECT_CHAIN` is now an `error`, there `info`.
   `PROTOCOL_VIDEO_FIELD_INVALID` is now a `warning` for an optional field; there
-  it is always an `error`.
+  it is always an `error`. `HREFLANG_FORMAT_INVALID` is a `warning` for the
+  regions `UK`, `EU` and `UN`, which that project does not check.
 - **`PROTOCOL_IMAGE_FIELD_INVALID`, `PROTOCOL_LOC_MULTIPLE`**
   (`reconcile = open`): new in sitemapr (#78); the validator has no such code.
 

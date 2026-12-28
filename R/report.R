@@ -18,6 +18,9 @@
 #   6. findings        — grouped by layer, deduped by code, with evidence
 #   7. URL table       — searchable + sortable + CSV-export
 #
+# Section 2 is in R/report-sitemaps.R and section 4 in R/report-tree.R. What the
+# run does not know is said as such (R/run-known.R).
+#
 # Beyond the light-only reference, the report ships a dark variant: the palette
 # is driven by CSS custom properties that default to the viewer's
 # prefers-color-scheme, and a toggle stamps `data-theme` on the root element so
@@ -26,9 +29,9 @@
 # ---- constants ---------------------------------------------------------------
 
 # Cap the interactive URL table (kept small so the file stays lightweight and
-# the DOM-based search/sort stay responsive); the folder tree is capped higher.
+# the DOM-based search/sort stay responsive); the folder tree has a higher one
+# (R/report-tree.R).
 report_url_table_cap <- 1000L
-report_tree_cap <- 10000L
 
 # Severity levels, most serious first. Their colors are the `--sev-*` variables
 # in `report_css`: the light values are shared with the validator reference
@@ -46,79 +49,16 @@ report_layer_order <- findings_layer_order
 
 # ---- small helpers -----------------------------------------------------------
 
-# Human label for a sniffed/source format string.
-report_format_label <- function(format) {
-  switch(
-    as.character(format),
-    "xml-sitemapindex" = "Index",
-    "xml-urlset" = "XML",
-    "xml" = "XML",
-    "text" = "Text",
-    "feed" = "RSS/Atom",
-    "gzip" = "gzip",
-    as.character(format)
-  )
-}
-
-# The path portion of a URL (scheme + host stripped, query/fragment dropped),
-# split into non-empty segments. Deterministic and dependency-light.
-report_path_segments <- function(loc) {
-  p <- sub("^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+", "", loc)
-  p <- sub("[?#].*$", "", p)
-  segs <- strsplit(p, "/", fixed = TRUE)[[1]]
-  segs[nzchar(segs)]
-}
-
 # A count badge span (pill).
 report_count_badge <- function(n) {
-  htmltools::tags$span(class = "smr-badge", format(n, big.mark = ","))
+  htmltools::tags$span(class = "smr-badge", report_count(n))
 }
 
 # ---- section: hero -----------------------------------------------------------
 
-report_source_counts <- function(urls, sources) {
-  if (!is.null(sources)) {
-    return(list(
-      index = sum(sources$format == "xml-sitemapindex", na.rm = TRUE),
-      sitemap = sum(
-        sources$format %in% c("xml-urlset", "xml", "text", "feed"),
-        na.rm = TRUE
-      )
-    ))
-  }
-  list(
-    index = 0L,
-    sitemap = length(unique(stats::na.omit(urls$source_sitemap)))
-  )
-}
-
-report_count_parts <- function(counts) {
-  out <- character(0)
-  if (counts$index > 0L) {
-    out <- c(
-      out,
-      sprintf(
-        "%d index%s",
-        counts$index,
-        if (counts$index != 1L) "es" else ""
-      )
-    )
-  }
-  if (counts$sitemap > 0L) {
-    out <- c(
-      out,
-      sprintf(
-        "%d sitemap%s",
-        counts$sitemap,
-        if (counts$sitemap != 1L) "s" else ""
-      )
-    )
-  }
-  out
-}
-
 # "No errors" rather than "Valid": what is left may still break a rule, so the
-# label says how much there is.
+# label says how much there is. A table that cannot show that there are none
+# (findings_gap()) speaks for its own rows alone.
 report_status <- function(findings) {
   counts <- report_severity_counts(findings)
   if (sum(counts[c("fatal", "error")]) > 0L) {
@@ -130,22 +70,47 @@ report_status <- function(findings) {
   }
   count <- function(severity, noun) {
     n <- counts[[severity]]
-    paste(format(n, big.mark = ","), if (n == 1L) noun else paste0(noun, "s"))
+    paste(report_count(n), if (n == 1L) noun else paste0(noun, "s"))
+  }
+  rest <- sprintf(
+    "(%s, %s)",
+    count("warning", "warning"),
+    count("info", "info")
+  )
+  gap <- findings_gap(findings)
+  if (is.null(gap)) {
+    return(list(icon = "\u2705", label = paste("No errors", rest)))
   }
   list(
-    icon = "\u2705",
-    label = sprintf(
-      "No errors (%s, %s)",
-      count("warning", "warning"),
-      count("info", "info")
-    )
+    icon = "\u2754",
+    label = if (nrow(findings) == 0L) {
+      paste("Errors not known:", gap)
+    } else {
+      paste("No errors in these findings", rest)
+    }
   )
 }
 
-report_hero <- function(source_label, urls, sources, findings, mode) {
-  n_urls <- nrow(urls)
+# The mode the findings were made in: the recorded setting, else what the rows
+# say. NULL where neither does.
+report_mode <- function(findings) {
+  recorded <- findings_settings(findings)[["mode"]]
+  mode <- if (is.null(recorded)) unique(findings$mode) else recorded
+  if (length(mode) == 1L && !is.na(mode)) mode
+}
+
+# `facts` is report_facts().
+report_hero <- function(source_label, findings, facts) {
   status <- report_status(findings)
-  count_parts <- report_count_parts(report_source_counts(urls, sources))
+  mode <- report_mode(findings)
+  number <- if (is.na(facts$n_urls)) {
+    htmltools::tags$span("URLs not known")
+  } else {
+    htmltools::tags$span(
+      htmltools::tags$strong(report_count(facts$n_urls)),
+      " URLs"
+    )
+  }
 
   htmltools::tags$section(
     class = "smr-hero",
@@ -157,14 +122,16 @@ report_hero <- function(source_label, urls, sources, findings, mode) {
         htmltools::tags$div(
           class = "smr-hero-stats",
           htmltools::tags$span(paste0(status$icon, " ", status$label)),
-          htmltools::tags$span(
-            htmltools::tags$strong(format(n_urls, big.mark = ",")),
-            " URLs"
-          ),
-          if (length(count_parts) > 0L) {
-            htmltools::tags$span(toString(count_parts))
+          number,
+          if (length(facts$sitemaps) > 0L) {
+            htmltools::tags$span(toString(facts$sitemaps))
           },
-          htmltools::tags$span(class = "smr-hero-mode", paste0(mode, " mode")),
+          if (!is.null(mode)) {
+            htmltools::tags$span(
+              class = "smr-hero-mode",
+              paste0(mode, " mode")
+            )
+          },
           report_hero_rules(findings)
         )
       ),
@@ -173,131 +140,6 @@ report_hero <- function(source_label, urls, sources, findings, mode) {
         class = "smr-theme-toggle",
         type = "button",
         "Toggle theme"
-      )
-    )
-  )
-}
-
-# ---- section: sitemap table --------------------------------------------------
-
-# Per-source metadata presence (any URL from that source carries the field).
-report_node_meta <- function(urls_for_node) {
-  list(
-    has_lastmod = !all(is.na(urls_for_node$lastmod)),
-    has_priority = !all(is.na(urls_for_node$priority)),
-    has_changefreq = !all(is.na(urls_for_node$changefreq))
-  )
-}
-
-report_check_cell <- function(present) {
-  if (isTRUE(present)) {
-    htmltools::tags$td(class = "smr-c smr-yes", "\u2713")
-  } else {
-    htmltools::tags$td(class = "smr-c smr-no", "\u2717")
-  }
-}
-
-report_source_key <- function(sources, i) {
-  fu <- sources$final_url[i]
-  if (is.na(fu) || !nzchar(fu)) sources$requested_url[i] else fu
-}
-
-report_source_meta_cells <- function(is_index, node_urls) {
-  if (is_index) {
-    return(list(htmltools::tags$td(
-      class = "smr-c smr-dim",
-      colspan = "3",
-      "-"
-    )))
-  }
-  meta <- report_node_meta(node_urls)
-  list(
-    report_check_cell(meta$has_lastmod),
-    report_check_cell(meta$has_priority),
-    report_check_cell(meta$has_changefreq)
-  )
-}
-
-report_source_row <- function(urls, sources, i) {
-  key <- report_source_key(sources, i)
-  fmt <- as.character(sources$format[i])
-  is_index <- identical(fmt, "xml-sitemapindex")
-  node_urls <- urls[
-    !is.na(urls$source_sitemap) & urls$source_sitemap == key,
-    ,
-    drop = FALSE
-  ]
-  ok <- is.na(sources$error_class[i])
-  status_txt <- if (!is.na(sources$status[i])) {
-    as.character(sources$status[i])
-  } else {
-    "local"
-  }
-  size_kb <- if (!is.na(sources$bytes[i])) {
-    sprintf("%.1f", sources$bytes[i] / 1024)
-  } else {
-    "-"
-  }
-  time_ms <- if (!is.na(sources$timing[i])) {
-    as.character(round(sources$timing[i] * 1000))
-  } else {
-    "-"
-  }
-
-  htmltools::tags$tr(
-    htmltools::tags$td(
-      htmltools::tags$span(
-        class = paste0("smr-dot ", if (ok) "smr-dot-ok" else "smr-dot-bad")
-      ),
-      htmltools::tags$span(class = "smr-url", key)
-    ),
-    htmltools::tags$td(class = "smr-dim", report_format_label(fmt)),
-    htmltools::tags$td(class = "smr-num", status_txt),
-    htmltools::tags$td(
-      class = "smr-num",
-      if (is_index) {
-        "-"
-      } else {
-        format(
-          nrow(node_urls),
-          big.mark = ","
-        )
-      }
-    ),
-    htmltools::tags$td(class = "smr-num", size_kb),
-    htmltools::tags$td(class = "smr-num", time_ms),
-    report_source_meta_cells(is_index, node_urls)
-  )
-}
-
-report_sitemap_table <- function(urls, sources) {
-  if (is.null(sources) || nrow(sources) == 0L) {
-    return(NULL)
-  }
-
-  rows <- lapply(seq_len(nrow(sources)), function(i) {
-    report_source_row(urls, sources, i)
-  })
-
-  htmltools::tags$section(
-    class = "smr-section",
-    htmltools::tags$h2("Sitemaps"),
-    htmltools::tags$div(
-      class = "smr-tablewrap",
-      htmltools::tags$table(
-        class = "smr-table",
-        htmltools::tags$thead(htmltools::tags$tr(
-          htmltools::tags$th("Source"),
-          htmltools::tags$th("Type"),
-          htmltools::tags$th(class = "smr-num", "Status"),
-          htmltools::tags$th(class = "smr-num", "URLs"),
-          htmltools::tags$th(class = "smr-num", "Size (KB)"),
-          htmltools::tags$th(class = "smr-num", "Time (ms)"),
-          htmltools::tags$th(class = "smr-c", title = "Last modified", "LM"),
-          htmltools::tags$th(class = "smr-c", title = "Priority", "Pri"),
-          htmltools::tags$th(class = "smr-c", title = "Change frequency", "CF")
-        )),
-        htmltools::tags$tbody(rows)
       )
     )
   )
@@ -321,7 +163,7 @@ report_lastmod_cards <- function(n_total, n_with) {
       class = "smr-card",
       htmltools::tags$div(
         class = "smr-card-num",
-        format(n_total, big.mark = ",")
+        report_count(n_total)
       ),
       htmltools::tags$div(class = "smr-card-lbl", "Total URLs")
     ),
@@ -329,7 +171,7 @@ report_lastmod_cards <- function(n_total, n_with) {
       class = "smr-card",
       htmltools::tags$div(
         class = "smr-card-num",
-        format(n_with, big.mark = ",")
+        report_count(n_with)
       ),
       htmltools::tags$div(class = "smr-card-lbl", "With lastmod")
     ),
@@ -337,7 +179,7 @@ report_lastmod_cards <- function(n_total, n_with) {
       class = "smr-card",
       htmltools::tags$div(
         class = paste0("smr-card-num ", cov_class),
-        paste0(coverage, "%")
+        sprintf("%.0f%%", coverage)
       ),
       htmltools::tags$div(class = "smr-card-lbl", "Coverage")
     )
@@ -354,12 +196,12 @@ report_lastmod_bar <- function(tab, i, max_count) {
       class = "smr-bar-track",
       htmltools::tags$div(
         class = "smr-bar-fill",
-        style = htmltools::css(width = paste0(pct, "%"))
+        style = htmltools::css(width = sprintf("%.0f%%", pct))
       )
     ),
     htmltools::tags$span(
       class = "smr-bar-count",
-      format(count, big.mark = ",")
+      report_count(count)
     )
   )
 }
@@ -395,100 +237,27 @@ report_lastmod_section <- function(urls) {
   )
 }
 
-# ---- section: URL folder tree ------------------------------------------------
+# ---- section: URLs that are not at hand --------------------------------------
 
-# Build a reference-semantic folder tree (environments) so insertion is O(depth)
-# even for large corpora, then render it depth-first to nested <details>.
-report_build_tree <- function(locs) {
-  new_node <- function() {
-    e <- new.env(parent = emptyenv())
-    e$count <- 0L
-    e$children <- list()
-    e
-  }
-  root <- new_node()
-  for (loc in locs) {
-    segs <- report_path_segments(loc)
-    cur <- root
-    cur$count <- cur$count + 1L
-    for (s in segs) {
-      child <- cur$children[[s]]
-      if (is.null(child)) {
-        child <- new_node()
-        cur$children[[s]] <- child
-      }
-      child$count <- child$count + 1L
-      cur <- child
-    }
-  }
-  root
-}
-
-report_render_tree_node <- function(node, depth) {
-  names_ <- names(node$children)
-  if (length(names_) == 0L) {
-    return(NULL)
-  }
-  counts <- vapply(names_, function(nm) node$children[[nm]]$count, integer(1))
-  ord <- order(-counts, names_)
-  indent <- htmltools::css(`margin-left` = paste0(depth * 16, "px"))
-
-  lapply(ord, function(k) {
-    nm <- names_[k]
-    child <- node$children[[nm]]
-    label <- paste0("/", nm)
-    if (length(child$children) > 0L) {
-      htmltools::tags$details(
-        class = "smr-tree-node",
-        style = indent,
-        htmltools::tags$summary(
-          htmltools::tags$span(class = "smr-tree-toggle", "[+]"),
-          htmltools::tags$span(class = "smr-tree-name", label),
-          report_count_badge(child$count)
-        ),
-        report_render_tree_node(child, depth + 1L)
-      )
-    } else {
-      htmltools::tags$div(
-        class = "smr-tree-leaf",
-        style = indent,
-        htmltools::tags$span(class = "smr-tree-name", label),
-        report_count_badge(child$count)
-      )
-    }
-  })
-}
-
-report_url_tree <- function(urls) {
-  locs <- urls$loc[!is.na(urls$loc)]
-  if (length(locs) == 0L) {
-    return(NULL)
-  }
-  capped <- length(locs) > report_tree_cap
-  if (capped) {
-    locs <- locs[seq_len(report_tree_cap)]
-  }
-  tree <- report_build_tree(locs)
-  if (length(tree$children) == 0L) {
-    return(NULL)
+# In place of the sections on dates, folders and URLs, where the report has no
+# rows for them. `n` is the number of URLs, NA where that is not known either.
+report_no_urls_section <- function(n, given) {
+  note <- if (!is.na(n)) {
+    paste(
+      "The run handed on its",
+      report_count(n),
+      "URLs and kept none, so this report cannot show their dates, folders or",
+      "addresses."
+    )
+  } else if (given) {
+    "Not known: no check shows that every sitemap was read."
+  } else {
+    "Not known: the report was made from findings alone."
   }
   htmltools::tags$section(
     class = "smr-section",
-    htmltools::tags$h2("URL structure"),
-    if (capped) {
-      htmltools::tags$p(
-        class = "smr-note",
-        sprintf(
-          "Tree built from the first %s of %s URLs.",
-          format(report_tree_cap, big.mark = ","),
-          format(length(urls$loc), big.mark = ",")
-        )
-      )
-    },
-    htmltools::tags$div(
-      class = "smr-tree",
-      report_render_tree_node(tree, 0L)
-    )
+    htmltools::tags$h2("URLs"),
+    htmltools::tags$p(class = "smr-note", note)
   )
 }
 
@@ -540,19 +309,19 @@ report_severity_counts <- function(findings) {
   counts <- report_level_counts(findings, findings_precap_levels(findings))
   vapply(
     report_severity_levels,
-    function(s) sum(counts$problems[counts$severity == s]),
+    function(s) sum(counts$problems[counts$severity %in% s]),
     integer(1)
   )
 }
 
 report_severity_dashboard <- function(findings) {
-  counts <- report_severity_counts(findings)
+  counts <- findings_known_counts(findings)
   tiles <- lapply(report_severity_levels, function(s) {
     htmltools::tags$div(
       class = paste0("smr-sev smr-sev-", s),
       htmltools::tags$div(
         class = "smr-sev-num",
-        format(counts[[s]], big.mark = ",")
+        if (is.na(counts[[s]])) "?" else report_count(counts[[s]])
       ),
       htmltools::tags$div(class = "smr-sev-lbl", s)
     )
@@ -584,9 +353,9 @@ report_evidence_block <- function(ev) {
   if (!is.null(ev$line) && !is.na(ev$line)) {
     loc <- paste0(
       " (line ",
-      ev$line,
+      number_text(ev$line),
       if (!is.null(ev$column) && !is.na(ev$column)) {
-        paste0(", col ", ev$column)
+        paste0(", col ", number_text(ev$column))
       } else {
         ""
       },
@@ -723,7 +492,7 @@ report_context_value <- function(v) {
   if (is.null(v) || length(v) == 0L) {
     return("--")
   }
-  toString(format(v))
+  toString(if (is.numeric(v)) number_text(v) else format(v))
 }
 
 # The per-finding `context` payload, collapsed by default: it is diagnostic
@@ -765,12 +534,12 @@ report_context_block <- function(ctx) {
 # left for the reader to discover in the REPORT_TRUNCATED row. `shown` is absent
 # for a caller that built a sample by hand; then there is nothing to disclose.
 report_count_label <- function(sample) {
-  total <- format(sample$count, big.mark = ",")
+  total <- report_count(sample$count)
   shown <- sample$shown
   if (is.null(shown) || shown >= sample$count) {
     return(paste0(total, " total"))
   }
-  sprintf("%s total (showing %s)", total, format(shown, big.mark = ","))
+  sprintf("%s total (showing %s)", total, report_count(shown))
 }
 
 report_finding_row <- function(sample) {
@@ -845,10 +614,15 @@ report_layer_block <- function(layer, findings, sev_rank, levels) {
 
 report_findings_section <- function(findings) {
   if (nrow(findings) == 0L) {
+    gap <- findings_gap(findings)
     return(htmltools::tags$section(
       class = "smr-section",
       htmltools::tags$h2("Findings"),
-      htmltools::tags$p(class = "smr-ok-note", "No issues found.")
+      if (is.null(gap)) {
+        htmltools::tags$p(class = "smr-ok-note", "No issues found.")
+      } else {
+        htmltools::tags$p(class = "smr-note", sprintf("Not known: %s.", gap))
+      }
     ))
   }
 
@@ -927,7 +701,15 @@ report_url_cell <- function(url) {
 }
 
 report_url_table_row <- function(show, i) {
-  fmt_cell <- function(v) if (is.na(v)) "-" else as.character(v)
+  fmt_cell <- function(v) {
+    if (is.na(v)) {
+      "-"
+    } else if (is.numeric(v)) {
+      number_text(v)
+    } else {
+      as.character(v)
+    }
+  }
   fmt_lm <- function(v) if (is.na(v)) "-" else format(v, "%Y-%m-%d")
   htmltools::tags$tr(
     class = "smr-urlrow",
@@ -966,17 +748,25 @@ report_url_table_header <- function(n_total) {
   )
 }
 
+# The button saves the rows on the page, which a search makes fewer. The script
+# then says how many are left.
 report_url_table_note <- function(capped, n_total) {
-  if (!capped) {
-    return(NULL)
-  }
+  shown <- report_count(report_url_table_cap)
   htmltools::tags$p(
     class = "smr-note",
-    sprintf(
-      "Showing the first %s of %s URLs.",
-      format(report_url_table_cap, big.mark = ","),
-      format(n_total, big.mark = ",")
-    )
+    if (capped) {
+      sprintf(
+        paste(
+          "Showing the first %s of %s URLs. The CSV button saves these %s, not",
+          "all %s."
+        ),
+        shown,
+        report_count(n_total),
+        shown,
+        report_count(n_total)
+      )
+    },
+    htmltools::tags$span(id = "smr-url-shown")
   )
 }
 
@@ -1104,6 +894,7 @@ a.smr-url:hover{text-decoration:underline;}
   margin-right:6px;}
 .smr-dot-ok{background:#16a34a;}
 .smr-dot-bad{background:#dc2626;}
+.smr-unread{color:var(--sev-error);border:1px solid var(--sev-error);}
 .smr-subject{word-break:break-all;}
 /* cards */
 .smr-cards{display:flex;gap:.75rem;flex-wrap:wrap;margin:1rem 0 1.25rem;}
@@ -1128,6 +919,7 @@ a.smr-url:hover{text-decoration:underline;}
 .smr-tree-node>summary{cursor:pointer;padding:3px 0;font-size:.85rem;
   font-family:monospace;list-style:none;display:flex;align-items:center;}
 .smr-tree-node>summary::-webkit-details-marker{display:none;}
+.smr-tree-node .smr-tree-node,.smr-tree-node .smr-tree-leaf{margin-left:16px;}
 .smr-tree-leaf{padding:3px 0 3px 16px;font-size:.85rem;font-family:monospace;
   color:var(--muted);display:flex;align-items:center;}
 .smr-tree-toggle{display:inline-block;width:16px;font-size:.7rem;
@@ -1249,9 +1041,15 @@ report_js <- "
     if(search){
       search.addEventListener('input',function(){
         var q=this.value.toLowerCase();
-        tbody.querySelectorAll('tr.smr-urlrow').forEach(function(r){
-          r.style.display=r.textContent.toLowerCase().indexOf(q)!==-1?'':'none';
+        var rows=tbody.querySelectorAll('tr.smr-urlrow'),left=0;
+        rows.forEach(function(r){
+          var hit=r.textContent.toLowerCase().indexOf(q)!==-1;
+          r.style.display=hit?'':'none';
+          if(hit){left++;}
         });
+        document.getElementById('smr-url-shown').textContent=
+          left===rows.length?'':' The search leaves '+left+' of '+rows.length+
+          ' rows, and the CSV button saves only those.';
       });
     }
     var sortCol=-1,sortAsc=true;
@@ -1278,8 +1076,13 @@ report_js <- "
       csvBtn.addEventListener('click',function(){
         var out=['URL,Modified,Freq,Priority'];
         tbody.querySelectorAll('tr.smr-urlrow').forEach(function(r){
-          var cells=Array.prototype.map.call(r.children,function(c){
-            return '\"'+(c.textContent||'').replace(/\"/g,'\"\"')+'\"';
+          if(r.style.display==='none'){return;}
+          var cells=Array.prototype.map.call(r.children,function(c,i){
+            var v=c.textContent||'';
+            if(i>0&&v==='-'){v='';}
+            // A spreadsheet runs a cell that starts like this as a formula.
+            if(/^[=+\\-@\\t\\r]/.test(v)){v='\\''+v;}
+            return '\"'+v.replace(/\"/g,'\"\"')+'\"';
           });
           out.push(cells.join(','));
         });
@@ -1300,23 +1103,52 @@ report_scripts <- function() {
 
 # ---- assembly ----------------------------------------------------------------
 
-# Render the full self-contained HTML document string from the already-computed
-# `urls` tibble (with its `sources` attribute) and `findings` contract tibble.
-report_render_html <- function(source_label, urls, findings, mode, title) {
+# What the report says of the run as a whole: its source records, the sitemaps
+# it did not read, how many URLs it found, and the sitemaps in words.
+report_facts <- function(urls, findings) {
   sources <- attr(urls, "sources")
+  unread <- sitemaps_unread(findings, sources, attr(urls, "problems"))
+  list(
+    sources = sources,
+    unread = unread,
+    n_urls = if (is.null(urls)) {
+      NA_integer_
+    } else {
+      urls_known_total(urls, findings)
+    },
+    sitemaps = report_count_parts(
+      report_source_counts(urls, sources, findings, unread)
+    )
+  )
+}
+
+# Render the full self-contained HTML document string from the already-computed
+# `urls` tibble (with its `sources` attribute), NULL where the caller gave none,
+# and `findings` contract tibble.
+report_render_html <- function(source_label, urls, findings, title) {
+  facts <- report_facts(urls, findings)
   verdicts <- report_verdicts(findings)
+  given <- !is.null(urls)
+  if (!given) {
+    urls <- audit_empty_component("urls")
+  }
+  # The rows are all there: some, or a zero that is known.
+  known <- nrow(urls) > 0L || identical(as.numeric(facts$n_urls), 0)
 
   body <- htmltools::tags$main(
     class = "smr-main",
-    report_hero(source_label, urls, sources, findings, mode),
-    report_sitemap_table(urls, sources),
-    report_lastmod_section(urls),
-    report_url_tree(urls),
+    report_hero(source_label, findings, facts),
+    report_sitemap_table(urls, facts$sources, findings, facts$unread),
+    if (known) {
+      list(report_lastmod_section(urls), report_url_tree(urls))
+    } else {
+      report_no_urls_section(facts$n_urls, given)
+    },
     report_severity_dashboard(findings),
     report_differences_section(findings, verdicts),
     report_findings_section(findings),
     report_checks_section(findings, verdicts),
-    report_recommendations_section(urls, sources, findings),
+    report_recommendations_section(urls, facts$sources, findings, known),
     report_url_table(urls),
     htmltools::tags$footer(
       class = "smr-footer",
@@ -1355,8 +1187,8 @@ report_source_input <- function(x) {
   )
 }
 
-# `x` as the page shows it: an address without its login. With `audit`, or with
-# `urls` and `findings`, nothing is read that would refuse one.
+# `x` as the page shows it: an address without its login. With a table given,
+# nothing is read that would refuse one.
 report_source_label <- function(x) {
   if (is_local_file_input(x)) x else hide_login(x)
 }
@@ -1372,65 +1204,74 @@ report_urls_from_audit <- function(audit) {
   urls
 }
 
-report_urls_input <- function(
-  urls,
-  audit,
-  x,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  offline
-) {
-  if (!is.null(urls)) {
-    return(urls)
+# A table that the caller gave, or an error that names its argument. Rows of
+# something else would count as "no errors".
+report_check_table <- function(x, arg) {
+  missing <- setdiff(audit_component_columns(arg), names(x))
+  if (is.null(x) || (is.data.frame(x) && length(missing) == 0L)) {
+    return(x)
   }
-  if (!is.null(audit)) {
-    return(report_urls_from_audit(audit))
-  }
-  read_sitemap(
-    x,
-    user_agent = user_agent,
-    limits = limits,
-    index_limits = index_limits,
-    policy = policy,
-    offline = offline
+  from <- c(
+    urls = "`read_sitemap()` or `audit_urls()`",
+    findings = "`validate_sitemap()` or `audit_findings()`"
+  )
+  abort(
+    paste0(
+      sprintf("`%s` must be a table from %s", arg, from[[arg]]),
+      if (is.data.frame(x)) {
+        sprintf(". It has no column %s", toString(missing))
+      },
+      "."
+    ),
+    class = "sitemapr_bad_input"
   )
 }
 
-report_findings_input <- function(
-  findings,
-  audit,
-  x,
-  mode,
-  user_agent,
-  limits,
-  index_limits,
-  policy,
-  offline
-) {
-  if (!is.null(findings)) {
-    return(findings)
-  }
+# The tables to report on: a list of `urls` and `findings`, those of `audit`
+# where one is not given. One that is not there stays NULL for `urls`, and is a
+# table without a record of any check for `findings`.
+report_given_tables <- function(urls, findings, audit) {
+  report_check_table(urls, "urls")
+  report_check_table(findings, "findings")
   if (!is.null(audit)) {
-    return(audit_findings(audit))
+    if (!inherits(audit, "sitemap_audit")) {
+      abort(
+        "`audit` must be a `sitemap_audit`, from `audit_sitemap()`.",
+        class = "sitemapr_bad_input"
+      )
+    }
+    if (is.null(urls)) {
+      urls <- report_urls_from_audit(audit)
+    }
+    if (is.null(findings)) {
+      findings <- audit_findings(audit)
+    }
   }
-  validate_sitemap(
-    x,
-    mode = mode,
-    user_agent = user_agent,
-    limits = limits,
-    index_limits = index_limits,
-    policy = policy,
-    offline = offline
-  )
+  if (is.null(findings)) {
+    findings <- empty_findings_contract()
+  }
+  list(urls = urls, findings = findings)
 }
 
 report_title_input <- function(title, x) {
-  if (!is.null(title)) {
-    return(if (is.character(title)) check_readable(title, "title") else title)
+  if (is.character(title)) {
+    title <- check_readable(title, "title")
+    return(vapply(title, report_hide_logins, "", USE.NAMES = FALSE))
   }
-  paste0("Sitemap report \u2014 ", report_source_label(x))
+  if (is.null(title)) {
+    title <- paste0("Sitemap report \u2014 ", report_source_label(x))
+  }
+  title
+}
+
+# `text`, one string, with every address in it without its login.
+report_hide_logins <- function(text) {
+  at <- gregexpr("[^[:space:]]+", text)
+  words <- regmatches(text, at)[[1L]]
+  address <- grepl("://|:[^/]*(@|%40)", words)
+  words[address] <- vapply(words[address], hide_login, "")
+  regmatches(text, at) <- list(words)
+  text
 }
 
 # `output`, a file to write to, under the name that system_names() gives it.
@@ -1500,31 +1341,43 @@ report_return <- function(html, output) {
 #' toggle stamps a `data-theme` attribute on the root element that wins in both
 #' directions.
 #'
-#' By default the source `x` is both read (via [read_sitemap()], for the URL
-#' rows and per-source metadata) and validated (via [validate_sitemap()], for
-#' the findings). To avoid re-fetching a URL source, or to render results you
-#' have already computed, pass them via `urls` and/or `findings`; in that case
-#' `x` is used only as the report's source label.
+#' By default the source `x` is read once, as [audit_sitemap()] reads it, for
+#' both the URL rows and the findings. One that cannot be read is an error, as
+#' for [read_sitemap()]. To render results you have already computed, pass them
+#' via `audit`, or via `urls` and `findings`. Then nothing is read, and `x` is
+#' used only as the report's source label. With one of the two tables alone, the
+#' report says that what the other would tell is not known.
+#'
+#' The report never gives a zero that nothing proves. Where no check ran, it
+#' says that errors are not known. The number of URLs of an audit that streamed
+#' them, and of findings that the limit per code left out, are the real ones. A
+#' sitemap that could not be read is marked as such, and does not count as read.
+#'
+#' The CSV button saves the rows that the page shows: the first 1,000, or those
+#' that a search leaves. A cell that starts with `=`, `+`, `-`, `@`, a tab or a
+#' carriage return gets a leading apostrophe, as a spreadsheet would run it as a
+#' formula.
 #'
 #' @param x A single source: a sitemap URL (character) or a path to a
-#'   local sitemap file. When both `urls` and `findings` are supplied, `x` is
-#'   used only as the displayed source label.
+#'   local sitemap file. When `audit`, `urls` or `findings` is supplied, `x` is
+#'   used only as the displayed source label, without a login it may hold.
 #' @param output Optional path to write the HTML file to. When supplied, the
 #'   report is written there (UTF-8) and the path is returned invisibly;
 #'   otherwise the HTML is returned as an [htmltools::HTML] string.
 #' @param mode `"strict"` (the default) or `"non-strict"`, passed to
-#'   [validate_sitemap()] when `findings` is not supplied.
+#'   [validate_sitemap()] when the report validates `x` itself. The report names
+#'   the mode that its findings were made in.
 #' @param urls Optional precomputed [read_sitemap()] result (a tibble with the
-#'   `sources` attribute). When `NULL` (the default) it is computed from `x`.
+#'   `sources` attribute). Another table is an error of class
+#'   `sitemapr_bad_input`.
 #' @param findings Optional precomputed [validate_sitemap()] findings tibble.
-#'   When `NULL` (the default) it is computed from `x`.
+#'   Another table is an error of class `sitemapr_bad_input`.
 #' @param audit Optional [audit_sitemap()] result supplying both the URL rows
-#'   and the findings from a single pass (so a URL source is fetched once, not
-#'   twice). It fills whichever of `urls`/`findings` you leave `NULL`; an
-#'   explicit `urls` or `findings` still wins. `x` is then used only as the
-#'   source label.
+#'   and the findings. It fills whichever of `urls`/`findings` you leave
+#'   `NULL`; an explicit `urls` or `findings` still wins. `x` is then used only
+#'   as the source label.
 #' @param title The HTML document `<title>`. Defaults to a title derived from
-#'   `x`.
+#'   `x`. An address in it is shown without its login.
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Errors
 #' @return If `output` is supplied, the output path, invisibly. Otherwise, the
@@ -1545,7 +1398,7 @@ report_return <- function(html, output) {
 #' out <- tempfile(fileext = ".html")
 #' report_sitemap(path, output = out)
 #'
-#' # Render directly from a sitemap URL (fetches twice: read + validate).
+#' # Render directly from a sitemap URL.
 #' # report_sitemap("https://example.com/sitemap.xml", output = "report.html")
 #'
 #' # One report for several engines.
@@ -1579,33 +1432,23 @@ report_sitemap <- function(
   output <- report_output_input(output)
   title <- report_title_input(title, x)
   index_limits <- resolve_index_limits(index_limits)
-  urls <- report_urls_input(
-    urls,
-    audit,
-    x,
-    user_agent,
-    limits,
-    index_limits,
-    policy,
-    offline
-  )
-  findings <- report_findings_input(
-    findings,
-    audit,
-    x,
-    mode,
-    user_agent,
-    limits,
-    index_limits,
-    policy,
-    offline
-  )
+  if (is.null(urls) && is.null(findings) && is.null(audit)) {
+    audit <- audit_or_stop(
+      x,
+      mode,
+      user_agent,
+      limits,
+      index_limits,
+      policy,
+      offline
+    )
+  }
+  tables <- report_given_tables(urls, findings, audit)
 
   html <- report_render_html(
     source_label = report_source_label(x),
-    urls = urls,
-    findings = findings,
-    mode = mode,
+    urls = tables$urls,
+    findings = tables$findings,
     title = title
   )
 

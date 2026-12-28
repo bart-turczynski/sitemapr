@@ -21,6 +21,7 @@ sample_outcomes <- function() {
   add("cycle", child)
   add("depth-exceeded", child, max_depth = 1L)
   add("child-cap", index, listed = 9L, max_children = 2L)
+  add("too-many-entries", index, listed = 9L, limit = 8L)
   add("sitemap-budget", index, fetched = 4L, max_total_sitemaps = 4)
   add(
     "url-budget",
@@ -31,16 +32,7 @@ sample_outcomes <- function() {
     gathered = 6L,
     max_total_urls = 10
   )
-  bad <- "<sitemapindex xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>%s"
-  doc <- function(entry) {
-    read_sitemap_xml(charToRaw(paste0(sprintf(bad, entry), "</sitemapindex>")))
-  }
-  ok <- "<sitemap><loc>https://ex.com/a.xml</loc></sitemap>"
-  add(
-    "missing-loc",
-    index,
-    docs = list(full = doc(paste0(ok, "<sitemap/>")), stripped = doc(ok))
-  )
+  add("missing-loc", index)
   add("hidden-loc", index)
   add(
     "refused",
@@ -172,4 +164,46 @@ test_that("entries come back in the order they were added", {
     add_entry(entries, i)
   }
   expect_identical(entry_list(entries), as.list(1:12))
+})
+
+test_that("an index over the protocol's limit is told so if all is read", {
+  # 50,000 entries in the protocol, and three here.
+  withr::local_options(sitemapr.max_url_count = 3L)
+  code <- "INDEX_CHILD_COUNT_EXCEEDED"
+  urls <- sprintf("https://a.test/%s.xml", c("a", "b", "c", "a"))
+  serve <- function(locs) {
+    listed <- unique(locs)
+    routes <- lapply(listed, function(url) net_sitemap(file.path(url, "1")))
+    names(routes) <- listed
+    routes[["https://a.test/i.xml"]] <- net_answer(
+      index_xml(locs),
+      "application/xml"
+    )
+    scripted_net(routes, env = parent.frame())
+  }
+  serve(urls)
+  audit <- audit_sitemap("https://a.test/i.xml")
+  finding <- found(audit_findings(audit), code)
+  expect_identical(finding$severity, "error")
+  expect_match(finding$message, "has 4 entries; the protocol limit is 3")
+  # All of it was read.
+  expect_identical(nrow(audit_urls(audit)), 3L)
+  told <- audit_problems(audit)$message
+  expect_false(any(grepl("entries", told, fixed = TRUE)))
+  serve(urls[1:3])
+  audit <- audit_sitemap("https://a.test/i.xml")
+  expect_identical(nrow(found(audit_findings(audit), code)), 0L)
+  # A lower limit of the caller hides nothing: the two are told apart.
+  serve(urls)
+  limits <- index_limits(max_children = 2L)
+  audit <- audit_sitemap("https://a.test/i.xml", index_limits = limits)
+  told <- found(audit_findings(audit), code)$message
+  expect_length(told, 2L)
+  expect_match(told, "has 4 entries; the protocol limit is 3", all = FALSE)
+  expect_match(told, "expanding the first 2 (cap)", fixed = TRUE, all = FALSE)
+  # Offline, nothing below the index is read, but its entries are counted.
+  file <- withr::local_tempfile(fileext = ".xml")
+  writeLines(index_xml(urls), file)
+  findings <- validate_sitemap(file, offline = TRUE)
+  expect_match(found(findings, code)$message, "has 4 entries")
 })

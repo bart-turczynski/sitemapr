@@ -146,7 +146,9 @@ test_that("any text can name the source of the bytes", {
     "file:///tmp/s.xml",
     "ftp://ex.com/s.xml",
     "the sitemap of 10:30",
-    "sitemap@2x.xml"
+    "sitemap@2x.xml",
+    "sitemap.xml",
+    "old copy/sitemap.xml"
   )
   for (name in names) {
     tree <- sitemap_tree_from_bytes(seed_urlset("https://ex.com/a"), name)
@@ -155,6 +157,46 @@ test_that("any text can name the source of the bytes", {
 })
 
 # ---- sitemap_tree(from = "sitemap"): exact-URL seed --------------------------
+
+test_that("a text is read by its characters, however R holds it", {
+  urlset <- function(encoding, end = "") {
+    paste0(
+      "<?xml version=\"1.0\" encoding=\"",
+      encoding,
+      "\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
+      "<url><loc>https://a.test/caf\u00e9</loc></url></urlset>",
+      end
+    )
+  }
+  url <- "https://a.test/s.xml"
+  for (encoding in c("UTF-8", "ISO-8859-1")) {
+    text <- urlset(encoding)
+    latin1 <- iconv(text, "UTF-8", "latin1")
+    expect_identical(Encoding(latin1), "latin1")
+    for (given in list(text, latin1, paste0("\ufeff", text))) {
+      tree <- sitemap_tree_from_bytes(given, source_url = url)
+      expect_identical(tree$status, "accepted")
+      expect_identical(tree$page_count, 1L)
+    }
+    # The bytes of a file in Latin-1 are read as its declaration says.
+    bytes <- iconv(text, "UTF-8", "latin1", toRaw = TRUE)[[1L]]
+    tree <- sitemap_tree_from_bytes(bytes, source_url = url)
+    said <- if (encoding == "UTF-8") "rejected" else "accepted"
+    expect_identical(tree$status, said)
+  }
+})
+
+test_that("an address without a scheme is still known as the index's own", {
+  net <- scripted_net(list(
+    "https://a.test/one.xml" = net_sitemap("https://a.test/1")
+  ))
+  bytes <- index_xml(c("https://a.test/ix.xml", "https://a.test/one.xml"))
+  tree <- sitemap_tree_from_bytes(bytes, source_url = "a.test/ix.xml")
+  full <- sitemap_tree_from_bytes(bytes, source_url = "https://a.test/ix.xml")
+  expect_identical(tree, full)
+  expect_identical(tree$sitemap_url[[1L]], "https://a.test/ix.xml")
+  expect_identical(tree$reason, c(NA, "cycle", NA))
+})
 
 test_that("from = 'sitemap' fetches one URL and expands it, no catalog", {
   state <- new.env(parent = emptyenv())

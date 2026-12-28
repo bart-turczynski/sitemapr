@@ -19,6 +19,7 @@
 #   outer    what the bytes sniff as, "gzip" for a compressed file
 #   gzip     whether they were compressed
 #   stored   their length in bytes
+#   charset  the one of the HTTP header, if it describes the document (else NA)
 #   format   what the document sniffs as, inflated (NA if it did not inflate)
 #   bytes    the document, inflated (NULL if it did not inflate)
 #   size     its length in bytes (NA if it did not inflate)
@@ -54,16 +55,19 @@ decode_failed <- function(opened, failure, cause = NULL) {
 
 # ---- first step: inflate and sniff -------------------------------------------
 
-# `outer` is what the bytes sniff as, for a caller who knows.
+# `outer` is what the bytes sniff as, for a caller who knows. `record` is the
+# source_metadata() of the response that the bytes came in.
 open_document <- function(
   bytes,
   max_bytes = default_max_decompressed(),
-  outer = sniff_format(bytes)
+  outer = sniff_format(bytes),
+  record = NULL
 ) {
   opened <- list(
     outer = outer,
     gzip = identical(outer, "gzip"),
     stored = as.numeric(length(bytes)),
+    charset = record_charset(record, identical(outer, "gzip")),
     format = outer,
     bytes = bytes,
     size = as.numeric(length(bytes))
@@ -120,8 +124,8 @@ decode_opened <- function(
   )
 }
 
-decode_document <- function(bytes, source_sitemap) {
-  decode_opened(open_document(bytes), source_sitemap)
+decode_document <- function(bytes, source_sitemap, record = NULL) {
+  decode_opened(open_document(bytes, record = record), source_sitemap)
 }
 
 decode_text <- function(opened, source_sitemap, problem_ref, lines_only) {
@@ -144,7 +148,7 @@ decode_text <- function(opened, source_sitemap, problem_ref, lines_only) {
 # nowhere else, so a caller sees each of them once (#109).
 decode_tree <- function(opened) {
   doc <- tryCatch(
-    read_sitemap_xml(opened$bytes),
+    read_sitemap_xml(opened$bytes, opened$charset),
     sitemapr_xml_parse_error = function(cnd) cnd
   )
   if (inherits(doc, "condition")) {
@@ -201,6 +205,11 @@ decoded_or_abort <- function(decoded) {
   decoded
 }
 
+tar_over_network <- paste(
+  "tar.gz archives are supported only as local files,",
+  "not over the network."
+)
+
 # A decoded document as read_sitemap() reads it: list(kind, rows, children, …),
 # or an error for one it cannot read. A tar is an archive only as a local file
 # (PRD §1).
@@ -214,10 +223,7 @@ parse_dispatch <- function(decoded) {
   if (!is.null(decoded$failure)) {
     abort(
       if (decoded$gzip && identical(decoded$format, "tar")) {
-        paste(
-          "tar.gz archives are supported only as local files,",
-          "not over the network."
-        )
+        tar_over_network
       } else {
         sprintf(
           "Unsupported sitemap content (sniffed format: %s).",

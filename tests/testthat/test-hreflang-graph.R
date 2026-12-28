@@ -76,11 +76,43 @@ test_that("duplicate edges collapse, and a node keeps one spelling", {
   g <- build_hreflang_graph(rows)
   expect_identical(nrow(g$edges), 1L)
   expect_identical(g$edges$source_key, "https://a.com/en")
-  # The smallest raw string, whatever the row order.
+  # The smallest raw string by its bytes, whatever the row order.
   expect_identical(
     g$nodes$url_raw[g$nodes$url_key == "https://a.com/en"],
-    min(rows$loc)
+    "https://a.com/en"
   )
+})
+
+test_that("the graph is the same in every locale (#155)", {
+  # By bytes "B" comes before "_" and that before "a". Elsewhere "_" is first
+  # and "a" comes before "B".
+  loc <- paste0("https://a.com/", c("a", "B", "_c"))
+  spelled <- c("HTTPS://a.com/z", "https://A.com/z", "https://a.com/z")
+  rows <- mk_rows(
+    loc = loc,
+    alternates = lapply(spelled, function(z) {
+      list(mk_link("de", z), mk_link("DE", z), mk_link("de", loc[[1L]]))
+    })
+  )
+  for (locale in c("C", "en_US.UTF-8", "tr_TR.UTF-8")) {
+    suppressWarnings(withr::local_locale(c(LC_COLLATE = locale)))
+    g <- build_hreflang_graph(rows)
+    expect_identical(
+      g$nodes$url_raw,
+      c(loc[c(2L, 3L, 1L)], "HTTPS://a.com/z"),
+      info = locale
+    )
+    expect_identical(
+      g$edges$source_key,
+      rep(loc[c(2L, 3L, 1L)], each = 3L),
+      info = locale
+    )
+    expect_identical(
+      g$edges$hreflang,
+      rep(c("de", "DE", "de"), 3L),
+      info = locale
+    )
+  }
 })
 
 test_that("an asymmetric link is one edge between two nodes", {

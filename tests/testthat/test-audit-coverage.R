@@ -67,7 +67,7 @@ test_that("coverage is opt-in and does not change component semantics", {
   old <- coverage_capture()
   new <- coverage_capture(a = "twice")
   plain <- compare_sitemap_audits(old, new)
-  expect_named(plain, c("components", "settings", "rulesets"))
+  expect_named(plain, c("components", "unlisted", "settings", "rulesets"))
   expect_identical(plain, compare_sitemap_audits(old, new, coverage = FALSE))
   d <- coverage_diff(old, new)
   expect_identical(plain$components, d$components)
@@ -86,7 +86,10 @@ test_that("coverage is opt-in and does not change component semantics", {
     )
   )
   fewer <- coverage_diff(old, coverage_capture(a = c("one", "both", "twice")))
-  expect_equal(nrow(fewer$components$urls$removed), 0L)
+  expect_identical(
+    fewer$components$urls$removed$loc,
+    paste0(coverage_site, "twice")
+  )
   expect_identical(fewer$missing_urls$status, "fewer_occurrences")
 })
 

@@ -68,7 +68,7 @@ INDEX_TOTAL_URLS_EXCEEDED,info,index-expansion,report,FALSE,active,done,INDEX_TO
 INDEX_CHILDREN_NOT_READ,info,index-expansion,report,FALSE,active,,,baseline
 INDEX_TOO_MANY_CHILDREN,warning,index-expansion,index-child,FALSE,validator-only,,INDEX_TOO_MANY_CHILDREN,baseline
 INDEX_TOO_MANY_INDEXES,warning,index-expansion,report,FALSE,validator-only,,INDEX_TOO_MANY_INDEXES,baseline
-HREFLANG_FORMAT_INVALID,error,protocol,entry,FALSE,active,,HREFLANG_FORMAT_INVALID,baseline
+HREFLANG_FORMAT_INVALID,error,protocol,entry,FALSE,active,open,HREFLANG_FORMAT_INVALID,baseline
 HREFLANG_SEPARATOR_INVALID,error,protocol,entry,FALSE,active,,,baseline
 HREFLANG_NONSTANDARD_CASE,info,protocol,entry,FALSE,active,,HREFLANG_NONSTANDARD_CASE,baseline
 HREFLANG_XDEFAULT_INVALID,error,protocol,entry,FALSE,active,,HREFLANG_XDEFAULT_INVALID,baseline

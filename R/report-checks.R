@@ -9,8 +9,15 @@
 # R/check-verdicts.R). This file only displays them, and works nothing out from
 # the rows or the source records.
 
+# Whole numbers with a comma between thousands. format() follows
+# `options(OutDec =)` and `options(scipen =)`.
 report_count <- function(n) {
-  format(n, big.mark = ",", trim = TRUE)
+  gsub(
+    "(?<=[0-9])(?=([0-9]{3})+$)",
+    ",",
+    sprintf("%.0f", n),
+    perl = TRUE
+  )
 }
 
 # "1 check", "2 checks".

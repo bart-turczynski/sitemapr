@@ -2,8 +2,9 @@
 # whose entries are `xml2::as_list()` conversions of the extension elements
 # (child text in `[[1]]`, repeated children as repeated names, XML attributes as
 # R attributes). Checked here are the per-`<url>` image count, the per-file news
-# count, the required children of all three, the bounded `<video:*>` optionals
-# (duration/rating/tag-count/description/enums/relationship), and the
+# count, the required children of all three, the addresses of images and videos,
+# the bounded `<video:*>` optionals (duration/rating/tag-count/description/
+# uploader/enums/relationship), and the
 # `<news:language>`/`<news:publication_date>` value formats. The schema also
 # reports a missing child, but by the element after the gap and with no entry,
 # so its finding cannot tell a lost image, video or news entry from a wrong
@@ -18,7 +19,9 @@
 protocol_video_duration_range <- c(1L, 28800L)
 protocol_video_rating_range <- c(0, 5)
 protocol_video_description_max <- 2048L
-protocol_video_bool_values <- c("yes", "no")
+protocol_video_uploader_max <- 255L
+# Google's page writes "yes" and "no"; its schema lists all six.
+protocol_video_bool_values <- c("yes", "Yes", "YES", "no", "No", "NO")
 protocol_video_rel_values <- c("allow", "deny")
 
 # `<news:language>` exceptions: the two region-qualified codes Google accepts in
@@ -169,10 +172,18 @@ news_publication_msgs <- function(pub) {
   msgs
 }
 
+# Google lists the W3C forms from the complete date on, so a year or a month
+# alone, which a `<lastmod>` may be, is not enough (#153).
 news_date_msgs <- function(n) {
   pdate <- ext_child_text(n, "publication_date")
   if (!is.na(parse_lastmod(pdate))) {
-    return(character(0))
+    if (nchar(pdate) >= nchar("YYYY-MM-DD")) {
+      return(character(0))
+    }
+    return(sprintf(
+      "<news:publication_date> '%s' has no day; Google needs one (YYYY-MM-DD).",
+      shown_value(pdate)
+    ))
   }
   sprintf(
     "<news:publication_date> '%s' is not a valid W3C date-time value.",
@@ -235,14 +246,15 @@ video_tag_count_msgs <- function(v, max_tags) {
   character(0)
 }
 
-# `<video:description>` length cap.
-video_description_msgs <- function(v) {
-  desc <- ext_child_text(v, "description")
-  if (!is.na(desc) && nchar(desc) > protocol_video_description_max) {
+# Length cap of a text field.
+video_length_msgs <- function(v, field, max) {
+  text <- ext_child_text(v, field)
+  if (!is.na(text) && nchar(text) > max) {
     return(sprintf(
-      "<video:description> is %d characters; the limit is %d.",
-      nchar(desc),
-      protocol_video_description_max
+      "<video:%s> is %d characters; the limit is %d.",
+      field,
+      nchar(text),
+      max
     ))
   }
   character(0)
@@ -310,8 +322,12 @@ video_required_msgs <- function(v) {
 # Every message on one video, named by its severity: a bad required field loses
 # the video, a bad optional one only a hint.
 validate_video_element <- function(v, max_tags) {
-  required <- c(video_required_msgs(v), video_description_msgs(v))
+  required <- c(
+    video_required_msgs(v),
+    video_length_msgs(v, "description", protocol_video_description_max)
+  )
   optional <- c(
+    video_length_msgs(v, "uploader", protocol_video_uploader_max),
     video_duration_msgs(v),
     video_rating_msgs(v),
     video_tag_count_msgs(v, max_tags),
@@ -323,8 +339,53 @@ validate_video_element <- function(v, max_tags) {
   c(required, optional)
 }
 
-# What is wrong with each image address, "" where it is usable: an absolute
-# http(s) URL with a host. A plain host name needs no parsing.
+# What keeps each address from being fetched: "scheme" where it is not absolute
+# with a scheme of the pattern `schemes`, "host" where it has no valid host and
+# port, "" where nothing does. A plain host name needs no parsing. Of the others
+# each distinct site is parsed once, up to its host and port: that takes up to a
+# millisecond, and a few sites have all the files of a sitemap. The parser takes
+# http(s) only, and the rules for the host are the same for ftp.
+address_fault <- function(url, schemes = "https?") {
+  out <- rep("", length(url))
+  absolute <- sprintf("^(%s)://", schemes)
+  fetchable <- grepl(absolute, url, ignore.case = TRUE)
+  out[!fetchable] <- "scheme"
+  plain <- "([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]+([/?#]|$)"
+  known <- grepl(paste0(absolute, plain), url, ignore.case = TRUE)
+  parse <- which(fetchable & !known)
+  if (length(parse) > 0L) {
+    end <- "^[a-z]+(:/+[^/?#]*).*"
+    site <- sub(end, "http\\1", url[parse], ignore.case = TRUE)
+    sites <- unique(site)
+    host <- as.character(parse_url_adapter(sites)$host)
+    bad <- site %in% sites[is.na(host) | !nzchar(host)]
+    out[parse[bad]] <- "host"
+  }
+  out
+}
+
+# What is wrong with each address of the field `<tag>`, "" where it is usable.
+# `url` has no blank one, and `allowed` names the schemes.
+ext_address_msgs <- function(tag, url, allowed, schemes = "https?") {
+  fault <- address_fault(url, schemes)
+  out <- rep("", length(url))
+  scheme <- fault == "scheme"
+  out[scheme] <- sprintf(
+    "<%s> '%s' is not an absolute %s URL.",
+    tag,
+    shown_value(url[scheme]),
+    allowed
+  )
+  host <- fault == "host"
+  out[host] <- sprintf(
+    "<%s> '%s' has no valid host and port.",
+    tag,
+    shown_value(url[host])
+  )
+  out
+}
+
+# What is wrong with each image address, "" where it is usable.
 image_loc_problems <- function(loc) {
   out <- rep("", length(loc))
   blank <- is.na(loc) | !nzchar(loc)
@@ -332,22 +393,76 @@ image_loc_problems <- function(loc) {
     "<image:image> has an empty or missing <image:loc>,",
     "which is required."
   )
-  relative <- !blank & loc_absoluteness(loc) != "http(s)"
-  out[relative] <- sprintf(
-    "<image:loc> '%s' is not an absolute http/https URL.",
-    shown_value(loc[relative])
-  )
-  plain <- "^https?://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]+([/?#]|$)"
-  parse <- which(!blank & !relative & !grepl(plain, loc, ignore.case = TRUE))
-  if (length(parse) > 0L) {
-    host <- as.character(parse_url_adapter(loc[parse])$host)
-    parse <- parse[is.na(host) | !nzchar(host)]
-    out[parse] <- sprintf(
-      "<image:loc> '%s' has no valid host and port.",
-      shown_value(loc[parse])
-    )
-  }
+  out[!blank] <- ext_address_msgs("image:loc", loc[!blank], "http/https")
   out
+}
+
+# What is wrong with the addresses in one field of the videos, "" for a usable
+# or a blank one. Google takes a video's files over "HTTP and FTP":
+# https://developers.google.com/search/docs/crawling-indexing/sitemaps/video-sitemaps # nolint: line_length_linter.
+video_address_msgs <- function(field, url) {
+  out <- rep("", length(url))
+  given <- !is.na(url) & nzchar(url)
+  out[given] <- ext_address_msgs(
+    paste0("video:", field),
+    url[given],
+    "http/https/ftp",
+    "https?|ftp"
+  )
+  out
+}
+
+# How bad an address of `field` is, per video. Without its thumbnail a video is
+# lost, and so it is without the only address of its file or player. With the
+# other one left a rule is broken, and the video is still there.
+video_address_level <- function(field, usable) {
+  other <- c(content_loc = "player_loc", player_loc = "content_loc")
+  if (!field %in% names(other)) {
+    return(rep("error", length(usable[[1L]])))
+  }
+  ifelse(usable[[other[[field]]]], "warning", "error")
+}
+
+# One finding per address of a video that cannot be used, or that is the page's
+# own ("Must not be the same as the URL in the parent <loc> tag"). Google does
+# not say what follows from that, so it is a warning. All videos are checked
+# together, as images are.
+extension_video_address_findings <- function(video, page, base) {
+  sizes <- lengths(video)
+  members <- do.call(c, unname(as.list(video[sizes > 0L])))
+  entry <- rep(seq_along(sizes), sizes)
+  page <- trim_space(as.character(page))[entry]
+  fields <- c("thumbnail_loc", "content_loc", "player_loc")
+  names(fields) <- fields
+  url <- lapply(fields, function(field) {
+    trim_space(vapply(members, ext_child_raw, character(1L), name = field))
+  })
+  msg <- Map(video_address_msgs, fields, url)
+  usable <- Map(function(u, x) !is.na(u) & nzchar(u) & !nzchar(x), url, msg)
+  level <- lapply(fields, video_address_level, usable)
+  for (field in fields[-1L]) {
+    own <- which(usable[[field]] & url[[field]] == page)
+    msg[[field]][own] <- sprintf(
+      "<video:%s> is the <loc> of its page, which Google doesn't allow.",
+      field
+    )
+    level[[field]][own] <- "warning"
+  }
+  msg <- unlist(msg, use.names = FALSE)
+  bad <- which(nzchar(msg))
+  at <- rep(entry, length(fields))[bad]
+  findings_at(
+    at,
+    extension_member_findings(
+      "PROTOCOL_VIDEO_FIELD_INVALID",
+      base,
+      at,
+      "video",
+      rep(sequence(sizes), length(fields))[bad],
+      msg[bad],
+      unlist(level, use.names = FALSE)[bad]
+    )
+  )
 }
 
 # One finding per image without a usable address. An image has only this field,
@@ -441,7 +556,8 @@ validate_extensions <- function(rows, base, limits) {
     extension_image_findings(rows$images, base, crowded, limits)
   )
   image_locs <- extension_image_loc_findings(rows$images, base)
-  entries <- bind_findings_at(list(images, image_locs, video, news))
+  video_locs <- extension_video_address_findings(rows$video, rows$loc, base)
+  entries <- bind_findings_at(list(images, image_locs, video, video_locs, news))
   total_news <- sum(lengths(rows$news))
   if (total_news <= limits$max_news_per_file) {
     return(entries)

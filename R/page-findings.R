@@ -133,9 +133,50 @@ page_terminal_status <- function(art) {
   as.integer(art$hops[[n]]$status)
 }
 
-# Why a page gave nothing: ssrfr's reason with the host, or else the outcome.
-page_failure_text <- function(art) {
+# Why a page was refused: ssrfr's reason with the host, or else the outcome.
+page_refusal_text <- function(art) {
   if (is.null(art$refusal)) art$outcome else art$refusal$text
+}
+
+# Why a page could not be fetched, from the condition that ended the fetch. It
+# goes with the artifact, which has only the class of the outcome besides.
+page_failure_reason <- function(cnd) {
+  if (inherits(cnd, "sitemapr_timeout")) {
+    return(sprintf("the request timed out after %s s", format(cnd$timeout)))
+  }
+  if (inherits(cnd, "sitemapr_body_ceiling")) {
+    limit <- format(cnd$max_bytes, big.mark = ",", scientific = FALSE)
+    return(sprintf("the page is larger than the limit of %s bytes", limit))
+  }
+  if (inherits(cnd, "sitemapr_header_ceiling")) {
+    return("the header of the answer is over the limit")
+  }
+  if (inherits(cnd, "sitemapr_content_coding")) {
+    return(paste0("the answer", undecoded_text(cnd$status)))
+  }
+  cause <- if (rlang::is_string(cnd$cause)) cnd$cause else "no reason given"
+  switch(
+    cause,
+    unresolvable = "the host was not found (DNS)",
+    "pin-mismatch" = "the connection went to an address that was not checked",
+    "connect-failed" = "no connection to the server was possible",
+    "tls-failed" = "no secure connection (TLS) to the server was possible",
+    "protocol-error" = "the answer is cut off or breaks the rules of HTTP",
+    sprintf("the request failed (%s)", cause)
+  )
+}
+
+# The same for an artifact, which may have no reason.
+page_failure_text <- function(art) {
+  if (!is.null(art$failure)) {
+    return(art$failure)
+  }
+  switch(
+    art$outcome,
+    incomplete = "the page did not come in whole",
+    http_protocol_error = "the answer breaks the rules of HTTP",
+    "the request failed"
+  )
 }
 
 # Human-readable finding message (may change across patch releases).
@@ -156,21 +197,18 @@ page_message <- function(code, art, loc) {
     ),
     PAGE_REDIRECT_CHAIN = page_chain_message(art, loc),
     PAGE_FETCH_FAILED = sprintf(
-      if (is.null(art$refusal)) {
-        "Advertised page %s could not be fetched (%s)."
-      } else {
-        paste(
-          "Advertised page %s could not be fetched:",
-          "its address is unreadable (%s)."
-        )
-      },
+      "Advertised page %s could not be fetched: %s.",
       loc,
-      page_failure_text(art)
+      if (is.null(art$refusal)) {
+        page_failure_text(art)
+      } else {
+        sprintf("its address is unreadable (%s)", art$refusal$text)
+      }
     ),
     PAGE_SSRF_BLOCKED = sprintf(
       "Advertised page %s was refused by the fetch policy (%s).",
       art$requested_url,
-      page_failure_text(art)
+      page_refusal_text(art)
     )
   )
 }

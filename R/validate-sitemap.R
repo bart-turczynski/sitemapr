@@ -98,7 +98,7 @@ source_parts <- function(src, run) {
     } else if (decoded$format %in% xml_sitemap_formats) {
       validate_xml_parts(src, run)
     } else {
-      refuse_format(decoded$bytes, decoded$format)
+      refuse_format(decoded)
     },
     src$base,
     src$layer_sink
@@ -137,11 +137,15 @@ validate_feed_parts <- function(src, run) {
   record_evidence(
     src$layer_sink,
     src$base,
-    document_evidence("feed")
+    document_evidence(
+      "feed",
+      entries = NROW(parsed$rows) + NROW(parsed$missing_locs) > 0L
+    )
   )
   record_lost_entries(src$layer_sink, src$base, parsed$missing_locs)
   append_robots_part(
     list(
+      missing_loc_findings(parsed$missing_locs, src$base),
       check_doc_size(src),
       under_each_ruleset(rulesets, function(ruleset) {
         validate_engine_format(parsed$variant, src$base, ruleset)
@@ -181,18 +185,12 @@ validate_xml_document <- function(xml, src, rulesets) {
 
   layer_sink_record(src$layer_sink, "schema")
   schema <- validate_schema(xml$doc, src$base)
-  unknown <- "SCHEMA_UNKNOWN_NAMESPACE"
   entries <- NROW(xml$rows) + NROW(xml$children) + NROW(xml$missing_locs)
   record_evidence(
     src$layer_sink,
     src$base,
-    stage_evidence("namespace", "checked"),
-    checked_or_excluded("missing-loc", entries > 0L, evidence_no_entries),
-    if (unknown %in% schema$code) {
-      stage_evidence("schema", "missed", unknown)
-    } else {
-      stage_evidence("schema", "checked")
-    }
+    schema_evidence(schema_outcome(schema)),
+    checked_or_excluded("missing-loc", entries > 0L, evidence_no_entries)
   )
   record_lost_entries(src$layer_sink, src$base, xml$missing_locs)
   no_loc <- missing_loc_findings(xml$missing_locs, src$base)
@@ -270,7 +268,7 @@ validate_index_parts <- function(src, run) {
     list(
       index_outcome_findings(ex$outcomes, src$base),
       index_missing_loc_findings(ex$missing_locs),
-      bind_findings(ex$encoding),
+      bind_findings(ex$findings),
       redirect_chain_findings(ex$sources),
       index_child_size_findings(ex$outcomes)
     )
@@ -323,7 +321,7 @@ index_feed_format_parts <- function(feeds, rulesets) {
 index_rows_parts <- function(src, run) {
   if (!is.null(src$leaves)) {
     layer_sink_join(src$layer_sink, src$leaves$layer_sink)
-    return(src$leaves$parts)
+    return(unlist(entry_list(src$leaves$parts), recursive = FALSE))
   }
   leaves <- src$ex$leaves
   urls <- vapply(leaves, `[[`, "", "url")
@@ -943,14 +941,23 @@ validate_sitemap_core <- function(
 #' `UNSUPPORTED_FORMAT` finding. A `urlset` is schema- and protocol-validated;
 #' a `sitemapindex` is schema-validated and recursively expanded (cycle-,
 #' depth-, and count-capped), with the traversal events surfaced as `INDEX_*`
-#' findings.
+#' findings. The sitemaps that it leads to, and those in an archive, get the
+#' same schema and protocol checks. An index in an archive is not read, and gets
+#' a `DECOMPRESS_NOT_SITEMAP` finding instead.
 #'
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
-#' and capped using the submitted-list source-record policy. Validation
-#' reports fetch failures in the fetch layer, text decoding failures in
-#' classification, and archives with no regular files in decompression.
-#' Other sources still contribute their findings. For a single submitted
-#' source, these failures raise classed conditions.
+#' and capped using the submitted-list source-record policy. Each is checked by
+#' itself, also where one leads to another, as an index does to a sitemap that
+#' it lists. Validation reports fetch failures in the fetch layer, text
+#' decoding failures in classification, and archives with no regular files in
+#' decompression. Other sources still contribute their findings. For a single
+#' submitted source, these failures raise classed conditions.
+#'
+#' The language and country codes of hreflang links are checked by their shape
+#' only, such as `en`, `en-GB` or `zh-Hans`. They are not looked up in a list,
+#' so `jp` (Japanese is `ja`) or `xx-YY` passes. The regions `UK`, `EU` and `UN`
+#' are the exception: Google ignores them, and they get
+#' `HREFLANG_FORMAT_INVALID` as a warning.
 #'
 #' When `check_robots = TRUE`, each sitemap-advertised URL is additionally
 #' tested against its governing robots.txt (via the optional `robotstxtr`
@@ -959,14 +966,15 @@ validate_sitemap_core <- function(
 #' would not fetch (`ROBOTS_INDETERMINATE`, `info`). Each distinct origin's
 #' robots.txt is fetched once under the safety settings and the User-Agent of
 #' the call, and without your headers and credentials (see [request_policy()]);
-#' once for each source and index child if there is a zero byte in it. Matching
-#' is offline, so every advertised URL is checked with no sampling. The sitemap
-#' document's own URL is tested too, but not those of the sitemaps an index
-#' lists: a sitemap published at a path its own robots.txt disallows yields
-#' `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to the source). When
-#' `robotstxtr` is not installed, or is older than 0.4.0 and so cannot apply
-#' the safety settings, a classed warning naming the install command is
-#' signaled and the check is skipped; every other layer is unaffected.
+#' once for each source, index child and archive member if there is a zero byte
+#' in it. Matching is offline, so every advertised URL is checked with no
+#' sampling. The sitemap document's own URL is tested too, but not those of the
+#' sitemaps an index lists: a sitemap published at a path its own robots.txt
+#' disallows yields `ROBOTS_SITEMAP_DISALLOWED` (`error`, scoped to the
+#' source). When `robotstxtr` is not installed, or is older than 0.4.0 and so
+#' cannot apply the safety settings, a classed warning naming the install
+#' command is signaled and the check is skipped; every other layer is
+#' unaffected.
 #'
 #' @param mode `"strict"` (the default) or `"non-strict"`. In `non-strict`,
 #'   strict-only findings are dropped; in `strict`, the documented
@@ -1432,6 +1440,7 @@ findings_add_robots_context <- function(findings, context) {
 #'   always applied. Carried into the `robots_context` list-column of the
 #'   result.
 #' @inheritParams validate_sitemap
+#' @inheritSection robots_context When robots.txt gives no decision
 #' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
 #' @return The findings tibble of [validate_sitemap()] — the pinned ten columns

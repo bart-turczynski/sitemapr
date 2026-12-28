@@ -221,13 +221,13 @@ robots_disallowed_messages <- function(loc, rows) {
   )
 }
 
-# The ROBOTS_INDETERMINATE message for a vector of URLs whose robots.txt could
-# not be evaluated: a 5xx, a time-out, a dead connection, a request that was
-# refused, or an address that cannot be read (`allowed` is NA).
+# The ROBOTS_INDETERMINATE message for a vector of URLs that robots.txt did
+# not decide about: a 403, a 5xx, a time-out, a dead connection, a request that
+# was refused, or an address that cannot be read (`allowed` is NA).
 robots_indeterminate_messages <- function(loc, rows) {
   sprintf(
     paste0(
-      "robots.txt for %s could not be evaluated (%s); ",
+      "robots.txt gave no decision for %s (%s); ",
       "allow/disallow is undetermined."
     ),
     loc,
@@ -235,11 +235,31 @@ robots_indeterminate_messages <- function(loc, rows) {
   )
 }
 
+# What became of a robots.txt that decided nothing, by robotstxtr's outcome. One
+# that it read decides nothing where it has no rules for that engine or file.
+robots_outcome_words <- c(
+  http_error = "the server answered with an HTTP error",
+  timeout = "the request for it timed out",
+  network_error = "the request for it failed",
+  tls_error = "no secure connection (TLS) to the server was possible",
+  redirect_error = "its redirects could not be followed",
+  body_too_large = "the file is over the 512,000 bytes that are read",
+  partial_response = "the server sent only part of it",
+  fetched = "robotstxtr read it but gave no decision",
+  supplied = "robotstxtr read it but gave no decision",
+  input_invalid = "robotstxtr cannot read this address"
+)
+
 # Why each of `rows` has no decision.
 robots_undecided_because <- function(rows) {
   code <- robots_result_col(rows, "reason_code")
   host <- robots_result_col(rows, "refused_host")
-  why <- sprintf("fetch outcome: %s", robots_result_col(rows, "fetch_outcome"))
+  outcome <- robots_result_col(rows, "fetch_outcome")
+  status <- robots_result_col(rows, "http_status", NA_integer_)
+  why <- unname(robots_outcome_words[outcome])
+  why[is.na(why)] <- sprintf("fetch outcome: %s", outcome[is.na(why)])
+  answered <- which(outcome == "http_error" & !is.na(status))
+  why[answered] <- sprintf("the server answered HTTP %d", status[answered])
   coded <- which(!is.na(code))
   why[coded] <- vapply(
     coded,

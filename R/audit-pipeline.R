@@ -13,15 +13,18 @@
 
 # Where a streamed audit's rows go: the user callback (or NULL), and how many
 # rows went, over all sources of the call. The empty `urls` component carries
-# that number as its `streamed_row_count` attribute.
+# that number as its `streamed_row_count` attribute, and what `sitemaps` holds
+# of each as `streamed_sitemaps` (R/row-digests.R).
 stream_delivery <- function(on_urls) {
   delivery <- new.env(parent = emptyenv())
   delivery$on_urls <- on_urls
   delivery$n_rows <- 0
+  delivery$sitemaps <- new_entries()
   delivery
 }
 
-deliver_rows <- function(delivery, rows, source) {
+deliver_rows <- function(delivery, rows, source, rss = logical(nrow(rows))) {
+  record_streamed(delivery, project_typed_rows(rows, rss))
   if (!is.null(delivery$on_urls)) {
     stream_emit_leaf(delivery$on_urls, rows, source)
   }
@@ -35,11 +38,12 @@ deliver_rows <- function(delivery, rows, source) {
 # in the same way. The findings are sorted in the end.
 leaf_consumer <- function(run) {
   leaves <- new.env(parent = emptyenv())
-  leaves$parts <- list()
+  leaves$parts <- new_entries()
   leaves$layer_sink <- layer_sink_new()
   leaves$take <- function(rows, source, leaf) {
-    deliver_rows(run$delivery, rows, source)
-    leaves$parts <- c(
+    rss <- rep(identical(leaf$variant, "rss2.0"), nrow(rows))
+    deliver_rows(run$delivery, rows, source, rss)
+    add_entry(
       leaves$parts,
       index_leaf_parts(rows, leaf, run$checks, leaves$layer_sink)
     )
@@ -63,6 +67,44 @@ audit_one_source <- function(source, run, src = open_source(source, run)) {
   c(out, list(findings = recorded_findings(src, run)))
 }
 
+# The audit of one source that stops where read_sitemap() does: with the error
+# of a source that cannot be read. For a report, which has one source.
+audit_or_stop <- function(
+  x,
+  mode,
+  user_agent,
+  limits,
+  index_limits,
+  policy,
+  offline
+) {
+  findings_per_code_cap()
+  sources <- sitemap_public_source_records(x)
+  run <- source_run(
+    user_agent,
+    limits,
+    index_limits,
+    policy,
+    rows = TRUE,
+    checks = list(
+      mode = mode,
+      rulesets = audit_checks_input(NULL, NULL, NULL, NULL)$rulesets
+    ),
+    offline = check_offline(offline, sources, logical())
+  )
+  source <- sources[1L, , drop = FALSE]
+  with_phase("combine", NA, {
+    src <- resolve_or_fail(source, run, open_source(source, run))
+    out <- for_one_source(source, source_rows(src))
+    audit_result(
+      c(out, list(findings = recorded_findings(src, run))),
+      run,
+      "sitemap",
+      option_evidence(robots = FALSE, pages = FALSE, root = FALSE)
+    )
+  })
+}
+
 # The rows side of an audit. A streamed one keeps none: the leaves of an index
 # were delivered as they were read, and a single document is delivered here.
 audit_rows <- function(src, run) {
@@ -71,7 +113,7 @@ audit_rows <- function(src, run) {
     return(out)
   }
   if (is.null(src$leaves) && nrow(out$rows) > 0L) {
-    deliver_rows(run$delivery, out$rows, out$sources)
+    deliver_rows(run$delivery, out$rows, out$sources, out$rss)
   }
   out$rows <- empty_sitemap_rows()
   out$rss <- logical()
@@ -107,6 +149,10 @@ audit_combine_trees <- function(parts) {
 #' unreachable source fails at fetch, an empty archive at decompression,
 #' and a text sitemap that cannot be decoded at classification.
 #'
+#' Several sources are audited each by itself. So the URLs of a sitemap that two
+#' of them lead to, such as an index and a sitemap that it lists, are there
+#' twice.
+#'
 #' With `from = "root"`, `x` is a site root instead, and the audit starts with
 #' the discovery [sitemap_tree()] runs: robots.txt `Sitemap:` directives (or the
 #' text you pass as `robots_txt`) and the guessed-path catalog. Each candidate
@@ -128,8 +174,7 @@ audit_combine_trees <- function(parts) {
 #'   \item a guessed path is audited only when its body is a recognized sitemap
 #'     format (gzip, a `urlset` or `sitemapindex`, a feed, or text holding a
 #'     URL). A guess that 404s, or answers with an HTML page or another XML
-#'     root, stays a row of `audit_tree()` (`rejected`, or `accepted` with no
-#'     page count) and is never a finding;
+#'     root, stays a `rejected` row of `audit_tree()` and is never a finding;
 #'   \item when no sitemap could be read because the site itself could not be
 #'     (its address was refused, it asked for a login, it timed out), one
 #'     finding with the site as its subject says why, and whether the request
@@ -231,7 +276,8 @@ audit_combine_trees <- function(parts) {
 #'   and [audit_tree()]. In streaming mode (`collect = FALSE` or a supplied
 #'   `on_urls`) the `urls` component is the empty row schema — the rows were
 #'   streamed out per leaf — and carries the total number of streamed rows as
-#'   its `"streamed_row_count"` attribute; `findings`, `sources`, `problems`,
+#'   its `"streamed_row_count"` attribute, and what [compare_sitemap_audits()]
+#'   needs to tell whether they changed; `findings`, `sources`, `problems`,
 #'   and `tree` are UNCHANGED from a collected audit, so index-protocol findings
 #'   stay complete because they are derived incrementally per leaf.
 #' @seealso [read_sitemap()] and [validate_sitemap()] for the equivalent
@@ -428,6 +474,7 @@ audit_result <- function(
   urls <- project_typed_rows(combined$rows, combined$rss)
   if (!is.null(run$delivery)) {
     attr(urls, "streamed_row_count") <- run$delivery$n_rows
+    attr(urls, "streamed_sitemaps") <- streamed_sitemaps(run$delivery)
   }
 
   found <- audit_tables(combined$findings, run, from, optional, robots_context)

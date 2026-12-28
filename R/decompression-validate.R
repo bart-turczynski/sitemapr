@@ -12,7 +12,8 @@
 #
 # The four decompression finding codes (docs/findings-registry.csv):
 #   - UNSUPPORTED_MALFORMED_GZIP   (error, subject_type source)          — a
-#     corrupt/truncated gzip stream (`sitemapr_decompression_error`).
+#     corrupt/truncated gzip stream (`sitemapr_decompression_error`), the source
+#     itself or an archive member.
 #   - UNSUPPORTED_MALFORMED_ARCHIVE(error, subject_type archive-member)  — a
 #     truncated/garbage tar (`sitemapr_malformed_archive`).
 #   - DECOMPRESS_TOO_MANY_FILES    (error, subject_type source)          — the
@@ -103,6 +104,14 @@ archive_outcome_rules <- rbind(
     "archive-member",
     "path"
   ),
+  archive_rule(
+    "malformed-gzip",
+    "UNSUPPORTED_MALFORMED_GZIP",
+    "decompression",
+    "error",
+    "source",
+    "detail"
+  ),
   archive_format_rule("not-well-formed"),
   archive_format_rule("undecodable-text"),
   archive_format_rule("sparse-unreadable"),
@@ -121,6 +130,7 @@ archive_outcome_rules <- rbind(
 # block the member's checks.
 archive_failure_codes <- c(
   "UNSUPPORTED_FORMAT",
+  "UNSUPPORTED_MALFORMED_GZIP",
   "UNSUPPORTED_MALFORMED_ARCHIVE"
 )
 
@@ -192,23 +202,84 @@ archive_failure_finding <- function(cnd, base) {
   if (inherits(cnd, "sitemapr_malformed_archive")) {
     return(decompression_archive_finding(base, conditionMessage(cnd)))
   }
-  code <- if (inherits(cnd, "sitemapr_decompression_error")) {
-    "UNSUPPORTED_MALFORMED_GZIP"
-  } else if (
-    inherits(cnd, "sitemapr_archive_limit") &&
-      identical(cnd$limit, "file_count")
-  ) {
-    "DECOMPRESS_TOO_MANY_FILES"
-  } else {
+  if (!identical(cnd$limit, "file_count")) {
     rlang::cnd_signal(cnd)
   }
-  decompression_source_finding(code, base, conditionMessage(cnd))
+  decompression_source_finding(
+    "DECOMPRESS_TOO_MANY_FILES",
+    base,
+    conditionMessage(cnd)
+  )
+}
+
+# The findings on what a member that was read lists, as the same file gets them
+# outside an archive: its entries are numbered, counted and compared within it
+# (#67). A link to a page of another member leads out of the sitemap, as one to
+# a page of another child of an index does. `rows` are the member's own.
+archive_read_parts <- function(member, rows, src, rulesets) {
+  base <- archive_member_ref(src$base, member$ref)
+  unread <- unread_parts(member$missing_locs)
+  protocol <- if (member$kind == "text") {
+    validate_text_lines(
+      member$lines,
+      base,
+      sitemap_url = src$final_url,
+      rulesets = rulesets,
+      layer_sink = src$layer_sink
+    )
+  } else {
+    validate_protocol(
+      rows,
+      sitemap_url = src$final_url,
+      subject_ref = base,
+      unread = unread,
+      layer_sink = src$layer_sink,
+      source_meta = NULL,
+      rulesets = rulesets
+    )
+  }
+  if (!is.null(member$schema)) {
+    layer_sink_record(src$layer_sink, "schema")
+  }
+  append_robots_part(
+    list(
+      member$schema,
+      missing_loc_findings(member$missing_locs, base),
+      protocol
+    ),
+    rows$loc,
+    src$robots_ctx,
+    base,
+    src$page_sink,
+    whole_alternates(rows, unread),
+    src$layer_sink
+  )
+}
+
+# The same for each member. `rows` has those of all of them, one after the
+# other.
+archive_rows_parts <- function(members, rows, src, rulesets) {
+  read <- archive_members_with(members, "read")
+  sizes <- vapply(read, `[[`, 0L, "n_rows")
+  before <- cumsum(c(0L, sizes))
+  parts <- lapply(seq_along(read), function(i) {
+    own <- before[[i]] + seq_len(sizes[[i]])
+    archive_read_parts(read[[i]], rows[own, , drop = FALSE], src, rulesets)
+  })
+  # A tar can have several files of one name. They have one ref.
+  refs <- archive_member_ref(src$base, vapply(read, `[[`, "", "ref"))
+  sink <- src$layer_sink
+  if (!is.null(sink) && anyDuplicated(refs)) {
+    recorded <- entry_list(sink$checks)
+    observed <- vapply(recorded, function(x) x$source[[1L]], "")
+    combine_redirect_checks(sink, observed, refs)
+  }
+  unlist(parts, recursive = FALSE)
 }
 
 # The findings on a local `.tar.gz` (extract_archive()): on the archive, when it
 # could not be read, else on what happened to its members
-# (archive_member_findings()) and on the rows they gave, which feed the protocol
-# checks as the rows of an index do.
+# (archive_member_findings()) and on what each of them lists.
 validate_archive_parts <- function(src, rulesets = ruleset_specs()) {
   failed <- archive_failure_finding(src$archive$failure, src$base)
   if (!is.null(failed)) {
@@ -223,8 +294,12 @@ validate_archive_parts <- function(src, rulesets = ruleset_specs()) {
 
   res <- src$archive
   members <- res$members
-  record_evidence(src$layer_sink, src$base, archive_evidence(res))
+  record_evidence(src$layer_sink, src$base, archive_evidence(members))
+  record_read_members(src$layer_sink, members, src$base)
   record_member_ends(src$layer_sink, members, src$base)
+  # Before the checks of the others are blocked: those of members that share a
+  # name are joined.
+  listed <- archive_rows_parts(members, res$rows, src, rulesets)
   for (m in archive_members_with(members, "unsafe-name")) {
     record_blocked_checks(
       src$layer_sink,
@@ -242,38 +317,12 @@ validate_archive_parts <- function(src, rulesets = ruleset_specs()) {
       )
     }
   }
-  parts <- c(
+  c(
     unname(found),
     list(
       archive_member_encoding_findings(members, src$base),
       archive_member_size_findings(members, src$base)
     ),
-    archive_missing_loc_parts(members, src$base)
+    listed
   )
-  if (nrow(res$rows) > 0L) {
-    read <- archive_members_with(members, "read")
-    unread <- join_unread_parts(
-      lapply(read, `[[`, "missing_locs"),
-      vapply(read, `[[`, 0L, "n_rows")
-    )
-    parts[[length(parts) + 1L]] <- validate_protocol(
-      res$rows,
-      sitemap_url = src$final_url,
-      layer_sink = src$layer_sink,
-      subject_ref = src$base,
-      source_meta = NULL,
-      unread = unread,
-      rulesets = rulesets
-    )
-    parts <- append_robots_part(
-      parts,
-      res$rows$loc,
-      src$robots_ctx,
-      src$base,
-      src$page_sink,
-      whole_alternates(res$rows, unread),
-      src$layer_sink
-    )
-  }
-  parts
 }

@@ -219,13 +219,12 @@ test_that("an index child is inflated and parsed once, whatever it is", {
       label = name
     )
   }
-  # A nested index with an empty loc is parsed once more, for the copy its
-  # schema finding is compared with.
+  # A nested index with an empty loc is parsed once, like any other.
   serve(dc_gz(dc_index))
   work <- dc_work(suppressWarnings(
     read_sitemap(root, index_limits = index_limits(max_depth = 1L))
   ))
-  expect_identical(work, c(parsed = 3L, inflated = 1L))
+  expect_identical(work, c(parsed = 2L, inflated = 1L))
 })
 
 test_that("an index child's tree and bytes are released before the next step", {
@@ -343,8 +342,10 @@ test_that("an archive member that cannot be read is never shown as checked", {
       charToRaw(strrep("https://ex.com/a\n", 300)),
       raw(1),
       as.raw(1)
-    )
+    ),
+    "cut.xml.gz" = head(dc_gz(dc_urlset), -9L)
   )
+  codes <- c("UNSUPPORTED_FORMAT", "UNSUPPORTED_MALFORMED_GZIP")
   for (name in names(bad)) {
     path <- withr::local_tempfile(fileext = ".tar.gz")
     withr::with_tempdir({
@@ -354,18 +355,11 @@ test_that("an archive member that cannot be read is never shown as checked", {
     })
     for (run in list(validate_sitemap, function(x) audit_sitemap(x)$findings)) {
       f <- run(path)
-      expect_true("UNSUPPORTED_FORMAT" %in% f$code, label = name)
+      code <- codes[[if (endsWith(name, ".gz")) 2L else 1L]]
+      expect_true(code %in% f$code, label = name)
       expect_stopped(f, paste0(path, "#archive-member:", name), name)
     }
   }
-  # A corrupt gzip member fails the whole archive.
-  path <- withr::local_tempfile(fileext = ".tar.gz")
-  withr::with_tempdir({
-    writeBin(dc_urlset, "ok.xml")
-    writeBin(head(dc_gz(dc_urlset), -9L), "cut.xml.gz")
-    utils::tar(path, c("ok.xml", "cut.xml.gz"), "gzip", tar = "internal")
-  })
-  expect_stopped(validate_sitemap(path), path, "inner gzip")
 })
 
 # libxml2 2.12 says nothing of what follows the root either, once it warned

@@ -303,6 +303,23 @@ the differences are then joined into rows with `rulesets`. The joined tables
 themselves cannot be compared, since the cap per code may leave out a row in one
 of them because of an engine that the other did not use.
 
+An audit does not always have all rows: the cap cuts the findings of a code, and
+a streamed audit keeps no URLs. The run then records how many rows there were and
+a digest of them (`R/row-digests.R`), per code in the run manifest (`cut`) and
+per sitemap in the attribute `streamed_sitemaps` of the empty `urls` table. A
+digest is the sum of the hashes of the rows. So it does not depend on their order,
+and what a comparison lists can be taken away from it to see whether that is all.
+
+In a code that was cut, a row counts as added or removed only if the other audit
+would have kept it too, had it found it: it sorts before the last row that the
+other table has. Everything else that the digests show is in `unlisted`, by code
+or sitemap and with both numbers. Without a digest, as in an audit put together
+by hand, `unlisted$changed` is `NA` and `audit_unchanged()` is `FALSE`: it is
+`TRUE` only for audits known to be equal. `REPORT_TRUNCATED` is not compared.
+
+Rows with the same key are counted in every component, so one of two equal
+entries that is gone is a change.
+
 ### Interpreting missing URLs in an audit comparison
 
 The default comparison reports differences in the five audit components.
@@ -335,6 +352,27 @@ copy remains elsewhere, and `fewer_occurrences` means the same source still
 lists the URL. Treat `unobserved` as inconclusive. The comparison makes no
 claim about page availability. Neither extra table affects `summary()` or
 `audit_unchanged()`, which still describe the component differences.
+
+### Zeros that are not known
+
+An empty table does not say why it is empty. `R/run-known.R` answers for the
+report, `print()` and `summary()`, from the run manifest:
+
+- **Findings.** None is a result only if the evidence has a check that ran and
+  the table is unchanged. Otherwise the head says "Errors not known" with the
+  reason, and `summary()` gives `NA`. Rows without evidence speak for themselves
+  alone: "No errors in these findings". The counts include what the cap left out.
+- **URLs.** A streamed audit has its number in `streamed_row_count`. Zero is a
+  result only if no source missed the stage that counts entries.
+- **Sitemaps.** One that stopped before its root element was read, or whose URLs
+  were left out whole, is "not read". It has a row with the reason, also if no
+  server answered and there is no source record, and is not in the count of
+  sitemaps. Without evidence, as with `read_sitemap()` alone, the problems and
+  the HTTP status tell.
+
+`report_sitemap()` reads nothing once it is given `audit`, `urls` or `findings`.
+What was not given is not known. The folder tree is a table of nodes, built and
+written level by level (`R/report-tree.R`), so no address can exhaust the stack.
 
 ### `validate_sitemap()` → findings tibble
 
@@ -385,7 +423,13 @@ Additional rules:
   unsupported map, is reported and skipped. Other sparse members are skipped for their name.
 - Reject path-traversal components (e.g., `../`).
 - Skip non-sitemap files with an `info`-severity finding.
-- Support inner `.gz` within the archive.
+- Support inner `.gz` within the archive, and read a `.xml.gz` or `.txt.gz`
+  member that is not compressed as what it is. A corrupt inner stream is
+  reported and skipped, and the other members are read. One that inflates past
+  the decompressed size limit ends the read of the archive, corrupt or not: it
+  may be a bomb.
+- Check each sitemap on its own: limits, duplicates and dates never look across
+  members.
 - Handle empty or malformed tars with a typed error finding.
 
 ---

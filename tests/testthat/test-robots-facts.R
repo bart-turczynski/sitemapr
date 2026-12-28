@@ -309,6 +309,7 @@ rf_view_cols <- function() {
     "url",
     "allowed",
     "fetch_outcome",
+    "http_status",
     "matched_rule_type",
     "matched_rule_value",
     "matched_line"
@@ -455,11 +456,11 @@ test_that("findings derived from facts equal the pre-refactor findings", {
       subject_ref = page_url_subject_ref(base, row$url),
       message = sprintf(
         paste0(
-          "robots.txt for %s could not be evaluated (fetch outcome: %s); ",
+          "robots.txt gave no decision for %s (%s); ",
           "allow/disallow is undetermined."
         ),
         row$url,
-        row$fetch_outcome
+        robots_undecided_because(row)
       ),
       excerpt = row$fetch_outcome,
       is_strict_only = FALSE

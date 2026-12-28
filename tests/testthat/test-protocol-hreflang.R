@@ -53,8 +53,46 @@ test_that("empty and arbitrary tokens are FORMAT_INVALID", {
   }
 })
 
-test_that("a standalone uppercase 2-letter token reads as region-only", {
-  expect_identical(classify_hreflang_token("US"), "HREFLANG_FORMAT_INVALID")
+test_that("a language in capitals has the wrong case only (#153)", {
+  for (tok in c("EN", "DE", "US")) {
+    expect_identical(
+      classify_hreflang_token(tok),
+      "HREFLANG_NONSTANDARD_CASE"
+    )
+  }
+  out <- validate_hreflang(
+    rows_with_alts(list(alt("EN"), alt("x-default"))),
+    base
+  )
+  expect_identical(out$code, "HREFLANG_NONSTANDARD_CASE")
+  expect_identical(out$severity, "info")
+  expect_match(
+    out$message,
+    "Two letters alone name a language, never a country.",
+    fixed = TRUE
+  )
+  mixed <- hreflang_token_message("HREFLANG_NONSTANDARD_CASE", c("En", "EN-us"))
+  expect_no_match(mixed, "Two letters", fixed = TRUE)
+})
+
+test_that("the regions Google ignores are a warning (#153)", {
+  found <- function(...) {
+    links <- c(lapply(c(...), alt), list(alt("x-default")))
+    validate_hreflang(rows_with_alts(links), base)
+  }
+  out <- found("en-UK", "en-GB", "en-eu", "fr-Latn-UN", "uk", "eu", "uk-UA")
+  expect_identical(unique(out$code), "HREFLANG_FORMAT_INVALID")
+  expect_identical(unique(out$severity), "warning")
+  expect_identical(out$subject_ref, paste0(base, "#entry:1:link:", c(1, 3, 4)))
+  expect_match(
+    out$message,
+    "has a region that is not a country code in ISO 3166-1, so Google ignores",
+    fixed = TRUE
+  )
+  gb <- "The code of the United Kingdom is GB."
+  expect_identical(grepl(gb, out$message, fixed = TRUE), c(TRUE, FALSE, FALSE))
+  # Other codes are not looked up: the help says so.
+  expect_identical(nrow(found("jp", "cz", "xx-YY")), 0L)
 })
 
 test_that("a lowercase standalone 2-letter token passes as a lang", {
@@ -76,9 +114,9 @@ test_that("underscore and bad separators are SEPARATOR_INVALID", {
 })
 
 test_that("off-convention casing is NONSTANDARD_CASE", {
-  # A standalone miscased lang must be mixed-case to read as a lang; an
-  # all-uppercase standalone 2-letter is region-only (covered above).
-  for (tok in c("En", "en-us", "EN-US", "en-latn", "en-LATN-US")) {
+  # A standalone language in capitals is covered above.
+  tokens <- c("En", "en-us", "EN-US", "en-latn", "en-LATN-US", "X-DEFAULT")
+  for (tok in tokens) {
     expect_identical(
       classify_hreflang_token(tok),
       "HREFLANG_NONSTANDARD_CASE"
@@ -87,7 +125,7 @@ test_that("off-convention casing is NONSTANDARD_CASE", {
 })
 
 test_that("malformed x-default near misses are XDEFAULT_INVALID", {
-  for (tok in c("X-DEFAULT", "x_default", "X_Default", " x-default")) {
+  for (tok in c("x_default", "X_Default", " x-default", "X-Default ")) {
     expect_identical(
       classify_hreflang_token(tok),
       "HREFLANG_XDEFAULT_INVALID"
@@ -134,9 +172,27 @@ test_that("x-default present suppresses the missing finding", {
 })
 
 test_that("a malformed x-default is not treated as missing", {
-  cc <- hreflang_codes(list(alt("en"), alt("X-DEFAULT")))
+  cc <- hreflang_codes(list(alt("en"), alt("x_default")))
   expect_true("HREFLANG_XDEFAULT_INVALID" %in% cc)
   expect_false("HREFLANG_XDEFAULT_MISSING" %in% cc)
+})
+
+test_that("an x-default in capitals counts as one (#153)", {
+  out <- validate_hreflang(
+    rows_with_alts(list(alt("en"), alt("X-Default"))),
+    base
+  )
+  expect_identical(out$code, "HREFLANG_NONSTANDARD_CASE")
+  expect_identical(out$severity, "info")
+  out <- validate_hreflang(
+    rows_with_alts(list(alt("en"), alt("x-default"), alt("X-DEFAULT"))),
+    base
+  )
+  expect_identical(
+    out$code,
+    c("HREFLANG_NONSTANDARD_CASE", "HREFLANG_XDEFAULT_INVALID")
+  )
+  expect_match(out$message[[2L]], "more than once", fixed = TRUE)
 })
 
 test_that("a duplicate hreflang token is flagged once, naming the first", {
@@ -209,6 +265,43 @@ test_that("an absent hreflang attribute is named in the LINK_ATTR message", {
   inv <- out[out$code == "HREFLANG_LINK_ATTR_INVALID", ]
   expect_identical(nrow(inv), 1L)
   expect_match(inv$message, "hreflang is absent")
+})
+
+test_that("an hreflang address needs http(s) and a host (#153)", {
+  hrefs <- c(
+    "htps://a.test/2",
+    "ftp://a.test/2",
+    "https://",
+    "https:/a.test/2",
+    "https://a.test:99999/2",
+    "mailto:a@a.test",
+    # Fine, and a relative one has a code of its own.
+    "https://a.test/2",
+    "HTTP://A.test:8080/2",
+    " https://a.test/2 ",
+    "https://192.0.2.1/2",
+    "https://b\u00fccher.test/2",
+    "/2",
+    "//a.test/2"
+  )
+  rows <- sitemap_rows(
+    loc = paste0("https://a.test/", seq_along(hrefs)),
+    alternates = lapply(hrefs, function(href) {
+      list(mk_link(hreflang = "en", href = href), alt("x-default"))
+    })
+  )
+  out <- validate_hreflang(rows, base)
+  out <- out[out$code != "HREFLANG_HREF_RELATIVE", ]
+  expect_identical(out$subject_ref, paste0(base, "#entry:", 1:6, ":link:1"))
+  expect_identical(unique(out$code), "HREFLANG_LINK_ATTR_INVALID")
+  expect_identical(unique(out$severity), "error")
+  expect_identical(
+    out$message[[1L]],
+    paste0(
+      "<xhtml:link> has invalid required attributes: href='htps://a.test/2' ",
+      "is not an http/https URL with a valid host."
+    )
+  )
 })
 
 test_that("a relative href is HREFLANG_HREF_RELATIVE and strict-only", {

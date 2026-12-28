@@ -181,8 +181,7 @@ test_that("a url entry with no usable loc is reported on its archive member", {
       paste0(member, ml_case_ref(case))
     )
     expect_identical(got$findings$message, case$message)
-    expect_identical(got$findings$subject_ref, member)
-    expect_identical(got$findings$subject_type, "archive-member")
+    expect_identical(got$findings$subject_ref, got$problems$subject_ref)
   }
 })
 
@@ -302,17 +301,19 @@ test_that("clean sitemaps stay silent", {
   }
 })
 
-test_that("feeds and text sitemaps never get the code", {
-  feed <- ml_file(paste0(
-    '<rss version="2.0"><channel><item><title>t</title></item>',
-    "</channel></rss>"
-  ))
+test_that("a text sitemap never gets the code, and a feed does", {
   text <- withr::local_tempfile(fileext = ".txt")
   writeLines(c("https://e.com/a", "", "https://e.com/b"), text)
-  for (path in c(feed, text)) {
-    expect_identical(nrow(ml_all(path)$findings), 0L)
-    expect_identical(ml_state(path), "not-applicable")
-  }
+  expect_identical(nrow(ml_all(text)$findings), 0L)
+  expect_identical(ml_state(text), "not-applicable")
+
+  feed <- '<rss version="2.0"><channel><item>%s</item></channel></rss>'
+  linked <- ml_file(sprintf(feed, "<link>https://e.com/a</link>"))
+  expect_identical(nrow(ml_all(linked)$findings), 0L)
+  expect_identical(ml_state(linked), "passed")
+  other <- ml_file(sprintf(feed, "<title>t</title>"))
+  expect_identical(ml_all(other)$findings$subject_type, "entry")
+  expect_identical(ml_state(other), "fired")
 })
 
 test_that("very many entries with no loc give a bounded report", {
@@ -409,11 +410,14 @@ test_that("a sitemap the run never read keeps the check open", {
     ml_verdict(validate_sitemap(index, offline = TRUE))$missed[[1L]],
     "INDEX_CHILDREN_NOT_READ"
   )
-  # An archive member skipped for its name. A feed or a note is no gap.
+  # An archive member skipped for its name, or for being a feed. A note is no
+  # gap.
   named <- ml_archive(list("a.xml" = body, "sitemap" = ml_urlset("<url/>")))
   expect_identical(ml_state(named), "partial")
   feed <- '<rss version="2.0"><channel/></rss>'
-  other <- ml_archive(list("a.xml" = body, "f.xml" = feed, "note.md" = "x"))
+  fed <- ml_archive(list("a.xml" = body, "f.xml" = feed))
+  expect_identical(ml_state(fed), "partial")
+  other <- ml_archive(list("a.xml" = body, "note.md" = "x"))
   expect_identical(ml_state(other), "passed")
 
   # A sitemap that robots.txt declares and that cannot be fetched.

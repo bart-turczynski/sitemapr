@@ -190,10 +190,20 @@ naming the conflicting signals and the chosen resolution; the **BOM-vs-XML-decl*
 pair — and only that pair — elevates to `warning` in strict mode
 (`ENCODING_BOM_DECLARATION_CONFLICT`).
 
+XML is read in the encoding this order gives. The parser is told of a BOM's
+encoding, because libxml2 2.9 lets the declaration win over it (RFC 7303 §3.2
+says the BOM does). It is told of an HTTP charset of UTF-8 where the bytes are
+valid UTF-8, also against the declaration: two of the three agree. It is told of
+any other only where the bytes are not valid UTF-8 and there is no declaration:
+some servers put one charset on every file, and a UTF-8 sitemap without a
+declaration keeps its addresses.
+
 Conflict resolution is a separate question from CONFORMANCE. Whatever the
 signals resolve to, the protocol requires the file itself to be UTF-8 (§12.5
 baseline, from §2/§4/§7), so the first signal in that same priority order that
-names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`warning`) — and a leading
+names a non-UTF-8 encoding emits `ENCODING_NOT_UTF8` (`warning`; where that is
+only the HTTP header, the message says that the file is not served as UTF-8, not
+that it isn't UTF-8) — and a leading
 mark of any kind emits `ENCODING_BOM_DETECTED` (`info`), which is a fact rather
 than a fault: a UTF-8 BOM is tolerated (§12.5). A UTF-16 document declared as
 `encoding="UTF-16"` is thus fully self-consistent (no conflict) and still
@@ -296,7 +306,9 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
 - `<url>` → `<news:news>` (≤ 1,000 per file) with required:
   - `<news:publication>` → `<news:name>` + `<news:language>` (ISO 639 2–3 letter;
     exceptions `zh-cn`, `zh-tw`).
-  - `<news:publication_date>` (W3C date, the same six forms as `<lastmod>`).
+  - `<news:publication_date>` (W3C date with at least a day: Google lists the
+    complete date and the three forms with a time, not a year or a month alone,
+    which `<lastmod>` may be).
   - `<news:title>` (headline only).
 - A missing or blank required child is `PROTOCOL_NEWS_FIELD_INVALID`.
 - **Recency window: articles from the last 2 days only** — older entries should
@@ -309,12 +321,17 @@ extension blocks is irrelevant** (a `<video:video>` may precede an
   `<video:thumbnail_loc>`, `<video:title>`, `<video:description>` (≤ 2,048 chars),
   and **at least one of** `<video:content_loc>` / `<video:player_loc>`. A missing
   or blank one is `PROTOCOL_VIDEO_FIELD_INVALID`.
+- The three addresses must be absolute URLs with a host. All files "must be
+  accessible on a supported protocol: HTTP and FTP", so `ftp` is fine here and
+  not in `<image:loc>`. `content_loc` and `player_loc` "must not be the same as"
+  the page's `<loc>`.
 - Bounded optionals: `<video:duration>` integer **1–28800** s; `<video:rating>`
   float **0.0–5.0**; `<video:tag>` ≤ **32** per video; enum-like
-  `family_friendly`/`requires_subscription`/`live` ∈ {`yes`,`no`};
+  `family_friendly`/`requires_subscription`/`live` ∈ {`yes`,`no`}, where Google's
+  schema takes `Yes`/`YES` and `No`/`NO` too; `uploader` ≤ **255** chars;
   `restriction`/`platform` require a `relationship="allow|deny"` attribute.
 - The full video page defines more optional fields (`category`, `gallery_loc`,
-  `uploader`, structured `tvshow`/`id`); treat the set above as the common core
+  structured `tvshow`/`id`); treat the set above as the common core
   and accept-but-ignore the long tail.
 - Concrete violations are reported under `PROTOCOL_VIDEO_FIELD_INVALID`.
 
@@ -323,17 +340,23 @@ Schema layer allows the element + attribute presence + the token *family* via a
 custom pattern; the **semantic** layer enforces the rest (SPEC §17.5):
 
 - Element `xhtml:link`; `rel="alternate"`, `hreflang`, `href` all present;
-  `href` absolute in strict (relative → `warning`, continue, in non-strict).
+  `href` absolute in strict (relative → `warning`, continue, in non-strict), with
+  `http`/`https` and a host ("fully-qualified, including the transport method").
+  A link with `media` and no `hreflang` names the page for small screens and is
+  no hreflang link.
 - **Token format** (`HREFLANG_FORMAT_INVALID`): accept `lang`, `lang-REGION`,
   `lang-Script`, `lang-Script-REGION`, and `x-default`. Reject empty,
   whitespace-padded, underscore-separated (`en_US`), bad separators (`en--US`),
-  region-only (`US`), arbitrary tokens (`english`). Lang = ISO 639-1; region =
-  ISO 3166-1 alpha-2.
-- **Casing** is meaningful for reporting: lang lowercase, Script Title-case,
-  REGION UPPERCASE, `x-default` exactly lowercase. Normalize internally for
-  comparison but **preserve and report the original** value; flag deviations.
+  arbitrary tokens (`english`). Lang = ISO 639-1; region = ISO 3166-1 alpha-2,
+  both by shape only, as no code list is shipped. The regions `UK`, `EU` and `UN`
+  are a `warning`: Google "ignores that part of the annotation".
+- **Casing** is for reporting only: "the `hreflang` value is case-insensitive"
+  (Google). Convention: lang lowercase, Script Title-case, REGION UPPERCASE,
+  `x-default` lowercase. Normalize internally for comparison but **preserve and
+  report the original** value; note deviations. `US` alone is a language in
+  capitals, not a region.
 - **`x-default`** is first-class, recommended, subject to reciprocity; reject
-  `X-DEFAULT`/`x_default`/padded; flag duplicate `x-default` in one set.
+  `x_default`/padded; flag duplicate `x-default` in one set.
 - **Self-reference + reciprocity** (Google): each `<url>` should list every
   alternate including itself; non-reciprocal annotations are ignored by engines.
   Full cross-URL reciprocity clustering is **v2+**, but the v1 data model must be
@@ -349,13 +372,13 @@ attribute codes — are genuinely different checks:
 
 | Code | Catches |
 |---|---|
-| `HREFLANG_FORMAT_INVALID` | token not in the accepted family (empty, region-only `US`, arbitrary `english`) |
+| `HREFLANG_FORMAT_INVALID` | token not in the accepted family (empty, arbitrary `english`), or a region that is no country (`UK`, `EU`, `UN`; `warning`) |
 | `HREFLANG_SEPARATOR_INVALID` | wrong separator/structure (`en_US`, `en--US`) |
-| `HREFLANG_NONSTANDARD_CASE` | casing off (lang not lowercase / Script not Title / REGION not UPPER); value preserved |
+| `HREFLANG_NONSTANDARD_CASE` | casing off (lang or `x-default` not lowercase / Script not Title / REGION not UPPER); value preserved |
 | `HREFLANG_DUPLICATE` | same hreflang token repeated within one `<url>` |
-| `HREFLANG_XDEFAULT_INVALID` | `x-default` present but malformed (`X-DEFAULT`, `x_default`, padded) or duplicated |
+| `HREFLANG_XDEFAULT_INVALID` | `x-default` present but malformed (`x_default`, padded) or duplicated |
 | `HREFLANG_XDEFAULT_MISSING` | `x-default` absent when other alternates are present |
-| `HREFLANG_LINK_ATTR_INVALID` | missing/invalid required attribute (`rel` absent or ≠ `alternate`, `hreflang`/`href` absent) |
+| `HREFLANG_LINK_ATTR_INVALID` | missing/invalid required attribute (`rel` absent or ≠ `alternate`, `hreflang`/`href` absent, `href` without http(s) or a host) |
 | `HREFLANG_HREF_RELATIVE` | `href` is relative (strict-only `warning`; non-strict continues) |
 
 The SPEC's `HREFLANG_SCHEMA_INVALID` is **dropped**: schema-layer (XSD)
@@ -1201,7 +1224,7 @@ reached into):
 **Use vs. steal, by layer.** The robots matcher is *literally used* for the
 **access** decision (E.5, E.1b, the §0.6 sitemap-blocked check). For page-directive
 **interpretation** only the vocabulary is reused: matching a crawler name in
-`<meta name="googlebot-news">` or a crawler-prefixed `X-Robots-Tag` is
+`<meta name="googlebot">` or a crawler-prefixed `X-Robots-Tag` is
 **prefix/string matching on a token**, not robots.txt group selection, and the
 matcher is never invoked for it.
 
@@ -1225,7 +1248,13 @@ is three stages:
 2. **Crawler-applicability filter:** keep only directives applying to the target
    crawler for the chosen engine. Unscoped directives always apply; scoped
    directives apply only to their named crawler; general and engine-specific
-   names combine.
+   names combine. The target is the engine's web search. For Google that is
+   `googlebot` ("for all text results"); `googlebot-news` is "for news results",
+   and other names in the tag "are ignored" (robots meta tag page, read
+   2026-12-26, #154). In an `X-Robots-Tag` a name holds for every rule after it,
+   up to the next name (`application_choice`), and the rules of an unknown crawler
+   count for no engine. `max-snippet`, `max-image-preview`, `max-video-preview`
+   and `unavailable_after` have a colon and are no names.
 3. **Engine fold:** resolve the surviving set to an effective directive.
 
 | Engine | meta ≡ header | fold rule | channel-only notes | provenance |
