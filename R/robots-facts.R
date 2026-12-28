@@ -250,44 +250,80 @@ robots_rules_new <- function() {
 # rules of one, its error is there instead, and the others keep theirs.
 robots_decide <- function(urls, context) {
   asked <- robots_engine_urls(urls)
-  each <- robots_decide_asked(unique(asked), context)
-  if (identical(asked, urls)) {
+  spelled <- robots_spelled_urls(urls, asked)
+  each <- robots_decide_asked(unique(c(asked, spelled)), context)
+  if (identical(asked, urls) && identical(spelled, urls)) {
     return(each)
   }
   lapply(each, function(decisions) {
     if (inherits(decisions, "condition")) {
       return(decisions)
     }
-    row <- match(asked, decisions$results$url)
-    decisions$results <- decisions$results[row, , drop = FALSE]
-    decisions$results$url <- urls
-    rownames(decisions$results) <- NULL
+    all <- decisions$results
+    results <- all[match(asked, all$url), , drop = FALSE]
+    other <- all[match(spelled, all$url), , drop = FALSE]
+    closer <- which(robots_rule_length(other) > robots_rule_length(results))
+    results[closer, ] <- other[closer, ]
+    results$url <- urls
+    rownames(results) <- NULL
+    decisions$results <- results
     decisions
   })
 }
 
-# The URLs as robotstxtr gets them. It takes some hosts for another site than a
-# browser does, such as one with a fullwidth letter, a capital umlaut or a
-# backslash after it, and would ask that one. So it gets the site as read here.
+# How many bytes the rule has that decided each row, or -1 where none did. The
+# longest rule that matches counts (RFC 9309 section 2.2.2).
+robots_rule_length <- function(results) {
+  rule <- results$matched_rule_value
+  ifelse(is.na(rule), -1L, nchar(rule, type = "bytes"))
+}
+
+# The URLs as robotstxtr gets them: the address that is requested, whatever its
+# spelling in the sitemap. Its matcher compares the text, and leaves it to the
+# caller to escape letters outside ASCII and to undo the escapes of plain ones
+# (RFC 9309 section 2.2.2). It also takes some hosts for another site than a
+# browser does, such as one with a fullwidth letter or a backslash after it, and
+# would ask that one, so it gets the site as read here.
 robots_engine_urls <- function(urls) {
-  odd <- grepl(
-    "^[^:]*://[^/?#]*(\\\\|[\\x80-\\xff])",
-    urls,
-    perl = TRUE,
-    useBytes = TRUE
-  )
-  odd <- which(odd & validUTF8(urls))
-  if (length(odd) == 0L) {
-    return(urls)
-  }
-  parsed <- parse_url_adapter(urls[odd])
+  parsed <- parse_url_adapter(urls)
   read <- !is.na(parsed$host) & nzchar(parsed$host)
-  rest <- sub("^[^:]*://[^/\\\\?#]*", "", urls[odd], perl = TRUE)
-  path <- sub("[?#].*$", "", rest)
-  query <- substring(rest, nchar(path) + 1L)
-  asked <- paste0(url_origin(parsed), chartr("\\", "/", path), query)
-  urls[odd[read]] <- asked[read]
+  odd <- which(read & parsed$parse_status != "ok-fast" & validUTF8(urls))
+  # An empty query is no part of the key, but a rule such as `/*?` matches it.
+  query <- ifelse(
+    is.na(parsed$query),
+    ifelse(grepl("^[^#]*[?]", urls), "?", ""),
+    paste0("?", parsed$query)
+  )
+  asked <- paste0(url_origin(parsed), parsed$path, query)
+  urls[odd] <- asked[odd]
   urls
+}
+
+# The same addresses with the escapes of plain letters kept, for those of `urls`
+# that have any (`/%7Euser/`). A matcher does not undo such an escape in a rule,
+# so a rule that has it too matches only this spelling.
+robots_spelled_urls <- function(urls, asked) {
+  plain <- "%(2[DdEe]|3[0-9]|[46][1-9A-Fa-f]|[57][0-9Aa]|5[Ff]|7[Ee])"
+  for (i in which(asked != urls & grepl(plain, urls))) {
+    url <- catch_error(
+      rurl::resolve_url(
+        urls[[i]],
+        urls[[i]],
+        url_standard = "whatwg",
+        output = "serialized"
+      ),
+      function(cnd) NA_character_
+    )
+    path <- sub("^[^:]*://[^/?#]*([^?#]*).*$", "\\1", url)
+    if (!is.na(path)) {
+      parts <- "^([^:]*://[^/?#]*)[^?]*(.*)$"
+      site <- sub(parts, "\\1", asked[[i]])
+      query <- sub(parts, "\\2", asked[[i]])
+      path <- url_normalize_triplets(path, decode = FALSE)
+      asked[[i]] <- paste0(site, path, query)
+    }
+  }
+  asked
 }
 
 # Each site that `rules` does not have is asked first, with one plain address,
