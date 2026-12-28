@@ -121,7 +121,7 @@ test_that("each test file is in CRAN's short set or skipped there", {
     NA
   )
   runs <- sub("^test[-_]?(.*)[.][Rr]$", "\\1", files[!skipped])
-  expect_setequal(runs, cran_core)
+  expect_identical(sort(runs), sort(cran_core))
 })
 
 test_that("a CI job runs every test file", {
@@ -181,13 +181,22 @@ test_that("a report shows where two engines disagree", {
     path
   )
   audit <- audit_sitemap(path, checks = c("google", "yandex"))
-  page <- as.character(report_sitemap("a file", audit = audit))
-  expect_match(page, "Where the rules differ", fixed = TRUE)
-  expect_match(page, "PROTOCOL_PRIORITY_OUT_OF_RANGE", fixed = TRUE)
+  page <- xml2::read_html(
+    as.character(report_sitemap("a file", audit = audit))
+  )
+  differ <- "//section[h2[.='Where the rules differ']]//table"
+  table <- xml2::xml_text(xml2::xml_find_all(page, differ))
+  expect_match(table, "PROTOCOL_PRIORITY_OUT_OF_RANGE", fixed = TRUE)
+  expect_match(table, "info 1.*warning 1")
 })
 
 test_that("each engine has a robots context by its name", {
-  for (name in robots_context_presets()) {
-    expect_s3_class(robots_context_preset(name), "sitemapr_robots_context")
-  }
+  names <- robots_context_presets()
+  expect_in(c("google", "bing", "yandex"), names)
+  rules <- vapply(
+    names,
+    function(name) robots_context_preset(name)$policy_ruleset,
+    ""
+  )
+  expect_identical(anyDuplicated(rules), 0L)
 })

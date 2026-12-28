@@ -99,7 +99,8 @@ under ten. So with `NOT_CRAN` unset only a short set of files runs (#170).
   `test-cran-core.R`: a read from a real local server, an entity that refers to
   another, a report on two engines. A coverage run of the set alone checked it.
 - **One process**: `tests/testthat.R` turns parallel tests off there.
-- **The proof that the gate runs everything**: a skipped file says "On CRAN",
+- **The proof that the gate runs everything** but the two audits that
+  `exclude_tests` names: a skipped file says "On CRAN",
   `.fleet-ci.yml`'s `allowed_skips` doesn't have that reason, and the gate fails
   on any other. `.gitlab-ci.yml` sets `NOT_CRAN` for every CI job; `t2-ascran`
   unsets it, to check as CRAN does. A test in `test-cran-core.R` fails in any

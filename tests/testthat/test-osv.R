@@ -9,11 +9,9 @@
 # `rosv::osv_query()` is version-aware: for a given (package, version) it
 # returns zero rows when that version is unaffected, so a non-empty result is
 # a genuine advisory against the installed version. It is a network test, so
-# it skips on CRAN, offline, or when rosv is not installed. There is no longer
-# any scheduled runner behind it -- the osv-audit.yml workflow and its README
-# badge went with the deleted GitHub Actions tree (SITE-kgpdfhoh) -- so this
-# audit only happens when someone runs the suite locally with network;
-# everywhere else it skips cleanly.
+# it skips on CRAN, offline, or when rosv is not installed. The gate leaves it
+# out (`exclude_tests` in .fleet-ci.yml), and the `osv-audit` job of the weekly
+# deep check runs it (design/ci.md).
 
 skip_on_cran()
 
