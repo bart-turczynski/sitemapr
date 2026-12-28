@@ -119,7 +119,9 @@ Use it when the robots question is "would \emph{this engine} fetch these URLs".
 string that widens onto the Google policy and matcher; this entry point
 carries all three axes, so the \code{ROBOTS_DISALLOWED} /
 \code{ROBOTS_INDETERMINATE} / \code{ROBOTS_SITEMAP_DISALLOWED} findings are decided by
-the selected engine's own status policy and matcher. Under the default
+the selected engine's own matcher. Its rules on the status of robots.txt
+count only in part: sitemapr takes 404 and 410 alone as "allowed", as "When
+robots.txt gives no decision" explains. Under the default
 \code{robots_context()} the result is exactly \code{validate_sitemap(check_robots = TRUE)}, plus the added column.
 
 The robots axes are independent of the \code{sitemap_ruleset} axis (ADR-009 §1):
@@ -142,12 +144,12 @@ tokens are known-good for their backend.
 }
 \section{When robots.txt gives no decision}{
 
-A robots.txt that is missing (404 or 410) allows every address. One that the
-server answers with any other error, such as 401, 403, 429 or 503, or that
-times out, gives \code{ROBOTS_INDETERMINATE}. That is so under every engine, also
+A robots.txt that is missing (404 or 410) allows every address. Any other
+answer without rules, such as the status 204, 206, 401, 403, 429 or 503, and
+a timeout give \code{ROBOTS_INDETERMINATE}. That is so under every engine, also
 where the engine's own rules would allow everything then, as those of Google
-do for a 403 and those of Yandex for any status other than 200: sitemapr
-reports no "allowed" that rests on an error.
+do for a 403 and those of Yandex for any status other than 200. What
+sitemapr's requests get doesn't show what the engine's crawler gets.
 }
 
 \section{Errors}{

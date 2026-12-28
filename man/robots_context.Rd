@@ -41,8 +41,9 @@ the HTTP request user-agent sitemapr fetches with. A token other than
 evaluated as a crawler that no group names, which reads the \code{*} group: it
 is sent to \code{robotstxtr} as the reserved identifier \code{"sitemapr-catch-all"},
 so a robots.txt group that names that identifier would decide it.
-\item \code{policy_ruleset} — whose HTTP-status → policy semantics govern (what a
-404, a 403 or a 5xx robots.txt \emph{means}).
+\item \code{policy_ruleset} — whose rules say what the status of a robots.txt means.
+sitemapr takes "allowed" from a missing file only, and leaves other
+statuses without rules open: see "When robots.txt gives no decision".
 \item \code{matcher_backend} — which matcher decides a rule against a URL.
 }
 
@@ -64,12 +65,12 @@ accepted.
 }
 \section{When robots.txt gives no decision}{
 
-A robots.txt that is missing (404 or 410) allows every address. One that the
-server answers with any other error, such as 401, 403, 429 or 503, or that
-times out, gives \code{ROBOTS_INDETERMINATE}. That is so under every engine, also
+A robots.txt that is missing (404 or 410) allows every address. Any other
+answer without rules, such as the status 204, 206, 401, 403, 429 or 503, and
+a timeout give \code{ROBOTS_INDETERMINATE}. That is so under every engine, also
 where the engine's own rules would allow everything then, as those of Google
-do for a 403 and those of Yandex for any status other than 200: sitemapr
-reports no "allowed" that rests on an error.
+do for a 403 and those of Yandex for any status other than 200. What
+sitemapr's requests get doesn't show what the engine's crawler gets.
 }
 
 \examples{

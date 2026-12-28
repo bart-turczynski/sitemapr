@@ -138,8 +138,9 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #'   evaluated as a crawler that no group names, which reads the `*` group: it
 #'   is sent to `robotstxtr` as the reserved identifier `"sitemapr-catch-all"`,
 #'   so a robots.txt group that names that identifier would decide it.
-#' - `policy_ruleset` — whose HTTP-status → policy semantics govern (what a
-#'   404, a 403 or a 5xx robots.txt *means*).
+#' - `policy_ruleset` — whose rules say what the status of a robots.txt means.
+#'   sitemapr takes "allowed" from a missing file only, and leaves other
+#'   statuses without rules open: see "When robots.txt gives no decision".
 #' - `matcher_backend` — which matcher decides a rule against a URL.
 #'
 #' The vocabulary for the last two belongs to the sibling `robotstxtr` package,
@@ -159,12 +160,12 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' accepted.
 #'
 #' @section When robots.txt gives no decision:
-#' A robots.txt that is missing (404 or 410) allows every address. One that the
-#' server answers with any other error, such as 401, 403, 429 or 503, or that
-#' times out, gives `ROBOTS_INDETERMINATE`. That is so under every engine, also
+#' A robots.txt that is missing (404 or 410) allows every address. Any other
+#' answer without rules, such as the status 204, 206, 401, 403, 429 or 503, and
+#' a timeout give `ROBOTS_INDETERMINATE`. That is so under every engine, also
 #' where the engine's own rules would allow everything then, as those of Google
-#' do for a 403 and those of Yandex for any status other than 200: sitemapr
-#' reports no "allowed" that rests on an error.
+#' do for a 403 and those of Yandex for any status other than 200. What
+#' sitemapr's requests get doesn't show what the engine's crawler gets.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.

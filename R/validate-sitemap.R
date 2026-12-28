@@ -1463,7 +1463,9 @@ findings_add_robots_context <- function(findings, context) {
 #' string that widens onto the Google policy and matcher; this entry point
 #' carries all three axes, so the `ROBOTS_DISALLOWED` /
 #' `ROBOTS_INDETERMINATE` / `ROBOTS_SITEMAP_DISALLOWED` findings are decided by
-#' the selected engine's own status policy and matcher. Under the default
+#' the selected engine's own matcher. Its rules on the status of robots.txt
+#' count only in part: sitemapr takes 404 and 410 alone as "allowed", as "When
+#' robots.txt gives no decision" explains. Under the default
 #' `robots_context()` the result is exactly `validate_sitemap(check_robots =
 #' TRUE)`, plus the added column.
 #'
