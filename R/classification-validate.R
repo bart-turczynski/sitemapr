@@ -217,7 +217,7 @@ xml_parts_or_format_finding <- function(expr, base, sink = NULL) {
 # read by validation either (#64).
 refuse_format <- function(decoded) {
   class <- "sitemapr_xml_parse_error"
-  if (decoded$gzip && identical(decoded$format, "tar")) {
+  if (isTRUE(decoded$gzip) && identical(decoded$format, "tar")) {
     abort(tar_over_network, class = class)
   }
   read_sitemap_xml(decoded$bytes)

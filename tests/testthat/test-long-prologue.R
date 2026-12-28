@@ -231,11 +231,8 @@ test_that("what cannot be read fails with a finding on every route", {
 test_that("a body the parser accepts but the sniffer refuses is a finding", {
   bodies <- list(charToRaw("<urlset/>"), charToRaw("<foo/>"))
   for (body in bodies) {
-    expect_error(
-      refuse_format(list(bytes = body, format = "binary", gzip = FALSE)),
-      class = "sitemapr_xml_parse_error"
-    )
     decoded <- decode_opened(list(bytes = body, format = "binary"), NA)
+    expect_error(refuse_format(decoded), class = "sitemapr_xml_parse_error")
     failure <- child_failure(decoded)
     # index_outcome_rules gives this kind UNSUPPORTED_FORMAT.
     expect_identical(failure$kind, "other-format")
