@@ -111,7 +111,7 @@ Measured on 2026-12-28, all files before and the set after:
 | Where | Tests before | Tests now | Whole `R CMD check --as-cran` now |
 | --- | --- | --- | --- |
 | CI server, Linux x86-64 | 1,212 s | 220 s (219 s of processor time) | 5 min, without vignettes |
-| Windows desktop | not measured | @@WT@@ | @@WC@@ |
+| Windows desktop | not measured | 271 s | 7 min |
 
 The set runs 90% of the lines of the package.
 
