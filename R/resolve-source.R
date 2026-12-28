@@ -127,7 +127,8 @@ check_choice <- function(value, choices = NULL) {
     return(choices[[1L]])
   }
   if (rlang::is_string(value) && value %in% choices) {
-    return(value)
+    # Not `value`, which can have a name.
+    return(choices[[match(value, choices)]])
   }
   abort(
     sprintf(

@@ -379,3 +379,50 @@ test_that("a user name in an address that a sitemap lists stays", {
   audit <- audit_sitemap("https://site.test/s.xml")
   expect_identical(audit_urls(audit)$loc, url)
 })
+
+test_that("no error repeats a login given as any argument", {
+  scripted_net(list())
+  url <- "https://me:s3cret@a.test/"
+  forms <- list(url, c(k = url), list(url), rlang::set_names("v", url))
+  required <- function(fun) {
+    names(Filter(rlang::is_missing, as.list(formals(fun))))
+  }
+  # What the call needs besides, good enough to come to the argument in hand.
+  filler <- function(arg) {
+    switch(
+      arg,
+      source_url = "https://a.test/s.xml",
+      bytes = "<urlset/>",
+      "./missing.xml"
+    )
+  }
+  said <- function(fun, args) {
+    text <- character()
+    withCallingHandlers(
+      tryCatch(
+        do.call(fun, args),
+        error = function(e) text <<- c(text, conditionMessage(e))
+      ),
+      warning = function(w) {
+        text <<- c(text, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    text
+  }
+  shown <- character()
+  for (name in getNamespaceExports("sitemapr")) {
+    fun <- getExportedValue("sitemapr", name)
+    for (arg in setdiff(names(formals(fun)), "...")) {
+      others <- setdiff(required(fun), c("...", arg))
+      args <- lapply(rlang::set_names(others), filler)
+      for (form in forms) {
+        args[[arg]] <- form
+        if (any(grepl("s3cret", said(fun, args), fixed = TRUE))) {
+          shown <- c(shown, paste(name, arg))
+        }
+      }
+    }
+  }
+  expect_identical(shown, character())
+})

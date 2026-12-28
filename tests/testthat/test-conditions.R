@@ -145,6 +145,12 @@ test_that("a wrong choice is a bad input, by its whole word", {
   cnd <- cd_raised(validate_sitemap("x", mode = "https://me:s3cret@a.test/"))
   expect_no_match(conditionMessage(cnd), "s3cret", fixed = TRUE)
   expect_identical(ruleset_revision(), ruleset_revision("sitemaps.org"))
+  # A name that the value has counts for nothing.
+  file <- op_file(urlset_xml("https://a.test/1"))
+  expect_identical(
+    sitemap_tree(file, from = c(k = "sitemap")),
+    sitemap_tree(file, from = "sitemap")
+  )
 })
 
 test_that("an error names the function that the user called", {

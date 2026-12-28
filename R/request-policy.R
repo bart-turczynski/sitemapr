@@ -322,10 +322,10 @@ request_policy_check_headers <- function(headers) {
 request_policy_check_header <- function(name, value) {
   lower <- ascii_lower(name)
   if (!grepl(http_token_re, name)) {
-    request_policy_reject(sprintf(
-      "`headers` field `%s` is not a valid HTTP field name (RFC 9110 %s).",
-      name,
-      "\u00a75.1"
+    # The name is not repeated: it can be an address with a login.
+    request_policy_reject(paste(
+      "`headers` has a field whose name is not a valid HTTP field name",
+      "(RFC 9110 \u00a75.1)."
     ))
   }
   if (lower %in% transport_owned_headers) {
@@ -429,10 +429,16 @@ request_policy_check_carry <- function(carry, headers) {
   }
   missing <- carry[!lower %in% ascii_lower(names(headers))]
   if (length(missing)) {
-    request_policy_reject(sprintf(
-      "`carry` names `%s`, which `headers` does not set.",
-      missing[[1L]]
-    ))
+    request_policy_reject(
+      if (grepl(http_token_re, missing[[1L]])) {
+        sprintf(
+          "`carry` names `%s`, which `headers` does not set.",
+          missing[[1L]]
+        )
+      } else {
+        "`carry` has a name that `headers` does not set."
+      }
+    )
   }
   unique(carry)
 }
