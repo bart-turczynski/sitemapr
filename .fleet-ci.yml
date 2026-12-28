@@ -18,6 +18,11 @@ variant: fleet-r
 # (scripts/check-bugreports.py, codespell) run on every push whatever the
 # tier, and the docs tier runs check_pkgdown() itself.
 
+# Top-level agent docs excluded by .Rbuildignore and unread by tests or full-tier gates.
+docs_include:
+  - AGENTS.md
+  - CLAUDE.md
+
 # T0, and the start of T1. Genuine terms go in inst/WORDLIST (SEOR-mtbzfroz).
 # check-doc-bindings.R is here and not in cheap_gates: a change to docs/ alone
 # skips those, and it is the change that breaks a binding (#44).
