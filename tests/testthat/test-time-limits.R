@@ -52,13 +52,10 @@ test_that("a time limit passes through the gzip handlers", {
 })
 
 test_that("a time limit passes through the page handlers", {
-  local_mocked_bindings(
-    read_html = tl_out,
-    url_absolute = tl_out,
-    .package = "xml2"
-  )
+  local_mocked_bindings(read_html = tl_out, .package = "xml2")
+  local_mocked_bindings(resolve_url = tl_out, .package = "rurl")
   page <- charToRaw("<html></html>")
-  expect_time_limit(page_canonical_resolve("/a", "https://a.test/"))
+  expect_time_limit(page_resolve("/a", "https://a.test/"))
   expect_time_limit(page_html_canonicals(page, "https://a.test/"))
   expect_time_limit(page_meta_robots_facts(page))
   expect_time_limit(page_hreflang_html_links(page, "https://a.test/"))

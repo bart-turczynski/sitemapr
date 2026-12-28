@@ -30,7 +30,8 @@ docs_gates:
 # `check` (the gate's own R CMD check) and spelling (docs_gates above):
 # man/, NAMESPACE and DESCRIPTION against a fresh roxygen2 run
 # (SEOR-zxyztpbr), the findings registry, the declared R floor against the
-# dependency closure, air.toml against .lintr's line width, the CRAN
+# dependency closure, air.toml against .lintr's line width, help pages
+# without ADR or docs/ references (#158), the CRAN
 # incoming spelling and file-URI checks, lintr on the package, tools/ and
 # two gate scripts in scripts/, check-urls.R and check-news-version.R (the
 # other R scripts there, check-docs-drift.R and check-toolchain.R, are
@@ -43,6 +44,7 @@ cheap_gates:
   - Rscript tools/check-findings-registry.R
   - Rscript tools/check-r-floor.R
   - Rscript tools/check-line-width.R
+  - Rscript tools/check-help-words.R
   - Rscript tools/check-incoming.R
   - Rscript -e 'n <- 0L; for (l in list(lintr::lint_package(), lintr::lint_dir("tools"), lintr::lint("scripts/check-urls.R"), lintr::lint("scripts/check-news-version.R"))) if (length(l)) { print(l); n <- n + length(l) }; if (n) quit(status = 1)'
   - Rscript scripts/check-urls.R

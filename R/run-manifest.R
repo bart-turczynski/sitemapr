@@ -251,15 +251,6 @@ robots_setting <- function(context, rulesets) {
   if (length(axes) > 1L) axes else axes[[1L]]
 }
 
-# The limits that only an option sets. A bad one warns where it is used.
-option_limits <- function() {
-  suppressWarnings(c(
-    protocol_limits = protocol_limits(),
-    archive_limits = archive_limits(),
-    max_decompressed = default_max_decompressed()
-  ))
-}
-
 # One setting as text. Numbers are written out in full, so 20 and 20L are the
 # same.
 setting_text <- function(x) {

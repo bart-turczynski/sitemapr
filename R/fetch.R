@@ -108,7 +108,7 @@ fetch_ssrf_policy <- function(
   args <- list(
     allow_ports = 1:65535,
     max_redirects = redirects,
-    connect_timeout = total,
+    connect_timeout = fetch_connect_timeout(total),
     total_timeout = total,
     max_response_size = size,
     user_agent = user_agent,
@@ -126,6 +126,13 @@ fetch_ssrf_policy <- function(
 # whole number of seconds of at least 1 (ADR-013 §4).
 fetch_total_timeout <- function(timeout) {
   max(1, ceiling(as.numeric(timeout)))
+}
+
+# The seconds for each address of a host, of the `total` for all of them, so
+# that one that stays silent leaves time for the next (ADR-013 §4). A connection
+# that takes longer than 10 s is as good as none; ssrfr's own default is 3 s.
+fetch_connect_timeout <- function(total) {
+  min(total, max(3, min(10, ceiling(total / 2))))
 }
 
 # ---- the request plan --------------------------------------------------------
@@ -511,6 +518,13 @@ fetch_chain_retry <- function(chain, result) {
   chain
 }
 
+# The status of the answer that a fetch ended with in the condition `cnd`: one
+# whose body is over the limit or cannot be decoded has it. NA for any other,
+# and for an error of a local file, which has no such field.
+fetch_condition_status <- function(cnd) {
+  if (is.null(cnd$status)) NA_integer_ else as.integer(cnd$status)
+}
+
 fetch_answered <- function(result) {
   inherits(result, "ssrfr_response") ||
     identical(result$cause, "response-too-large") ||
@@ -793,16 +807,23 @@ fetch_abort_failure <- function(failure, chain, limits) {
     )
   }
   if (identical(cause, "timeout")) {
+    # No address of the host answered, each in its own time.
+    silent <- identical(detail$check, "failover-exhausted")
+    after <- if (silent) chain$ssrf$connect_timeout else limits$timeout
     abort(
       sprintf(
-        "Request to %s timed out after %s s.",
+        if (silent) {
+          "Request to %s timed out: no connection within %s s."
+        } else {
+          "Request to %s timed out after %s s."
+        },
         failed_at(chain),
-        format(limits$timeout)
+        format(after)
       ),
       class = "sitemapr_timeout",
       url = failed_url(chain),
       status = NA_integer_,
-      timeout = limits$timeout,
+      timeout = after,
       cause = cause
     )
   }
@@ -1149,8 +1170,9 @@ fetch_http_error_message <- function(
 }
 
 # The warning about a status that is no success. It is one: the call goes on.
-# Where it is about the submitted address, obtain_source() makes an error of it.
-# So does `options(warn = 2)`, and then it is the same error.
+# Where it is about the submitted address, fetch_submitted() makes an error of
+# it. An index child has its status in the result, so with `options(warn = 2)`,
+# where R makes an error of the warning, the result is the same (#171).
 warn_http_status <- function(status, url, out) {
   dropped <- isTRUE(out$dropped) && status %in% c(401L, 407L)
   cnd <- list(
@@ -1162,11 +1184,11 @@ warn_http_status <- function(status, url, out) {
   )
   catch_error(
     rlang::inject(warn(!!!cnd, class = "sitemapr_http_warning")),
-    function(e) abort_http_status(cnd)
+    function(e) NULL
   )
 }
 
-# `cnd` is that warning, or its fields.
+# The error for the submitted address. `cnd` is that warning.
 abort_http_status <- function(cnd) {
   abort(
     cnd$message,

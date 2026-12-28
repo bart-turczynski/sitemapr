@@ -581,7 +581,7 @@ test_that("google waives the same site for a cross-site submission only", {
   )
   # The message names only what the child fails.
   expect_identical(
-    grepl("(same-or-lower directory;", out$message, fixed = TRUE),
+    grepl("(same-or-lower directory)", out$message, fixed = TRUE),
     c(TRUE, FALSE, FALSE)
   )
 })

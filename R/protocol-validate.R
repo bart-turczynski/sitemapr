@@ -32,12 +32,18 @@ protocol_limits <- function(
   max_video_tags = getOption("sitemapr.max_video_tags", 32L)
 ) {
   list(
-    max_url_count = as.integer(max_url_count),
-    max_uncompressed_bytes = as.numeric(max_uncompressed_bytes),
-    lastmod_identical_ratio = as.numeric(lastmod_identical_ratio),
-    max_images_per_url = as.integer(max_images_per_url),
-    max_news_per_file = as.integer(max_news_per_file),
-    max_video_tags = as.integer(max_video_tags)
+    max_url_count = option_count(max_url_count, "max_url_count"),
+    max_uncompressed_bytes = option_limit(
+      max_uncompressed_bytes,
+      "max_uncompressed_bytes"
+    ),
+    lastmod_identical_ratio = option_limit(
+      lastmod_identical_ratio,
+      "lastmod_identical_ratio"
+    ),
+    max_images_per_url = option_count(max_images_per_url, "max_images_per_url"),
+    max_news_per_file = option_count(max_news_per_file, "max_news_per_file"),
+    max_video_tags = option_count(max_video_tags, "max_video_tags")
   )
 }
 

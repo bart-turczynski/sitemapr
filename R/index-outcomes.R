@@ -197,7 +197,10 @@ index_outcome_tree <- function(outcomes) {
   sitemap_tree_rows(
     depth = vapply(outcomes, function(x) as.integer(x$depth), integer(1L)),
     parent_sitemap = outcome_field(outcomes, "parent"),
-    sitemap_url = outcome_url(outcomes),
+    sitemap_url = unread_refs(
+      outcome_url(outcomes),
+      is.na(outcome_field(outcomes, "final"))
+    ),
     page_count = outcome_detail(outcomes, "page_count"),
     gzip = outcome_detail(outcomes, "gzip"),
     status = rows$status,
@@ -343,14 +346,14 @@ index_outcome_messages <- list(
         "(max_total_sitemaps = %s). %s"
       ),
       as.integer(detail$fetched),
-      format(detail$max_total_sitemaps),
+      limit_text(detail$max_total_sitemaps),
       sitemaps_left_text(url, detail$left)
     )
   },
   "urls-left" = function(url, outcome, detail) {
     sprintf(
       "The limit on URLs was reached (max_total_urls = %s). %s",
-      format(detail$max_total_urls),
+      limit_text(detail$max_total_urls),
       sitemaps_left_text(url, detail$left)
     )
   },
@@ -363,7 +366,7 @@ index_outcome_messages <- list(
       ),
       detail$left,
       url,
-      format(detail$most_listed, scientific = FALSE)
+      limit_text(detail$most_listed)
     )
   },
   "url-budget" = function(url, outcome, detail) {
@@ -375,7 +378,7 @@ index_outcome_messages <- list(
       as.integer(detail$gathered),
       detail$page_count,
       url,
-      format(detail$max_total_urls)
+      limit_text(detail$max_total_urls)
     )
   },
   "missing-loc" = function(url, outcome, detail) {

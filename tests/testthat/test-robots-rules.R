@@ -185,7 +185,7 @@ test_that("robotstxtr parses one address of a site on its own", {
   urls <- c(op_url(c("a", "b", "%62")), "https://example.com:8443/b")
   facts <- robots_evaluate_facts(urls, robots_context())
   expect_identical(facts$urls, urls)
-  expect_identical(facts$decision[1:3], c("allow", "disallow", "allow"))
+  expect_identical(facts$decision[1:3], c("allow", "disallow", "disallow"))
   roots <- c(op_url(""), "https://example.com:8443/")
   expect_identical(sent$urls, roots)
   expect_identical(robots_requests(seen), 2L)
@@ -194,7 +194,7 @@ test_that("robotstxtr parses one address of a site on its own", {
 test_that("a site is not asked when robotstxtr refuses all its addresses", {
   seen <- op_serve(rr_pages)
   facts <- robots_evaluate_facts(
-    op_url(c("a\\b", "c\td")),
+    c("https://a.test:99999/a", "https://b.test:99999/b"),
     robots_context()
   )
   expect_identical(facts$decision, rep("undetermined", 2L))
@@ -221,5 +221,83 @@ test_that("robots_refused() says what robotstxtr refuses", {
   expect_identical(
     robots_refused(urls),
     !is.na(error) & error == "robots_invalid_url"
+  )
+})
+
+# One request has one answer: the matcher gets the address that a crawler asks
+# for, whatever its spelling in the sitemap (RFC 9309 section 2.2.2).
+rr_spelled <- list(
+  list("/caf%C3%A9", c("caf\u00e9/a", "caf%C3%A9/a", "caf%c3%a9/a")),
+  list("/private", c("a/%2e%2e/private/b", "a/../private/b", "%70rivate/b")),
+  list("/private", c("a/%2E%2E/%70rivate", "private?q=\u00e9", "private/a b"))
+)
+
+test_that("every spelling of an address gets the same robots decision", {
+  for (preset in robots_context_presets()) {
+    context <- robots_context_preset(preset)
+    for (case in rr_spelled) {
+      blocks <- paste0("User-agent: *\nDisallow: ", case[[1L]])
+      allows <- paste0("User-agent: *\nDisallow: /\nAllow: ", case[[1L]])
+      urls <- op_url(case[[2L]])
+      for (answer in c("disallow", "allow")) {
+        rules <- if (answer == "allow") allows else blocks
+        op_serve(list("robots.txt" = rules))
+        asked <- robots_evaluate_facts(urls, context)
+        supplied <- context
+        supplied$rules <- robots_rules_new()
+        robots_rules_supply(supplied, "https://example.com", rules)
+        given <- robots_evaluate_facts(urls, supplied)
+        label <- paste(preset, answer, case[[1L]])
+        expect_identical(asked$urls, urls, label = label)
+        expect_identical(asked$decision, rep(answer, 3L), label = label)
+        expect_identical(given$decision, rep(answer, 3L), label = label)
+      }
+    }
+  }
+})
+
+test_that("a finding names the address as the sitemap spells it", {
+  op_serve(list("s.xml" = op_urlset("caf\u00e9", "caf%C3%A9", "p")))
+  audit <- audit_sitemap(
+    op_url(""),
+    from = "root",
+    use_known_paths = FALSE,
+    checks = "robots",
+    robots_txt = paste0(
+      "User-agent: *\nDisallow: /caf\u00e9\nSitemap: ",
+      op_url("s.xml")
+    )
+  )
+  rows <- found(audit_findings(audit), "ROBOTS_DISALLOWED")
+  expect_identical(nrow(rows), 2L)
+  expect_match(rows$message, op_url("caf\u00e9"), fixed = TRUE, all = FALSE)
+  expect_match(rows$message, op_url("caf%C3%A9"), fixed = TRUE, all = FALSE)
+})
+
+test_that("a rule that spells an escape as the sitemap does still matches", {
+  context <- robots_context_preset("google")
+  decide <- function(rules, urls) {
+    op_serve(list("robots.txt" = paste0("User-agent: *\n", rules)))
+    robots_evaluate_facts(op_url(urls), context)$decision
+  }
+  spelled <- c("%7Euser/a", "x/../%7euser/a")
+  rule <- "Disallow: /%7Euser/"
+  expect_identical(decide(rule, spelled), rep("disallow", 2L))
+  # The longest rule counts, whichever spelling it matches.
+  rules <- "Disallow: /~\nAllow: /%7Euser/"
+  expect_identical(decide(rules, spelled), rep("allow", 2L))
+  rules <- "Disallow: /~user/a\nAllow: /%7Eu"
+  expect_identical(decide(rules, spelled), rep("disallow", 2L))
+  # An escape counts as the one letter that it stands for.
+  rules <- "Disallow: /%7Eu\nAllow: /~us"
+  expect_identical(decide(rules, spelled), rep("allow", 2L))
+  rules <- c("Allow: /%7Eu\nDisallow: /~u", "Disallow: /%7Eu\nAllow: /~u")
+  for (rule in rules) {
+    expect_identical(decide(rule, spelled), rep("allow", 2L))
+  }
+  # An empty query is part of the address.
+  expect_identical(
+    decide("Disallow: /*?", c("a?", "a%7E?", "a")),
+    c("disallow", "disallow", "allow")
   )
 })

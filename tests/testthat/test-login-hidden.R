@@ -221,27 +221,9 @@ test_that("a text that has to be an address shows no user name", {
   expect_null(net$log())
 })
 
-# As a redirect, each of these is an address with the login in its path: on the
-# same site, and requested there, or a file.
+# As a redirect, each of these is an address on the same site with a user name
+# in its path, where it can be a name such as "@name". It is requested there.
 lh_paths <- c(
-  "angle brackets",
-  "quotes",
-  "a no-break space before",
-  "a byte order mark",
-  "a word before",
-  "one slash",
-  "no colon",
-  "scheme twice",
-  "an address before",
-  "two addresses, a slash in it",
-  "two addresses, quotes",
-  "two addresses, a mail address in it",
-  "two addresses, a domain in it",
-  "two addresses, a space in it",
-  "two addresses, spaces in it",
-  "two addresses, a long user name",
-  "two addresses, no slashes",
-  "a file address, a domain in it",
   "a user name, no scheme",
   "a user name, one slash",
   "a user name, no colon",
@@ -262,28 +244,35 @@ test_that("no function shows a login that a server puts into an address", {
     if (!form %in% lh_paths) {
       lh_expect_hidden(function() read_sitemap(moved), form, "redirect")
     }
-    # The tree itself lists an address that robots.txt gives and that is one.
+    site <- "https://site.test"
     lh_expect_hidden(
-      function() {
-        discover_robots_sitemaps("https://site.test")
-        NULL
-      },
+      function() discover_sitemaps(site, use_known_paths = FALSE),
       form,
       "robots.txt"
     )
   }
-  some <- c("as it is", "a slash in it", "a bad address", "a user name alone")
+  some <- c(
+    "as it is",
+    "a slash in it",
+    "a bad address",
+    "a user name alone",
+    "scheme twice",
+    "an address before"
+  )
   for (form in some) {
     url <- lh_forms[[form]]
     net <- scripted_net(list(
       "https://site.test/moved.xml" = net_moved(url),
-      "https://site.test/i.xml" = lh_index(url)
+      "https://site.test/i.xml" = lh_index(url),
+      "https://site.test/robots.txt" = net_answer(paste("Sitemap:", url))
     ))
     none <- fetch_limits(max_redirects = 0)
     calls <- list(
       limit = function() read_sitemap(moved, limits = none),
       probe = function() probe_url(moved),
       audit = function() audit_sitemap(moved),
+      root = function() audit_sitemap("https://site.test/", from = "root"),
+      index = function() read_sitemap("https://site.test/i.xml"),
       tree = function() discover_sitemaps(moved, from = "sitemap"),
       child = function() audit_sitemap("https://site.test/i.xml")$problems,
       checks = function() {
@@ -294,8 +283,50 @@ test_that("no function shows a login that a server puts into an address", {
     for (place in names(calls)) {
       lh_expect_hidden(calls[[place]], form, place)
     }
-    expect_no_match(net$asked(), "hunter2")
+    # A limit can leave the address out before anything looks at it (#172).
+    scripted_net(list(
+      "https://site.test/robots.txt" = net_answer(
+        paste("Sitemap:", c("https://site.test/i.xml", url), collapse = "\n")
+      ),
+      "https://site.test/i.xml" = lh_index("https://site.test/j.xml"),
+      "https://site.test/j.xml" = lh_index(url)
+    ))
+    for (limits in list(
+      index_limits(max_depth = 1),
+      index_limits(max_total_sitemaps = 2)
+    )) {
+      site <- "https://site.test/"
+      left <- list(
+        tree = function() discover_sitemaps(site, index_limits = limits),
+        audit = function() {
+          audit_sitemap(site, from = "root", index_limits = limits)
+        }
+      )
+      for (place in names(left)) {
+        lh_expect_hidden(left[[place]], form, paste("left out", place))
+      }
+    }
+    # Two addresses in one text are a path of the first site, as in a browser.
+    if (!form %in% c("scheme twice", "an address before")) {
+      expect_no_match(net$asked(), "hunter2")
+    }
   }
+})
+
+test_that("an escaped login in the place of a server is no path", {
+  urls <- c(
+    "\\\\user%3Ahunter2%40site.test\\s.xml",
+    "\\\\user%253ahunter2%2540site.test\\s.xml",
+    "\\\\user%3Ahunter2@site.test\\s.xml"
+  )
+  expect_identical(is_path(urls), rep(FALSE, 3L))
+  for (url in urls) {
+    for (call in list(read_sitemap, discover_sitemaps, probe_url)) {
+      lh_expect_hidden(function() call(url), url, "server")
+    }
+  }
+  paths <- c("\\\\server\\a%3Ab%40c.xml", "\\\\server@SSL@8443\\s.xml")
+  expect_identical(is_path(paths), rep(TRUE, 2L))
 })
 
 test_that("text without a login stays as it is", {
@@ -316,6 +347,7 @@ test_that("text without a login stays as it is", {
   )
   for (x in addresses) {
     expect_identical(hide_login(x), x)
+    expect_identical(refused_source_ref(x), x)
     expect_false(scheme_mistyped(x), info = x)
   }
   names <- c(

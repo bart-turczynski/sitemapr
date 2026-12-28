@@ -554,8 +554,8 @@ test_that("lines nobody could read were not counted either", {
 
 test_that("a limit an option took away is no check", {
   withr::local_options(
-    sitemapr.max_url_count = NA_integer_,
-    sitemapr.max_uncompressed_bytes = NA_real_
+    sitemapr.max_url_count = Inf,
+    sitemapr.max_uncompressed_bytes = Inf
   )
   path <- cv_file(cv_urlset(cv_url("https://e.com/a")))
   verdicts <- check_verdicts(validate_sitemap(path))

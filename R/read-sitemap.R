@@ -350,7 +350,9 @@ combine_row_outputs <- function(outs) {
 #' sitemap_problems(read_sitemap(path, offline = TRUE))
 #'
 #' # Read directly from a sitemap URL; a top-level index expands recursively.
-#' # read_sitemap("https://example.com/sitemap.xml")
+#' if (interactive()) {
+#'   read_sitemap("https://example.com/sitemap.xml")
+#' }
 read_sitemap <- function(
   x,
   ...,
@@ -414,7 +416,7 @@ read_sitemap_core <- function(
 ) {
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   # Refuse a bad cap before any fetch.
-  findings_per_code_cap()
+  check_options()
   policy <- policy_set_max_active(policy, max_active)
   sources <- sitemap_public_source_records(x, plural)
 

@@ -162,6 +162,36 @@ test_that("a transport abort becomes a rejected unreachable candidate", {
   expect_true(all(res$reason == "unreachable"))
 })
 
+test_that("a body over the limit keeps the status of its answer (#173)", {
+  httr2::local_mocked_responses(
+    function(req) httr2::response(url = req$url, body = raw(3000L))
+  )
+  limits <- fetch_limits(max_bytes = 2000)
+  res <- discover_candidates("https://example.com", net_limits = limits)
+  expect_identical(unique(res$reason), "unreachable")
+  expect_identical(unique(res$http_status), 200L)
+  # The status is no reason: the audit says what went wrong.
+  said <- function(robots_txt, ...) {
+    audit <- audit_sitemap(
+      "https://example.com",
+      from = "root",
+      limits = limits,
+      robots_txt = robots_txt,
+      ...
+    )
+    message <- audit_findings(audit)$message
+    expect_match(message, "larger than the limit", all = FALSE)
+    expect_no_match(message, "HTTP 200")
+    message
+  }
+  expect_match(said("User-agent: *"), "No sitemap of", all = FALSE)
+  declared <- said(
+    "Sitemap: https://example.com/s.xml",
+    use_known_paths = FALSE
+  )
+  expect_match(declared, "s.xml, declared in", all = FALSE)
+})
+
 test_that("classify_candidate marks a statusless errored record unreachable", {
   # A fetch record that carries an error_class but no HTTP status (e.g. a
   # connection-level failure surfaced as a record rather than an abort) is a

@@ -203,3 +203,34 @@ test_that("a slow connection leaves the whole gap between arrivals (#142)", {
   # Counted from the start of the hop, the gap would be 0.2.
   expect_gte(diff(arrived), 0.5)
 })
+
+test_that("a silent first address leaves time for the next one", {
+  # The system accepts the connection, and nobody answers the TLS handshake.
+  port <- 20000L + Sys.getpid() %% 10000L
+  listener <- serverSocket(port)
+  withr::defer(close(listener))
+  local_mocked_bindings(
+    dep_nslookup = function(query) c("127.0.0.1", "127.0.0.2"),
+    .package = "ssrfr"
+  )
+  policy <- request_policy(fetch_allow_ranges = "127.0.0.0/8")
+  limits <- fetch_limits(timeout = 4)
+  ssrf <- fetch_ssrf_policy(limits, "sitemapr-test/1", policy = policy)
+  url <- sprintf("https://two.test:%d/", port)
+  hop <- ssrfr::ssrf_prepare_hop(url, ssrf, request = list())
+  failure <- ssrfr::ssrf_fetch(hop)
+  expect_identical(failure$cause, "timeout")
+  tried <- sub(" .*", "", failure$detail$attempts)
+  expect_identical(tried, c("127.0.0.1", "127.0.0.2"))
+})
+
+test_that("a host that never lets us in is said to be that", {
+  at <- "https://a.test/s.xml"
+  ssrf <- fetch_ssrf_policy(fetch_limits(timeout = 12), "sitemapr-test/1")
+  chain <- list(url = at, current = at, ssrf = ssrf)
+  silent <- fake_failure("timeout", check = "failover-exhausted")
+  cnd <- rlang::catch_cnd(fetch_abort_failure(silent, chain, fetch_limits()))
+  expect_s3_class(cnd, "sitemapr_timeout")
+  expect_match(conditionMessage(cnd), "no connection within 6 s")
+  expect_identical(cnd$timeout, 6)
+})

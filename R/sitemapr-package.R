@@ -15,8 +15,10 @@
 #' Request customization: [request_policy()], [request_auth_basic()],
 #' [request_auth_bearer()], [request_retry()], [request_throttle()].
 #'
-#' The `introduction` vignette is a full tour:
-#' `vignette("introduction", package = "sitemapr")`.
+#' The `introduction` vignette is a tour:
+#' `vignette("introduction", package = "sitemapr")`. Limits that hold for a
+#' whole session are in [sitemapr-options], and the classes of errors in
+#' [sitemapr_conditions].
 #'
 #' URL parsing and canonicalization are delegated to the \pkg{rurl} package,
 #' robots.txt evaluation to \pkg{robotstxtr}, and every HTTP request goes
@@ -25,8 +27,8 @@
 #' @examples
 #' # A short offline tour; no call below performs a network request.
 #'
-#' # A small sitemap with two deliberate problems: a priority outside [0, 1]
-#' # and a date-only lastmod.
+#' # A small sitemap with one mistake, a priority outside [0, 1]. The strict
+#' # mode, which is the default, also notes a lastmod without a time.
 #' xml <- paste0(
 #'   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
 #'   '<url><loc>https://example.com/</loc>',
@@ -42,9 +44,10 @@
 #' # in the images/video/news/alternates list-columns.
 #' read_sitemap(path)
 #'
-#' # 2. Validate it: one row per issue, each with a stable code, a severity,
-#' # and the layer that produced it. The same source always yields a
-#' # row-for-row identical result.
+#' # 2. Validate it: a row for each finding, with a stable code, a severity,
+#' # and the layer that produced it. Of a code with more than 100, one row
+#' # counts the rest. The same source always yields a row-for-row identical
+#' # result.
 #' validate_sitemap(path)[, c("code", "severity", "layer")]
 #'
 #' # 3. Audit in a single pass, then reach into the components.

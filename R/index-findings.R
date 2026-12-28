@@ -22,7 +22,7 @@ outcome_rule <- function(kind, code, severity = NA_character_, about = NA) {
 # A cycle is a warning (the looped index was already read). Nesting, the depth
 # cap and the child-count cap are errors: engines do not support nested indexes,
 # and a child past a cap is not read (sitemap-spec.md §8). The two budgets are
-# caller-configured and off by default, and stop the whole traversal: that is
+# set by index_limits(), high by default, and stop the whole traversal: that is
 # operational truncation, not a defect of the document, so they are `info` and
 # about the run, like the other truncation codes (REPORT_TRUNCATED,
 # INSPECTION_*_CAP_HIT).

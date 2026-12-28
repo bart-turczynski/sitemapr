@@ -12,12 +12,16 @@ fetch_limits(
 }
 \arguments{
 \item{timeout}{Seconds allowed for the whole redirect chain of one fetch,
-every hop included, as curl's \code{--max-time} (ADR-013 §4); it also bounds
-each connection attempt. It is rounded up to a whole number of at least 1
-second. Under a \code{\link[=request_retry]{request_retry()}} policy a retry starts only while at
-least a second of it is left; a retried first hop gets only what is left,
-but a retried redirect hop's attempt is bounded by ssrfr's clock for the
-chain, which does not count the failed attempts or the waits.}
+every hop included, as curl's \code{--max-time}. It is rounded up to a whole
+number of at least 1 second. Unpacking an answer that the server sent
+compressed counts too. Unpacking a \code{.gz} file does not: it comes after the
+fetch, but you can interrupt it. A connection attempt to one address of a
+host gets half of it, but at least 3 and at most 10 seconds, so that the
+next address gets its turn when one does not answer. Under a
+\code{\link[=request_retry]{request_retry()}} policy a retry starts only while at least a second of it
+is left; a retried first hop gets only what is left, but a retried
+redirect hop's attempt is bounded by ssrfr's clock for the chain, which
+does not count the failed attempts or the waits.}
 
 \item{max_redirects}{Maximum number of redirects to follow (integer). The
 default of 20 is where browsers give up. Google follows 10, so a check
@@ -33,16 +37,14 @@ A named list of limits with coerced types.
 }
 \description{
 Returns the configurable network limits the fetch engine applies to each
-fetch. Each limit resolves from the matching argument, falling back to a
-\code{getOption("sitemapr.*")} value, then to the ADR-003 default. No limit is a
-non-overridable hard cap: a caller may raise any of them by passing an
-argument or setting the option.
+fetch. Each comes from its argument, else from its option
+(\link{sitemapr-options}), else from its default: 30 seconds, 20 redirects and
+500 MB. You can raise any of them.
 }
 \details{
-Defaults (ADR-003 §3): timeout 30 s, max redirects 20, per-resource safety
-ceiling 500 MB. The 50 MB sitemap-protocol size limit is NOT enforced
-here — it is a non-fatal validation finding (\code{PROTOCOL_SIZE_EXCEEDED}); the
-fetch layer only records body size and guards memory with the ceiling.
+The 50 MB that the sitemap protocol allows are no limit here. A larger
+sitemap is read, and validation has a finding on it
+(\code{PROTOCOL_SIZE_EXCEEDED}).
 }
 \examples{
 fetch_limits()

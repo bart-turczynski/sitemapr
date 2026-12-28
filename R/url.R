@@ -641,12 +641,44 @@ refused_source_ref <- function(url) {
     return(hide_login(url))
   }
   parsed <- parse_url_adapter(url)
-  # A comma in the host is between two addresses (is_host_and_port()).
-  if (!url_parse_usable(parsed$parse_status) || grepl("[,;]", parsed$host)) {
+  if (!is_one_web_address(parsed) || has_login_in_path(url)) {
     return(hide_unreadable_login(url))
   }
   userinfo <- parsed$has_password || !is.na(parsed$user) && nzchar(parsed$user)
   if (userinfo) hide_key_login(build_fetch_key(parsed)) else url
+}
+
+# Addresses that a document or robots.txt names, as a result shows them: those
+# that are `unread` can hold a login (#172).
+unread_refs <- function(urls, unread) {
+  for (i in which(unread)) {
+    urls[[i]] <- refused_source_ref(urls[[i]])
+  }
+  urls
+}
+
+# Not one with a comma in the host, which is between two addresses
+# (is_host_and_port()).
+is_one_web_address <- function(parsed) {
+  url_parse_usable(parsed$parse_status) &&
+    parsed$scheme %in% c("http", "https") &&
+    !grepl("[,;]", parsed$host)
+}
+
+# Does the path of `url` hold another address with a password (#164)? A redirect
+# to "<https://user:pw@b.test/>" reads as a path of the same site. By now the
+# parser has escaped what stood before it. A path that begins with
+# "user:pw@b.test/" is one too: "https:/user:pw@b.test/" was meant.
+has_login_in_path <- function(url) {
+  text <- gsub("(?i)%(20|22|3c|c2%a0|ef%bb%bf)", " ", url, perl = TRUE)
+  path <- sub("^[^:]*://[^/\\\\?#]*[/\\\\]*", "", text)
+  login <- "[^/?#]*:[^/?#]*@[^/?#]*[.][^/?#]*/"
+  below <- "(?i)^[^?#]*https?:?/[^?#]*/"
+  scheme_mistyped(url) ||
+    two_addresses(paste("https://a.test/", path)) ||
+    grepl(paste0("^", login), path) ||
+    # The parser made a slash of the backslash in "https://IT\\user:pw@b.test/".
+    grepl(paste0(below, login), path, perl = TRUE)
 }
 
 #' Assemble sitemapr's canonical sitemap URL (identity key)

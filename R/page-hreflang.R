@@ -41,17 +41,19 @@ page_hreflang_severity <- function(code) {
 # Normalize a list of (tag, href) alternate links to a SET of comparable keys
 # under the §5.2/§5.3 identity rule: case-insensitive BCP-47 tag + the ADR-005
 # canonical key of the resolved href (fragment dropped). Relatives resolve
-# against `base`. A link with a blank tag or an unresolvable href is dropped.
+# against `base`. A link with a blank tag or href is dropped. An href that
+# cannot be read is its own key, as it is written, so that it still counts.
 # The tab-joined "tag<TAB>key" strings are compared with setequal().
 page_hreflang_norm_set <- function(links, base) {
   keys <- character(0)
   for (link in links) {
     tag <- ascii_lower(trim_space(as.character(link$tag)))
-    resolved <- page_canonical_resolve(link$href, base)
-    if (!nzchar(tag) || is.na(resolved)) {
+    href <- trim_space(as.character(link$href))
+    resolved <- page_resolve(href, base)
+    if (!nzchar(tag) || (is.na(resolved) && !page_unreadable(href, resolved))) {
       next
     }
-    key <- build_loc_key(parse_url_adapter(resolved))[[1L]]
+    key <- if (is.na(resolved)) href else page_address_key(resolved)
     keys <- c(keys, paste(tag, key, sep = "\t"))
   }
   unique(keys)
@@ -59,37 +61,21 @@ page_hreflang_norm_set <- function(links, base) {
 
 # The page-declared hreflang alternates + the effective base from the fetched
 # HTML head: every <link hreflang=.. href=..> whose rel includes `alternate`
-# (R/page-link-header.R), resolved against a <base href> when present, else the
-# response final_url. A parse failure / non-HTML body yields none.
-page_hreflang_html_links <- function(body, final_url) {
-  if (length(body) == 0L) {
-    return(list(base = final_url, links = list()))
-  }
-  doc <- catch_error(xml2::read_html(body), function(e) NULL)
+# (R/page-link-header.R), to be resolved against page_base(). A body without
+# elements yields none.
+page_hreflang_html_links <- function(body, final_url, headers = list()) {
+  doc <- page_document(body, headers)
   if (is.null(doc)) {
     return(list(base = final_url, links = list()))
   }
-  base_href <- xml2::xml_attr(
-    xml2::xml_find_first(doc, "//base[@href]"),
-    "href"
+  nodes <- page_elements(doc, "//link[@rel and @href and @hreflang]")
+  nodes <- nodes[page_nodes_have_rel(nodes, "alternate")]
+  links <- Map(
+    function(t, h) list(tag = t, href = h),
+    xml2::xml_attr(nodes, "hreflang"),
+    xml2::xml_attr(nodes, "href")
   )
-  base <- if (!is.na(base_href) && nzchar(base_href)) {
-    page_canonical_resolve(base_href, final_url)
-  } else {
-    final_url
-  }
-  if (is.na(base)) {
-    base <- final_url
-  }
-  nodes <- xml2::xml_find_all(doc, "//link[@rel and @href and @hreflang]")
-  if (length(nodes) == 0L) {
-    return(list(base = base, links = list()))
-  }
-  keep <- page_nodes_have_rel(nodes, "alternate")
-  tags <- xml2::xml_attr(nodes[keep], "hreflang")
-  hrefs <- xml2::xml_attr(nodes[keep], "href")
-  links <- Map(function(t, h) list(tag = t, href = h), tags, hrefs)
-  list(base = base, links = links)
+  list(base = page_base(doc, final_url), links = links)
 }
 
 # The page-declared alternates carried in the `Link` response header(s): for
@@ -133,7 +119,11 @@ page_hreflang_extract <- function(art) {
   if (identical(art$outcome, "partial")) {
     return(list(status = "unknown", set = character(0), self_ref = FALSE))
   }
-  html <- page_hreflang_html_links(art$body, art$final_url)
+  html <- page_hreflang_html_links(
+    art$body,
+    art$final_url,
+    art$terminal_headers
+  )
   # UNION of the two declaration channels, not one overriding the other: §5.3's
   # methods-are-equivalent premise lets a page split its alternates across the
   # HTML head and the `Link` header. Each channel normalizes against its OWN
@@ -202,10 +192,16 @@ page_hreflang_declared_link <- function(entry) {
 page_hreflang_context <- function(loc, page_set, sitemap_set, self_ref) {
   list(
     page_hreflang_loc = loc,
-    page_hreflang_page = page_set,
-    page_hreflang_sitemap = sitemap_set,
+    page_hreflang_page = page_hreflang_shown(page_set),
+    page_hreflang_sitemap = page_hreflang_shown(sitemap_set),
     page_hreflang_self_ref = self_ref
   )
+}
+
+# A set as a finding shows it.
+page_hreflang_shown <- function(set) {
+  tag <- sub("\t.*$", "\t", set)
+  paste0(tag, page_shown(substring(set, nchar(tag) + 1L)), recycle0 = TRUE)
 }
 
 # One hreflang finding for a (artifact, advertised loc, base, declared-alt)

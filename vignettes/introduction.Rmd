@@ -20,9 +20,9 @@ W3C and RFC standards. Every function is deterministic: the same source yields
 row-for-row identical output across calls, which makes results safe to snapshot
 and diff.
 
-This vignette walks through the three public entry points. The examples use
-local files so they run without network access; each function also accepts a
-URL.
+This vignette walks through reading, checking, auditing and discovery. The
+examples use local files so they run without network access; each function also
+accepts a URL.
 
 ```{r setup}
 library(sitemapr)
@@ -64,11 +64,10 @@ the `index_limits` argument.
 
 ## Validating a sitemap
 
-`read_sitemap()` never reports conformance problems; `validate_sitemap()` does.
-It runs every finding producer — the XSD schema layer, the protocol/semantic
-layer, the byte-level classification layer, and, for an index, the
-index-expansion layer — and assembles the results into a stable findings
-tibble.
+`read_sitemap()` doesn't judge a sitemap; `validate_sitemap()` does. It checks
+the file against the schema and the rules of the protocol, its encoding and its
+size, and for an index the sitemaps that it lists as well. The result is a
+tibble of findings.
 
 ```{r validate}
 invalid <- '<?xml version="1.0" encoding="UTF-8"?>
@@ -84,12 +83,13 @@ findings <- validate_sitemap(path)
 findings[, c("code", "severity", "layer")]
 ```
 
-Each finding carries a stable `code`, a `severity`, the `layer` that produced
-it, and a `remediation_hint`, among other columns documented in the findings
-contract. Two modes tune the strictness:
+Each finding has a stable `code`, a `severity`, the `layer` that produced it and
+a `message` in words, among other columns that `?validate_sitemap` describes.
+Two modes tune the strictness:
 
-- `mode = "strict"` (the default) elevates the documented info-to-warning codes.
-- `mode = "non-strict"` drops strict-only findings.
+- `mode = "strict"` (the default) gives all findings.
+- `mode = "non-strict"` leaves out advice that no rule requires, such as adding
+  a time to a `lastmod`.
 
 The severity says what is lost: `fatal` means the source could not be read,
 `error` that something listed won't be used, `warning` that a rule is broken or a
@@ -98,13 +98,33 @@ hint is lost, and `info` that nothing is lost.
 A malformed source never crashes the call for a conformance reason: an HTML
 page served where a sitemap was expected becomes an `UNSUPPORTED_HTML_MASQUERADE`
 finding, and an unexpected XML root becomes an `UNSUPPORTED_ROOT` finding.
-Only a genuine transport, SSRF, or HTTP failure raises a classed error.
+What stops the call is an error with a class: a sitemap that can't be fetched, a
+file that can't be opened, or a wrong argument. `?sitemapr_conditions` lists
+the classes.
+
+`validate_sitemap_ruleset()` checks by the rules of Google, Bing or Yandex, and
+`check_robots = TRUE` compares the listed URLs with robots.txt.
+
+## Auditing in one pass
+
+`audit_sitemap()` reads a source once and returns the URLs and the findings
+together. `checks` adds the rules of search engines and the robots.txt check:
+
+```{r audit}
+audit <- audit_sitemap(path, checks = c("google", "yandex"))
+audit
+audit_findings(audit)[, c("code", "severity", "rulesets")]
+```
+
+`report_sitemap()` makes an HTML report of an audit, and
+`compare_sitemap_audits()` shows what changed between two of them.
 
 ## Discovering a site's sitemaps
 
-Given a site-root URL, `discover_sitemaps()` tries a catalog of common sitemap paths
-(generic guesses first, then WordPress and Shopify conventions), classifies each
-candidate as `accepted` or `rejected`, and returns a discovery tree — one row
+Given a site-root URL, `discover_sitemaps()` reads the `Sitemap:` lines of the
+site's robots.txt and tries some common sitemap paths (generic guesses first,
+then WordPress and Shopify conventions). It classifies each candidate as
+`accepted` or `rejected`, and returns a discovery tree — one row
 per evaluated candidate, plus a row per expanded index child. A guessed path
 that 404s is a `rejected` row, never an error, so a single unreachable guess
 never fails the call.
@@ -114,16 +134,18 @@ tree <- discover_sitemaps("https://example.com")
 tree[, c("depth", "sitemap_url", "status", "page_count")]
 ```
 
-This example needs network access, so it is not evaluated here. robots.txt is
-not consulted in this version.
+This example needs network access, so it is not evaluated here. With
+`from = "root"`, `audit_sitemap()` audits the sitemaps that it finds this way.
+For an address that you know nothing about, `probe_url()` says what is there.
 
 ## Where to go next
 
 - The [function reference](https://bart-turczynski.gitlab.io/sitemapr/reference/)
   documents every argument, including the `limits`, `index_limits`, and
   `user_agent` controls shared across the entry points.
-- `read_sitemap()` for extraction, `validate_sitemap()` for conformance, and
-  `discover_sitemaps()` for discovery cover the full public surface.
+- `?request_policy` is about sites behind a login, headers, retries and what a
+  fetch may reach.
+- `?"sitemapr-options"` lists the limits that you can set for a session.
 
 ## Acknowledgments
 

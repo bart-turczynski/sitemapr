@@ -13,7 +13,7 @@
 #' header, no auth, one attempt per hop, no pacing, the `"strict"` safety level
 #' and no reopened range.
 #'
-#' Every request goes through the `ssrfr` guard (ADR-013): the URL of each hop
+#' Every request goes through the `ssrfr` guard: the URL of each hop
 #' is checked, resolved once and pinned before sitemapr connects, so a policy
 #' cannot reach a private address unless `fetch_allow_ranges` lists its range,
 #' and never reaches a cloud provider's metadata address. There is no proxy, no
@@ -83,7 +83,7 @@
 #' below that index, lists the page.
 #'
 #' Once a redirect chain has left the first origin, the rest of the chain goes
-#' without, even when it returns (ADR-013 §6): a login flow that bounces through
+#' without, even when it returns: a login flow that bounces through
 #' another origin loses its auth. A `401` or `407` response at the end of such a
 #' chain says so in its `sitemapr_http_error`.
 #'
@@ -119,7 +119,7 @@
 #' archive lists. Use a policy with credentials or secret headers only with a
 #' file you trust. Each address in the file is then the site you named for what
 #' it leads to: its redirects, and the sitemaps and pages that an online index
-#' there lists, follow the rule above (ADR-003 §2). A sitemap that several of
+#' there lists, follow the rule above. A sitemap that several of
 #' these addresses lead to is read once for each site that you are taken to have
 #' named, as each of these requests can carry something else.
 #'
@@ -160,13 +160,13 @@
 #'   (default `429, 500, 502, 503, 504`) and, when `retry_on_failure = TRUE`,
 #'   transient transport errors. Each retry prepares the hop again, so its
 #'   name is resolved and checked again, and it never consumes the redirect
-#'   budget. Refused URLs and resource-ceiling failures are never retried. Any
-#'   `Retry-After` header is honored but bounded by the configured max
-#'   backoff.
+#'   budget. Refused URLs and resource-ceiling failures are never retried. A
+#'   `Retry-After` header in seconds is followed, up to the maximum backoff. One
+#'   with a date (RFC 9110 §10.2.3) is not.
 #' @param max_active How many of the sitemaps that an index lists may be fetched
 #'   at once, at most 100: a higher value counts as 100. `NULL`, the default,
-#'   and `1` fetch one at a time. The result is the same whatever the value
-#'   (ADR-008), as long as the servers answer a repeated request the same way
+#'   and `1` fetch one at a time. The result is the same whatever the value,
+#'   as long as the servers answer a repeated request the same way
 #'   and keep up: one that gets too many requests at once may answer some too
 #'   late or turn them down. `throttle` still spaces the requests to one host,
 #'   so with it a value above 1 helps only when the sitemaps are on several
@@ -611,7 +611,8 @@ request_auth_bearer <- function(token) {
 #' @param backoff_min,backoff_max Lower/upper bounds (seconds) for the
 #'   exponential backoff between attempts. The delay for attempt `i` is
 #'   `backoff_min * 2^(i - 1)`, clamped to `backoff_max`. A `Retry-After` header
-#'   is honored but likewise bounded by `backoff_max`, so no unbounded sleep.
+#'   in seconds goes before that, but is likewise bounded by `backoff_max`. One
+#'   with a date is ignored.
 #' @param retry_on_failure When `TRUE`, transient transport errors are also
 #'   retried. Defaults to `FALSE` (status-driven retry only).
 #' @return A `sitemapr_request_retry` object for `request_policy(retry = )`.

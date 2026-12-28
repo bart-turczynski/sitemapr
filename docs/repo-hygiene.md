@@ -99,6 +99,11 @@ the stage offline, and enough to catch the class that shipped once already.
 `docs` runs `scripts/check-docs-drift.R` (seor's copy, vendored byte for byte;
 change it in seor) on the gate's export of the pushed commit.
 
+`tools/check-help-words.R` refuses a help page, README or vignette that names an
+ADR, an old issue ID or a file in `docs/`: the installed package has none of
+them (#158). It also holds the options in `?sitemapr-options` equal to those that
+the code reads.
+
 `registry` (`tools/check-findings-registry.R`) holds
 `inst/findings-registry.csv` byte-identical to `docs/findings-registry.csv`.
 

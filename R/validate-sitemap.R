@@ -826,7 +826,7 @@ validate_sitemap_core <- function(
 ) {
   # Refuse a bad cap before any fetch, and the arguments that would otherwise be
   # looked at only when a source has been read.
-  findings_per_code_cap()
+  check_options()
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   force(mode)
   force(ruleset)
@@ -966,8 +966,8 @@ validate_sitemap_core <- function(
 #' unaffected.
 #'
 #' @param mode `"strict"` (the default) or `"non-strict"`. In `non-strict`,
-#'   strict-only findings are dropped; in `strict`, the documented
-#'   info-to-warning codes are elevated.
+#'   strict-only findings are dropped; in `strict`,
+#'   `ENCODING_BOM_DECLARATION_CONFLICT` is a warning instead of `info`.
 #' @param check_robots Logical; when `TRUE`, run the robots.txt allow/disallow
 #'   check over the advertised URLs and the sitemap document itself (requires
 #'   the optional `robotstxtr` package, version 0.4.0 or later). Defaults to
@@ -977,16 +977,15 @@ validate_sitemap_core <- function(
 #'   specific crawler token such as `"Googlebot"`. Without `check_robots` it is
 #'   an error, as it would have no effect. So are `page_sample`, `page_mode`,
 #'   `page_limits` and `page_user_agent` without `inspect_pages`.
-#' @param inspect_pages Logical; the master opt-in for per-URL page inspection
-#'   (Layer E). When `FALSE` (the default) no page is fetched and the result is
-#'   byte-identical to a call without it: the pinned ten-column findings surface
-#'   and no `page_coverage` attribute. When `TRUE`, a budgeted, deduplicated,
-#'   deterministically-sampled set of the advertised page URLs is fetched and
-#'   each fetch's transport outcome maps to at most one `page`-layer finding
+#' @param inspect_pages Whether to fetch and check the pages that the sitemap
+#'   lists. When `FALSE` (the default) no page is fetched. When `TRUE`, some of
+#'   them are, or all, up to `page_limits`, and always the same ones for the
+#'   same sitemap. The answer gives at most one finding for each
 #'   (`PAGE_STATUS_ERROR`, `PAGE_STATUS_REDIRECT`, `PAGE_REDIRECT_CHAIN`,
-#'   `PAGE_FETCH_FAILED`, `PAGE_SSRF_BLOCKED`); the run's coverage rides the
-#'   `page_coverage` attribute (see Value). Network expansion is never
-#'   implicit. Page inspection is batch-wide: one budget over the union of the
+#'   `PAGE_FETCH_FAILED`, `PAGE_SSRF_BLOCKED`), and the page itself is checked
+#'   for its canonical address, a `noindex` and its hreflang links. The
+#'   attribute `page_coverage` says how many pages were inspected (see Value).
+#'   Page inspection is batch-wide: one budget over the union of the
 #'   call's deduped page URLs. Every site whose pages a local sitemap or a
 #'   local `.tar.gz` archive lists receives all headers and credentials of
 #'   `policy`, so use them only with a file you trust (see
@@ -1008,12 +1007,42 @@ validate_sitemap_core <- function(
 #' @inheritParams read_sitemap
 #' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
-#' @return The findings tibble described in `docs/findings-contract.md`: the
-#'   columns `code`, `severity`, `layer`, `subject_type`, `subject_ref`,
-#'   `message`, `evidence`, `mode`, `is_strict_only`, and `remediation_hint`, in
-#'   the contract's stable order. The same source and mode yield a row-for-row
-#'   identical tibble across calls. A genuine transport, SSRF, or HTTP failure
-#'   raises a classed error condition. When `inspect_pages = TRUE`, the tibble
+#' @section Finding codes:
+#' `read.csv(system.file("findings-registry.csv", package = "sitemapr"))` lists
+#' all codes with their severity, layer and subject. A code whose `ruleset` is
+#' `baseline` can come up under all rules, any other only under those of an
+#' engine. sitemapr gives the codes whose `status` is `active`. The others are
+#' kept for a related program.
+#'
+#' @return A tibble with one row per finding, in an order that is the same for
+#'   the same source and mode. Of a code with more than 100 findings
+#'   ([sitemapr-options] has another limit), 100 are listed, and one more row
+#'   counts the rest. The columns are:
+#'
+#'   \describe{
+#'     \item{`code`}{What was found, such as `PROTOCOL_LOC_MISSING`. See Finding
+#'       codes.}
+#'     \item{`severity`}{What is lost: `"fatal"` if the source could not be
+#'       read, `"error"` if something listed won't be used, `"warning"` if a
+#'       rule is broken or a hint is lost, `"info"` if nothing is lost.}
+#'     \item{`layer`}{The step that found it: `"fetch"`, `"decompression"`,
+#'       `"classification"`, `"schema"`, `"protocol"`, `"index-expansion"`,
+#'       `"discovery"`, `"robots"`, `"page"`, or `"report"` for a note on the
+#'       check itself.}
+#'     \item{`subject_type`, `subject_ref`}{What the finding is about, such as a
+#'       `"source"` or an `"entry"`, and which one: its address, with the number
+#'       of the entry where it has one.}
+#'     \item{`message`}{The finding in words.}
+#'     \item{`evidence`}{A list-column with the details, such as the text that
+#'       was found (`excerpt`).}
+#'     \item{`mode`}{The `mode` of the call.}
+#'     \item{`is_strict_only`}{Whether `mode = "non-strict"` leaves it out.}
+#'     \item{`remediation_hint`}{What you can do, for the few codes where the
+#'       message doesn't say it, else `NA`.}
+#'   }
+#'
+#'   A source that cannot be fetched stops `validate_sitemap()` with an error
+#'   (see Errors). When `inspect_pages = TRUE`, the tibble
 #'   additionally carries a `page_coverage` attribute (`attr(x,
 #'   "page_coverage")`) — a versioned, batch-wide named list reporting what the
 #'   run covered (`eligible`, `deduplicated`, `selected`, `attempted`,
@@ -1041,7 +1070,9 @@ validate_sitemap_core <- function(
 #' validate_sitemap(path, mode = "non-strict")
 #'
 #' # Validate directly from a sitemap URL.
-#' # validate_sitemap("https://example.com/sitemap.xml")
+#' if (interactive()) {
+#'   validate_sitemap("https://example.com/sitemap.xml")
+#' }
 validate_sitemap <- function(
   x,
   ...,
@@ -1205,57 +1236,35 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
   robots_context
 }
 
-#' Validate a sitemap under an engine-aware ruleset (ADR-009)
+#' Validate a sitemap by the rules of a search engine
 #'
-#' The versioned, engine-aware entry point parallel to [validate_sitemap()]. It
-#' runs the identical validation pipeline (the XSD schema, protocol/semantic,
-#' byte-level classification, and bounded index-expansion layers), then, when an
-#' engine overlay is selected, augments the findings tibble with the additive
-#' schema-v2 columns (`docs/decisions/ADR-009-per-engine-validation-profiles.md`
-#' §5/§6, `docs/findings-contract.md` "Per-engine ruleset extension").
+#' Checks a sitemap as [validate_sitemap()] does, by the rules of Google, Bing
+#' or Yandex. An engine takes over the rules of sitemaps.org, adds some of its
+#' own, and judges some faults otherwise. With `sitemap_ruleset =
+#' "sitemaps.org"`, the default, the result is that of [validate_sitemap()].
 #'
-#' Backwards compatibility is preserved by construction (ADR-009 §5): a baseline
-#' call (`sitemap_ruleset = "sitemaps.org"`, the default) returns exactly the
-#' pinned ten-column schema-v1 result, byte-identical to [validate_sitemap()].
-#' The four additive columns appear **only** for an explicit engine overlay
-#' (`"google"` / `"bing"` / `"yandex"`); there is deliberately no `profile=`
-#' argument on [validate_sitemap()] and no silent default switch to an engine.
+#' Under an engine the result has four more columns, and one of them,
+#' `provenance`, says what a finding rests on: `"inherited_protocol"` on a rule
+#' of sitemaps.org, `"documented"` on the engine's own documentation,
+#' `"advisory"` on advice of the engine that is no rule, and
+#' `"application_choice"` on a choice of sitemapr's where the engine says
+#' nothing.
 #'
-#' This slice fixes the engine-aware carrier and the additive schema; no
-#' per-engine evaluators exist yet, so every finding produced under an overlay
-#' is a reused baseline code and carries `provenance = "inherited_protocol"` (an
-#' ADR-009 §0 executable class). Later slices override the provenance per code.
+#' With `inspect_pages = TRUE` the pages are judged by the same rules.
 #'
-#' Per-URL page inspection (`inspect_pages = TRUE`) works exactly as in
-#' [validate_sitemap()], except the transport / canonical / hreflang page
-#' findings are assembled under the selected `sitemap_ruleset` too: under an
-#' engine overlay they carry the same additive schema-v2 columns as the base
-#' findings, so the per-engine provenance / context (ADR-009 §5.2/§5.3) engages
-#' over the page layer rather than emitting as generic baseline diagnostics. As
-#' in [validate_sitemap()], `inspect_pages = FALSE` is byte-identical to a call
-#' without the argument.
-#'
-#' This is the engine-aware entry point, and it carries **both** engine-aware
-#' axes: pass `robots_context =` to select an engine's robots semantics in the
-#' same call (SITE-otfmeyqx). The two axes stay independent as ADR-009 §1
-#' requires, so a Bing sitemap ruleset with a Yandex robots context is a legal
-#' and honored pair, and a combined call runs the pipeline once rather than
-#' fetching everything twice. Where you name no crawler, `check_robots = TRUE`
-#' checks for the engine's own. Each axis governs its own columns: the additive
-#' ruleset columns appear only under an engine overlay, and `robots_context`
-#' appears only when an explicit robots context is supplied. Use
-#' [validate_sitemap_robots()] when you want the robots axis alone.
+#' The robots.txt check is a choice of its own. With `check_robots = TRUE` it is
+#' for the engine's own crawler, unless you name one, and with `robots_context`
+#' for any crawler by any engine's rules, such as those of Yandex in a check
+#' by the rules of Bing. Use [validate_sitemap_robots()] for the robots.txt
+#' check with the sitemaps.org rules.
 #'
 #' @param sitemap_ruleset The engine ruleset to validate under; one of
-#'   [sitemap_rulesets()] (baseline `"sitemaps.org"` first, the default). The
-#'   baseline emits the schema-v1 result; an engine overlay adds the additive
-#'   columns.
+#'   [sitemap_rulesets()]. The default is `"sitemaps.org"`.
 #' @param ruleset_context How the sitemap was submitted, from
-#'   [ruleset_context()] (the four independent ADR-009 §1 axes). `NULL`, the
-#'   default, stands for `ruleset_context()`: not submitted. For an index it
-#'   holds for the sitemaps it lists too. An engine overlay carries it in the
-#'   list-column `context`. The baseline has no use for it, so there it is an
-#'   error.
+#'   [ruleset_context()]. `NULL`, the default, stands for `ruleset_context()`:
+#'   not submitted. For an index it holds for the sitemaps it lists too. The
+#'   list-column `context` of the result has it. The sitemaps.org rules have no
+#'   use for it, so there it is an error.
 #' @param robots_user_agent The crawler to check robots.txt for when
 #'   `check_robots = TRUE`, by its name there, such as `"Googlebot"`, or `"*"`
 #'   for the group for all. `NULL` (the default) takes the engine's own, as
@@ -1266,32 +1275,18 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #' @param robots_context A robots evaluation context from [robots_context()] or
 #'   [robots_context_preset()], or `NULL` (the default) to leave the choice to
 #'   `check_robots` and `robots_user_agent`. Supplying one runs the robots layer
-#'   by construction — as in [validate_sitemap_robots()], the context IS the
-#'   request, so `check_robots` need not also be set — and appends the
-#'   `robots_context` list-column. It cannot be combined with
-#'   `robots_user_agent`: that argument is the string shorthand for the same
-#'   axis, and honoring both would make it ambiguous which one decided the
-#'   findings.
+#'   without `check_robots = TRUE`, and adds the list-column `robots_context`.
+#'   It cannot be combined with `robots_user_agent`, which names a crawler too.
 #' @inheritParams validate_sitemap
+#' @inheritSection validate_sitemap Finding codes
 #' @inheritSection read_sitemap Errors
 #' @inheritSection read_sitemap Printing text from a sitemap
-#' @return The findings tibble of [validate_sitemap()]. Under the baseline
-#'   `sitemap_ruleset` it is exactly the pinned ten columns; under an engine
-#'   overlay it additionally carries `ruleset` (character), `ruleset_revision`
-#'   (character), `context` (a list-column of the context object as a named
-#'   list), and `provenance` (character, per finding), appended in that order
-#'   after the ten pinned columns. The same source, mode, ruleset, and context
-#'   yield a row-for-row identical tibble across calls. An engine overlay also
-#'   stamps a `ruleset_run` attribute (`attr(x, "ruleset_run")`) naming the
-#'   selected ruleset, to tell an engine-gated check that ran and passed from
-#'   one this call could never reach — the `ruleset` column answers that per
-#'   row, and a clean run has no rows. Like `layers_run` it is a read-only view
-#'   and not part of the row contract; the baseline path stamps nothing.
-#'   Supplying `robots_context` appends one further list-column,
-#'   `robots_context`, last — after the additive ruleset columns when both axes
-#'   are selected. Because each axis governs its own columns, a baseline call
-#'   carrying a robots context returns exactly [validate_sitemap_robots()]'s
-#'   result for the same context.
+#' @return The findings tibble of [validate_sitemap()]. Under an engine it has
+#'   four more columns: `ruleset`, the engine; `ruleset_revision`, see
+#'   [ruleset_revision()]; `context`, a list-column with the `ruleset_context`
+#'   as a named list; and `provenance`, see above. The attribute `ruleset_run`
+#'   (`attr(x, "ruleset_run")`) names the engine too, also where there is no
+#'   finding. With `robots_context`, the list-column of that name comes last.
 #' @seealso [validate_sitemap()] for the baseline entry point,
 #'   [validate_sitemap_robots()] for the robots axis alone,
 #'   [sitemap_rulesets()] for the ruleset value set, [ruleset_context()] for
@@ -1306,16 +1301,20 @@ resolve_ruleset_robots_axis <- function(robots_context, robots_user_agent) {
 #' path <- tempfile(fileext = ".xml")
 #' writeLines(xml, path)
 #'
-#' # Baseline: identical to validate_sitemap().
+#' # The rules of sitemaps.org, as in validate_sitemap().
 #' validate_sitemap_ruleset(path, "sitemaps.org")
 #'
-#' # Engine overlay: adds the additive schema-v2 columns.
+#' # Those of Google, with their columns.
 #' validate_sitemap_ruleset(path, "google")
 #'
-#' # Both engine-aware axes in one call, independently chosen.
-#' # validate_sitemap_ruleset(
-#' #   path, "bing", robots_context = robots_context_preset("yandex")
-#' # )
+#' if (interactive()) {
+#'   # The rules of Bing, with robots.txt read as Yandex reads it.
+#'   validate_sitemap_ruleset(
+#'     path,
+#'     "bing",
+#'     robots_context = robots_context_preset("yandex")
+#'   )
+#' }
 validate_sitemap_ruleset <- function(
   x,
   sitemap_ruleset = sitemap_rulesets(),
@@ -1450,7 +1449,7 @@ findings_add_robots_context <- function(findings, context) {
   findings
 }
 
-#' Validate a sitemap under an explicit robots context (sitemap-spec §13.0)
+#' Validate a sitemap and check robots.txt for one crawler
 #'
 #' The robots-aware entry point parallel to [validate_sitemap()]. It runs the
 #' identical validation pipeline with the robots allow/disallow layer **on**,
@@ -1463,19 +1462,15 @@ findings_add_robots_context <- function(findings, context) {
 #' string that widens onto the Google policy and matcher; this entry point
 #' carries all three axes, so the `ROBOTS_DISALLOWED` /
 #' `ROBOTS_INDETERMINATE` / `ROBOTS_SITEMAP_DISALLOWED` findings are decided by
-#' the selected engine's own status policy and matcher. Under the default
+#' the selected engine's own matcher. Its rules on the status of robots.txt
+#' count only in part: sitemapr takes 404 and 410 alone as "allowed", as "When
+#' robots.txt gives no decision" explains. Under the default
 #' `robots_context()` the result is exactly `validate_sitemap(check_robots =
 #' TRUE)`, plus the added column.
 #'
-#' The robots axes are independent of the `sitemap_ruleset` axis (ADR-009 §1):
-#' this entry point selects an engine's **robots** semantics and does not
-#' select a sitemap ruleset. It returns the baseline schema-v1 result, so the
-#' additive per-engine ruleset columns of [validate_sitemap_ruleset()] are not
-#' present. To select both axes, call [validate_sitemap_ruleset()] with its
-#' `robots_context` argument; independence means the axes are chosen separately,
-#' not that they cannot be chosen together. This entry point remains the
-#' shorthand for the robots axis alone, and is exactly
-#' `validate_sitemap_ruleset(x, robots_context = robots_context)`.
+#' The sitemap itself is checked by the rules of sitemaps.org. To choose those
+#' of an engine as well, use the `robots_context` argument of
+#' [validate_sitemap_ruleset()].
 #'
 #' It needs `robotstxtr` 0.4.0 or later, as `check_robots = TRUE` does.
 #'
@@ -1486,8 +1481,8 @@ findings_add_robots_context <- function(findings, context) {
 #' tokens are known-good for their backend.
 #'
 #' @param robots_context A robots evaluation context from [robots_context()] or
-#'   [robots_context_preset()] (the three ADR-009 §1 robots axes). `NULL`, the
-#'   default, stands for `robots_context()`: the group `*`, by Google's rules.
+#'   [robots_context_preset()]. `NULL`, the default, stands for
+#'   `robots_context()`: the group `*`, by Google's rules.
 #'   Carried into the `robots_context` list-column of the result.
 #' @inheritParams validate_sitemap
 #' @inheritSection robots_context When robots.txt gives no decision
@@ -1510,9 +1505,10 @@ findings_add_robots_context <- function(findings, context) {
 #' path <- tempfile(fileext = ".xml")
 #' writeLines(xml, path)
 #'
-#' # A local file advertises a remote URL, so this reaches the network only
-#' # when `robotstxtr` is installed; without it the layer warns and skips.
-#' # validate_sitemap_robots(path, robots_context_preset("yandex"))
+#' # This asks for the robots.txt of the site that the file lists.
+#' if (interactive()) {
+#'   validate_sitemap_robots(path, robots_context_preset("yandex"))
+#' }
 validate_sitemap_robots <- function(
   x,
   robots_context = NULL,

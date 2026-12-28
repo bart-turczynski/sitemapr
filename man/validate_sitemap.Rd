@@ -50,8 +50,8 @@ ones. \code{options(sitemapr.max_sources = )} sets another limit, or \code{Inf}.
 \item{...}{Not used. All arguments after it need their name.}
 
 \item{mode}{\code{"strict"} (the default) or \code{"non-strict"}. In \code{non-strict},
-strict-only findings are dropped; in \code{strict}, the documented
-info-to-warning codes are elevated.}
+strict-only findings are dropped; in \code{strict},
+\code{ENCODING_BOM_DECLARATION_CONFLICT} is a warning instead of \code{info}.}
 
 \item{user_agent}{The User-Agent header for HTTP fetches. Defaults to the
 package User-Agent.}
@@ -79,16 +79,15 @@ specific crawler token such as \code{"Googlebot"}. Without \code{check_robots} i
 an error, as it would have no effect. So are \code{page_sample}, \code{page_mode},
 \code{page_limits} and \code{page_user_agent} without \code{inspect_pages}.}
 
-\item{inspect_pages}{Logical; the master opt-in for per-URL page inspection
-(Layer E). When \code{FALSE} (the default) no page is fetched and the result is
-byte-identical to a call without it: the pinned ten-column findings surface
-and no \code{page_coverage} attribute. When \code{TRUE}, a budgeted, deduplicated,
-deterministically-sampled set of the advertised page URLs is fetched and
-each fetch's transport outcome maps to at most one \code{page}-layer finding
+\item{inspect_pages}{Whether to fetch and check the pages that the sitemap
+lists. When \code{FALSE} (the default) no page is fetched. When \code{TRUE}, some of
+them are, or all, up to \code{page_limits}, and always the same ones for the
+same sitemap. The answer gives at most one finding for each
 (\code{PAGE_STATUS_ERROR}, \code{PAGE_STATUS_REDIRECT}, \code{PAGE_REDIRECT_CHAIN},
-\code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}); the run's coverage rides the
-\code{page_coverage} attribute (see Value). Network expansion is never
-implicit. Page inspection is batch-wide: one budget over the union of the
+\code{PAGE_FETCH_FAILED}, \code{PAGE_SSRF_BLOCKED}), and the page itself is checked
+for its canonical address, a \code{noindex} and its hreflang links. The
+attribute \code{page_coverage} says how many pages were inspected (see Value).
+Page inspection is batch-wide: one budget over the union of the
 call's deduped page URLs. Every site whose pages a local sitemap or a
 local \code{.tar.gz} archive lists receives all headers and credentials of
 \code{policy}, so use them only with a file you trust (see
@@ -119,12 +118,35 @@ local file stops the call with a \code{sitemapr_offline} error, and so does
 another argument that needs the web, such as \code{inspect_pages = TRUE}.}
 }
 \value{
-The findings tibble described in \code{docs/findings-contract.md}: the
-columns \code{code}, \code{severity}, \code{layer}, \code{subject_type}, \code{subject_ref},
-\code{message}, \code{evidence}, \code{mode}, \code{is_strict_only}, and \code{remediation_hint}, in
-the contract's stable order. The same source and mode yield a row-for-row
-identical tibble across calls. A genuine transport, SSRF, or HTTP failure
-raises a classed error condition. When \code{inspect_pages = TRUE}, the tibble
+A tibble with one row per finding, in an order that is the same for
+the same source and mode. Of a code with more than 100 findings
+(\link{sitemapr-options} has another limit), 100 are listed, and one more row
+counts the rest. The columns are:
+
+\describe{
+\item{\code{code}}{What was found, such as \code{PROTOCOL_LOC_MISSING}. See Finding
+codes.}
+\item{\code{severity}}{What is lost: \code{"fatal"} if the source could not be
+read, \code{"error"} if something listed won't be used, \code{"warning"} if a
+rule is broken or a hint is lost, \code{"info"} if nothing is lost.}
+\item{\code{layer}}{The step that found it: \code{"fetch"}, \code{"decompression"},
+\code{"classification"}, \code{"schema"}, \code{"protocol"}, \code{"index-expansion"},
+\code{"discovery"}, \code{"robots"}, \code{"page"}, or \code{"report"} for a note on the
+check itself.}
+\item{\code{subject_type}, \code{subject_ref}}{What the finding is about, such as a
+\code{"source"} or an \code{"entry"}, and which one: its address, with the number
+of the entry where it has one.}
+\item{\code{message}}{The finding in words.}
+\item{\code{evidence}}{A list-column with the details, such as the text that
+was found (\code{excerpt}).}
+\item{\code{mode}}{The \code{mode} of the call.}
+\item{\code{is_strict_only}}{Whether \code{mode = "non-strict"} leaves it out.}
+\item{\code{remediation_hint}}{What you can do, for the few codes where the
+message doesn't say it, else \code{NA}.}
+}
+
+A source that cannot be fetched stops \code{validate_sitemap()} with an error
+(see Errors). When \code{inspect_pages = TRUE}, the tibble
 additionally carries a \code{page_coverage} attribute (\code{attr(x, "page_coverage")}) — a versioned, batch-wide named list reporting what the
 run covered (\code{eligible}, \code{deduplicated}, \code{selected}, \code{attempted},
 \code{completed}, \code{partial}, and which caps bit) so a sampled or capped run is
@@ -195,6 +217,15 @@ cannot apply the safety settings, a classed warning naming the install
 command is signaled and the check is skipped; every other layer is
 unaffected.
 }
+\section{Finding codes}{
+
+\code{read.csv(system.file("findings-registry.csv", package = "sitemapr"))} lists
+all codes with their severity, layer and subject. A code whose \code{ruleset} is
+\code{baseline} can come up under all rules, any other only under those of an
+engine. sitemapr gives the codes whose \code{status} is \code{active}. The others are
+kept for a related program.
+}
+
 \section{Errors}{
 
 Every error has the class \code{sitemapr_error}, and \link{sitemapr_conditions} lists
@@ -225,5 +256,7 @@ writeLines(xml, path)
 validate_sitemap(path, mode = "non-strict")
 
 # Validate directly from a sitemap URL.
-# validate_sitemap("https://example.com/sitemap.xml")
+if (interactive()) {
+  validate_sitemap("https://example.com/sitemap.xml")
+}
 }

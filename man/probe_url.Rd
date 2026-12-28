@@ -85,8 +85,10 @@ index_path <- tempfile(fileext = ".xml")
 writeLines(index, index_path)
 probe_url(index_path)
 
-# Probe a live URL (requires network):
-# probe_url("https://example.com/sitemap.xml")
+# Probe a live URL.
+if (interactive()) {
+  probe_url("https://example.com/sitemap.xml")
+}
 }
 \seealso{
 \code{\link[=read_sitemap]{read_sitemap()}} to resolve a sitemap to its URL rows, and

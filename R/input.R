@@ -59,12 +59,15 @@ is_path <- function(x) {
     grepl(pattern, x, perl = TRUE, useBytes = TRUE)
   }
   file_url <- begins("(?i)file://", "([^/:]*:[^/\\\\].*|[^/\\\\:]*)")
+  # In the place of the server, the colon of a login can be escaped.
+  escaped <- paste0("[^\\\\]*", login_colon, "[^\\\\]*")
   absolute <- begins("/", "/([^/:]*:.*|[^/]*)") |
-    begins("\\\\\\\\", "[^\\\\:]*:.*") |
+    begins("\\\\\\\\", paste0("([^\\\\:]*:.*|", escaped, ")")) |
     grepl("^[A-Za-z]:[/\\\\]", x, useBytes = TRUE)
   # No host looks like these, so the web is never asked for one (#146).
   dots <- grepl("^(~|[.]{1,2}([/\\\\]|$))", x, useBytes = TRUE)
-  backslash <- begins("(?![A-Za-z][A-Za-z0-9+.-]+:)", "([^\\\\]*|.*:.*)") &
+  login <- paste0("([^\\\\]*|.*:.*|\\\\\\\\", escaped, ")")
+  backslash <- begins("(?![A-Za-z][A-Za-z0-9+.-]+:)", login) &
     grepl("^[^?#]*\\\\", x, useBytes = TRUE)
   file_url | absolute | dots | backslash
 }

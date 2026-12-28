@@ -63,7 +63,10 @@
 # headroom over the 50 MB sitemap-protocol size limit (which is a validation
 # finding, not an abort).
 default_max_decompressed <- function() {
-  as.numeric(getOption("sitemapr.max_decompressed", 200 * 1024^2))
+  option_limit(
+    getOption("sitemapr.max_decompressed", 200 * 1024^2),
+    "max_decompressed"
+  )
 }
 
 # What is too large when inflated has the finding code of a download that is too
@@ -144,7 +147,7 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
   if (length(bytes) < gzip_min_bytes) {
     gzip_abort_trailer(
       sprintf(
-        "%d bytes is shorter than a %d-byte gzip header and trailer.",
+        "it has %d bytes, and no gzip data has fewer than %d.",
         length(bytes),
         gzip_min_bytes
       ),
@@ -177,8 +180,7 @@ gzip_stream_inflate <- function(bytes, max_bytes) {
   if (isize != total %% 2^32) {
     gzip_abort_trailer(
       sprintf(
-        "its trailer records %.0f inflated bytes, but it inflates to %.0f.",
-        isize,
+        "it inflates to %.0f bytes, and does not end with that size.",
         total
       ),
       isize = isize,

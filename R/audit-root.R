@@ -125,14 +125,11 @@ failed_fetch_reason <- function(reason, http_status, cnd) {
   if (fetch_policy_refusal(cnd)) {
     return(sprintf("refused (%s)", fetch_refusal_text(cnd)))
   }
-  if (!is.na(http_status)) {
-    return(sprintf("HTTP %d", http_status))
+  # The status of an answer whose body could not be read says nothing of why.
+  if (!is.null(cnd)) {
+    return(sprintf("%s (%s)", reason, conditionMessage(cnd)))
   }
-  if (is.null(cnd)) {
-    reason
-  } else {
-    sprintf("%s (%s)", reason, conditionMessage(cnd))
-  }
+  if (is.na(http_status)) reason else sprintf("HTTP %d", http_status)
 }
 
 # Name the robots.txt in the source-level findings on a declared sitemap
@@ -248,14 +245,10 @@ audit_sitemap_root <- function(
   combined
 }
 
-# The candidates as results name them: an address that was refused can hold
-# anything.
+# The candidates as results name them: an address that gave no answer, as it was
+# refused or left out, can hold anything.
 candidate_refs <- function(disc) {
-  refs <- disc$candidate_url
-  for (i in which(!is.na(disc$reason_code))) {
-    refs[i] <- refused_source_ref(refs[i])
-  }
-  refs
+  unread_refs(disc$candidate_url, is.na(disc$final_url))
 }
 
 # The findings on the sitemaps that a limit left out (left_out_messages()), a
@@ -329,11 +322,13 @@ unread_site_request <- function(found) {
     ))
   }
   disc <- found$disc
-  if (nrow(disc) == 0L || any(answered(disc$http_status))) {
+  conditions <- attr(disc, "conditions")
+  had_body <- vapply(conditions, is.null, NA)
+  if (nrow(disc) == 0L || any(had_body & answered(disc$http_status))) {
     return(NULL)
   }
   url <- disc$candidate_url[[1L]]
-  cnd <- attr(disc, "conditions")[[1L]]
+  cnd <- conditions[[1L]]
   answer <- if (is.null(cnd)) attr(disc, "records")[[1L]] else cnd
   list(
     url = url,
@@ -455,9 +450,10 @@ note_discovery_coverage <- function(evidence, disc, full, fetched_robots) {
 #   out               its audit, where it has one
 audit_candidate <- function(candidate, run, site) {
   source <- create_source_records(candidate$candidate_url, as = "sitemap")
-  candidate$ref <- candidate_refs(tibble::as_tibble(
-    candidate[c("candidate_url", "reason_code")]
-  ))
+  candidate$ref <- unread_refs(
+    candidate$candidate_url,
+    is.na(candidate$final_url)
+  )
   declared <- identical(candidate$provenance, "robots")
   done <- if (declared) audit_declaration(candidate, source, site)
   if (declared && !is.null(candidate$led)) {

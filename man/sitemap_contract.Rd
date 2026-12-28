@@ -25,10 +25,10 @@ sibling package.}
 }
 }
 \description{
-Returns the contract identity that sibling implementations pin against
-(ADR-009 §7): which findings-contract generation this build speaks, which
-revision of the finding-code registry it ships, the per-ruleset revisions,
-and the sibling-package version ranges it is known to work with.
+Returns what a program that reads sitemapr's findings can pin itself to:
+which generation of the findings table this version writes, which revision of
+the registry of finding codes it has, the revision of each ruleset, and the
+versions of related packages that it is known to work with.
 }
 \details{
 The \code{sibling_versions} map has the same shape as robotstxtr's

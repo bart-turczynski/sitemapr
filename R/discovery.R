@@ -191,6 +191,7 @@ fetch_candidate <- function(
       "rejected",
       unread_reason(rec),
       cnd = rec,
+      http_status = fetch_condition_status(rec),
       first = first_answered(rec)
     ))
   }
@@ -345,8 +346,10 @@ answered_origin <- function(origin, first) {
 #' non-2xx become `http-<status>`; a refused request becomes `blocked`;
 #' an answer whose body cannot be decoded becomes `undecodable`; a timeout,
 #' another transport failure or an address that cannot be read becomes
-#' `unreachable`). A missing guess is a rejected
-#' candidate, never a finding, and one unreachable guess never fails discovery.
+#' `unreachable`). `http_status` is the status that the server sent, also for a
+#' body that is over the limit or cannot be decoded. A missing guess is a
+#' rejected candidate, never a finding, and one unreachable guess never fails
+#' discovery.
 #'
 #' One that leads to a document that the call has read is `accepted` as
 #' `already-read`, or `rejected` as that was, and not fetched again. Those that
@@ -675,7 +678,7 @@ site_tree <- function(disc, below) {
   base <- sitemap_tree_rows(
     depth = 0L,
     parent_sitemap = NA_character_,
-    sitemap_url = disc$candidate_url,
+    sitemap_url = candidate_refs(disc),
     page_count = disc$page_count,
     gzip = disc$gzip,
     status = disc$status,
@@ -719,7 +722,7 @@ left_out_messages <- function(disc, limits) {
       "%s, as the limit was reached (%s = %s). To read more, raise it with %s.",
       what,
       names[[reason]],
-      format(limits[[names[[reason]]]]),
+      limit_text(limits[[names[[reason]]]]),
       "index_limits()"
     )
   }

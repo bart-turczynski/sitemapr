@@ -71,7 +71,7 @@ probe_suggested_next <- function(detected_type, reason_code = NA_character_) {
     detected_type,
     "sitemap" = "read_sitemap() to extract the URL rows",
     "sitemap_index" = "read_sitemap() to expand the index and extract URLs",
-    "feed" = "this is a web feed, not a sitemap; no sitemap action applies",
+    "feed" = "read_sitemap() to extract the addresses of this web feed",
     "robots_txt" = "discover_sitemaps(from = \"root\") to discover sitemaps",
     "html" = "discover_sitemaps(from = \"root\") to find the site's sitemaps",
     "xml_other" = "unrecognized XML; inspect the document manually",
@@ -162,7 +162,13 @@ probe_prepare_bytes <- function(body, record = NULL) {
 # <url> entries for a urlset; NA for feed / generic XML. `ok` is FALSE when the
 # body is not well-formed XML.
 probe_xml_details <- function(bytes, fmt, charset = NA_character_) {
-  doc <- catch_error(read_sitemap_xml(bytes, charset), function(e) NULL)
+  doc <- catch_error(read_sitemap_xml(bytes, charset), function(e) {
+    # Of a warning that `options(warn = 2)` makes an error of: the body is fine.
+    if (inherits(e, "sitemapr_caller_error")) {
+      stop(e)
+    }
+    NULL
+  })
   if (is.null(doc)) {
     return(list(
       root = NA_character_,
@@ -337,15 +343,16 @@ probe_error_record <- function(
 }
 
 # Turn a caught error of a fetch or of a file into a fetch_error record rather
-# than propagating it — probe is diagnostic. An answer that could not be decoded
-# has a status, and needs advice of its own.
+# than propagating it — probe is diagnostic. An answer whose body could not be
+# read has a status (#173), and one that could not be decoded needs advice of
+# its own.
 probe_fetch_error <- function(url, cnd) {
   final_url <- if (!is.null(cnd$url)) cnd$url else url
   undecoded <- inherits(cnd, "sitemapr_content_coding")
   out <- probe_error_record(
     url,
     final_url,
-    if (undecoded) cnd$status else NA_integer_,
+    fetch_condition_status(cnd),
     NA_character_,
     "fetch_error",
     conditionMessage(cnd),
@@ -497,8 +504,10 @@ probe_check_url <- function(url) {
 #' writeLines(index, index_path)
 #' probe_url(index_path)
 #'
-#' # Probe a live URL (requires network):
-#' # probe_url("https://example.com/sitemap.xml")
+#' # Probe a live URL.
+#' if (interactive()) {
+#'   probe_url("https://example.com/sitemap.xml")
+#' }
 probe_url <- function(
   url,
   ...,
@@ -507,7 +516,7 @@ probe_url <- function(
   policy = request_policy()
 ) {
   check_dots(...)
-  findings_per_code_cap()
+  check_options()
   user_agent <- check_user_agent_arg(user_agent, "user_agent")
   limits <- check_limits_arg(limits, "limits", fetch_limits)
   policy <- check_policy_arg(policy)

@@ -121,14 +121,13 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
   invisible(product_token)
 }
 
-#' Construct a robots evaluation context (ADR-009 §1, sitemap-spec §13.0)
+#' Which crawler and which rules the robots.txt check is for
 #'
 #' Bundles the three **independent** robots axes one allow/disallow evaluation
 #' runs under. It is the carrier [validate_sitemap_robots()] accepts, and it is
 #' deliberately separate from [ruleset_context()]: a Bing *sitemap* ruleset can
-#' go with a Yandex *robots* context (ADR-009 §1). Only where you name no
-#' crawler do the rules of an engine check for its own
-#' ([robots_context_preset()]).
+#' go with a Yandex *robots* context. Only where you name no crawler do the
+#' rules of an engine check for its own ([robots_context_preset()]).
 #'
 #' - `product_token` — the robots.txt group used for **matching**: `"*"` for
 #'   the catch-all group, or a crawler token such as `"Googlebot"`. This is not
@@ -138,8 +137,9 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #'   evaluated as a crawler that no group names, which reads the `*` group: it
 #'   is sent to `robotstxtr` as the reserved identifier `"sitemapr-catch-all"`,
 #'   so a robots.txt group that names that identifier would decide it.
-#' - `policy_ruleset` — whose HTTP-status → policy semantics govern (what a
-#'   404, a 403 or a 5xx robots.txt *means*).
+#' - `policy_ruleset` — whose rules say what the status of a robots.txt means.
+#'   sitemapr takes "allowed" from a missing file only, and leaves other
+#'   statuses without rules open: see "When robots.txt gives no decision".
 #' - `matcher_backend` — which matcher decides a rule against a URL.
 #'
 #' The vocabulary for the last two belongs to the sibling `robotstxtr` package,
@@ -159,17 +159,17 @@ check_robots_matcher_profile <- function(product_token, matcher_backend) {
 #' accepted.
 #'
 #' @section When robots.txt gives no decision:
-#' A robots.txt that is missing (404 or 410) allows every address. One that the
-#' server answers with any other error, such as 401, 403, 429 or 503, or that
-#' times out, gives `ROBOTS_INDETERMINATE`. That is so under every engine, also
+#' A robots.txt that is missing (404 or 410) allows every address. Any other
+#' answer without rules, such as the status 204, 206, 401, 403, 429 or 503, and
+#' a timeout give `ROBOTS_INDETERMINATE`. That is so under every engine, also
 #' where the engine's own rules would allow everything then, as those of Google
-#' do for a 403 and those of Yandex for any status other than 200: sitemapr
-#' reports no "allowed" that rests on an error.
+#' do for a 403 and those of Yandex for any status other than 200. What
+#' sitemapr's requests get doesn't show what the engine's crawler gets.
 #'
 #' @param product_token The robots.txt group to match against: `"*"` (the
 #'   default, the catch-all group) or an RFC 9309 identifier.
 #' @param policy_ruleset The robots status-policy ruleset; defaults to
-#'   `"google"`, the historical behavior of `validate_sitemap()`.
+#'   `"google"`, as in [validate_sitemap()].
 #' @param matcher_backend The robots matcher backend; defaults to `"google"`.
 #' @return An object of class `sitemapr_robots_context`: a named list of the
 #'   three axes.
@@ -239,10 +239,8 @@ robots_preset_table <- function() {
 
 #' Supported [robots_context_preset()] names
 #'
-#' The engine presets of the naming bridge between the sitemap-ruleset and
-#' robots-policy value sets (`docs/sitemap-spec.md` §13.0). `"google"` is
-#' deliberately first so it is the default choice, matching the axis defaults
-#' of [robots_context()].
+#' The names of the engines that have a preset. `"google"` is first, as it is
+#' the default.
 #'
 #' @return A character vector of the supported preset names.
 #' @seealso [robots_context_preset()] to build one and [robots_context()] for
@@ -254,7 +252,7 @@ robots_context_presets <- function() {
   names(robots_preset_table())
 }
 
-#' Per-engine robots context preset (sitemap-spec §13.0)
+#' The robots.txt check of one search engine
 #'
 #' A construction-time preset selecting one engine's robots product token,
 #' status policy and matcher together, so a caller need not know which token a
@@ -270,8 +268,7 @@ robots_context_presets <- function() {
 #' A preset selects a robots engine only. It does **not** select a sitemap
 #' ruleset. The other way round, [validate_sitemap_ruleset()] and
 #' [audit_sitemap()] check robots.txt under the rules of `"google"`, `"bing"` or
-#' `"yandex"` with the preset of that name, unless you name a crawler (ADR-009
-#' §1).
+#' `"yandex"` with the preset of that name, unless you name a crawler.
 #'
 #' The `bing` preset is the Bing matcher (token `"Bingbot"`) under RFC 9309
 #' fetch rules, **not** a policy Bing documents: Bing publishes no robots.txt

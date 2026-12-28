@@ -37,7 +37,7 @@ A named list of limits with coerced types.
 }
 \description{
 Returns the configurable bounds the index-expansion engine applies while
-recursively expanding a \code{sitemapindex}. Both are safety bounds, not protocol
+recursively expanding a \code{sitemapindex}. All are safety bounds, not protocol
 rules: they keep a hostile or accidentally huge index tree from triggering an
 unbounded burst of requests or unbounded recursion.
 }

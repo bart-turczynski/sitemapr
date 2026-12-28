@@ -10,11 +10,9 @@ sitemap_rulesets()
 A character vector of the supported ruleset names, baseline first.
 }
 \description{
-The engine axis of the ADR-009 validation context: the sitemaps.org baseline
-plus the opt-in \code{google}, \code{bing}, and \code{yandex} overlays (sitemap-spec §12.0).
-\code{sitemapr} owns this value set and it is extensible; this accessor is the one
-canonical source vector every ruleset-aware surface validates against. The
-baseline \code{"sitemaps.org"} is deliberately first so it is the default choice.
+The rules that a sitemap can be checked by: those of sitemaps.org, which are
+the default and come first, and those of Google, Bing and Yandex, which add
+to them. A later version of sitemapr can have more.
 }
 \examples{
 sitemap_rulesets()

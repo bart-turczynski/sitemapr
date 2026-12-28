@@ -251,8 +251,9 @@ in dimensions some Layer D field rules must inspect, so validation consumes a
 faithful, string-preserving parse instead — mirroring Layer C, which validates
 the raw doc. See ADR-004.
 
-`source_sitemap` provenance values (v1): `submitted-directly`,
-`submitted-list`, `guessed-path`, `child-of-index`, `extracted-archive`.
+`source_sitemap` is the address of the sitemap that lists the URL, after
+redirects, or the path of its file. A sitemap in an archive is
+`<archive>#archive-member:<path>`.
 
 ### `discover_sitemaps()` → discovery/index structure
 
@@ -268,18 +269,18 @@ candidate), `robots` (a `Sitemap:` directive from robots.txt; ADR-006), `seed`
 (a `from = "sitemap"` exact-URL root or a `discover_sitemaps_from_bytes()` root), and
 `child-of-index` (a node reached by recursive sitemapindex expansion).
 
-Both provenance vocabularies above — `read_sitemap()`'s `source_sitemap` and
-this `discover_sitemaps()` `provenance` column — are reconciled with ADR-009's
+The provenance of a source record (`create_source_records()`) and this
+`discover_sitemaps()` `provenance` column are reconciled with ADR-009's
 independent **`discovery_provenance`** axis as one explicit crosswalk (the
 mapping of record is `docs/sitemap-spec.md` §12.1):
 
-| `discovery_provenance` | `source_sitemap` (`read_sitemap()`) | `discover_sitemaps()` `provenance` |
+| `discovery_provenance` | source record | `discover_sitemaps()` `provenance` |
 |---|---|---|
 | `supplied` | `submitted-directly` / `submitted-list` | `seed` |
 | `robots_txt_reference` | — | `robots` |
-| `guessed_path` | `guessed-path` | `guessed-path` |
-| `index_child` | `child-of-index` | `child-of-index` |
-| `archive_derived` | `extracted-archive` | — |
+| `guessed_path` | — | `guessed-path` |
+| `index_child` | — | `child-of-index` |
+| `archive_derived` | — | — |
 | `organic` | — | — |
 
 The ruleset-aware `validate_sitemap()` surface now threads this axis, together
