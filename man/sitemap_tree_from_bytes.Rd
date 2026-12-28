@@ -19,7 +19,8 @@ string of the sitemap text. Transparent gzip is inflated automatically.}
 
 \item{source_url}{The URL the bytes came from (length-1 character). Used as
 the root row's \code{sitemap_url}, as the cycle-detection identity for
-expansion, and as the parent attribution for expanded children.}
+expansion, and as the parent attribution for expanded children. An address
+without a scheme, such as \code{"example.com/sitemap.xml"}, gets \verb{https://}.}
 
 \item{user_agent}{The User-Agent header for the child fetches an index seed
 triggers. Defaults to the package User-Agent.}
