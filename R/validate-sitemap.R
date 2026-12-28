@@ -952,10 +952,10 @@ validate_sitemap_core <- function(
 #' When `x` contains more than one source, inputs are normalized, deduplicated,
 #' and capped using the submitted-list source-record policy. Each is checked by
 #' itself, also where one leads to another, as an index does to a sitemap that
-#' it lists. Validation reports fetch failures in the fetch layer, text decoding failures in
-#' classification, and archives with no regular files in decompression.
-#' Other sources still contribute their findings. For a single submitted
-#' source, these failures raise classed conditions.
+#' it lists. Validation reports fetch failures in the fetch layer, text
+#' decoding failures in classification, and archives with no regular files in
+#' decompression. Other sources still contribute their findings. For a single
+#' submitted source, these failures raise classed conditions.
 #'
 #' The language and country codes of hreflang links are checked by their shape
 #' only, such as `en`, `en-GB` or `zh-Hans`. They are not looked up in a list,
